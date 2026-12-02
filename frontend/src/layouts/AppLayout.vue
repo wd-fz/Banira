@@ -10,6 +10,8 @@ import AppNotice from '../ui/components/AppNotice.vue'
 import QuickAppearance from '../ui/components/QuickAppearance.vue'
 import BrandMark from '../ui/components/BrandMark.vue'
 import UserAvatar from '../ui/components/UserAvatar.vue'
+import { useUiEngine } from '../ui/engines'
+import { useLiquidGlass } from '../ui/engines/liquidGlass'
 import SideNav from './SideNav.vue'
 
 const props = defineProps<{ viewer: Viewer | null }>()
@@ -19,6 +21,12 @@ const drawer = ref(false)
 const appearanceOpen = ref(false)
 const leave = ref(false)
 const mainContent = ref<HTMLElement>()
+const sidebar = ref<HTMLElement>()
+const bottomNav = ref<HTMLElement>()
+const engine = useUiEngine()
+const glass = () => engine.applied === 'konsta'
+useLiquidGlass(sidebar, glass, 26)
+useLiquidGlass(bottomNav, glass)
 const home = computed(() => props.viewer?.role === 'teacher' ? 'teacher-home' : 'student-assignments')
 const { pending, error, run, clear } = useOperation()
 
@@ -41,7 +49,7 @@ async function logout() {
 <template>
   <div v-if="viewer" class="app-shell" :data-role="viewer.role">
     <a href="#main-content" class="skip-link" @click.prevent="mainContent?.focus()">跳到主要内容</a>
-    <aside class="sidebar">
+    <aside ref="sidebar" class="sidebar">
       <RouterLink :to="{ name: home }" class="sidebar-brand" aria-label="Banira 工作台"><BrandMark /></RouterLink>
       <div class="sidebar-role">{{ viewer.role === 'teacher' ? '教师工作台' : '学生工作台' }}</div>
       <SideNav :role="viewer.role" />
@@ -78,7 +86,7 @@ async function logout() {
       <slot name="toolbar" />
       <main id="main-content" ref="mainContent" class="main-content" tabindex="-1"><slot /></main>
     </div>
-    <div v-if="viewer.role === 'student'" class="bottom-nav"><SideNav role="student" /></div>
+    <div v-if="viewer.role === 'student'" ref="bottomNav" class="bottom-nav"><SideNav role="student" /></div>
     <QuickAppearance :open="appearanceOpen" @close="appearanceOpen = false" />
     <AppDialog :open="drawer" title="导航" @close="drawer = false">
       <SideNav :role="viewer.role" />

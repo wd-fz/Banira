@@ -282,3 +282,24 @@ def test_import_isolation_backup_and_restore(app, tmp_path):
     assert student.get(f"/api/v1{work}/result").json["objectiveScoreUnits"] == 4000
     with app.app_context():
         assert db.session.scalar(select(func.count()).select_from(Grade)) == 2
+
+
+def test_ui_engine_preference_defaults_and_survives_old_clients(app):
+    account(app, "engine-teacher", "teacher")
+    teacher = sign_in(app, "engine-teacher")
+    assert teacher.get("/api/v1/auth/me").json["appearance"]["uiEngine"] == "md3e"
+    assert teacher.get("/api/v1/me/preferences").json["uiEngine"] == "md3e"
+
+    chosen = {"uiEngine": "konsta", "colorMode": "dark", "accent": "blue", "animations": True}
+    saved = change(teacher, "PUT", "/me/preferences", json=chosen)
+    assert saved.status_code == 200, saved.json
+    assert saved.json == chosen
+
+    # A client that predates engines leaves the stored engine as it was.
+    legacy = change(teacher, "PUT", "/me/preferences", json={"colorMode": "light", "accent": "teal", "animations": False})
+    assert legacy.json == {"uiEngine": "konsta", "colorMode": "light", "accent": "teal", "animations": False}
+    assert teacher.get("/api/v1/auth/me").json["appearance"]["uiEngine"] == "konsta"
+
+    unknown = change(teacher, "PUT", "/me/preferences", json={**chosen, "uiEngine": "cupertino"})
+    assert unknown.status_code == 422
+    assert teacher.get("/api/v1/me/preferences").json["uiEngine"] == "konsta"

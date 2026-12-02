@@ -1,19 +1,25 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import type { Appearance } from '../app/models'
+import type { Appearance, UiEngine } from '../app/models'
 
 const key = 'banira.device-appearance'
-const defaults: Appearance = { colorMode: 'system', accent: 'violet', animations: true }
+const engines: readonly UiEngine[] = ['md3e', 'miuix', 'konsta']
+const defaults: Appearance = { uiEngine: 'md3e', colorMode: 'system', accent: 'violet', animations: true }
+
+/** Fills what an older account or device record lacks: a missing or unknown engine is MD3E. */
+export function normalizeAppearance(stored: Partial<Appearance> | null | undefined): Appearance {
+  if (!stored) return { ...defaults }
+  return {
+    uiEngine: engines.includes(stored.uiEngine as UiEngine) ? stored.uiEngine as UiEngine : 'md3e',
+    colorMode: stored.colorMode === 'light' || stored.colorMode === 'dark' ? stored.colorMode : 'system',
+    accent: stored.accent === 'teal' || stored.accent === 'blue' ? stored.accent : 'violet',
+    animations: stored.animations !== false,
+  }
+}
 
 function readDevice(): Appearance {
   try {
-    const stored: Partial<Appearance> | null = JSON.parse(localStorage.getItem(key) ?? 'null')
-    if (!stored) return { ...defaults }
-    return {
-      colorMode: stored.colorMode === 'light' || stored.colorMode === 'dark' ? stored.colorMode : 'system',
-      accent: stored.accent === 'teal' || stored.accent === 'blue' ? stored.accent : 'violet',
-      animations: stored.animations !== false,
-    }
+    return normalizeAppearance(JSON.parse(localStorage.getItem(key) ?? 'null'))
   } catch {
     return { ...defaults }
   }
@@ -28,8 +34,8 @@ export const useAppearance = defineStore('appearance', () => {
     try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* Private browser storage can be disabled. */ }
   })
 
-  function setAccount(appearance: Appearance | null) {
-    account.value = appearance ? { ...appearance } : null
+  function setAccount(appearance: Partial<Appearance> | null) {
+    account.value = appearance ? normalizeAppearance(appearance) : null
   }
 
   function update(appearance: Appearance, signedIn: boolean) {

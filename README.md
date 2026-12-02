@@ -1,6 +1,6 @@
 # Banira
 
-Banira 是高中信息技术课的作业工作台。教师可管理班级、导入并发布 JSON 或 HTML 作业、批改答卷和查看学情。学生可作答、同步草稿、正式交卷并查看成绩。界面使用 Material 3 Expressive，数据保存在学校部署的 Flask + SQLite 服务中。
+Banira 是高中信息技术课的作业工作台。教师可管理班级、导入并发布 JSON 或 HTML 作业、批改答卷和查看学情。学生可作答、同步草稿、正式交卷并查看成绩。界面可在 Material 3 Expressive（默认）、Miuix（HyperOS）和 Konsta UI · iOS（Liquid Glass）三套引擎之间切换，数据保存在学校部署的 Flask + SQLite 服务中。
 
 ## GitHub Pages 演示
 

@@ -48,7 +48,7 @@ onMounted(() => {
   const root = canvas.value.closest('[data-ui-engine]')
   if (root) {
     theme = new MutationObserver(update)
-    theme.observe(root, { attributes: true, attributeFilter: ['data-color-mode', 'data-accent', 'data-motion'] })
+    theme.observe(root, { attributes: true, attributeFilter: ['data-ui-engine', 'data-color-mode', 'data-accent', 'data-motion'] })
   }
 })
 

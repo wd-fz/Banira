@@ -14,3 +14,9 @@ button:not(:disabled) { cursor: pointer; }
 button:disabled { opacity: .5; }
 input { accent-color: var(--work-accent, #5c4496); }
 :focus-visible { outline: 2px solid var(--work-accent, #5c4496); outline-offset: 3px; }
+/* Follow the host's UI engine: Miuix's smoother, tighter corners, iOS's grouped fields. */
+body[data-engine="miuix"] header { border-radius: 20px; }
+body[data-engine="miuix"] :is(textarea, button) { border-radius: 14px; }
+body[data-engine="konsta"] { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; }
+body[data-engine="konsta"] header { border-radius: 26px; }
+body[data-engine="konsta"] textarea { border: 0; border-radius: 12px; background: color-mix(in srgb, currentColor 8%, transparent); }

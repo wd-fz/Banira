@@ -3047,6 +3047,24 @@
       "Appearance": {
         "additionalProperties": false,
         "properties": {
+          "uiEngine": {
+            "anyOf": [
+              {
+                "enum": [
+                  "md3e",
+                  "miuix",
+                  "konsta"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "界面引擎。旧客户端省略此字段时保留已保存的引擎，响应总会返回当前引擎。",
+            "title": "Uiengine"
+          },
           "colorMode": {
             "enum": [
               "system",

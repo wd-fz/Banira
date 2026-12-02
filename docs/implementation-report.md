@@ -4,7 +4,9 @@
 
 师生业务使用同源 Flask REST API 与 SQLite。作业在发布时固定版本与班级名单，草稿按修订版本同步，正式提交使用唯一约束、事务和请求幂等。JSON 与 HTML 共用 HWF 题型和评分。交互 HTML 由独立 Origin 提供，通过 SDK 和主页面完成作答与交卷。WebDAV 导入可选，备份和恢复通过 CLI 提供。
 
-本次界面采用 Material 3 Expressive。M3UI Vue 的正式 npm 包为 `@m3ui-vue/m3ui-vue@1.10.1`，按钮、状态片和开关使用库组件。原生输入、表格和对话框通过统一 Vue 接口提供。Tailwind 工具选择器限定在 MD3E 根内，中文字体、图标和界面插图随构建产物提供。正文按纯文本处理，学生端只呈现自己的答案与获准公开的分数和评语。
+本次界面采用 Material 3 Expressive。M3UI Vue 的正式 npm 包为 `@m3ui-vue/m3ui-vue@1.10.1`，按钮、状态片和开关使用库组件。原生输入、表格和对话框通过统一 Vue 接口提供。Tailwind 工具选择器限定在 MD3E 根内，中文字体、图标和界面插图随构建产物提供。
+
+界面引擎层将共用布局放在 `ui/base.css`，各引擎只提供颜色、形状和动画令牌以及控件外观。MD3E 随入口打包；Miuix 与 Konsta UI · iOS 是独立样式表，首次选用时加载，加载成功后才切换，失败时保留当前界面。两者的按钮、状态片和开关目前由 Banira 按各自的设计规范自绘，没有引入 `miuix-vue`（npm 上为 0.1.1 早期版本）或 `konsta`（5.6.0，Vue 组件基于 Tailwind）。是否改用这两个包需要单独评估其组件覆盖面与 MD3E 样式层的共存方式。iOS 引擎参照 LiquidUI 的 Liquid Glass：功能层（侧栏、顶栏、标签栏、弹窗、玻璃按钮）使用磨砂、饱和与左上受光的边缘高光，Chromium 中再用按元素尺寸生成的 SVG 位移贴图做边缘折射，内容层保持不透明；降低透明度、增强对比度和不支持 backdrop-filter 时退回不透明材质。动效参照 ScreenBench 的弹簧微动效：内容逐段上浮进入，导航选中块在项目间弹簧滑动，按钮按下回弹，玻璃控件按下时液态压扁，切换引擎时整页交叉淡化（View Transitions）。减弱动态时全部关闭。正文按纯文本处理，学生端只呈现自己的答案与获准公开的分数和评语。
 
 Miuix、Konsta UI、三引擎切换与相应验收由 Claude 接续。[交接说明](claude-handoff.md)
 

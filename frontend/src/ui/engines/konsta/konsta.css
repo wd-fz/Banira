@@ -1,0 +1,444 @@
+/* Konsta UI · iOS 26 engine.
+   iOS system colours, grouped inset lists, large titles and Liquid Glass on the
+   functional layer only (sidebar, top bar, tab bar, sheets, glass buttons), as
+   Apple's HIG asks: the content layer stays opaque, and glass never sits on glass.
+   The glass follows LiquidUI's model: a frosted, saturated backdrop, a rim lit
+   from the top left with its reflection on the bottom right, a lens that springs
+   between tabs and lifts while pressed, and (in Chromium) real refraction from an
+   SVG displacement map set by ../liquidGlass.ts as --glass-refraction. */
+
+.banira[data-ui-engine="konsta"] {
+  --app-primary: #5856d6;
+  --app-on-primary: #fff;
+  --app-primary-container: #e6e6fa;
+  --app-on-primary-container: #2c2a8f;
+  --app-secondary-container: #7676801f;
+  --app-on-secondary-container: #3c3c43;
+  --app-surface: #f2f2f7;
+  --app-paper: #fff;
+  --app-surface-low: #f2f2f7;
+  --app-surface-container: #7676801f;
+  --app-surface-high: #e5e5ea;
+  --app-on-surface: #000;
+  --app-muted: #3c3c4399;
+  --app-outline: #3c3c434a;
+  --app-border: #3c3c4329;
+  --app-error: #d70015;
+  --app-on-error: #fff;
+  --app-error-container: #ffe5e3;
+  --app-on-error-container: #a3000f;
+  --app-mint: #e1f7e6;
+  --app-on-mint: #1a7a33;
+  --app-gold: #fff2d6;
+  --app-on-gold: #8a5300;
+  --app-blue: #e2eeff;
+  --app-on-blue: #0a4fb3;
+  --app-radius-card: 26px;
+  --app-radius-button: 999px;
+  --app-radius-nav: 14px;
+  --app-focus-ring: var(--app-primary);
+  --app-hero-start: #e9e8ff;
+  --app-hero-end: #d1d0ff;
+  --app-hero-ink: #1c1b5e;
+  --app-hero-muted: #3c3b80;
+  --app-hero-mark: #ffffff80;
+  --app-shadow: 0 1px 2px #0000000a;
+  --app-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif;
+  --app-spring: linear(0, .006, .025 2.8%, .101 6.1%, .539 18.9%, .721 25.3%, .849 31.5%, .937 38.1%, .968 41.8%, .991 45.7%, 1.006 50.1%, 1.015 55%, 1.017 63.9%, 1.001 85.7%, 1);
+  --app-duration-spring: .55s;
+  --ios-green: #34c759;
+  --ios-fill: #7676801f;
+  --ios-fill-strong: #78788033;
+  --ios-ambient-1: #5856d62e;
+  --ios-ambient-2: #ff2d551f;
+  --ios-ambient-3: #32ade61f;
+
+  /* Liquid Glass material (ScreenBench _base.css, regular variant). */
+  --mat-rgb: 250, 250, 252;
+  --mat-edge: #ffffffd9;
+  --mat-edge-2: #ffffff40;
+  --mat-shade: #0000000f;
+  --glass-a: .56;
+  --glass-blur: 22px;
+  --glass-sat: 1.8;
+  --glass-shadow: 0 10px 34px -12px #0a0e1e3d, 0 2px 6px -2px #0a0e1e1a;
+
+  color-scheme: light;
+  font-size: 1.0625rem;
+  letter-spacing: -.012em;
+  -webkit-font-smoothing: antialiased;
+  background:
+    radial-gradient(60vmax 50vmax at 100% 0%, var(--ios-ambient-1), transparent 70%),
+    radial-gradient(50vmax 45vmax at 0% 100%, var(--ios-ambient-3), transparent 70%),
+    radial-gradient(40vmax 40vmax at 85% 95%, var(--ios-ambient-2), transparent 70%),
+    var(--app-surface);
+  background-attachment: fixed;
+}
+.banira[data-ui-engine="konsta"][data-accent="teal"] {
+  --app-primary: #00787f;
+  --app-primary-container: #d7f3f2;
+  --app-on-primary-container: #00494e;
+  --app-hero-start: #dcf6f3;
+  --app-hero-end: #b8ebe6;
+  --app-hero-ink: #00393d;
+  --app-hero-muted: #1b5c5f;
+  --ios-ambient-1: #00c7be2e;
+  --ios-ambient-2: #34c7591c;
+}
+.banira[data-ui-engine="konsta"][data-accent="blue"] {
+  --app-primary: #0066d6;
+  --app-primary-container: #ddeaff;
+  --app-on-primary-container: #00367a;
+  --app-hero-start: #e1edff;
+  --app-hero-end: #c3dbff;
+  --app-hero-ink: #082a5c;
+  --app-hero-muted: #2c4e80;
+  --ios-ambient-1: #007aff2e;
+  --ios-ambient-2: #5ac8fa1f;
+}
+.banira[data-ui-engine="konsta"][data-color-mode="dark"] {
+  color-scheme: dark;
+  --app-primary: #7d7aff;
+  --app-on-primary: #fff;
+  --app-primary-container: #2b2a5c;
+  --app-on-primary-container: #dcdbff;
+  --app-secondary-container: #7676803d;
+  --app-on-secondary-container: #ebebf5;
+  --app-surface: #000;
+  --app-paper: #1c1c1e;
+  --app-surface-low: #1c1c1e;
+  --app-surface-container: #7676803d;
+  --app-surface-high: #3a3a3c;
+  --app-on-surface: #fff;
+  --app-muted: #ebebf599;
+  --app-outline: #5454588f;
+  --app-border: #54545866;
+  --app-error: #ff6961;
+  --app-on-error: #3b0004;
+  --app-error-container: #3d1513;
+  --app-on-error-container: #ffb4ae;
+  --app-mint: #173d22;
+  --app-on-mint: #7ee29a;
+  --app-gold: #3d2e10;
+  --app-on-gold: #ffd479;
+  --app-blue: #102c4f;
+  --app-on-blue: #9cc8ff;
+  --app-hero-start: #1e1d4a;
+  --app-hero-end: #33317a;
+  --app-hero-ink: #fff;
+  --app-hero-muted: #d6d5ff;
+  --app-hero-mark: #ffffff1a;
+  --app-shadow: none;
+  --ios-green: #30d158;
+  --ios-fill: #7676803d;
+  --ios-fill-strong: #7878805c;
+  --ios-ambient-1: #5e5ce638;
+  --ios-ambient-2: #ff375f1f;
+  --ios-ambient-3: #64d2ff1a;
+  --mat-rgb: 40, 40, 44;
+  --mat-edge: #ffffff47;
+  --mat-edge-2: #ffffff14;
+  --mat-shade: #00000040;
+  --glass-a: .52;
+  --glass-shadow: 0 12px 36px -12px #000000b3, 0 2px 6px -2px #00000066;
+}
+.banira[data-ui-engine="konsta"][data-color-mode="dark"][data-accent="teal"] {
+  --app-primary: #40c8e0;
+  --app-on-primary: #002a30;
+  --app-primary-container: #0e3a40;
+  --app-on-primary-container: #b5f1fb;
+  --app-hero-start: #0c2e33;
+  --app-hero-end: #135158;
+  --ios-ambient-1: #40c8e033;
+}
+.banira[data-ui-engine="konsta"][data-color-mode="dark"][data-accent="blue"] {
+  --app-primary: #0a84ff;
+  --app-on-primary: #fff;
+  --app-primary-container: #0b2f5c;
+  --app-on-primary-container: #b9d9ff;
+  --app-hero-start: #0b2246;
+  --app-hero-end: #123d7a;
+  --ios-ambient-1: #0a84ff33;
+}
+
+.banira[data-ui-engine="konsta"] {
+  /* ---------- Liquid Glass ---------- */
+  .sidebar, .topbar-appearance, .topbar-avatar, .bottom-nav, .app-dialog, .engine-toast,
+  .topbar .app-icon-button, .ui-button[data-variant="outlined"], .filter-row button[aria-pressed="true"],
+  .bottom-nav .nav-indicator {
+    background: linear-gradient(180deg,
+      rgba(var(--mat-rgb), calc(var(--glass-a) + .1)) 0%,
+      rgba(var(--mat-rgb), var(--glass-a)) 46%,
+      rgba(var(--mat-rgb), calc(var(--glass-a) - .06)) 100%);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat)) brightness(1.04);
+    backdrop-filter: var(--glass-refraction,) blur(var(--glass-blur)) saturate(var(--glass-sat)) brightness(1.04);
+    box-shadow:
+      inset 1px 1px 0 -.5px var(--mat-edge),
+      inset -1px -1px 0 -.5px var(--mat-edge-2),
+      inset 0 0 0 .5px var(--mat-edge-2),
+      inset 0 0 20px -8px #ffffff59,
+      var(--glass-shadow);
+  }
+  /* The rim's light, brighter where it faces the light from the top left. */
+  .sidebar::before, .bottom-nav::before, .app-dialog::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(135deg, var(--mat-edge) 0%, transparent 32%, transparent 68%, var(--mat-edge-2) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    pointer-events: none;
+  }
+
+  /* ---------- Shell ---------- */
+  .app-shell { grid-template-columns: 272px minmax(0, 1fr); }
+  .sidebar {
+    top: 10px;
+    height: calc(100dvh - 20px);
+    margin: 10px 0 10px 10px;
+    padding: 22px 12px 12px;
+    border: 0;
+    border-radius: 30px;
+    isolation: isolate;
+  }
+  .sidebar > * { position: relative; z-index: 1; }
+  .sidebar-brand { margin: 0 10px 26px; }
+  .sidebar-role { margin: 0 12px .45rem; font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; }
+  .side-nav { --nav-gap: 2px; --nav-item: 44px; }
+  .side-nav a { min-height: 44px; padding: .4rem .75rem; border-radius: 14px; gap: .7rem; font-weight: 500; color: var(--app-on-surface); }
+  .side-nav a > svg { color: var(--app-primary); }
+  .side-nav a:hover:not(.nav-current) { background: var(--ios-fill); }
+  .side-nav a.nav-current { color: var(--app-on-primary); font-weight: 600; }
+  .side-nav a.nav-current > svg { color: inherit; }
+  .side-nav .nav-indicator { border-radius: 14px; background: var(--app-primary); }
+  .app-dialog .side-nav a.nav-current { color: var(--app-on-primary); }
+  .sidebar-account { border-top: .5px solid var(--app-border); padding-top: .55rem; }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    height: 64px;
+    border: 0;
+    background: transparent;
+  }
+  /* Scroll edge: content fades and blurs as it nears the bar, instead of a fill. */
+  .topbar::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 -18px;
+    z-index: -1;
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    -webkit-mask-image: linear-gradient(180deg, #000 45%, transparent);
+    mask-image: linear-gradient(180deg, #000 45%, transparent);
+    pointer-events: none;
+  }
+  .topbar-title { font-size: 1.0625rem; font-weight: 600; }
+  .topbar-appearance { min-height: 44px; padding: 0 1rem; color: var(--app-on-surface); font-weight: 600; font-size: .94rem; }
+  .topbar-appearance > svg { color: var(--app-primary); }
+  .topbar .app-icon-button { color: var(--app-on-surface); }
+  .topbar-avatar { padding: 4px; }
+  .main-content { padding-top: 12px; }
+  .brand-symbol { border-radius: 12px; background: linear-gradient(160deg, color-mix(in srgb, var(--app-primary) 70%, #fff), var(--app-primary)); box-shadow: inset 0 1px 0 #ffffff66, 0 4px 10px -4px var(--app-primary); }
+  .brand-name { font-size: 1.5rem; font-weight: 700; letter-spacing: -.03em; }
+
+  /* ---------- Typography ---------- */
+  .page-heading h1 { font-size: clamp(1.9rem, 3vw, 2.15rem); font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+  .page-heading p, .muted { color: var(--app-muted); }
+  .section-heading h2, .surface-card h2 { font-size: 1.25rem; font-weight: 650; letter-spacing: -.015em; }
+  .back-link { font-size: 1.0625rem; font-weight: 400; }
+  .app-field-label { font-size: .8125rem; font-weight: 500; color: var(--app-muted); text-transform: none; padding-inline: 4px; }
+
+  /* ---------- Content layer: opaque grouped cards ---------- */
+  .surface-card, .stat-card { border: 0; box-shadow: var(--app-shadow); }
+  .surface-card { border-radius: var(--app-radius-card); }
+  .stat-card { border-radius: 22px; }
+  .stat-icon { border-radius: 50%; }
+  .stat-value { font-weight: 700; letter-spacing: -.03em; }
+  .hero { border-radius: 30px; }
+  .hero::before { border-radius: 40%; opacity: .7; }
+  .hero h1 { font-weight: 750; letter-spacing: -.03em; }
+  .skeleton { border-radius: 22px; }
+  .empty-icon { border-radius: 50%; }
+
+  /* ---------- Controls ---------- */
+  .ui-button { font-size: 1.0625rem; font-weight: 590; letter-spacing: -.01em; }
+  .ui-button[data-size="sm"] { --app-button-height: 40px; font-size: .97rem; }
+  .ui-button[data-variant="filled"] { box-shadow: inset 0 1px 0 #ffffff38, 0 4px 14px -6px color-mix(in srgb, var(--btn-bg) 70%, transparent); }
+  .ui-button[data-variant="tonal"] { --btn-bg: color-mix(in srgb, var(--app-primary) 14%, transparent); --btn-ink: var(--app-primary); }
+  .ui-button[data-variant="outlined"] { --btn-ink: var(--app-on-surface); }
+  .ui-button[data-variant="text"] { font-weight: 400; }
+  .ui-button[data-color="error"][data-variant="filled"] { --btn-bg: #ff3b30; --btn-ink: #fff; }
+  .ui-button:hover:not(:disabled) { filter: brightness(1.06) saturate(1.05); }
+  .app-icon-button { width: 44px; height: 44px; color: var(--app-primary); }
+  .app-icon-button:hover:not(:disabled) { background: var(--ios-fill); color: var(--app-primary); }
+
+  .app-field :is(input, textarea, select) {
+    min-height: 44px;
+    padding: .6rem .9rem;
+    border: 0;
+    border-radius: 12px;
+    background: var(--app-paper);
+    box-shadow: inset 0 0 0 .5px var(--app-border);
+    transition: box-shadow .2s var(--app-ease);
+  }
+  .surface-card .app-field :is(input, textarea, select), .app-dialog .app-field :is(input, textarea, select) { background: var(--ios-fill); box-shadow: none; }
+  .app-field :is(input, textarea, select):focus { outline: 0; box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary) 40%, transparent); }
+  .app-field[data-invalid="true"] :is(input, textarea) { box-shadow: 0 0 0 2px var(--app-error); }
+  .app-field input[type="file"] { border: 0; }
+  .app-field input::file-selector-button { border-radius: 999px; background: color-mix(in srgb, var(--app-primary) 14%, transparent); color: var(--app-primary); font-weight: 590; }
+  .app-field-hint { font-size: .8125rem; padding-inline: 4px; }
+
+  .ui-switch { --switch-width: 51px; --switch-height: 31px; --switch-thumb: 27px; --switch-on: var(--ios-green); --switch-off: var(--ios-fill-strong); }
+  .ui-switch-label { font-size: 1.0625rem; }
+  /* Held, the thumb stretches into a lens of glass over the track, as on iOS 26. */
+  .ui-switch:active .ui-switch-thumb {
+    width: 36px;
+    background: #ffffffb3;
+    -webkit-backdrop-filter: blur(6px) saturate(1.6);
+    backdrop-filter: blur(6px) saturate(1.6);
+    box-shadow: inset 0 1px 0 #fff, 0 0 0 .5px #ffffffb3, 0 4px 14px #0000002e;
+  }
+  .ui-switch:active input:checked + .ui-switch-track .ui-switch-thumb { left: -7px; }
+
+  .ui-chip { min-height: 24px; padding: 0 .6rem; font-size: .8125rem; font-weight: 590; }
+
+  .app-notice { border-radius: 16px; font-size: .94rem; }
+
+  /* Segmented control: a track of fill, its selection a sliding pane of glass. */
+  .filter-row {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    gap: 2px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--ios-fill);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .filter-row button {
+    flex: none;
+    min-height: 34px;
+    padding: .3rem .95rem;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--app-on-surface);
+    font-size: .875rem;
+    font-weight: 500;
+  }
+  .filter-row button[aria-pressed="true"] { color: var(--app-on-surface); font-weight: 620; --glass-a: .9; }
+  .filter-row button:hover:not([aria-pressed="true"]) { background: var(--ios-fill); }
+
+  /* Inset grouped table. */
+  .table-card { border-radius: var(--app-radius-card); }
+  .app-table th { background: transparent; color: var(--app-muted); font-size: .8125rem; font-weight: 500; text-transform: uppercase; letter-spacing: .02em; }
+  .app-table :is(th, td) { border-bottom: .5px solid var(--app-border); }
+  .app-table tbody tr { transition: background .2s var(--app-ease); }
+  .app-table tbody tr:hover { background: color-mix(in srgb, var(--app-on-surface) 3%, transparent); }
+  .app-table td a:not(.app-button) { font-weight: 500; }
+  .app-pagination { border-top: .5px solid var(--app-border); }
+  .app-progress { height: 6px; }
+
+  /* Sheets and alerts. */
+  .app-dialog {
+    --glass-a: .74;
+    position: fixed;
+    border: 0;
+    border-radius: 34px;
+    color: var(--app-on-surface);
+    isolation: isolate;
+    overflow: auto;
+  }
+  .app-dialog::backdrop { background: #0000002e; }
+  .dialog-content { position: relative; z-index: 1; padding: 22px 24px 24px; }
+  .dialog-heading h2 { font-size: 1.25rem; font-weight: 650; }
+  .dialog-heading .app-icon-button { width: 36px; height: 36px; background: var(--ios-fill); color: var(--app-muted); }
+
+  .engine-toast { --glass-a: .78; color: var(--app-on-surface); border-radius: 999px; }
+  .engine-toast .app-button { color: var(--app-primary); }
+}
+
+/* ---------- Motion: liquid squash on glass, lens lift on tabs ---------- */
+.banira[data-ui-engine="konsta"][data-motion="full"] {
+  .ui-button[data-variant="outlined"]:active:not(:disabled), .topbar-appearance:active, .topbar .app-icon-button:active {
+    transform: scale(1.06, .94);
+    box-shadow: inset 0 1px 0 .5px #fff, inset 0 0 0 1px var(--mat-edge), inset 0 0 26px -4px #ffffff8c, var(--glass-shadow);
+  }
+  .ui-button:not([data-variant="outlined"]):active:not(:disabled) { transform: scale(.96); }
+  .filter-row button { transition: background .35s var(--app-ease), transform .5s var(--app-spring); }
+  .filter-row button[aria-pressed="true"] { animation: ios-lens .55s var(--app-spring); }
+  .app-dialog[open] { animation: ios-alert .5s var(--app-spring); }
+  .side-nav a.nav-current > svg { animation: ios-bounce .6s var(--app-spring); }
+}
+@keyframes ios-lens { 0% { transform: scale(.9); } 45% { transform: scale(1.08, .94); } }
+@keyframes ios-alert { from { opacity: 0; transform: scale(1.12); } }
+@keyframes ios-sheet { from { transform: translateY(105%); } }
+@keyframes ios-bounce { 40% { transform: scale(1.22); } }
+
+@media (max-width: 920px) {
+  .banira[data-ui-engine="konsta"] .app-shell { grid-template-columns: 220px minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .banira[data-ui-engine="konsta"] {
+    .app-shell { display: block; }
+    .topbar { height: 56px; padding: 0 10px; }
+    .topbar-appearance { padding-inline: .8rem; }
+    .page-heading h1 { font-size: 2.125rem; }
+    .main-content { padding: 4px 16px 40px; }
+    .app-shell[data-role="student"] .main-content { padding-bottom: 116px; }
+    /* iOS 26 floating tab bar: a capsule of glass over the content. */
+    .bottom-nav {
+      inset: auto 14px max(12px, env(safe-area-inset-bottom));
+      padding: 5px;
+      border: 0;
+      border-radius: 999px;
+      isolation: isolate;
+    }
+    .bottom-nav .side-nav { --nav-gap: 0px; position: relative; z-index: 1; }
+    .bottom-nav .side-nav a { min-height: 54px; gap: 0; border-radius: 999px; font-size: .66rem; font-weight: 600; color: var(--app-on-surface); }
+    .bottom-nav .side-nav a > svg { color: inherit; width: 24px; height: 24px; }
+    .bottom-nav .side-nav a.nav-current { color: var(--app-primary); }
+    .bottom-nav .side-nav a:hover:not(.nav-current) { background: transparent; }
+    .bottom-nav .nav-indicator { --glass-a: .5; --glass-blur: 4px; border-radius: 999px; background-color: transparent; box-shadow: inset 1px 1px 0 -.5px var(--mat-edge), inset 0 0 0 .5px var(--mat-edge-2), 0 1px 4px #0000001a; }
+    /* A dialog becomes a sheet floating 8px in from the screen's edges. */
+    .app-dialog {
+      width: calc(100% - 16px);
+      max-width: none;
+      max-height: calc(100dvh - 60px);
+      margin: auto auto max(8px, env(safe-area-inset-bottom));
+      border-radius: 38px;
+    }
+    .dialog-actions { flex-direction: column-reverse; align-items: stretch; }
+    .dialog-actions .app-button { width: 100%; }
+    .stat-card { border-radius: 20px; }
+  }
+  .banira[data-ui-engine="konsta"][data-motion="full"] {
+    .app-dialog[open] { animation: ios-sheet .58s var(--app-spring); }
+    .bottom-nav .side-nav a:active ~ .nav-indicator, .bottom-nav .side-nav:active .nav-indicator { transform: translateX(calc(var(--nav-index) * (100% + var(--nav-gap)))) scale(1.1, 1.14); }
+    .bottom-nav .nav-indicator { transition: transform .6s var(--app-spring), opacity .2s; }
+  }
+}
+
+/* Accessibility fallbacks for the glass. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .banira[data-ui-engine="konsta"] :is(.sidebar, .bottom-nav, .app-dialog, .engine-toast) { background: rgba(var(--mat-rgb), .96); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .banira[data-ui-engine="konsta"] :is(.sidebar, .topbar-appearance, .topbar-avatar, .bottom-nav, .app-dialog, .engine-toast, .topbar .app-icon-button, .ui-button[data-variant="outlined"], .filter-row button[aria-pressed="true"], .nav-indicator, .topbar::before) {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: rgb(var(--mat-rgb)) !important;
+  }
+}
+@media (prefers-contrast: more) {
+  .banira[data-ui-engine="konsta"] :is(.sidebar, .bottom-nav, .app-dialog, .ui-button[data-variant="outlined"], .filter-row button[aria-pressed="true"]) {
+    background: rgba(var(--mat-rgb), .96) !important;
+    box-shadow: inset 0 0 0 1.5px currentColor !important;
+  }
+}

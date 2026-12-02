@@ -1,0 +1,242 @@
+/* Miuix · HyperOS engine.
+   Xiaomi HyperOS as Miuix draws it: a pale grey canvas, white cards with
+   smooth (superellipse) corners, large left-aligned titles, grey filled
+   controls, a blue accent, and dialogs that rise from the bottom on phones. */
+
+.banira[data-ui-engine="miuix"] {
+  --app-primary: #3482ff;
+  --app-on-primary: #fff;
+  --app-primary-container: #e6efff;
+  --app-on-primary-container: #0d4fc2;
+  --app-secondary-container: #ebebeb;
+  --app-on-secondary-container: #1a1a1a;
+  --app-surface: #f7f7f7;
+  --app-paper: #fff;
+  --app-surface-low: #f7f7f7;
+  --app-surface-container: #f0f0f0;
+  --app-surface-high: #e6e6e6;
+  --app-on-surface: #000;
+  --app-muted: #6e6e73;
+  --app-outline: #d9d9d9;
+  --app-border: #ececec;
+  --app-error: #e02020;
+  --app-on-error: #fff;
+  --app-error-container: #fdecec;
+  --app-on-error-container: #b01515;
+  --app-mint: #e4f6ea;
+  --app-on-mint: #13703a;
+  --app-gold: #fff3dc;
+  --app-on-gold: #8a5600;
+  --app-blue: #e6efff;
+  --app-on-blue: #1b4fa8;
+  --app-radius-card: 20px;
+  --app-radius-button: 16px;
+  --app-radius-nav: 16px;
+  --app-radius-chip: 8px;
+  --app-button-height: 48px;
+  --app-focus-ring: var(--app-primary);
+  --app-hero-start: #e6efff;
+  --app-hero-end: #cfe0ff;
+  --app-hero-ink: #0a2a66;
+  --app-hero-muted: #33508a;
+  --app-hero-mark: #ffffff8c;
+  --app-shadow: none;
+  --app-font: "MiSans", "MiSans VF", "HarmonyOS Sans SC", "DM Sans Variable", "Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif;
+  /* HyperOS moves on a soft, barely overshooting spring. */
+  --app-spring: var(--app-spring-soft);
+  --app-duration-spring: .5s;
+  color-scheme: light;
+  letter-spacing: 0;
+}
+.banira[data-ui-engine="miuix"][data-accent="violet"] {
+  --app-primary: #6f52ed;
+  --app-primary-container: #eee9ff;
+  --app-on-primary-container: #3f23b0;
+  --app-hero-start: #efeaff;
+  --app-hero-end: #ddd3ff;
+  --app-hero-ink: #26165f;
+  --app-hero-muted: #4b3a8f;
+}
+.banira[data-ui-engine="miuix"][data-accent="teal"] {
+  --app-primary: #0d8a7a;
+  --app-primary-container: #dcf4ef;
+  --app-on-primary-container: #065a4f;
+  --app-hero-start: #e0f6f1;
+  --app-hero-end: #c3ece2;
+  --app-hero-ink: #073d35;
+  --app-hero-muted: #25635a;
+}
+.banira[data-ui-engine="miuix"][data-color-mode="dark"] {
+  color-scheme: dark;
+  --app-primary: #277af7;
+  --app-on-primary: #fff;
+  --app-primary-container: #15305c;
+  --app-on-primary-container: #c4dbff;
+  --app-secondary-container: #2d2d2d;
+  --app-on-secondary-container: #f0f0f0;
+  --app-surface: #000;
+  --app-paper: #1c1c1c;
+  --app-surface-low: #0f0f0f;
+  --app-surface-container: #2a2a2a;
+  --app-surface-high: #383838;
+  --app-on-surface: #f2f2f2;
+  --app-muted: #a3a3a8;
+  --app-outline: #4a4a4a;
+  --app-border: #2c2c2c;
+  --app-error: #ff6b6b;
+  --app-on-error: #3a0000;
+  --app-error-container: #3a1616;
+  --app-on-error-container: #ffb3b3;
+  --app-mint: #12331f;
+  --app-on-mint: #86e0a6;
+  --app-gold: #392a0e;
+  --app-on-gold: #ffd27a;
+  --app-blue: #15284a;
+  --app-on-blue: #a8c8ff;
+  --app-hero-start: #10254a;
+  --app-hero-end: #1c3c78;
+  --app-hero-ink: #fff;
+  --app-hero-muted: #c9dbff;
+  --app-hero-mark: #ffffff14;
+}
+.banira[data-ui-engine="miuix"][data-color-mode="dark"][data-accent="violet"] {
+  --app-primary: #8b74ff;
+  --app-primary-container: #2c2160;
+  --app-on-primary-container: #ddd4ff;
+  --app-hero-start: #1f1747;
+  --app-hero-end: #362a7a;
+}
+.banira[data-ui-engine="miuix"][data-color-mode="dark"][data-accent="teal"] {
+  --app-primary: #2ab8a5;
+  --app-on-primary: #00241f;
+  --app-primary-container: #0f3d36;
+  --app-on-primary-container: #b5efe5;
+  --app-hero-start: #0b2e29;
+  --app-hero-end: #12524a;
+}
+
+.banira[data-ui-engine="miuix"] {
+  /* ---------- Shell ---------- */
+  .sidebar { border-right: 0; background: var(--app-surface); padding-inline: 14px; }
+  .sidebar-role { font-size: .82rem; font-weight: 500; }
+  .side-nav { --nav-gap: 4px; --nav-item: 50px; }
+  .side-nav a { min-height: 50px; border-radius: 16px; font-weight: 500; color: var(--app-on-surface); }
+  .side-nav a > svg { color: var(--app-muted); }
+  .side-nav a:hover:not(.nav-current) { background: var(--app-surface-container); }
+  .side-nav a.nav-current { color: var(--app-primary); font-weight: 600; }
+  .side-nav a.nav-current > svg { color: var(--app-primary); }
+  .side-nav .nav-indicator { border-radius: 16px; background: var(--app-paper); box-shadow: 0 1px 2px #0000000d, 0 4px 14px #0000000a; }
+  .sidebar-account { border-top: 0; }
+  .topbar { border-bottom: 0; background: var(--app-surface); }
+  .topbar-title { font-weight: 600; }
+  .topbar-appearance { background: var(--app-surface-container); color: var(--app-on-surface); border-radius: 14px; font-weight: 500; }
+  .brand-symbol { border-radius: 14px; }
+  .brand-name { font-weight: 700; letter-spacing: -.03em; }
+
+  /* ---------- Typography ---------- */
+  .page-heading h1 { font-size: clamp(1.85rem, 2.9vw, 2.4rem); font-weight: 650; letter-spacing: -.01em; }
+  .section-heading h2, .surface-card h2 { font-size: 1.12rem; font-weight: 600; }
+  .app-field-label { font-size: .84rem; font-weight: 500; color: var(--app-muted); }
+  .back-link { font-weight: 500; }
+
+  /* ---------- Cards ---------- */
+  .surface-card, .stat-card { border: 0; box-shadow: none; }
+  .stat-card { border-radius: 20px; }
+  .stat-icon { border-radius: 12px; }
+  .stat-value { font-weight: 650; letter-spacing: -.03em; }
+  .hero { border-radius: 24px; }
+  .hero h1 { font-weight: 700; letter-spacing: -.02em; }
+  .skeleton { border-radius: 20px; }
+  .empty-icon { border-radius: 16px; }
+
+  /* ---------- Controls ---------- */
+  .ui-button { font-weight: 600; font-size: 1rem; }
+  .ui-button[data-size="sm"] { --app-button-height: 42px; font-size: .94rem; border-radius: 14px; }
+  .ui-button[data-size="xs"] { border-radius: 10px; }
+  .ui-button[data-variant="tonal"], .ui-button[data-variant="outlined"] {
+    --btn-bg: var(--app-surface-container);
+    --btn-ink: var(--app-on-surface);
+    box-shadow: none;
+  }
+  .ui-button[data-variant="outlined"] { --btn-ink: var(--app-primary); }
+  .ui-button[data-color="error"]:is([data-variant="text"], [data-variant="outlined"]) { --btn-bg: var(--app-surface-container); }
+  .app-icon-button { border-radius: 14px; }
+  .app-icon-button:hover:not(:disabled) { background: var(--app-surface-container); color: var(--app-on-surface); }
+
+  .app-field :is(input, textarea, select) {
+    min-height: 52px;
+    padding: .75rem 1rem;
+    border: 2px solid transparent;
+    border-radius: 16px;
+    background: var(--app-surface-container);
+    transition: border-color .2s var(--app-ease), background .2s var(--app-ease);
+  }
+  .app-field :is(input, textarea, select):focus { outline: 0; border-color: var(--app-primary); background: var(--app-paper); }
+  .app-field[data-invalid="true"] :is(input, textarea) { border-color: var(--app-error); }
+  .app-field input[type="file"] { border-style: dashed; border-color: var(--app-outline); }
+  .app-field input::file-selector-button { border-radius: 10px; background: var(--app-primary-container); color: var(--app-primary); font-weight: 600; }
+
+  .ui-switch { --switch-width: 49px; --switch-height: 28px; --switch-thumb: 20px; --switch-inset: 4px; --switch-off: #e6e6e6; }
+  .ui-switch-thumb { box-shadow: 0 1px 3px #00000026; }
+  .ui-switch:active .ui-switch-thumb { transform: scale(1.12); }
+  .ui-switch:active input:checked + .ui-switch-track .ui-switch-thumb { transform: translateX(21px) scale(1.12); }
+
+  .ui-chip { min-height: 24px; padding: 0 .55rem; font-size: .8rem; font-weight: 600; }
+  .app-notice { border-radius: 16px; }
+
+  /* TabRow: grey pills, the chosen one filled with the accent. */
+  .filter-row button { border: 0; border-radius: 12px; background: var(--app-surface-container); color: var(--app-on-surface); font-weight: 500; }
+  .filter-row button[aria-pressed="true"] { border-radius: 12px; background: var(--app-primary); color: var(--app-on-primary); font-weight: 600; }
+  .filter-row button:hover:not([aria-pressed="true"]) { background: var(--app-surface-high); }
+
+  .table-card { border-radius: 20px; }
+  .app-table th { background: var(--app-paper); font-weight: 500; font-size: .82rem; }
+  .app-table :is(th, td) { border-bottom-color: var(--app-border); }
+  .app-table td a:not(.app-button) { font-weight: 600; }
+
+  .app-dialog { border: 0; border-radius: 32px; box-shadow: 0 20px 60px #00000033; }
+  .app-dialog::backdrop { background: #0000004d; }
+  .dialog-heading { justify-content: center; position: relative; }
+  .dialog-heading h2 { font-size: 1.15rem; font-weight: 600; text-align: center; padding-inline: 44px; }
+  .dialog-heading .app-icon-button { position: absolute; right: -8px; }
+  .dialog-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .dialog-actions .app-button { width: 100%; }
+  .engine-toast { border-radius: 16px; }
+}
+
+/* Smooth corners where the browser can draw them. */
+@supports (corner-shape: squircle) {
+  .banira[data-ui-engine="miuix"] :is(.surface-card, .stat-card, .hero, .ui-button, .app-field :is(input, textarea, select), .app-dialog, .side-nav a, .nav-indicator, .stat-icon) {
+    corner-shape: superellipse(1.6);
+  }
+}
+
+.banira[data-ui-engine="miuix"][data-motion="full"] {
+  .ui-button:active:not(:disabled) { transform: scale(.97); filter: brightness(.94); }
+  .app-dialog[open] { animation: miuix-dialog .5s var(--app-spring); }
+}
+@keyframes miuix-dialog { from { opacity: 0; transform: translateY(40px); } }
+@keyframes miuix-sheet { from { transform: translateY(100%); } }
+
+@media (max-width: 720px) {
+  .banira[data-ui-engine="miuix"] {
+    .topbar { height: 56px; }
+    .page-heading h1 { font-size: 2rem; }
+    .bottom-nav {
+      border-top: 0;
+      background: color-mix(in srgb, var(--app-surface) 86%, transparent);
+      -webkit-backdrop-filter: blur(20px) saturate(1.4);
+      backdrop-filter: blur(20px) saturate(1.4);
+    }
+    .bottom-nav .nav-indicator { opacity: 0; }
+    .bottom-nav .side-nav a { font-size: .72rem; font-weight: 500; color: var(--app-muted); }
+    .bottom-nav .side-nav a.nav-current { color: var(--app-primary); }
+    .bottom-nav .side-nav a:hover:not(.nav-current) { background: transparent; }
+    .app-dialog {
+      width: calc(100% - 24px);
+      max-width: none;
+      margin: auto auto max(12px, env(safe-area-inset-bottom));
+    }
+  }
+  .banira[data-ui-engine="miuix"][data-motion="full"] .app-dialog[open] { animation: miuix-sheet .5s var(--app-spring); }
+}

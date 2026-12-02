@@ -10,6 +10,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from .common import ApiError, begin_write, digest, now
 from .models import AuthSession, LoginWindow, Preference, User, db
 
+UI_ENGINES = ("md3e", "miuix", "konsta")
+
 login_manager = LoginManager()
 
 
@@ -124,6 +126,7 @@ def verify_login(username, password, ip):
 def preferences(user_id):
     setting = db.session.get(Preference, user_id)
     return {
+        "uiEngine": setting.ui_engine if setting and setting.ui_engine in UI_ENGINES else "md3e",
         "colorMode": setting.color_mode if setting else "system",
         "accent": setting.accent if setting else "violet",
         "animations": setting.animations if setting else True,
