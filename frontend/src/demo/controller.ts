@@ -1,17 +1,19 @@
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
 import type { Pages, Resource, UiController } from '../app/controller'
 import { formatScore, hasAnswer } from '../app/format'
 import type {
   Answers, Assignment, AssignmentStatus, DraftState, Grade, HomeworkVersion, ListPage,
-  Metric, Publication, Role, StudentResult, TemplateSummary,
+  Metric, Publication, Role, Student, StudentResult, TemplateSummary,
 } from '../app/models'
-import { buildReview, classInfo, exampleAnswers, personas, questions, rosters, sampleDescription, sampleGrades, sampleTitle, score, studentId } from './fixtures'
+import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleGrades, sampleTitle, score, studentId } from './fixtures'
 
 interface DemoAssignment {
   id: string
   title: string
   classIds: string[]
+  classLabel: string
+  recipients: Record<string, Student[]>
   publishedAt: string
   deadlineAt: string
   answers: Answers
@@ -25,19 +27,19 @@ const missing = { status: 'error', message: '这份演示记录不存在。' } a
 const list = <T>(items: T[]): ListPage<T> => ({ items, page: 1, pageSize: Math.max(1, items.length), total: items.length })
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString()
 const unfinished = (status: AssignmentStatus) => status === 'NOT_STARTED' || status === 'IN_PROGRESS'
-const classOptions = classInfo.map(item => ({ id: item.id, text: item.name }))
 const schoolTime = (local: string) => Date.parse(`${local}+08:00`)
 
 function sampleAssignment(id: string, title: string, deadline: number, completed?: boolean): DemoAssignment {
   return {
-    id, title, classIds: ['class-1'], publishedAt: day(-9), deadlineAt: day(deadline), answers: {},
+    id, title, classIds: ['class-1'], classLabel: sampleClasses[0]!.name, recipients: { 'class-1': sampleRosters['class-1']! },
+    publishedAt: day(-9), deadlineAt: day(deadline), answers: {},
     draft: { status: 'idle' },
     review: completed === undefined ? undefined : buildReview(id, title, exampleAnswers, day(-3), completed),
   }
 }
 
-function audience(classIds: string[]) {
-  return [...new Map(classIds.flatMap(id => rosters[id] ?? []).map(student => [student.id, student])).values()]
+function audience(groups: Record<string, Student[]>) {
+  return [...new Map(Object.values(groups).flat().map(student => [student.id, student])).values()]
 }
 
 function assignmentStatus(item: DemoAssignment): AssignmentStatus {
@@ -46,22 +48,18 @@ function assignmentStatus(item: DemoAssignment): AssignmentStatus {
   return Object.keys(item.answers).length ? 'IN_PROGRESS' : 'NOT_STARTED'
 }
 
-function classLabel(item: DemoAssignment) {
-  return classOptions.filter(option => item.classIds.includes(option.id)).map(option => option.text).join(' · ')
-}
-
 function assignment(item: DemoAssignment): Assignment {
   return {
     id: item.id, title: item.title, description: sampleDescription, renderer: 'native',
-    classLabel: classLabel(item), deadlineAt: item.deadlineAt, status: assignmentStatus(item),
+    classLabel: item.classLabel, deadlineAt: item.deadlineAt, status: assignmentStatus(item),
     questionCount: questions.length, answeredCount: questions.filter(question => hasAnswer(question, item.answers[question.id])).length,
   }
 }
 
 function publication(item: DemoAssignment): Publication {
   return {
-    id: item.id, title: item.title, classLabel: classLabel(item), publishedAt: item.publishedAt, deadlineAt: item.deadlineAt,
-    audienceCount: audience(item.classIds).length, submittedCount: item.review ? 1 : 0,
+    id: item.id, title: item.title, classLabel: item.classLabel, publishedAt: item.publishedAt, deadlineAt: item.deadlineAt,
+    audienceCount: audience(item.recipients).length, submittedCount: item.review ? 1 : 0,
     reviewCount: assignmentStatus(item) === 'PENDING_REVIEW' ? 1 : 0,
   }
 }
@@ -75,6 +73,9 @@ export function createDemoController(router: Router) {
   const users = reactive({ student: { ...personas.student }, teacher: { ...personas.teacher } })
   const role = ref<Role>('student')
   const viewer = ref(users.student)
+  const classInfo = reactive(structuredClone(sampleClasses))
+  const rosters = reactive(structuredClone(sampleRosters))
+  const classOptions = computed(() => classInfo.map(item => ({ id: item.id, text: item.name })))
   const work = reactive([
     sampleAssignment('python-basics', sampleTitle, 4),
     sampleAssignment('python-practice', 'Python 巩固练习', 7),
@@ -88,7 +89,7 @@ export function createDemoController(router: Router) {
   }
   const template: TemplateSummary = { id: 'python', title: sampleTitle, renderer: 'native', versionCount: 1, updatedAt: version.createdAt }
   const versions = [{ id: version.id, text: `${sampleTitle} · 版本 1` }]
-  const visibleWork = (item: DemoAssignment) => item.classIds.includes('class-1')
+  const visibleWork = (item: DemoAssignment) => audience(item.recipients).some(student => student.id === studentId)
   const byId = (id: unknown) => work.find(item => item.id === id)
   const visibleById = (id: unknown) => work.find(item => item.id === id && visibleWork(item))
   const reviewById = (id: unknown) => work.find(item => item.review?.id === id)
@@ -106,7 +107,7 @@ export function createDemoController(router: Router) {
 
   function history() {
     const submitted = work.flatMap(item => item.review && visibleWork(item) ? [{
-      id: item.id, title: item.title, classLabel: classLabel(item), submittedAt: item.review.submittedAt,
+      id: item.id, title: item.title, classLabel: item.classLabel, submittedAt: item.review.submittedAt,
       status: item.review.score.totalScoreUnits === null ? 'PENDING_REVIEW' as const : 'GRADED' as const,
       ...item.review.score,
     }] : [])
@@ -127,9 +128,11 @@ export function createDemoController(router: Router) {
     'student-assignments': route => {
       const items = work.filter(visibleWork).map(assignment)
       const status = query(route, 'status')
+      const term = query(route, 'q').trim().toLowerCase()
       const todo = items.filter(item => unfinished(item.status))
       return ready({
-        assignments: list(items.filter(item => !status || (status === 'todo' ? unfinished(item.status) : item.status === status))),
+        assignments: list(items.filter(item => item.title.toLowerCase().includes(term)
+          && (!status || (status === 'todo' ? unfinished(item.status) : item.status === status)))),
         counts: {
           todo: todo.length,
           pending: items.filter(item => item.status === 'PENDING_REVIEW').length,
@@ -154,19 +157,19 @@ export function createDemoController(router: Router) {
     },
     'teacher-home': () => ready({
       counts: {
-        classes: classInfo.length, students: audience(classInfo.map(item => item.id)).length, publications: work.length,
+        classes: classInfo.length, students: audience(rosters).length, publications: work.length,
         review: work.filter(item => assignmentStatus(item) === 'PENDING_REVIEW').length,
       },
       recent: work.slice(0, 4).map(publication),
     }),
-    'teacher-classes': () => ready(list(classInfo)),
+    'teacher-classes': () => ready(list([...classInfo])),
     'teacher-class': route => {
       const group = classInfo.find(item => item.id === route.params.id)
-      return group ? ready({ classInfo: group, students: list(rosters[group.id] ?? []) }) : missing
+      return group ? ready({ classInfo: group, students: list([...(rosters[group.id] ?? [])]) }) : missing
     },
     'teacher-templates': () => ready({ templates: list([template]), sources: [] }),
     'teacher-template': route => route.params.id === template.id ? ready({ template, versions: [version], sources: [] }) : missing,
-    'teacher-publish': () => ready({ assignments: list(work.map(publication)), versions, classes: classOptions }),
+    'teacher-publish': () => ready({ assignments: list(work.map(publication)), versions, classes: classOptions.value }),
     'teacher-publication': route => {
       const item = byId(route.params.id)
       return item ? ready(publication(item)) : missing
@@ -175,7 +178,7 @@ export function createDemoController(router: Router) {
       const assignmentId = query(route, 'assignment')
       const filter = query(route, 'status')
       const rows = work.filter(item => !assignmentId || item.id === assignmentId).flatMap(item =>
-        audience(item.classIds).map(student => {
+        audience(item.recipients).map(student => {
           const demoStudent = student.id === studentId
           const review = demoStudent ? item.review : undefined
           return {
@@ -195,7 +198,7 @@ export function createDemoController(router: Router) {
     },
     'teacher-analytics': route => {
       const data: Pages['teacher-analytics'] = {
-        assignments: assignmentOptions(), classes: classOptions, students: [studentOption()], metrics: [],
+        assignments: assignmentOptions(), classes: classOptions.value, students: [studentOption()], metrics: [],
       }
       const target = byId(query(route, 'assignment'))
       const group = query(route, 'class')
@@ -208,7 +211,7 @@ export function createDemoController(router: Router) {
       if (target && (!group || target.classIds.includes(group))) {
         const summary = publication(target)
         const review = target.review && (!group || group === 'class-1') && inRange(target.review.submittedAt) ? target.review : undefined
-        const count = group ? audience([group]).length : summary.audienceCount
+        const count = group ? (target.recipients[group]?.length ?? 0) : summary.audienceCount
         data.metrics = [
           { label: '提交人数', value: `${review ? 1 : 0} / ${count}` },
           { label: '待批改', value: review?.score.totalScoreUnits === null ? '1' : '0' },
@@ -265,9 +268,31 @@ export function createDemoController(router: Router) {
           item.review = buildReview(item.id, item.title, item.answers, day(0))
           return { ok: true }
         }
+        case 'class:create': {
+          const id = crypto.randomUUID()
+          classInfo.push({ id, name: action.name, grade: action.grade, memberCount: 0 })
+          rosters[id] = []
+          return { ok: true, message: '班级已创建。' }
+        }
+        case 'student:create':
+        case 'student:remove': {
+          const group = classInfo.find(item => item.id === action.classId)
+          const members = rosters[action.classId]
+          if (!group || !members) return { ok: false, message: '班级不存在。' }
+          if (action.type === 'student:create') {
+            if (audience(rosters).some(item => item.username === action.username)) return { ok: false, message: '账号已存在。' }
+            members.push({ id: crypto.randomUUID(), username: action.username, displayName: action.displayName, active: true, managed: true })
+          } else {
+            const index = members.findIndex(item => item.id === action.studentId)
+            if (index >= 0) members.splice(index, 1)
+          }
+          group.memberCount = members.length
+          return { ok: true }
+        }
         case 'publish:preview':
         case 'publish:confirm': {
-          const count = audience(action.classIds).length
+          const recipients = Object.fromEntries(action.classIds.map(id => [id, [...(rosters[id] ?? [])]]))
+          const count = audience(recipients).length
           const deadline = schoolTime(action.deadlineLocal)
           if (action.versionId !== version.id || !count || !(deadline > Date.now())) {
             return { ok: false, message: '请选择样例作业、班级和未来的截止时间。' }
@@ -275,7 +300,8 @@ export function createDemoController(router: Router) {
           if (action.type === 'publish:preview') return { ok: true, audienceCount: count }
           if (count !== action.expectedAudienceCount) return { ok: false, message: '请重新确认发布人数。' }
           work.unshift({
-            id: crypto.randomUUID(), title: `${sampleTitle} · 新发布`, classIds: [...action.classIds],
+            id: crypto.randomUUID(), title: `${sampleTitle} · 新发布`, classIds: [...action.classIds], recipients,
+            classLabel: classOptions.value.filter(item => action.classIds.includes(item.id)).map(item => item.text).join(' · '),
             publishedAt: day(0), deadlineAt: new Date(deadline).toISOString(), answers: {}, draft: { status: 'idle' },
           })
           return { ok: true, message: '已发布演示作业。' }

@@ -25,7 +25,7 @@ function query(route: RouteLocationNormalized, names: string[]) {
 }
 
 const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = {
-  'student-assignments': route => `/student/assignments${query(route, ['page', 'status'])}`,
+  'student-assignments': route => `/student/assignments${query(route, ['page', 'status', 'q'])}`,
   'student-attempt': route => `/student/assignments/${param(route)}`,
   'student-grades': route => `/student/grades${query(route, ['page'])}`,
   'student-result': route => `/student/assignments/${param(route)}/result`,

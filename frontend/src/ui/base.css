@@ -158,17 +158,23 @@
   .account-name strong, .account-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .account-name strong { font-size: .91rem; }
   .account-name small { font-size: .82rem; color: var(--app-muted); }
-  .shell-body { min-width: 0; }
+  .shell-body { min-width: 0; overflow-x: clip; }
+  .route-stage { position: relative; isolation: isolate; }
+  .route-outgoing { position: absolute; inset: 0 0 auto; pointer-events: none; }
   .topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: .75rem;
-    height: 72px;
+    --topbar-height: 72px;
+    --topbar-compact: 50px;
+    position: sticky;
+    top: calc(var(--topbar-compact) - var(--topbar-height));
+    z-index: 10;
+    display: grid;
+    align-items: end;
+    height: var(--topbar-height);
     padding: 0 clamp(22px, 3.15vw, 50px);
     border-bottom: 1px solid var(--app-border);
     background: var(--app-surface);
   }
+  .topbar-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; height: var(--topbar-compact); }
   .topbar-start, .topbar-actions { display: flex; align-items: center; gap: .75rem; }
   .topbar-title { font-weight: 730; font-size: 1.025rem; }
   .topbar-appearance {
@@ -310,6 +316,7 @@
   .app-progress::-moz-progress-bar { background: var(--app-primary); border-radius: 999px; }
   .stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; }
   .stat-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .stat-hint { margin-top: .45rem; font-size: .79rem; color: var(--app-muted); }
   .stat-card {
     position: relative; display: grid; align-content: start; min-width: 0;
     padding: 18px 20px 17px; min-height: 108px; border: 1px solid var(--app-border); border-radius: 23px;
@@ -528,6 +535,24 @@
 @keyframes banira-step-in { from { opacity: .35; transform: translateX(var(--question-offset, 12px)); } }
 @keyframes banira-dialog-in { from { opacity: 0; transform: translateY(12px) scale(.96); } }
 @keyframes banira-dialog-out { to { opacity: 0; transform: scale(.97); } }
+.banira[data-ui-engine] .app-dialog[data-presentation="sheet"] {
+  inset: auto 0 0; margin: 0 auto; width: min(38rem, 100%); max-width: 100%;
+  max-height: calc(100dvh - 24px); border-radius: 26px 26px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.banira[data-ui-engine] .app-dialog[data-presentation="confirm"] {
+  inset: 0; margin: auto; width: min(27rem, calc(100% - 32px));
+  max-height: calc(100dvh - 40px); border-radius: 24px;
+}
+.banira[data-ui-engine][data-motion="full"] {
+  .app-dialog[data-presentation="sheet"][open] { animation: banira-sheet-in .2s var(--app-ease-out); }
+  .app-dialog[data-presentation="sheet"][data-closing] { animation: banira-sheet-out .15s ease-in forwards; }
+  .app-dialog[data-presentation="confirm"][open] { animation: banira-confirm-in .15s var(--app-ease-out); }
+  .app-dialog[data-presentation="confirm"][data-closing] { animation: banira-dialog-out .12s ease-in forwards; }
+}
+@keyframes banira-sheet-in { from { transform: translateY(100%); } }
+@keyframes banira-sheet-out { to { transform: translateY(100%); } }
+@keyframes banira-confirm-in { from { transform: scale(.94); opacity: 0; } }
 @keyframes banira-fade { from { opacity: 0; } }
 @keyframes banira-fade-out { to { opacity: 0; } }
 @keyframes banira-pop { from { opacity: 0; transform: translateY(-4px); } }
@@ -557,7 +582,7 @@
   .banira {
     .app-shell { display: block; }
     .sidebar { display: none; }
-    .topbar { height: 60px; padding: 0 12px; }
+    .topbar { --topbar-height: 60px; --topbar-compact: 46px; padding: 0 12px; }
     .topbar-start, .topbar-actions { gap: .3rem; }
     .topbar-appearance { padding-inline: .56rem; }
     .topbar-avatar .user-avatar { width: 34px; height: 34px; }

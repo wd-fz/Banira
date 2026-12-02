@@ -28,6 +28,11 @@ const displayName = ref('')
 const csv = ref<File | null>(null)
 const credentials = ref<TemporaryCredential[]>([])
 const classInfo = computed(() => props.model.classInfo)
+const presentation = computed(() => {
+  if (dialog.value === 'create' || dialog.value === 'batch') return 'sheet'
+  if (dialog.value === 'archive' || dialog.value === 'confirm') return 'confirm'
+  return undefined
+})
 const headers = [
   { id: 'name', label: '昵称' }, { id: 'username', label: '账号' }, { id: 'status', label: '状态' }, { id: 'actions', label: '操作' },
 ]
@@ -134,7 +139,7 @@ function batch() {
       </AppTable>
     </section>
     <ClassDialog :open="editor" :class-info="classInfo" @close="editor = false" @saved="editor = false; editNotice = $event ?? '班级资料已保存。'" />
-    <AppDialog :open="dialog !== null" :title="dialogTitle" :busy="pending" @close="close">
+    <AppDialog :open="dialog !== null" :title="dialogTitle" :presentation="presentation" :busy="pending" @close="close">
       <form v-if="dialog === 'create'" class="stack" @submit.prevent="mutate({ type: 'student:create', classId: classInfo.id, username: username.trim(), displayName: displayName.trim() }, '学生已添加。')">
         <AppTextField v-model="username" label="学生账号" required maxlength="100" autocomplete="off" :disabled="pending" />
         <AppTextField v-model="displayName" label="学生昵称" required maxlength="80" :disabled="pending" />

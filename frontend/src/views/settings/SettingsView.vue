@@ -16,6 +16,7 @@ import AppTextField from '../../ui/components/AppTextField.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import UserAvatar from '../../ui/components/UserAvatar.vue'
 import PasswordForm from '../auth/PasswordForm.vue'
+import NavigationOrder from './NavigationOrder.vue'
 
 const { viewer } = useUiController()
 const route = useRoute()
@@ -157,6 +158,7 @@ async function saveAvatar() {
         <h2>修改密码</h2>
         <PasswordForm />
       </section>
+      <NavigationOrder v-if="signedIn && viewer" :viewer="viewer" />
     </div>
   </div>
 </template>

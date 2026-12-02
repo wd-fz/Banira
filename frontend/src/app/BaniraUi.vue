@@ -12,6 +12,7 @@ import { uiControllerKey } from './controller'
 import type { Pages, UiController } from './controller'
 import { useOperation } from './useOperation'
 import { usePageNavigation } from './usePageNavigation'
+import { usePageMotion } from './usePageMotion'
 
 const props = defineProps<{ controller: UiController }>()
 provide(uiControllerKey, props.controller)
@@ -29,6 +30,7 @@ const mode = computed(() => appearance.active.colorMode === 'system'
   : appearance.active.colorMode,
 )
 const { destination, showProgress } = usePageNavigation(props.controller)
+const pageMotion = usePageMotion()
 
 // An engine change cross-fades the whole workbench where the browser can, and
 // keeps the route, page instance, session and unsaved drafts as they are.
@@ -94,6 +96,7 @@ function retry() {
   <div
     ref="root"
     class="banira"
+    @click.capture="pageMotion.capture"
     :data-ui-engine="engine.applied"
     :data-engine-loading="engine.loading ?? undefined"
     :data-material="liquid.ready ? 'liquid' : 'frost'"
@@ -122,7 +125,11 @@ function retry() {
         description="连接账号和作业服务后，此处会显示当前账号的数据。"
       />
       <RouterView v-else v-slot="{ Component, route: current }">
-        <component :is="Component" :key="current.path" :model="page?.data" />
+        <div class="route-stage">
+          <Transition :css="false" @enter="pageMotion.enter" @leave="pageMotion.leave">
+            <div :key="current.path" class="route-surface"><component :is="Component" :model="page?.data" /></div>
+          </Transition>
+        </div>
       </RouterView>
     </AppLayout>
     <div v-if="showProgress" class="route-progress" role="status">

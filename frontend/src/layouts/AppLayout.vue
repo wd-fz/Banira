@@ -47,7 +47,7 @@ async function logout() {
     <aside v-glass class="sidebar">
       <RouterLink :to="{ name: home }" class="sidebar-brand" aria-label="Banira 工作台"><BrandMark /></RouterLink>
       <div class="sidebar-role">{{ viewer.role === 'teacher' ? '教师工作台' : '学生工作台' }}</div>
-      <SideNav :role="viewer.role" :pending-section="destination?.meta.section" />
+      <SideNav :viewer="viewer" :pending-section="destination?.meta.section" />
       <div class="sidebar-account">
         <RouterLink :to="{ name: 'settings' }" class="account-link">
           <UserAvatar :name="viewer.displayName" :url="viewer.avatarUrl" />
@@ -63,29 +63,31 @@ async function logout() {
     </aside>
     <div class="shell-body">
       <header class="topbar">
-        <div class="topbar-start">
-          <button v-glass="{ interactive: true }" type="button" class="app-icon-button mobile-menu" aria-label="打开导航" @click="drawer = true">
-            <Menu :size="23" aria-hidden="true" />
-          </button>
-          <span class="topbar-title">{{ route.meta.title }}</span>
-        </div>
-        <div class="topbar-actions">
-          <button v-glass="{ interactive: true }" type="button" class="topbar-appearance" @click="appearanceOpen = true">
-            <Palette :size="19" aria-hidden="true" /><span>外观</span>
-          </button>
-          <RouterLink v-glass="{ interactive: true }" :to="{ name: 'settings' }" class="topbar-avatar" aria-label="个人设置">
-            <UserAvatar :name="viewer.displayName" :url="viewer.avatarUrl" />
-          </RouterLink>
+        <div class="topbar-row">
+          <div class="topbar-start">
+            <button v-glass="{ interactive: true }" type="button" class="app-icon-button mobile-menu" aria-label="打开导航" @click="drawer = true">
+              <Menu :size="23" aria-hidden="true" />
+            </button>
+            <span class="topbar-title">{{ route.meta.title }}</span>
+          </div>
+          <div class="topbar-actions">
+            <button v-glass="{ interactive: true }" type="button" class="topbar-appearance" @click="appearanceOpen = true">
+              <Palette :size="19" aria-hidden="true" /><span>外观</span>
+            </button>
+            <RouterLink v-glass="{ interactive: true }" :to="{ name: 'settings' }" class="topbar-avatar" data-page-motion="expand" aria-label="个人设置">
+              <UserAvatar :name="viewer.displayName" :url="viewer.avatarUrl" />
+            </RouterLink>
+          </div>
         </div>
       </header>
       <slot name="toolbar" />
       <main id="main-content" ref="mainContent" class="main-content" tabindex="-1"
         :inert="leavingPage" :aria-busy="destination ? true : undefined"><slot /></main>
     </div>
-    <div v-if="viewer.role === 'student'" v-glass class="bottom-nav"><SideNav role="student" :pending-section="destination?.meta.section" /></div>
+    <div v-if="viewer.role === 'student'" v-glass class="bottom-nav"><SideNav :viewer="viewer" :pending-section="destination?.meta.section" /></div>
     <QuickAppearance :open="appearanceOpen" @close="appearanceOpen = false" />
     <AppDialog :open="drawer" title="导航" @close="drawer = false">
-      <SideNav :role="viewer.role" :pending-section="destination?.meta.section" />
+      <SideNav :viewer="viewer" :pending-section="destination?.meta.section" />
       <div class="dialog-actions"><AppButton variant="outlined" @click="askLogout">退出登录</AppButton></div>
     </AppDialog>
     <AppDialog :open="leave" title="退出登录？" :busy="pending" @close="leave = false">

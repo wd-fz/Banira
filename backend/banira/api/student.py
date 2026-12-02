@@ -137,9 +137,13 @@ def assignments():
     candidate = db.session.execute(
         ordered.where(state.in_(("NOT_STARTED", "IN_PROGRESS"))).limit(1)
     ).first()
+    results = filter_status(ordered, state, request.args.get("status"))
+    term = request.args.get("q", "").strip()
+    if term:
+        results = results.where(Assignment.title.icontains(term, autoescape=True))
     return {
         "assignments": page_of(
-            filter_status(ordered, state, request.args.get("status")),
+            results,
             lambda row: public_assignment(*row),
             scalars=False,
         ),

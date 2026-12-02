@@ -197,7 +197,7 @@ def specification():
 
     work = "/student/assignments"
     add("GET", work, "分配给自己的作业", obj(assignments=page(ref("StudentAssignment")),
-        counts=obj(todo=I, pending=I, graded=I), nextAssignment=nullable(ref("StudentAssignment"))), parameters=pg + state, **student)
+        counts=obj(todo=I, pending=I, graded=I), nextAssignment=nullable(ref("StudentAssignment"))), parameters=pg + state + (("q", S, "query"),), **student)
     add("GET", work + "/{assignment_id}", "作业公开题目", obj(assignment=ref("StudentAssignment"),
         questions=array(ref("PublicQuestion")), editable=B, html=nullable(ref("HtmlResource"))), **student)
     add("GET", work + "/{assignment_id}/draft", "恢复草稿", ref("Draft"), **student)
