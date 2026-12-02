@@ -3,14 +3,21 @@ import { X } from '@lucide/vue'
 import { nextTick, ref, useId, watch } from 'vue'
 import { vGlass } from '../liquid'
 
-const props = defineProps<{ open: boolean; title: string; busy?: boolean }>()
+const props = defineProps<{ open: boolean; title: string; busy?: boolean; presentation?: 'sheet' | 'confirm' }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const presented = ref(false)
 const closing = ref(false)
+const presentation = ref(props.presentation)
 const id = useId()
 let trigger: HTMLElement | null = null
 let closeTicket = 0
+
+watch(() => [props.open, props.presentation] as const, ([open, kind]) => {
+  if (!open) return
+  presentation.value = kind
+  if (kind === 'confirm' && dialog.value?.open) dialog.value.querySelector<HTMLElement>('[autofocus]')?.focus()
+}, { flush: 'post' })
 
 // With animations on, the dialog plays its exit (the engine's `data-closing`
 // animation) before it leaves the top layer; otherwise it closes at once.
@@ -59,7 +66,8 @@ function cancel() {
 </script>
 
 <template>
-  <dialog v-if="open || presented" ref="dialog" v-glass class="app-dialog" :aria-labelledby="id" :data-closing="closing || undefined" @cancel.prevent="cancel">
+  <dialog v-if="open || presented" ref="dialog" v-glass class="app-dialog" :aria-labelledby="id"
+    :data-presentation="presentation" :data-closing="closing || undefined" @cancel.prevent="cancel">
     <div class="dialog-content">
       <div class="dialog-heading">
         <h2 :id="id">{{ title }}</h2>

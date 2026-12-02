@@ -53,7 +53,7 @@ function browse(path = '', cursor?: string) {
 </script>
 
 <template>
-  <AppDialog :open="open" :title="templateId ? '导入新版本' : '导入作业'" :busy="pending" @close="emit('close')">
+  <AppDialog :open="open" :title="templateId ? '导入新版本' : '导入作业'" presentation="sheet" :busy="pending" @close="emit('close')">
     <div v-segmented class="filter-row" aria-label="导入来源">
       <button type="button" :aria-pressed="mode === 'local'" :disabled="pending" @click="mode = 'local'; clear()">本地上传</button>
       <button type="button" :aria-pressed="mode === 'cloud'" :disabled="pending" @click="mode = 'cloud'; clear()">云端导入</button>

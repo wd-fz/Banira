@@ -73,6 +73,7 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await expect(heading(teacher, '你好，林老师')).toBeVisible()
   await teacher.getByRole('link', { name: '班级管理' }).click()
   await action(teacher, '新建班级').click()
+  await expect(teacher.getByRole('dialog', { name: '新建班级' })).toHaveAttribute('data-presentation', 'sheet')
   await teacher.getByLabel('班级名称').fill('高一 1 班')
   await action(teacher, '保存班级').click()
   await teacher.getByRole('link', { name: '高一 1 班' }).click()
@@ -83,6 +84,12 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   const credential = await teacher.getByRole('dialog', { name: '临时密码' }).locator('code').textContent()
   expect(credential).toBeTruthy()
   await action(teacher, '完成').click()
+  await action(teacher, '管理 林小满').click()
+  await action(teacher, '移出班级').click()
+  const confirmRemoval = teacher.getByRole('dialog', { name: '移出班级？' })
+  await expect(confirmRemoval).toHaveAttribute('data-presentation', 'confirm')
+  await confirmRemoval.getByRole('button', { name: '取消' }).click()
+  await expect(teacher.getByRole('row').filter({ hasText: 'sample-student' })).toBeVisible()
   await importAndPublish(teacher, 'json', native, 'Python 基础练习')
   await importAndPublish(teacher, 'zip', html, '互动练习：条件分支')
 
@@ -118,6 +125,10 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   }
   await expect(desktop.locator('.route-progress')).toHaveCount(0)
   await expect(desktop.locator('main')).toHaveJSProperty('inert', false)
+  await action(desktop, '调整成绩记录的位置').press('ArrowUp')
+  await expect(nav.getByRole('link').first()).toHaveText('成绩记录')
+  await action(desktop, '下移成绩记录').click()
+  await expect(nav.getByRole('link').first()).toHaveText('我的作业')
   let gradeReads = 0
   await desktop.route(gradesUrl, route => {
     gradeReads++
@@ -132,9 +143,33 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await desktop.unroute(gradesUrl)
   await nav.getByRole('link', { name: '我的作业' }).click()
 
-  // Only changing the question moves content. Route changes replace the page in place.
+  const flip = desktop.locator('.stat-flip').first()
+  await flip.press('Space')
+  await expect(flip).toHaveAttribute('aria-pressed', 'true')
+  await expect(flip).toHaveAccessibleName(/截止前/)
+  await flip.press('Enter')
+  await action(desktop, '展开作业搜索').click()
+  const search = desktop.getByRole('searchbox', { name: '作业名称' })
+  await expect(search).toBeFocused()
+  await search.fill('互动练习')
+  await search.press('Enter')
+  await expect(desktop.locator('.assignment-title a')).toHaveText(['互动练习：条件分支'])
+  await search.press('Escape')
+  await expect(desktop.locator('.assignment-title a')).toHaveCount(2)
+
+  // Route surfaces and individual questions animate independently.
   const entries = await desktop.evaluateHandle(() => {
-    const log = { directions: [] as number[], overflow: 0 }
+    const log = { directions: [] as number[], routes: [] as string[], overflow: 0 }
+    const seen = new WeakSet<Animation>()
+    const observer = new MutationObserver(() => {
+      for (const animation of document.getAnimations()) {
+        if (animation.id.startsWith('banira-route-') && !seen.has(animation)) {
+          seen.add(animation)
+          log.routes.push(animation.id)
+        }
+      }
+    })
+    observer.observe(document.querySelector('.route-stage')!, { childList: true })
     document.addEventListener('animationstart', event => {
       if (event.animationName !== 'banira-step-in' || !(event.target instanceof HTMLElement)) return
       const animation = event.target.getAnimations().find(item => item instanceof CSSAnimation && item.animationName === event.animationName)
@@ -147,6 +182,7 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   const directions = () => entries.evaluate(log => log.directions)
   await desktop.getByRole('link', { name: 'Python 基础练习', exact: true }).click()
   await expect(desktop.getByRole('radio', { name: 'input()', exact: true })).toBeVisible()
+  await expect.poll(() => entries.evaluate(log => log.routes)).toContain('banira-route-push')
   expect(await directions()).toEqual([])
   await action(desktop, '下一题').focus()
   await desktop.keyboard.press('Enter')
@@ -158,7 +194,12 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await expect(heading(desktop, '你好，林小满')).toBeVisible()
   expect(await directions()).toEqual([1, -1])
   expect((await entries.jsonValue()).overflow).toBe(0)
-  await desktop.getByRole('link', { name: 'Python 基础练习', exact: true }).click()
+  await nav.getByRole('link', { name: '成绩记录' }).click()
+  await expect.poll(() => entries.evaluate(log => log.routes)).toContain('banira-route-fade-out')
+  await expect.poll(() => entries.evaluate(log => log.routes)).toContain('banira-route-fade-in')
+  await nav.getByRole('link', { name: '我的作业' }).click()
+  await desktop.getByRole('link', { name: '打开Python 基础练习', exact: true }).click()
+  await expect.poll(() => entries.evaluate(log => log.routes)).toContain('banira-route-expand')
   await student.getByRole('link', { name: 'Python 基础练习', exact: true }).click()
   await student.getByRole('radio', { name: 'print()', exact: true }).check()
   await action(student, '保存草稿').click()

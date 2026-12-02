@@ -137,6 +137,10 @@ def test_native_version_drafts_grades_and_analytics(app):
         "review": 0,
     }
     work = f"{STUDENT}/{released['id']}"
+    for term, total in [("pYtHoN", 1), ("基础", 1), ("%", 0), ("_", 0)]:
+        result = student.get(f"/api/v1{STUDENT}", query_string={"q": term}).json
+        assert result["assignments"]["total"] == total
+        assert result["counts"]["todo"] == 1
     enroll(app, one, late)
     assert sign_in(app, "late-student").get(f"/api/v1{work}").status_code == 404
     new = json.loads(NATIVE)

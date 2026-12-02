@@ -13,11 +13,13 @@ import AppProgress from '../../ui/components/AppProgress.vue'
 import AssignmentChip from '../../ui/components/AssignmentChip.vue'
 import HeroBanner from '../../ui/components/HeroBanner.vue'
 import StatCard from '../../ui/components/StatCard.vue'
+import AssignmentSearch from './AssignmentSearch.vue'
 
 defineProps<{ model: StudentAssignments }>()
 const { viewer } = useUiController()
 const { field, update, page } = useQuery()
 const filter = field('status')
+const search = field('q')
 const filters = [
   { id: '', text: '全部' },
   { id: 'todo', text: '待完成' },
@@ -53,15 +55,21 @@ function actionText(item: Assignment) {
       </AppButton>
     </HeroBanner>
 
-    <div class="stat-grid" aria-label="作业概况">
-      <StatCard label="待完成" :value="model.counts.todo" :icon="ListTodo" />
-      <StatCard label="待批改" :value="model.counts.pending" :icon="Clock3" tone="gold" />
-      <StatCard label="已批改" :value="model.counts.graded" :icon="CircleCheck" tone="mint" />
-    </div>
+    <section class="stat-overview" aria-label="作业概况">
+      <div class="stat-grid">
+        <StatCard label="待完成" :value="model.counts.todo" :icon="ListTodo" explanation="截止前还可以作答的作业。" />
+        <StatCard label="待批改" :value="model.counts.pending" :icon="Clock3" tone="gold" explanation="已交卷，等待老师批改。" />
+        <StatCard label="已批改" :value="model.counts.graded" :icon="CircleCheck" tone="mint" explanation="成绩已出，可在成绩记录中查看。" />
+      </div>
+      <p class="stat-hint">翻转卡片即可查看说明</p>
+    </section>
 
     <section class="section-stack" aria-labelledby="assignments-title">
       <div class="section-heading">
-        <h2 id="assignments-title">我的作业 <span class="count">{{ model.assignments.total }}</span></h2>
+        <div class="assignment-heading">
+          <h2 id="assignments-title">我的作业 <span class="count">{{ model.assignments.total }}</span></h2>
+          <AssignmentSearch :value="search" @search="q => update({ q: q || undefined })" />
+        </div>
         <div v-segmented class="filter-row" aria-label="按作业状态筛选">
           <button v-for="item in filters" :key="item.id" type="button" :aria-pressed="filter === item.id"
             @click="update({ status: item.id || undefined })">{{ item.text }}</button>
@@ -69,9 +77,10 @@ function actionText(item: Assignment) {
       </div>
       <div v-if="model.assignments.items.length" class="assignments-list">
         <article v-for="item in model.assignments.items" :key="item.id" class="assignment-row">
-          <div class="assignment-icon" :class="{ 'code-icon': item.renderer === 'html' }">
+          <RouterLink :to="destination(item)" class="assignment-icon" data-page-motion="expand"
+            :aria-label="`打开${item.title}`" :class="{ 'code-icon': item.renderer === 'html' }">
             <component :is="item.renderer === 'html' ? CodeXml : BookOpenText" :size="25" aria-hidden="true" />
-          </div>
+          </RouterLink>
           <div class="assignment-copy">
             <div class="assignment-title">
               <h3><RouterLink :to="destination(item)">{{ item.title }}</RouterLink></h3>
@@ -89,13 +98,14 @@ function actionText(item: Assignment) {
           <AppButton :to="destination(item)" variant="tonal" class="assignment-action">{{ actionText(item) }}</AppButton>
         </article>
       </div>
-      <div v-else class="surface-card"><AppEmpty title="当前筛选下没有作业" /></div>
+      <div v-else class="surface-card"><AppEmpty :title="search ? '没有找到匹配的作业' : '当前筛选下没有作业'" /></div>
       <AppPagination :page="model.assignments.page" :page-size="model.assignments.pageSize" :total="model.assignments.total" @page="page" />
     </section>
   </div>
 </template>
 
 <style scoped>
+.assignment-heading { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; min-width: 0; }
 .filter-row button { padding-inline: .62rem; }
 .count { display: inline-flex; vertical-align: middle; font-size: .85rem; color: var(--app-muted); background: var(--app-surface-container); border-radius: 999px; padding: .1rem .52rem; margin-left: .34rem; }
 .assignments-list { display: grid; gap: .65rem; }

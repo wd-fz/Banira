@@ -33,7 +33,7 @@ watch(() => props.model.versions, versions => {
     <section v-if="version" class="section-stack">
       <div class="surface-card controls">
         <AppSelect v-model="versionId" label="预览版本" :options="model.versions.map(item => ({ id: item.id, text: `版本 ${item.version} · ${formatDate(item.createdAt)}` }))" />
-        <AppButton variant="tonal" :to="{ name: 'teacher-publish', query: { version: version.id } }">发布此版本</AppButton>
+        <AppButton variant="tonal" data-page-motion="sheet" :to="{ name: 'teacher-publish', query: { version: version.id } }">发布此版本</AppButton>
       </div>
       <HtmlFrame v-if="version.renderer === 'html'" :key="version.id" @frame="setFrame?.(version.id, $event)" :resource="version.html" :title="`${version.title}预览`" />
       <article v-for="(question, index) in version.questions" :key="question.id" class="surface-card section-stack">

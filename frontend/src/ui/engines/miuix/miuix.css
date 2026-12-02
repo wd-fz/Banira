@@ -220,7 +220,7 @@
 
 @media (max-width: 720px) {
   .banira[data-ui-engine="miuix"] {
-    .topbar { height: 56px; }
+    .topbar { --topbar-height: 56px; }
     .page-heading h1 { font-size: 2rem; }
     .bottom-nav {
       border-top: 0;
