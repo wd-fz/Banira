@@ -1,0 +1,181 @@
+import io
+from pathlib import Path
+from typing import Annotated, Literal
+
+from flask import Blueprint, current_app, request, send_from_directory
+from flask_login import current_user
+from flask_wtf.csrf import generate_csrf
+from PIL import Image, UnidentifiedImageError
+from pydantic import StringConstraints
+from werkzeug.security import check_password_hash
+
+from ..auth import (
+    close_session,
+    hash_password,
+    load_user,
+    new_session,
+    preferences,
+    revoke_sessions,
+    user_info,
+    verify_login,
+)
+from ..common import ApiError, Input, audit, begin_write, not_found, payload, role_required, write
+from ..models import Preference, User, db, identifier
+
+bp = Blueprint("account", __name__)
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Password = Annotated[str, StringConstraints(min_length=1, max_length=256)]
+
+
+class Login(Input):
+    username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    password: Password
+
+
+class Profile(Input):
+    displayName: Name
+
+
+class PasswordChange(Input):
+    currentPassword: Password
+    newPassword: Password
+
+
+class Appearance(Input):
+    colorMode: Literal["system", "light", "dark"]
+    accent: Literal["violet", "teal", "blue"]
+    animations: bool
+
+
+@bp.get("/auth/csrf")
+def csrf():
+    return {"csrfToken": generate_csrf()}
+
+
+@bp.post("/auth/login")
+def login():
+    body = payload(Login)
+    user = verify_login(body.username, body.password, request.remote_addr or "unknown")
+    audit("login", "user", user.id, actor=user.id)
+    new_session(user)
+    return user_info(user)
+
+
+@bp.post("/auth/logout")
+@role_required(initial=True)
+def logout():
+    begin_write()
+    close_session()
+    return {"message": "已退出登录。"}
+
+
+@bp.get("/auth/me")
+def me():
+    return user_info(current_user) if current_user.is_authenticated else {"viewer": None}
+
+
+@bp.patch("/me")
+@write
+@role_required()
+def update_me():
+    body = payload(Profile)
+    current_user.display_name = body.displayName
+    return user_info(current_user)
+
+
+@bp.post("/me/password")
+@role_required(initial=True)
+def password():
+    body = payload(PasswordChange)
+    uid = current_user.id
+    old_hash = current_user.password_hash
+    if not check_password_hash(old_hash, body.currentPassword):
+        raise ApiError(422, "WRONG_PASSWORD", "当前密码不正确。")
+    new_hash = hash_password(body.newPassword)
+    begin_write()
+    user = db.session.get(User, uid)
+    if not user or not user.active or user.password_hash != old_hash or not load_user(uid):
+        raise ApiError(409, "SESSION_CHANGED", "账号凭据已变更，请重新登录。")
+    user.password_hash = new_hash
+    user.must_change_password = False
+    revoke_sessions(user)
+    audit("change_password", "user", uid)
+    new_session(user)
+    return user_info(user)
+
+
+@bp.get("/me/preferences")
+@role_required()
+def appearance():
+    return preferences(current_user.id)
+
+
+@bp.put("/me/preferences")
+@write
+@role_required()
+def set_appearance():
+    body = payload(Appearance)
+    setting = db.session.get(Preference, current_user.id)
+    if setting is None:
+        setting = Preference(user_id=current_user.id)
+        db.session.add(setting)
+    setting.color_mode = body.colorMode
+    setting.accent = body.accent
+    setting.animations = body.animations
+    return body.model_dump()
+
+
+@bp.post("/me/avatar")
+@role_required()
+def avatar_upload():
+    file = request.files.get("file")
+    if not file:
+        raise ApiError(422, "MISSING_FILE", "请选择头像文件。")
+    limit = current_app.config["MAX_AVATAR_BYTES"]
+    contents = file.stream.read(limit + 1)
+    if len(contents) > limit:
+        raise ApiError(413, "FILE_TOO_LARGE", "头像文件超过大小限制。")
+    try:
+        with Image.open(io.BytesIO(contents)) as image:
+            if image.format not in {"PNG", "JPEG", "WEBP"} or max(image.size) > 4096:
+                raise ValueError
+            image.thumbnail((384, 384))
+            clean = image.convert("RGBA")
+            clean.info.clear()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        raise ApiError(422, "INVALID_AVATAR", "请选择有效的 PNG、JPEG 或 WebP 图片。") from None
+
+    uid = current_user.id
+    folder = Path(current_app.config["DATA_DIR"], "avatars")
+    folder.mkdir(exist_ok=True)
+    asset = identifier()
+    temporary = folder / f".{asset}.tmp"
+    destination = folder / f"{asset}.webp"
+    old = None
+    try:
+        clean.save(temporary, format="WEBP", quality=86)
+        begin_write()
+        if not load_user(uid):
+            raise ApiError(401, "LOGIN_REQUIRED", "请先登录。")
+        old = current_user.avatar_id
+        temporary.replace(destination)
+        current_user.avatar_id = asset
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        temporary.unlink(missing_ok=True)
+        destination.unlink(missing_ok=True)
+        raise
+    if old:
+        (folder / f"{old}.webp").unlink(missing_ok=True)
+    return user_info(current_user)
+
+
+@bp.get("/me/avatar/<asset>")
+@role_required()
+def avatar_get(asset):
+    if current_user.avatar_id != asset:
+        not_found()
+    return send_from_directory(
+        Path(current_app.config["DATA_DIR"], "avatars"), f"{asset}.webp", mimetype="image/webp"
+    )

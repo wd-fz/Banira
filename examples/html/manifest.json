@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "title": "互动练习：条件分支",
+  "description": "操作页面中的选择控件，然后说明判断依据。",
+  "renderer": "html",
+  "entry": "public/index.html",
+  "questionsFile": "questions.json"
+}

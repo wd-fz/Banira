@@ -1,0 +1,45 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import type { RouterHistory, RouteRecordRaw } from 'vue-router'
+import type { Role } from './models'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    title?: string
+    role?: Role
+    section?: string
+    bare?: boolean
+  }
+}
+
+const routes: RouteRecordRaw[] = [
+  { path: '/', redirect: { name: 'login' } },
+  { path: '/login', name: 'login', component: () => import('../views/auth/LoginView.vue'), meta: { title: '登录', bare: true } },
+  { path: '/appearance', name: 'appearance', component: () => import('../views/settings/SettingsView.vue'), meta: { title: '外观设置', bare: true } },
+  { path: '/change-password', name: 'change-password', component: () => import('../views/auth/PasswordView.vue'), meta: { title: '修改初始密码', bare: true } },
+  { path: '/student/assignments', name: 'student-assignments', component: () => import('../views/student/AssignmentsView.vue'), meta: { title: '我的作业', role: 'student', section: 'student-assignments' } },
+  { path: '/student/assignments/:id/work', name: 'student-attempt', component: () => import('../views/student/AttemptView.vue'), meta: { title: '作答', role: 'student', section: 'student-assignments' } },
+  { path: '/student/assignments/:id/result', name: 'student-result', component: () => import('../views/student/ResultView.vue'), meta: { title: '作业成绩', role: 'student', section: 'student-grades' } },
+  { path: '/student/grades', name: 'student-grades', component: () => import('../views/student/HistoryView.vue'), meta: { title: '成绩记录', role: 'student', section: 'student-grades' } },
+  { path: '/teacher', name: 'teacher-home', component: () => import('../views/teacher/DashboardView.vue'), meta: { title: '教师工作台', role: 'teacher', section: 'teacher-home' } },
+  { path: '/teacher/classes', name: 'teacher-classes', component: () => import('../views/teacher/ClassesView.vue'), meta: { title: '班级管理', role: 'teacher', section: 'teacher-classes' } },
+  { path: '/teacher/classes/:id', name: 'teacher-class', component: () => import('../views/teacher/ClassView.vue'), meta: { title: '班级详情', role: 'teacher', section: 'teacher-classes' } },
+  { path: '/teacher/templates', name: 'teacher-templates', component: () => import('../views/teacher/TemplatesView.vue'), meta: { title: '作业模板', role: 'teacher', section: 'teacher-templates' } },
+  { path: '/teacher/templates/:id', name: 'teacher-template', component: () => import('../views/teacher/TemplateView.vue'), meta: { title: '模板详情', role: 'teacher', section: 'teacher-templates' } },
+  { path: '/teacher/publish', name: 'teacher-publish', component: () => import('../views/teacher/PublishView.vue'), meta: { title: '发布作业', role: 'teacher', section: 'teacher-publish' } },
+  { path: '/teacher/publish/:id', name: 'teacher-publication', component: () => import('../views/teacher/PublicationView.vue'), meta: { title: '发布详情', role: 'teacher', section: 'teacher-publish' } },
+  { path: '/teacher/submissions', name: 'teacher-submissions', component: () => import('../views/teacher/SubmissionsView.vue'), meta: { title: '提交与批改', role: 'teacher', section: 'teacher-submissions' } },
+  { path: '/teacher/submissions/:id', name: 'teacher-grade', component: () => import('../views/teacher/GradeView.vue'), meta: { title: '批改答卷', role: 'teacher', section: 'teacher-submissions' } },
+  { path: '/teacher/analytics', name: 'teacher-analytics', component: () => import('../views/teacher/AnalyticsView.vue'), meta: { title: '学情分析', role: 'teacher', section: 'teacher-analytics' } },
+  { path: '/settings', name: 'settings', component: () => import('../views/settings/SettingsView.vue'), meta: { title: '个人与外观', section: 'settings' } },
+  { path: '/:pathMatch(.*)*', redirect: { name: 'login' } },
+]
+
+export function createBaniraRouter(history: RouterHistory = createWebHistory()) {
+  return createRouter({
+    history,
+    routes,
+    scrollBehavior(to, from) {
+      if (to.path !== from.path) return { top: 0 }
+    },
+  })
+}

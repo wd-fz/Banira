@@ -1,0 +1,18 @@
+{
+  "questions": [
+    {
+      "id": "branch",
+      "type": "single_choice",
+      "content": "条件 x > 5 在 x 为 5 时会走向哪个分支？",
+      "options": [{"id": "yes", "text": "条件成立"}, {"id": "no", "text": "条件不成立"}],
+      "maxScoreUnits": 4000,
+      "grading": {"answer": "no"}
+    },
+    {
+      "id": "reason",
+      "type": "short_answer",
+      "content": "解释你选择该分支的原因。",
+      "maxScoreUnits": 6000
+    }
+  ]
+}

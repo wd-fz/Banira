@@ -1,0 +1,124 @@
+<script setup lang="ts">
+import { BookOpenText, CalendarClock, CircleCheck, Clock3, CodeXml, ListTodo, PencilLine } from '@lucide/vue'
+import { RouterLink } from 'vue-router'
+import { useUiController } from '../../app/controller'
+import { formatDate } from '../../app/format'
+import type { Assignment, StudentAssignments } from '../../app/models'
+import { useQuery } from '../../app/useQuery'
+import AppButton from '../../ui/components/AppButton.vue'
+import AppEmpty from '../../ui/components/AppEmpty.vue'
+import AppPagination from '../../ui/components/AppPagination.vue'
+import AppProgress from '../../ui/components/AppProgress.vue'
+import AssignmentChip from '../../ui/components/AssignmentChip.vue'
+import HeroBanner from '../../ui/components/HeroBanner.vue'
+import StatCard from '../../ui/components/StatCard.vue'
+
+defineProps<{ model: StudentAssignments }>()
+const { viewer } = useUiController()
+const { field, update, page } = useQuery()
+const filter = field('status')
+const filters = [
+  { id: '', text: '全部' },
+  { id: 'todo', text: '待完成' },
+  { id: 'PENDING_REVIEW', text: '待批改' },
+  { id: 'GRADED', text: '已批改' },
+  { id: 'EXPIRED', text: '已截止' },
+]
+
+function destination(item: Assignment) {
+  const completed = item.status === 'PENDING_REVIEW' || item.status === 'GRADED'
+  return { name: completed ? 'student-result' : 'student-attempt', params: { id: item.id } }
+}
+
+function actionText(item: Assignment) {
+  if (item.status === 'IN_PROGRESS') return '继续作答'
+  if (item.status === 'NOT_STARTED') return '开始作答'
+  if (item.status === 'EXPIRED') return '查看作业'
+  return '查看成绩'
+}
+</script>
+
+<template>
+  <div class="page-stack">
+    <HeroBanner
+      :title="`你好，${viewer?.displayName ?? '同学'}`"
+      :description="model.nextAssignment
+        ? `${model.nextAssignment.title} · ${formatDate(model.nextAssignment.deadlineAt)} 截止`
+        : model.counts.todo ? `还有 ${model.counts.todo} 份作业待完成` : '当前没有待提交的作业。'"
+    >
+      <AppButton v-if="model.nextAssignment" :to="destination(model.nextAssignment)">
+        <PencilLine :size="17" aria-hidden="true" />
+        {{ actionText(model.nextAssignment) }}
+      </AppButton>
+    </HeroBanner>
+
+    <div class="stat-grid" aria-label="作业概况">
+      <StatCard label="待完成" :value="model.counts.todo" :icon="ListTodo" />
+      <StatCard label="待批改" :value="model.counts.pending" :icon="Clock3" tone="gold" />
+      <StatCard label="已批改" :value="model.counts.graded" :icon="CircleCheck" tone="mint" />
+    </div>
+
+    <section class="section-stack" aria-labelledby="assignments-title">
+      <div class="section-heading">
+        <h2 id="assignments-title">我的作业 <span class="count">{{ model.assignments.total }}</span></h2>
+        <div class="filter-row" aria-label="按作业状态筛选">
+          <button v-for="item in filters" :key="item.id" type="button" :aria-pressed="filter === item.id"
+            @click="update({ status: item.id || undefined })">{{ item.text }}</button>
+        </div>
+      </div>
+      <div v-if="model.assignments.items.length" class="assignments-list">
+        <article v-for="item in model.assignments.items" :key="item.id" class="assignment-row">
+          <div class="assignment-icon" :class="{ 'code-icon': item.renderer === 'html' }">
+            <component :is="item.renderer === 'html' ? CodeXml : BookOpenText" :size="25" aria-hidden="true" />
+          </div>
+          <div class="assignment-copy">
+            <div class="assignment-title">
+              <h3><RouterLink :to="destination(item)">{{ item.title }}</RouterLink></h3>
+              <AssignmentChip :status="item.status" />
+            </div>
+            <div class="assignment-meta">
+              <span>{{ [item.classLabel, item.renderer === 'html' ? 'HTML 交互作业' : `${item.questionCount} 题`].filter(Boolean).join(' · ') }}</span>
+              <span><CalendarClock :size="16" aria-hidden="true" />{{ formatDate(item.deadlineAt) }} 截止</span>
+            </div>
+          </div>
+          <div v-if="item.answeredCount != null && item.status === 'IN_PROGRESS'" class="assignment-progress">
+            <p>{{ item.answeredCount }} / {{ item.questionCount }} 题</p>
+            <AppProgress :value="item.answeredCount" :max="item.questionCount" :label="`${item.title}作答进度`" />
+          </div>
+          <AppButton :to="destination(item)" variant="tonal" class="assignment-action">{{ actionText(item) }}</AppButton>
+        </article>
+      </div>
+      <div v-else class="surface-card"><AppEmpty title="当前筛选下没有作业" /></div>
+      <AppPagination :page="model.assignments.page" :page-size="model.assignments.pageSize" :total="model.assignments.total" @page="page" />
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.filter-row button { padding-inline: .62rem; }
+.count { display: inline-flex; vertical-align: middle; font-size: .85rem; color: var(--app-muted); background: var(--app-surface-container); border-radius: 999px; padding: .1rem .52rem; margin-left: .34rem; }
+.assignments-list { display: grid; gap: .65rem; }
+.assignment-row {
+  display: flex; align-items: center; gap: 1rem; min-width: 0;
+  padding: 17px 19px; border: 1px solid var(--app-border); border-radius: 22px;
+  background: var(--app-paper); box-shadow: var(--app-shadow);
+}
+.assignment-icon { display: grid; place-items: center; flex: 0 0 51px; height: 51px; border-radius: 16px; background: var(--app-primary-container); color: var(--app-on-primary-container); }
+.code-icon { background: var(--app-blue); color: var(--app-on-blue); }
+.assignment-copy { flex: 1; min-width: 0; }
+.assignment-title { display: flex; align-items: center; flex-wrap: wrap; gap: .27rem .66rem; }
+.assignment-title h3 { font-size: 1.05rem; }
+.assignment-title a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.assignment-meta { display: flex; flex-wrap: wrap; gap: .23rem .85rem; color: var(--app-muted); font-size: .88rem; margin-top: .27rem; }
+.assignment-meta > span:last-child { display: flex; align-items: center; gap: .35rem; }
+.assignment-progress { width: min(13%, 126px); min-width: 75px; margin-right: .3rem; font-size: .87rem; color: var(--app-muted); }
+.assignment-progress p { margin-bottom: .26rem; }
+@media (max-width: 820px) and (min-width: 721px), (max-width: 530px) {
+  .assignment-row { display: grid; grid-template-columns: 43px minmax(0, 1fr) auto; padding: 13px; column-gap: .65rem; row-gap: .55rem; }
+  .assignment-icon { width: 43px; height: 43px; flex-basis: 43px; border-radius: 13px; }
+  .assignment-icon svg { width: 22px; }
+  .assignment-copy { grid-column: 2 / 4; }
+  .assignment-progress { grid-column: 2; width: min(100%, 126px); }
+  .assignment-action { grid-column: 3; }
+}
+</style>

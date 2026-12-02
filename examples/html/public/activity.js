@@ -1,0 +1,59 @@
+const sdk = window.HomeworkSDK
+const state = document.querySelector('#state')
+const questions = document.querySelector('#questions')
+const save = document.querySelector('#save')
+const submit = document.querySelector('#submit')
+
+function applyTheme(theme) {
+  document.documentElement.style.colorScheme = theme.colorMode
+  document.body.dataset.mode = theme.colorMode
+  document.body.style.setProperty('--work-bg', theme.tokens.surface)
+  document.body.style.setProperty('--work-text', theme.tokens.onSurface)
+  document.body.style.setProperty('--work-accent', theme.tokens.primary)
+}
+
+function render(context) {
+  questions.replaceChildren()
+  for (const question of context.questions) {
+    const field = document.createElement('fieldset')
+    const legend = document.createElement('legend')
+    legend.textContent = question.content
+    field.append(legend)
+    if (question.type === 'single_choice') {
+      for (const option of question.options) {
+        const label = document.createElement('label')
+        const input = document.createElement('input')
+        input.type = 'radio'
+        input.name = question.id
+        input.checked = sdk.getAnswer(question.id) === option.id
+        input.addEventListener('change', () => sdk.setAnswer(question.id, option.id))
+        label.append(input, option.text)
+        field.append(label)
+      }
+    } else {
+      const input = document.createElement('textarea')
+      input.setAttribute('aria-label', '判断依据')
+      input.maxLength = 20000
+      input.value = sdk.getAnswer(question.id) ?? ''
+      input.addEventListener('input', () => sdk.setAnswer(question.id, input.value))
+      field.append(input)
+    }
+    field.disabled = Boolean(context.readOnly)
+    questions.append(field)
+  }
+}
+
+sdk.ready().then(context => {
+  applyTheme(context.theme)
+  render(context)
+  save.disabled = submit.disabled = Boolean(context.readOnly)
+  state.textContent = context.readOnly ? '作业预览' : '已连接，可以开始作答。'
+  sdk.on('THEME_CHANGED', applyTheme)
+  sdk.on('DRAFT_STATUS', event => {
+    const labels = { dirty: '有未同步的修改', saving: '正在保存…', saved: '草稿已保存', error: '保存失败', conflict: '草稿冲突，请在主界面处理。' }
+    state.textContent = labels[event.status] ?? ''
+    if (event.restored) render(context)
+  })
+}).catch(() => { state.textContent = '连接超时，请在 Banira 中重新加载作业。' })
+save.addEventListener('click', sdk.saveDraft)
+submit.addEventListener('click', sdk.submit)

@@ -1,0 +1,235 @@
+"""Regenerate the checked-in HTTP contract with `uv run --project backend python scripts/openapi.py`."""
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+S = {"type": "string"}
+I = {"type": "integer"}
+B = {"type": "boolean"}
+D = {"type": "string", "format": "date-time"}
+NULL_INT = {"type": ["integer", "null"]}
+
+
+def ref(name):
+    return {"$ref": f"#/components/schemas/{name}"}
+
+
+def array(item):
+    return {"type": "array", "items": item}
+
+
+def nullable(schema):
+    return {"anyOf": [schema, {"type": "null"}]}
+
+
+def obj(optional=(), **fields):
+    return {"type": "object", "properties": fields, "required": [name for name in fields if name not in optional]}
+
+
+def page(item):
+    return obj(items=array(item), page=I, pageSize=I, total=I)
+
+
+def merge(schema, **fields):
+    return obj(**schema["properties"], **fields)
+
+
+def content(schema, mime="application/json"):
+    return {mime: {"schema": schema}}
+
+
+def specification():
+    from banira.api.account import Appearance, Login, PasswordChange, Profile
+    from banira.api.classes import ClassInput, ClassUpdate, StudentInput
+    from banira.api.homework import CloudImport, CreateHomework
+    from banira.api.student import DraftInput, SubmitInput
+    from banira.api.teacher import Deadline, GradeSet, PublishInput
+
+    schemas = {}
+    for model in (Appearance, Login, PasswordChange, Profile, ClassInput, ClassUpdate, StudentInput, CloudImport,
+                  CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput):
+        schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
+        schemas.update(schema.pop("$defs", {}))
+        schemas[model.__name__] = schema
+
+    answers = {"type": "object", "additionalProperties": ref("AnswerValue")}
+    for name in ("DraftInput", "SubmitInput"):
+        schemas[name]["properties"]["answers"] = answers
+
+    status = {"type": "string", "enum": ["NOT_STARTED", "IN_PROGRESS", "PENDING_REVIEW", "GRADED", "EXPIRED"]}
+    score = obj(objectiveScoreUnits=I, objectiveMaxUnits=I, totalScoreUnits=NULL_INT, maxScoreUnits=I)
+    graded = obj(("scoreUnits", "feedback"), question=ref("PublicQuestion"), answer=ref("AnswerValue"),
+                 scoreUnits=NULL_INT, feedback=S)
+    token = {"type": "string", "format": "uri"}
+    summaries = obj(id=S, title=S, renderer=ref("Renderer"), versionCount=I, updatedAt=D)
+    schemas.update({
+        "Error": obj(error=obj(code=S, message=S, details={"type": "object"}, requestId=S)),
+        "Message": obj(message=S),
+        "Viewer": obj(id=S, username=S, role={"enum": ["teacher", "student"]}, displayName=S,
+                      avatarUrl=nullable(S), mustChangePassword=B, appearance=ref("Appearance"), schoolTimeZone=S),
+        "Renderer": {"enum": ["native", "html"]},
+        "Option": obj(id=S, text=S),
+        "AssignmentStatus": status,
+        "AnswerValue": {"oneOf": [S, B, array(S), {"type": "object", "additionalProperties": S}, {"type": "null"}]},
+        "PublicQuestion": obj(("options", "blanks"), id=S, content=S, maxScoreUnits=I,
+                              type={"enum": ["single_choice", "multiple_choice", "true_false", "fill_blank", "short_answer", "essay"]},
+                              options=array(ref("Option")), blanks=array(obj(("label",), id=S, label=S))),
+        "StudentAssignment": obj(id=S, title=S, description=S, classLabel=nullable(S), renderer=ref("Renderer"),
+                                 status=status, deadlineAt=D, questionCount=I, answeredCount=NULL_INT, maxScoreUnits=I),
+        "HtmlResource": obj(url=token, status={"enum": ["loading", "ready"]}),
+        "Draft": obj(answers=answers, revision=I, updatedAt=nullable(D)),
+        "Receipt": merge(score, id=S, submittedAt=D, status={"enum": ["PENDING_REVIEW", "GRADED"]}),
+        "StudentResult": merge(score, assignment=ref("StudentAssignment"), submittedAt=D, answers=array(graded)),
+        "History": merge(score, id=S, title=S, classLabel=nullable(S), submittedAt=D, status=status),
+        "Class": obj(id=S, name=S, grade=nullable(S), memberCount=I, archivedAt=nullable(D)),
+        "Student": obj(id=S, username=S, displayName=S, active=B, managed=B),
+        "Credentials": obj(("message",), message=S, credentials=array(obj(username=S, temporaryPassword=S))),
+        "Template": summaries,
+        "ImportResult": obj(templateId=S, versionId=S, message=S),
+        "Source": obj(id=S, name=S),
+        "SourceFiles": obj(sourceId=S, path=S, files=array(obj(id=S, name=S, directory=B)), nextCursor=nullable(S)),
+        "TeacherVersion": obj(id=S, version=I, title=S, renderer=ref("Renderer"), createdAt=D,
+                              questions=array(ref("PublicQuestion")), grading={"type": "object"}, html=nullable(ref("HtmlResource"))),
+        "Publication": obj(id=S, title=S, publishedAt=D, deadlineAt=D, classLabel=S,
+                           audienceCount=I, submittedCount=I, reviewCount=I),
+        "Submissions": obj(assignments=array(ref("Option")), rows=page(obj(
+            id=nullable(S), studentName=S, assignmentTitle=S, status=status, submittedAt=nullable(D),
+            totalScoreUnits=NULL_INT, maxScoreUnits=I))),
+        "Review": obj(id=S, assignmentId=S, assignmentTitle=S, studentName=S, revision=I, submittedAt=D,
+                      score=score, answers=array(merge(graded, editable=B))),
+        "Metric": obj(("description",), label=S, value=nullable(S), description=S),
+        "Analytics": obj(("chart", "breakdown", "exportUrl"), assignments=array(ref("Option")),
+                         classes=array(ref("Option")), students=array(ref("Option")), metrics=array(ref("Metric")),
+                         chart=obj(title=S, unit={"enum": ["%", "分"]}, points=array(obj(label=S, value={"type": ["number", "null"]}))),
+                         breakdown=array(ref("Metric")), exportUrl=S),
+    })
+
+    paths = {}
+
+    def add(method, path, title, response, *, body=None, upload=None, role=None, status=200, parameters=(), mime="application/json"):
+        parameters = list(parameters)
+        parameters.extend((name[1:-1], S, "path") for name in path.split("/") if name.startswith("{"))
+        verb = method.lower()
+        write = method not in {"GET", "HEAD"}
+        operation = {
+            "summary": title,
+            "tags": [role or "account"],
+            "security": [
+                {**({"session": []} if role else {}), **({"csrf": []} if write else {})}
+            ] if (role or write) else [],
+            "responses": {str(status): {"description": "成功", "content": content(response, mime)}},
+        }
+        if role in {"teacher", "student"}:
+            operation["x-role"] = role
+        operation["responses"]["default"] = {"description": "统一错误响应", "content": content(ref("Error"))}
+        if parameters:
+            operation["parameters"] = [
+                {"name": name, "in": where, "required": where == "path", "schema": schema}
+                for name, schema, where in parameters
+            ]
+        if body or upload:
+            schema = ref(body) if body else obj(
+                ("questionsFile",), **{name: {"type": "string", "format": "binary"} for name in upload})
+            operation["requestBody"] = {"required": True, "content": content(schema, "multipart/form-data" if upload else "application/json")}
+        paths.setdefault(f"/api/v1{path}", {})[verb] = operation
+
+    pg = (("page", I, "query"), ("pageSize", I, "query"))
+    scope = (("class", S, "query"), ("from", {"type": "string", "format": "date"}, "query"),
+             ("to", {"type": "string", "format": "date"}, "query"))
+    state = (("status", S, "query"),)
+    teacher = {"role": "teacher"}
+    student = {"role": "student"}
+    account = {"role": "account"}
+    add("GET", "/health", "服务健康状态", obj(status={"const": "ok"}))
+    add("GET", "/auth/csrf", "获取 CSRF 令牌", obj(csrfToken=S))
+    add("POST", "/auth/login", "登录并轮换会话", ref("Viewer"), body="Login")
+    add("POST", "/auth/logout", "撤销当前会话", ref("Message"), **account)
+    add("GET", "/auth/me", "查看当前账号", {"oneOf": [ref("Viewer"), obj(viewer={"type": "null"})]})
+    add("PATCH", "/me", "修改昵称", ref("Viewer"), body="Profile", **account)
+    add("POST", "/me/avatar", "上传头像", ref("Viewer"), upload=("file",), **account)
+    add("GET", "/me/avatar/{asset}", "读取自己的头像", {"type": "string", "format": "binary"}, mime="image/webp", **account)
+    add("POST", "/me/password", "修改密码并撤销旧会话", ref("Viewer"), body="PasswordChange", **account)
+    add("GET", "/me/preferences", "当前外观", ref("Appearance"), **account)
+    add("PUT", "/me/preferences", "保存外观", ref("Appearance"), body="Appearance", **account)
+
+    classes = "/teacher/classes"
+    roster = classes + "/{class_id}/students"
+    add("GET", classes, "教师的班级列表", page(ref("Class")), parameters=pg, **teacher)
+    add("POST", classes, "新建班级", ref("Class"), body="ClassInput", status=201, **teacher)
+    add("GET", classes + "/{class_id}", "班级与学生", obj(classInfo=ref("Class"), students=page(ref("Student"))), parameters=pg, **teacher)
+    add("PATCH", classes + "/{class_id}", "编辑或归档班级", ref("Class"), body="ClassUpdate", **teacher)
+    add("GET", roster, "学生名单", page(ref("Student")), parameters=pg, **teacher)
+    add("POST", roster, "创建学生", ref("Credentials"), body="StudentInput", status=201, **teacher)
+    add("POST", roster + "/batch", "上传学生 CSV", ref("Credentials"), upload=("file",), status=201, **teacher)
+    add("DELETE", roster + "/{student_id}", "移出班级", ref("Message"), **teacher)
+    add("POST", "/teacher/students/{student_id}/reset-password", "重置临时密码", ref("Credentials"), **teacher)
+    add("POST", "/teacher/students/{student_id}/deactivate", "停用学生账号", ref("Message"), **teacher)
+
+    templates = "/teacher/homeworks"
+    sources = "/teacher/storage"
+    add("GET", templates, "作业模板列表", obj(templates=page(ref("Template")), sources=array(ref("Source"))), parameters=pg, **teacher)
+    add("POST", templates, "创建空模板", ref("Template"), body="CreateHomework", status=201, **teacher)
+    for path in (templates + "/import", templates + "/{homework_id}/versions/import"):
+        add("POST", path, "上传并校验作业版本", ref("ImportResult"), upload=("file", "questionsFile"), status=201, **teacher)
+    add("GET", templates + "/{homework_id}/versions", "模板历史与教师预览", obj(
+        template=ref("Template"), versions=array(ref("TeacherVersion")), sources=array(ref("Source"))), **teacher)
+    add("GET", sources + "/providers", "已配置的来源", obj(items=array(ref("Source"))), **teacher)
+    add("GET", sources + "/{source_id}/files", "云端列表", ref("SourceFiles"), parameters=(("path", S, "query"), ("cursor", S, "query")), **teacher)
+    add("POST", sources + "/{source_id}/import", "导入云端作业", ref("ImportResult"), body="CloudImport", status=201, **teacher)
+
+    assign = "/teacher/assignments"
+    add("GET", "/teacher/dashboard", "教师概况", obj(counts=obj(classes=I, students=I, publications=I, review=I), recent=array(ref("Publication"))), **teacher)
+    add("GET", assign, "发布记录与选项", obj(assignments=page(ref("Publication")), versions=array(ref("Option")), classes=array(ref("Option"))), parameters=pg, **teacher)
+    add("POST", assign, "发布版本并冻结学生", obj(id=S, audienceCount=I, message=S), body="PublishInput", status=201, **teacher)
+    add("POST", assign + "/preview", "核对发布人数", obj(audienceCount=I), body="PublishInput", **teacher)
+    add("GET", assign + "/{assignment_id}", "发布详情", ref("Publication"), **teacher)
+    add("PATCH", assign + "/{assignment_id}", "延长截止时间", obj(deadlineAt=D, message=S), body="Deadline", **teacher)
+    add("GET", assign + "/{assignment_id}/submissions", "本作业提交记录", ref("Submissions"), parameters=pg + state, **teacher)
+    add("GET", "/teacher/submissions", "提交记录", ref("Submissions"), parameters=pg + state + (("assignment", S, "query"),), **teacher)
+    add("GET", "/teacher/submissions/{submission_id}", "查阅答卷", ref("Review"), **teacher)
+    add("PUT", "/teacher/submissions/{submission_id}/grades", "原子保存主观评分", obj(message=S, status=status, revision=I), body="GradeSet", **teacher)
+    add("GET", "/teacher/analytics", "学情筛选选项", ref("Analytics"), **teacher)
+    add("GET", "/teacher/analytics/assignments/{assignment_id}", "作业学情", ref("Analytics"), parameters=scope, **teacher)
+    add("GET", "/teacher/analytics/students/{student_id}", "学生学情", ref("Analytics"), parameters=scope, **teacher)
+    add("GET", assign + "/{assignment_id}/export", "导出成绩", S, mime="text/csv", parameters=scope, **teacher)
+
+    work = "/student/assignments"
+    add("GET", work, "分配给自己的作业", obj(assignments=page(ref("StudentAssignment")),
+        counts=obj(todo=I, pending=I, graded=I), nextAssignment=nullable(ref("StudentAssignment"))), parameters=pg + state, **student)
+    add("GET", work + "/{assignment_id}", "作业公开题目", obj(assignment=ref("StudentAssignment"),
+        questions=array(ref("PublicQuestion")), editable=B, html=nullable(ref("HtmlResource"))), **student)
+    add("GET", work + "/{assignment_id}/draft", "恢复草稿", ref("Draft"), **student)
+    add("PUT", work + "/{assignment_id}/draft", "保存带版本草稿", ref("Draft"), body="DraftInput", **student)
+    add("POST", work + "/{assignment_id}/submit", "正式交卷；相同请求重试返回原收据", ref("Receipt"), body="SubmitInput", status=201, **student)
+    paths["/api/v1" + work + "/{assignment_id}/submit"]["post"]["responses"]["200"] = {
+        "description": "幂等重试", "content": content(ref("Receipt")),
+    }
+    add("GET", work + "/{assignment_id}/result", "个人答卷与成绩", ref("StudentResult"), **student)
+    add("GET", "/student/grades", "历史成绩与完成率", merge(page(ref("History")), metrics=array(ref("Metric"))), parameters=pg, **student)
+
+    return {
+        "openapi": "3.1.0",
+        "info": {
+            "title": "Banira API", "version": "1.0.0",
+            "description": "同源 Cookie 会话。写请求需先获取 X-CSRF-Token，传输错误使用统一 Error 信封。"
+                           "时间为 ISO 8601 UTC，deadlineLocal 使用账号返回的 schoolTimeZone。",
+        },
+        "paths": paths,
+        "components": {
+            "securitySchemes": {
+                "session": {"type": "apiKey", "in": "cookie", "name": "banira_session"},
+                "csrf": {"type": "apiKey", "in": "header", "name": "X-CSRF-Token"},
+            },
+            "schemas": schemas,
+        },
+    }
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT / "backend"))
+    output = ROOT / "specifications" / "openapi.json"
+    # Keep operation schemas readable without expanding identical common response objects.
+    data = specification()
+    output.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

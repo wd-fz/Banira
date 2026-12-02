@@ -1,0 +1,253 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+from uuid import uuid4
+
+from flask_login import UserMixin
+from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import CheckConstraint, ForeignKey, Index, UniqueConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+db = SQLAlchemy(model_class=Base)
+
+
+def identifier() -> str:
+    return uuid4().hex
+
+
+class User(UserMixin, db.Model):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    username: Mapped[str]
+    username_key: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str]
+    role: Mapped[str]
+    display_name: Mapped[str]
+    avatar_id: Mapped[str | None]
+    active: Mapped[bool] = mapped_column(default=True)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), index=True)
+    session_version: Mapped[int] = mapped_column(default=0)
+    must_change_password: Mapped[bool] = mapped_column(default=True)
+    __table_args__ = (CheckConstraint("role in ('teacher','student')", name="ck_user_role"),)
+
+    @property
+    def is_active(self):
+        return self.active
+
+
+class AuthSession(db.Model):
+    __tablename__ = "auth_sessions"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    version: Mapped[int]
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    revoked_at: Mapped[datetime | None]
+
+
+class LoginWindow(db.Model):
+    __tablename__ = "login_windows"
+    key: Mapped[str] = mapped_column(primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    count: Mapped[int]
+
+
+class Preference(db.Model):
+    __tablename__ = "user_preferences"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    ui_engine: Mapped[str] = mapped_column(default="md3e")
+    color_mode: Mapped[str] = mapped_column(default="system")
+    accent: Mapped[str] = mapped_column(default="violet")
+    animations: Mapped[bool] = mapped_column(default=True)
+
+
+class ClassRoom(db.Model):
+    __tablename__ = "classes"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str]
+    grade: Mapped[str | None]
+    archived_at: Mapped[datetime | None]
+
+
+class ClassMember(db.Model):
+    __tablename__ = "class_members"
+    class_id: Mapped[str] = mapped_column(ForeignKey("classes.id"), primary_key=True)
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True, index=True)
+
+
+class Homework(db.Model):
+    __tablename__ = "homeworks"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str]
+    archived_at: Mapped[datetime | None]
+    updated_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class Version(db.Model):
+    __tablename__ = "homework_versions"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    homework_id: Mapped[str] = mapped_column(ForeignKey("homeworks.id"), index=True)
+    number: Mapped[int]
+    renderer: Mapped[str]
+    schema_version: Mapped[int]
+    content_hash: Mapped[str]
+    title: Mapped[str]
+    description: Mapped[str]
+    entry: Mapped[str | None]
+    created_at: Mapped[datetime]
+    __table_args__ = (
+        UniqueConstraint("homework_id", "number", name="uq_homework_version"),
+        CheckConstraint("renderer in ('native','html')", name="ck_version_renderer"),
+    )
+
+
+class Question(db.Model):
+    __tablename__ = "questions"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    version_id: Mapped[str] = mapped_column(ForeignKey("homework_versions.id"), index=True)
+    key: Mapped[str]
+    kind: Mapped[str]
+    position: Mapped[int]
+    public: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    max_units: Mapped[int]
+    __table_args__ = (UniqueConstraint("version_id", "key", name="uq_question_key"),)
+
+
+class AnswerKey(db.Model):
+    __tablename__ = "answer_keys"
+    question_id: Mapped[str] = mapped_column(ForeignKey("questions.id"), primary_key=True)
+    rule: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+
+
+class Asset(db.Model):
+    __tablename__ = "assets"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    version_id: Mapped[str] = mapped_column(ForeignKey("homework_versions.id"), index=True)
+    path: Mapped[str]
+    content_type: Mapped[str]
+    size: Mapped[int]
+    sha256: Mapped[str]
+    __table_args__ = (UniqueConstraint("version_id", "path", name="uq_version_asset_path"),)
+
+
+class Assignment(db.Model):
+    __tablename__ = "assignments"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    version_id: Mapped[str] = mapped_column(ForeignKey("homework_versions.id"), index=True)
+    title: Mapped[str]
+    published_at: Mapped[datetime] = mapped_column(index=True)
+    deadline_at: Mapped[datetime]
+
+
+class AssignmentTarget(db.Model):
+    __tablename__ = "assignment_targets"
+    assignment_id: Mapped[str] = mapped_column(ForeignKey("assignments.id"), primary_key=True)
+    class_id: Mapped[str] = mapped_column(ForeignKey("classes.id"), primary_key=True)
+    name: Mapped[str]
+
+
+class AssignmentStudent(db.Model):
+    __tablename__ = "assignment_students"
+    assignment_id: Mapped[str] = mapped_column(ForeignKey("assignments.id"), primary_key=True)
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True, index=True)
+
+
+class AssignmentStudentClass(db.Model):
+    __tablename__ = "assignment_student_classes"
+    assignment_id: Mapped[str] = mapped_column(primary_key=True)
+    student_id: Mapped[str] = mapped_column(primary_key=True)
+    class_id: Mapped[str] = mapped_column(ForeignKey("classes.id"), primary_key=True)
+    __table_args__ = (
+        db.ForeignKeyConstraint(
+            ["assignment_id", "student_id"],
+            ["assignment_students.assignment_id", "assignment_students.student_id"],
+        ),
+        Index("ix_assignment_student_classes_class_assignment", "class_id", "assignment_id"),
+    )
+
+
+class Draft(db.Model):
+    __tablename__ = "drafts"
+    assignment_id: Mapped[str] = mapped_column(primary_key=True)
+    student_id: Mapped[str] = mapped_column(primary_key=True)
+    answers: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    revision: Mapped[int]
+    answered_count: Mapped[int] = mapped_column(default=0)
+    updated_at: Mapped[datetime]
+    __table_args__ = (
+        db.ForeignKeyConstraint(
+            ["assignment_id", "student_id"],
+            ["assignment_students.assignment_id", "assignment_students.student_id"],
+        ),
+    )
+
+
+class Submission(db.Model):
+    __tablename__ = "submissions"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    assignment_id: Mapped[str]
+    student_id: Mapped[str] = mapped_column(index=True)
+    submitted_at: Mapped[datetime]
+    status: Mapped[str]
+    request_id: Mapped[str]
+    payload_hash: Mapped[str]
+    objective_units: Mapped[int]
+    total_units: Mapped[int | None]
+    revision: Mapped[int] = mapped_column(default=0)
+    __table_args__ = (
+        db.ForeignKeyConstraint(
+            ["assignment_id", "student_id"],
+            ["assignment_students.assignment_id", "assignment_students.student_id"],
+        ),
+        UniqueConstraint("assignment_id", "student_id", name="uq_assignment_student_submission"),
+        Index("ix_submissions_assignment_status", "assignment_id", "status"),
+        CheckConstraint("status in ('PENDING_REVIEW','GRADED')", name="ck_submission_status"),
+    )
+
+
+class Answer(db.Model):
+    __tablename__ = "answers"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    submission_id: Mapped[str] = mapped_column(ForeignKey("submissions.id"), index=True)
+    question_id: Mapped[str] = mapped_column(ForeignKey("questions.id"), index=True)
+    value: Mapped[Any] = mapped_column(db.JSON)
+    __table_args__ = (UniqueConstraint("submission_id", "question_id", name="uq_submission_question"),)
+
+
+class Grade(db.Model):
+    __tablename__ = "grades"
+    answer_id: Mapped[str] = mapped_column(ForeignKey("answers.id"), primary_key=True)
+    units: Mapped[int | None]
+    feedback: Mapped[str] = mapped_column(default="")
+    grader_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    graded_at: Mapped[datetime | None]
+    revision: Mapped[int] = mapped_column(default=0)
+
+
+class GradingLog(db.Model):
+    __tablename__ = "grading_logs"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    answer_id: Mapped[str] = mapped_column(ForeignKey("grades.answer_id"), index=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    before: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    after: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    created_at: Mapped[datetime]
+
+
+class AuditLog(db.Model):
+    __tablename__ = "audit_logs"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    actor_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str]
+    target_type: Mapped[str]
+    target_id: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(index=True)

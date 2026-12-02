@@ -1,0 +1,284 @@
+import io
+import json
+from datetime import timedelta
+from zipfile import ZipFile
+
+from conftest import ROOT, TEST_PASSWORD, account, change, sign_in
+from sqlalchemy import func, select
+
+from banira.common import now
+from banira.models import Assignment, ClassMember, Grade, GradingLog, Submission, User, db
+from banira.resources import create_resource_app
+
+NATIVE = (ROOT / "examples" / "native-hwf.json").read_bytes()
+TEACHER = "/teacher"
+STUDENT = "/student/assignments"
+
+
+def create_class(client, name):
+    response = change(client, "POST", f"{TEACHER}/classes", json={"name": name, "grade": "高一"})
+    assert response.status_code == 201, response.json
+    return response.json["id"]
+
+
+def enroll(app, class_id, student_id):
+    with app.app_context():
+        db.session.add(ClassMember(class_id=class_id, student_id=student_id))
+        db.session.commit()
+
+
+def local_import(client, body=NATIVE, name="homework.json", template=None, extra=None):
+    path = f"{TEACHER}/homeworks/{template}/versions/import" if template else f"{TEACHER}/homeworks/import"
+    data = {"file": (io.BytesIO(body), name)}
+    if extra:
+        data["questionsFile"] = (io.BytesIO(extra), "questions.json")
+    return change(client, "POST", path, data=data)
+
+
+def publish(client, version, classes):
+    due = (now() + timedelta(hours=8, days=2)).isoformat(timespec="minutes")
+    body = {"versionId": version, "classIds": classes, "deadlineLocal": due}
+    preview = change(client, "POST", f"{TEACHER}/assignments/preview", json=body)
+    assert preview.status_code == 200, preview.json
+    response = change(
+        client,
+        "POST",
+        f"{TEACHER}/assignments",
+        json={**body, "expectedAudienceCount": preview.json["audienceCount"]},
+    )
+    assert response.status_code == 201, response.json
+    return response.json
+
+
+def sample_zip(extra=None):
+    contents = io.BytesIO()
+    root = ROOT / "examples" / "html"
+    with ZipFile(contents, "w") as archive:
+        for item in root.rglob("*"):
+            if item.is_file():
+                archive.write(item, item.relative_to(root).as_posix())
+        if extra:
+            archive.writestr(extra, "test fixture")
+    return contents.getvalue()
+
+
+def test_auth_roster_and_permissions(app):
+    teacher_id = account(app, "class-teacher", "teacher")
+    account(app, "other-teacher", "teacher")
+    teacher = sign_in(app, "class-teacher")
+    stranger = sign_in(app, "other-teacher")
+    assert (
+        teacher.post(f"/api/v1{TEACHER}/classes", json={"name": "missing CSRF"}).json["error"]["code"]
+        == "CSRF_FAILED"
+    )
+    class_id = create_class(teacher, "高一一班")
+    assert stranger.get(f"/api/v1{TEACHER}/classes/{class_id}").status_code == 404
+    failed = change(
+        teacher,
+        "POST",
+        f"{TEACHER}/classes/{class_id}/students/batch",
+        data={"file": (io.BytesIO(b"username,displayName\nfixture-a,A\nFIXTURE-A,B"), "students.csv")},
+    )
+    assert failed.status_code == 422
+    assert teacher.get(f"/api/v1{TEACHER}/classes/{class_id}").json["classInfo"]["memberCount"] == 0
+    added = change(
+        teacher,
+        "POST",
+        f"{TEACHER}/classes/{class_id}/students/batch",
+        data={
+            "file": (
+                io.BytesIO("username,displayName\nfixture-a,测试甲\nfixture-b,测试乙".encode()),
+                "students.csv",
+            )
+        },
+    )
+    assert added.status_code == 201
+    password = added.json["credentials"][0]["temporaryPassword"]
+    student = sign_in(app, "fixture-a", password)
+    old_session = sign_in(app, "fixture-a", password)
+    assert student.get(f"/api/v1{STUDENT}").json["error"]["code"] == "PASSWORD_CHANGE_REQUIRED"
+    response = change(
+        student, "POST", "/me/password", json={"currentPassword": password, "newPassword": TEST_PASSWORD}
+    )
+    assert response.status_code == 200
+    assert old_session.get("/api/v1/auth/me").json == {"viewer": None}
+    assert student.get(f"/api/v1{TEACHER}/classes").status_code == 403
+    student_id = response.json["id"]
+    assert change(stranger, "POST", f"{TEACHER}/students/{student_id}/reset-password").status_code == 404
+    assert change(teacher, "POST", f"{TEACHER}/students/{student_id}/reset-password").status_code == 200
+    assert student.get(f"/api/v1{STUDENT}").status_code == 401
+    assert change(teacher, "POST", f"{TEACHER}/students/{student_id}/deactivate").status_code == 200
+    with app.app_context():
+        target = db.session.get(User, student_id)
+        assert not target.active and target.created_by == teacher_id
+    assert change(teacher, "POST", "/auth/logout").status_code == 200
+    assert teacher.get(f"/api/v1{TEACHER}/classes").status_code == 401
+
+
+def test_native_version_drafts_grades_and_analytics(app):
+    teacher_id = account(app, "teacher-mvp", "teacher")
+    student_id = account(app, "=check-csv", "student", teacher_id)
+    late = account(app, "late-student", "student", teacher_id)
+    account(app, "teacher-other", "teacher")
+    teacher = sign_in(app, "teacher-mvp")
+    student = sign_in(app, "=check-csv")
+    other = sign_in(app, "teacher-other")
+    one, two = create_class(teacher, "一班"), create_class(teacher, "二班")
+    enroll(app, one, student_id)
+    enroll(app, two, student_id)
+    template = local_import(teacher)
+    assert template.status_code == 201, template.json
+    released = publish(teacher, template.json["versionId"], [one, two])
+    assert released["audienceCount"] == 1
+    assert teacher.get("/api/v1/teacher/dashboard").json["counts"] == {
+        "classes": 2,
+        "students": 1,
+        "publications": 1,
+        "review": 0,
+    }
+    work = f"{STUDENT}/{released['id']}"
+    enroll(app, one, late)
+    assert sign_in(app, "late-student").get(f"/api/v1{work}").status_code == 404
+    new = json.loads(NATIVE)
+    new["title"] = "新版本"
+    assert (
+        local_import(teacher, json.dumps(new).encode(), template=template.json["templateId"]).status_code
+        == 201
+    )
+    item = student.get(f"/api/v1{work}").json
+    assert item["assignment"]["title"] == "Python 基础练习"
+    assert all("grading" not in question and "answer" not in question for question in item["questions"])
+    assert (
+        other.get(f"/api/v1{TEACHER}/homeworks/{template.json['templateId']}/versions").status_code == 404
+    )
+    assert student.get(f"/api/v1{STUDENT}").json["counts"]["todo"] == 1
+
+    answers = {
+        "output": "a",
+        "types": ["b", "a"],
+        "strings": False,
+        "length": {"length": " len ", "text": "str"},
+        "variable": "存储状态",
+        "algorithm": "课表提醒",
+    }
+    invalid = change(student, "PUT", work + "/draft", json={"baseRevision": 0, "answers": {"strings": 0}})
+    assert invalid.status_code == 422
+    saved = change(student, "PUT", work + "/draft", json={"baseRevision": 0, "answers": answers})
+    assert saved.status_code == 200
+    revision = saved.json["revision"]
+    conflict = change(student, "PUT", work + "/draft", json={"baseRevision": 0, "answers": {"output": "b"}})
+    assert conflict.status_code == 409 and conflict.json["error"]["details"]["answers"]["strings"] is False
+    assert student.get(f"/api/v1{STUDENT}").json["assignments"]["items"][0]["answeredCount"] == 6
+    body = {"baseRevision": revision, "answers": answers, "requestId": "pytest-idempotent-0001"}
+    response = change(student, "POST", work + "/submit", json=body)
+    assert response.status_code == 201, response.json
+    receipt = response.json
+    assert receipt["objectiveScoreUnits"] == 4000 and receipt["totalScoreUnits"] is None
+    assert change(student, "POST", work + "/submit", json=body).json == receipt
+    assert (
+        change(
+            student, "POST", work + "/submit", json={**body, "requestId": "pytest-idempotent-0002"}
+        ).json["error"]["code"]
+        == "ALREADY_SUBMITTED"
+    )
+    assert (
+        change(
+            student, "PUT", work + "/draft", json={"baseRevision": revision, "answers": answers}
+        ).status_code
+        == 409
+    )
+    assert student.get(f"/api/v1{work}/draft").json["answers"] == {}
+    review = f"{TEACHER}/submissions/{receipt['id']}"
+    assert other.get(f"/api/v1{review}").status_code == 404
+    assert (
+        teacher.get(f"/api/v1{TEACHER}/assignments/{released['id']}/submissions").json["rows"]["total"] == 1
+    )
+    scores = {
+        "revision": 0,
+        "grades": [
+            {"questionId": "variable", "scoreUnits": 1550, "feedback": "举例清楚"},
+            {"questionId": "algorithm", "scoreUnits": 3000, "feedback": ""},
+        ],
+    }
+    assert change(teacher, "PUT", review + "/grades", json=scores).json["status"] == "GRADED"
+    assert change(teacher, "PUT", review + "/grades", json=scores).json["error"]["code"] == "GRADE_CONFLICT"
+    with app.app_context():
+        assert db.session.scalar(select(func.count()).select_from(GradingLog)) == 2
+        assert db.session.scalar(select(func.count()).select_from(Submission)) == 1
+        db.session.get(Assignment, released["id"]).deadline_at = now() - timedelta(minutes=1)
+        db.session.commit()
+    outcome = student.get(f"/api/v1{work}/result").json
+    assert outcome["totalScoreUnits"] == 8550
+    assert outcome["answers"][4]["feedback"] == "举例清楚" and "scoreUnits" not in outcome["answers"][0]
+    result = student.get("/api/v1/student/grades").json
+    assert result["metrics"][1]["value"] == "100%"
+    stats = teacher.get(f"/api/v1/teacher/analytics/assignments/{released['id']}?class={two}").json
+    assert stats["metrics"][0]["description"] == "1 / 1 人"
+    assert stats["chart"]["points"][0]["value"] == 0
+    assert (
+        teacher.get(f"/api/v1/teacher/analytics/students/{student_id}?class={one}").json["metrics"][0][
+            "value"
+        ]
+        == "100%"
+    )
+    assert "'=check-csv" in teacher.get(stats["exportUrl"]).text
+
+
+def test_import_isolation_backup_and_restore(app, tmp_path):
+    teacher_id = account(app, "teacher-resources", "teacher")
+    student_id = account(app, "student-resources", "student", teacher_id)
+    teacher = sign_in(app, "teacher-resources")
+    student = sign_in(app, "student-resources")
+    classroom = create_class(teacher, "技术一班")
+    enroll(app, classroom, student_id)
+
+    bad = json.loads(NATIVE)
+    bad["questions"][3]["grading"]["blanks"]["length"]["scoreUnits"] = 200
+    assert local_import(teacher, json.dumps(bad).encode()).status_code == 422
+    assert local_import(teacher, sample_zip("public/../invalid.css"), "invalid.zip").status_code == 422
+    assert teacher.get("/api/v1/teacher/homeworks").json["templates"]["total"] == 0
+    html = local_import(teacher, sample_zip(), "interactive.zip")
+    assert html.status_code == 201, html.json
+    extra = {"questions": json.loads(NATIVE)["questions"], "title": "单页作业"}
+    assert (
+        local_import(
+            teacher, b"<!doctype html><title>Test</title>", "test.html", extra=json.dumps(extra).encode()
+        ).status_code
+        == 201
+    )
+    release = publish(teacher, html.json["versionId"], [classroom])["id"]
+    work = f"{STUDENT}/{release}"
+    detail = student.get(f"/api/v1{work}").json
+    resource = create_resource_app(app.config).test_client()
+    url = detail["html"]["url"]
+    public = resource.get(url)
+    assert public.status_code == 200
+    assert "sandbox allow-scripts" in public.headers["Content-Security-Policy"]
+    assert public.headers["Cache-Control"] == "no-store" and "Set-Cookie" not in public.headers
+    assert resource.get(url.rsplit("/", 1)[0] + "/questions.json").status_code == 404
+    assert resource.get("http://127.0.0.1:5001/api/v1/auth/me").status_code == 404
+    assert all("grading" not in item for item in detail["questions"])
+    receipt = change(
+        student,
+        "POST",
+        work + "/submit",
+        json={
+            "baseRevision": 0,
+            "answers": {"branch": "no", "reason": "等于 5"},
+            "requestId": "pytest-resource-0001",
+        },
+    ).json
+    assert receipt["objectiveScoreUnits"] == 4000
+    archive = tmp_path / "snapshot.zip"
+    backup = app.test_cli_runner().invoke(args=["backup", str(archive)])
+    assert backup.exit_code == 0, repr(backup.exception) + backup.output
+    with app.app_context():
+        submission = db.session.get(Submission, receipt["id"])
+        submission.objective_units = 333
+        db.session.commit()
+    restore = app.test_cli_runner().invoke(args=["restore", str(archive), "--yes"])
+    assert restore.exit_code == 0, repr(restore.exception) + restore.output
+    assert app.test_cli_runner().invoke(args=["check-data"]).exit_code == 0
+    assert student.get(f"/api/v1{work}/result").json["objectiveScoreUnits"] == 4000
+    with app.app_context():
+        assert db.session.scalar(select(func.count()).select_from(Grade)) == 2

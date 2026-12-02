@@ -1,0 +1,125 @@
+import os
+from hashlib import sha256
+from pathlib import Path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def origin(value: str, name: str) -> str:
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise RuntimeError(f"{name} must be an HTTP(S) origin")
+    return value.rstrip("/")
+
+
+def resource_key(settings):
+    value = settings.get("RESOURCE_KEY") or os.getenv("BANIRA_RESOURCE_KEY")
+    if not value and not settings["PRODUCTION"]:
+        source = settings.get("SECRET_KEY") or os.getenv("BANIRA_SECRET_KEY")
+        if source:
+            value = sha256(("banira-resource:" + source).encode()).hexdigest()
+    if not isinstance(value, str) or len(value) < 32:
+        raise RuntimeError("Set BANIRA_RESOURCE_KEY to at least 32 random characters")
+    return value
+
+
+def resource_settings(overrides=None):
+    given = overrides or {}
+    settings = {
+        "PRODUCTION": os.getenv("BANIRA_ENV") == "production",
+        "APP_ORIGIN": os.getenv("BANIRA_APP_ORIGIN", "http://localhost:3000"),
+        "RESOURCE_ORIGIN": os.getenv("BANIRA_RESOURCE_ORIGIN", "http://127.0.0.1:5001"),
+        "PROXY_HOPS": int(os.getenv("BANIRA_PROXY_HOPS", "0")),
+        "RESOURCE_TTL": 7200,
+        "SDK_FILE": ROOT / "sdk" / "dist" / "banira.js",
+    }
+    settings.update({name: given[name] for name in settings if name in given})
+    settings["RESOURCE_KEY"] = resource_key({**given, **settings})
+    data_dir = Path(given.get("DATA_DIR", os.getenv("BANIRA_DATA_DIR", str(ROOT / "data"))))
+    settings["PUBLIC_DIR"] = Path(
+        given.get("PUBLIC_DIR", os.getenv("BANIRA_PUBLIC_DIR", str(data_dir / "homeworks" / "public")))
+    )
+    settings["APP_ORIGIN"] = origin(settings["APP_ORIGIN"], "BANIRA_APP_ORIGIN")
+    settings["RESOURCE_ORIGIN"] = origin(settings["RESOURCE_ORIGIN"], "BANIRA_RESOURCE_ORIGIN")
+    return settings
+
+
+def config(overrides=None):
+    data = Path(os.getenv("BANIRA_DATA_DIR", str(ROOT / "data"))).resolve()
+    settings = {
+        "SECRET_KEY": os.getenv("BANIRA_SECRET_KEY"),
+        "APP_ORIGIN": os.getenv("BANIRA_APP_ORIGIN", "http://localhost:3000"),
+        "RESOURCE_ORIGIN": os.getenv("BANIRA_RESOURCE_ORIGIN", "http://127.0.0.1:5001"),
+        "DATA_DIR": data,
+        "DATABASE": Path(os.getenv("BANIRA_DATABASE", str(data / "db.sqlite3"))),
+        "UI_DIR": ROOT / "frontend" / "dist",
+        "SDK_FILE": ROOT / "sdk" / "dist" / "banira.js",
+        "PRODUCTION": os.getenv("BANIRA_ENV") == "production",
+        "PROXY_HOPS": int(os.getenv("BANIRA_PROXY_HOPS", "0")),
+        "SCHOOL_ZONE": os.getenv("BANIRA_TIME_ZONE", "Asia/Shanghai"),
+        "SESSION_HOURS": 12,
+        "RESOURCE_TTL": 7200,
+        "MAX_JSON_BYTES": 2 * 1024 * 1024,
+        "MAX_ZIP_BYTES": 20 * 1024 * 1024,
+        "MAX_EXPANDED_BYTES": 50 * 1024 * 1024,
+        "MAX_ZIP_FILES": 500,
+        "MAX_QUESTIONS": 200,
+        "MAX_CSV_BYTES": 512 * 1024,
+        "MAX_CSV_ROWS": 500,
+        "MAX_AVATAR_BYTES": 3 * 1024 * 1024,
+        "MAX_ANSWER_CHARS": 20_000,
+        "BUSY_TIMEOUT_MS": 15_000,
+        "LOGIN_ATTEMPTS": 8,
+        "LOGIN_IP_ATTEMPTS": 300,
+        "LOG_LEVEL": os.getenv("BANIRA_LOG_LEVEL", "INFO"),
+        "AUDIT_RETENTION_DAYS": int(os.getenv("BANIRA_AUDIT_RETENTION_DAYS", "180")),
+        "WEBDAV_URL": os.getenv("BANIRA_WEBDAV_URL"),
+        "WEBDAV_HOSTS": os.getenv("BANIRA_WEBDAV_HOSTS", ""),
+        "WEBDAV_IPS": os.getenv("BANIRA_WEBDAV_IPS", ""),
+        "WEBDAV_ROOT": os.getenv("BANIRA_WEBDAV_ROOT", ""),
+        "WEBDAV_USERNAME": os.getenv("BANIRA_WEBDAV_USERNAME"),
+        "WEBDAV_PASSWORD": os.getenv("BANIRA_WEBDAV_PASSWORD"),
+        "WEBDAV_CA": os.getenv("BANIRA_WEBDAV_CA"),
+    }
+    settings.update(overrides or {})
+    if not isinstance(settings["SECRET_KEY"], str) or len(settings["SECRET_KEY"]) < 32:
+        raise RuntimeError("Set BANIRA_SECRET_KEY to at least 32 random characters")
+    settings["APP_ORIGIN"] = origin(settings["APP_ORIGIN"], "BANIRA_APP_ORIGIN")
+    settings["RESOURCE_ORIGIN"] = origin(settings["RESOURCE_ORIGIN"], "BANIRA_RESOURCE_ORIGIN")
+    main = urlsplit(settings["APP_ORIGIN"])
+    resource = urlsplit(settings["RESOURCE_ORIGIN"])
+    if main.hostname == resource.hostname:
+        raise RuntimeError("Banira and untrusted homework resources require different hostnames")
+    if settings["PRODUCTION"] and (main.scheme != "https" or resource.scheme != "https"):
+        raise RuntimeError("Production origins require HTTPS")
+    settings["RESOURCE_KEY"] = resource_key(settings)
+    settings["ZONE"] = ZoneInfo(settings["SCHOOL_ZONE"])
+    settings["DATA_DIR"] = Path(settings["DATA_DIR"]).resolve()
+    settings["DATABASE"] = Path(settings["DATABASE"]).resolve()
+    settings["DATABASE"].parent.mkdir(parents=True, exist_ok=True)
+    settings["DATA_DIR"].mkdir(parents=True, exist_ok=True)
+    settings.setdefault("SQLALCHEMY_DATABASE_URI", "sqlite:///" + settings["DATABASE"].as_posix())
+    settings["SQLALCHEMY_ENGINE_OPTIONS"] = {"hide_parameters": True}
+    settings["MAX_CONTENT_LENGTH"] = settings["MAX_ZIP_BYTES"] + settings["MAX_JSON_BYTES"] + 64 * 1024
+    settings["MAX_FORM_MEMORY_SIZE"] = 256 * 1024
+    settings["MAX_FORM_PARTS"] = 10
+    settings["SESSION_COOKIE_NAME"] = "banira_session"
+    settings["SESSION_COOKIE_SECURE"] = main.scheme == "https"
+    settings["SESSION_COOKIE_HTTPONLY"] = True
+    settings["SESSION_COOKIE_SAMESITE"] = "Lax"
+    settings["SESSION_COOKIE_DOMAIN"] = None
+    settings["WTF_CSRF_HEADERS"] = ["X-CSRF-Token"]
+    # Mutations verify Origin and a CSRF token. Banira intentionally omits Referer.
+    settings["WTF_CSRF_SSL_STRICT"] = False
+    settings["TRUSTED_HOSTS"] = [main.hostname]
+    return settings

@@ -1,0 +1,104 @@
+import { inject } from 'vue'
+import type { Theme } from '../../../sdk/src/protocol'
+import type { InjectionKey, Ref } from 'vue'
+import type { RouteLocationNormalizedLoaded } from 'vue-router'
+import type {
+  Analytics, Answer, Appearance, Attempt, ClassDetail, ClassSummary, Grade, StudentHistory,
+  ListPage, Publication, Publications, StudentAssignments, StudentResult, Submissions,
+  TeacherDashboard, TemplateDetail, Templates, Viewer,
+} from './models'
+
+export interface Pages {
+  'student-assignments': StudentAssignments
+  'student-attempt': Attempt
+  'student-grades': StudentHistory
+  'student-result': StudentResult
+  'teacher-home': TeacherDashboard
+  'teacher-classes': ListPage<ClassSummary>
+  'teacher-class': ClassDetail
+  'teacher-templates': Templates
+  'teacher-template': TemplateDetail
+  'teacher-publish': Publications
+  'teacher-publication': Publication
+  'teacher-submissions': Submissions
+  'teacher-grade': Grade
+  'teacher-analytics': Analytics
+}
+
+export type Resource<T> =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; data: T }
+
+interface PublicationInput {
+  versionId: string
+  classIds: string[]
+  deadlineLocal: string
+}
+
+interface ClassInput {
+  name: string
+  grade: string
+}
+
+export type UiAction =
+  | { type: 'login'; username: string; password: string }
+  | { type: 'logout' }
+  | { type: 'profile:save'; displayName: string }
+  | { type: 'profile:avatar'; file: File }
+  | { type: 'profile:password'; currentPassword: string; newPassword: string }
+  | { type: 'profile:appearance'; appearance: Appearance }
+  | { type: 'page:reload'; path: string }
+  | { type: 'draft:save' | 'submit' | 'html:reload'; assignmentId: string }
+  | { type: 'draft:resolve'; assignmentId: string; choice: 'local' | 'server' }
+  | ({ type: 'class:create' } & ClassInput)
+  | ({ type: 'class:edit'; classId: string } & ClassInput)
+  | { type: 'class:archive'; classId: string }
+  | { type: 'student:create'; classId: string; username: string; displayName: string }
+  | { type: 'student:batch'; classId: string; file: File }
+  | { type: 'student:remove'; classId: string; studentId: string }
+  | { type: 'student:reset-password' | 'student:deactivate'; studentId: string }
+  | { type: 'template:import'; templateId?: string; file: File; questionsFile?: File }
+  | { type: 'storage:browse'; sourceId: string; path: string; cursor?: string }
+  | { type: 'storage:import'; sourceId: string; fileId: string; templateId?: string }
+  | ({ type: 'publish:preview' } & PublicationInput)
+  | ({ type: 'publish:confirm'; expectedAudienceCount: number } & PublicationInput)
+  | { type: 'publish:deadline'; assignmentId: string; deadlineLocal: string }
+  | { type: 'grade:save'; submissionId: string; revision: number; grades: {
+    questionId: string
+    scoreUnits: number | null
+    feedback: string
+  }[] }
+
+export interface FieldIssue {
+  path: string
+  message: string
+}
+
+export interface TemporaryCredential {
+  username: string
+  temporaryPassword: string
+}
+
+export type Outcome =
+  | { ok: true; message?: string; audienceCount?: number; credentials?: TemporaryCredential[] }
+  | { ok: false; message: string; code?: string; issues?: FieldIssue[] }
+
+export interface UiController {
+  viewer: Readonly<Ref<Viewer | null>>
+  pages?: { [K in keyof Pages]?: (route: RouteLocationNormalizedLoaded) => Resource<Pages[K]> }
+  execute?: (action: UiAction) => Promise<Outcome>
+  setAnswer?: (assignmentId: string, questionId: string, answer: Answer) => void
+  setFrame?: (assignmentId: string, frame: HTMLIFrameElement | null) => void
+  setTheme?: (theme: Theme) => void
+  requestSubmit?: Readonly<Ref<string | null>>
+  clearSubmitRequest?: () => void
+}
+
+export const uiControllerKey: InjectionKey<UiController> = Symbol('Banira UI controller')
+
+export function useUiController() {
+  const controller = inject(uiControllerKey)
+  if (!controller) throw new Error('BaniraUi requires a UI controller')
+  return controller
+}

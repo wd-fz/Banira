@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "title": "Python 基础练习",
+  "description": "回顾变量、函数、数据类型与算法表达。",
+  "renderer": "native",
+  "questions": [
+    {
+      "id": "output",
+      "type": "single_choice",
+      "content": "哪个函数可以在终端显示一行文本？",
+      "options": [{"id": "a", "text": "print()"}, {"id": "b", "text": "input()"}, {"id": "c", "text": "len()"}],
+      "maxScoreUnits": 1000,
+      "grading": {"answer": "a"}
+    },
+    {
+      "id": "types",
+      "type": "multiple_choice",
+      "content": "选择 Python 的内置数据类型。",
+      "options": [{"id": "a", "text": "int"}, {"id": "b", "text": "str"}, {"id": "c", "text": "integer"}],
+      "maxScoreUnits": 1000,
+      "grading": {"answers": ["a", "b"], "mode": "exact"}
+    },
+    {
+      "id": "strings",
+      "type": "true_false",
+      "content": "Python 字符串可以直接修改其中一个字符。",
+      "maxScoreUnits": 1000,
+      "grading": {"answer": false}
+    },
+    {
+      "id": "length",
+      "type": "fill_blank",
+      "content": "填写获取序列长度的函数和转换为文本的函数。",
+      "blanks": [{"id": "length", "label": "序列长度"}, {"id": "text", "label": "转为文本"}],
+      "maxScoreUnits": 1000,
+      "grading": {"blanks": {
+        "length": {"accepted": ["len", "len()"], "scoreUnits": 500},
+        "text": {"accepted": ["str", "str()"], "scoreUnits": 500}
+      }}
+    },
+    {
+      "id": "variable",
+      "type": "short_answer",
+      "content": "用一个例子解释变量的作用。",
+      "maxScoreUnits": 2000
+    },
+    {
+      "id": "algorithm",
+      "type": "essay",
+      "content": "描述一个校园场景，并用自然语言写出解决它的算法。",
+      "maxScoreUnits": 4000
+    }
+  ]
+}

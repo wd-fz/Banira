@@ -1,0 +1,369 @@
+import { ref, shallowRef, watch } from 'vue'
+import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
+import { ApiFailure, createApi } from './api'
+import type { Outcome, Pages, Resource, UiAction, UiController } from './controller'
+import { createDraftSession, removeDraft, retainDrafts } from './draftSession'
+import type { ServerDraft } from './draftSession'
+import { configureSchoolTimeZone } from './format'
+import { createHtmlBridge } from './htmlBridge'
+import type { Attempt, SourceFiles, TemplateDetail, Viewer } from './models'
+
+type PageName = keyof Pages
+type PageData = Pages[PageName]
+type Payload = { message?: string; audienceCount?: number; credentials?: { username: string; temporaryPassword: string }[] }
+
+function param(route: RouteLocationNormalizedLoaded) {
+  return encodeURIComponent(String(route.params.id ?? ''))
+}
+
+function query(route: RouteLocationNormalizedLoaded, names: string[]) {
+  const fields = new URLSearchParams()
+  for (const name of names) {
+    if (typeof route.query[name] === 'string') fields.set(name, route.query[name])
+  }
+  return fields.size ? `?${fields}` : ''
+}
+
+const endpoints: Record<PageName, (route: RouteLocationNormalizedLoaded) => string> = {
+  'student-assignments': route => `/student/assignments${query(route, ['page', 'status'])}`,
+  'student-attempt': route => `/student/assignments/${param(route)}`,
+  'student-grades': route => `/student/grades${query(route, ['page'])}`,
+  'student-result': route => `/student/assignments/${param(route)}/result`,
+  'teacher-home': () => '/teacher/dashboard',
+  'teacher-classes': route => `/teacher/classes${query(route, ['page'])}`,
+  'teacher-class': route => `/teacher/classes/${param(route)}${query(route, ['page'])}`,
+  'teacher-templates': route => `/teacher/homeworks${query(route, ['page'])}`,
+  'teacher-template': route => `/teacher/homeworks/${param(route)}/versions`,
+  'teacher-publish': route => `/teacher/assignments${query(route, ['page'])}`,
+  'teacher-publication': route => `/teacher/assignments/${param(route)}`,
+  'teacher-submissions': route => `/teacher/submissions${query(route, ['page', 'assignment', 'status'])}`,
+  'teacher-grade': route => `/teacher/submissions/${param(route)}`,
+  'teacher-analytics': route => {
+    const mode = route.query.mode === 'student' ? 'students' : 'assignments'
+    const id = mode === 'students' ? route.query.student : route.query.assignment
+    const base = '/teacher/analytics'
+    return typeof id === 'string' && id ? `${base}/${mode}/${encodeURIComponent(id)}${query(route, ['class', 'from', 'to'])}` : base
+  },
+}
+
+function upload(file: File, questionsFile?: File) {
+  const form = new FormData()
+  form.append('file', file)
+  if (questionsFile) form.append('questionsFile', questionsFile)
+  return form
+}
+
+export function createServiceController(router: Router) {
+  const api = createApi()
+  const viewer = shallowRef<Viewer | null>(null)
+  const ready = ref(false)
+  const active = shallowRef<{ path: string; name: PageName; resource: Resource<PageData> }>()
+  const requestSubmit = shallowRef<string | null>(null)
+  let loading: AbortController | undefined
+  let draft: ReturnType<typeof createDraftSession> | undefined
+  let attemptId: string | undefined
+  let previewId: string | undefined
+  let sourceFiles: SourceFiles | undefined
+
+  function attempt() {
+    const page = active.value
+    return page?.name === 'student-attempt' && page.resource.status === 'ready' ? page.resource.data as Attempt : undefined
+  }
+
+  function patchAttempt(change: Partial<Attempt>) {
+    const page = active.value
+    const value = attempt()
+    if (page && value) active.value = { ...page, resource: { status: 'ready', data: { ...value, ...change } } }
+  }
+
+  function templateDetails() {
+    const page = active.value
+    return page?.name === 'teacher-template' && page.resource.status === 'ready'
+      ? { path: page.path, data: page.resource.data as TemplateDetail } : undefined
+  }
+
+  const bridge = createHtmlBridge({
+    content() {
+      const current = attempt()
+      if (current?.editable) return {
+        questions: current.questions, answers: current.answers, deadlineAt: current.assignment.deadlineAt,
+      }
+      const version = previewId && templateDetails()?.data.versions.find(item => item.id === previewId)
+      if (version) return { questions: version.questions, answers: {}, deadlineAt: '', readOnly: true }
+    },
+    answer(questionId, value) { draft?.edit(questionId, value) },
+    status(status) {
+      const resource = attempt()?.html
+      if (resource) patchAttempt({ html: { ...resource, status, message: status === 'error' ? 'HTML 作业未能建立连接。' : undefined } })
+      const template = previewId && templateDetails()
+      if (template) storePage('teacher-template', template.path, {
+        ...template.data, versions: template.data.versions.map(version => version.id === previewId && version.html
+          ? { ...version, html: { ...version.html, status } } : version),
+      })
+    },
+    save() { void draft?.save().catch(() => undefined) },
+    submit() { requestSubmit.value = attemptId ?? null },
+  })
+
+  function setIdentity(account: Viewer | null) {
+    if (account?.id !== viewer.value?.id) {
+      disposeAttempt()
+      sourceFiles = undefined
+      active.value = undefined
+    }
+    retainDrafts(account?.id)
+    configureSchoolTimeZone(account?.schoolTimeZone)
+    viewer.value = account
+  }
+
+  function disposeAttempt() {
+    bridge.attach(null)
+    draft?.dispose()
+    draft = undefined
+    attemptId = undefined
+    previewId = undefined
+    requestSubmit.value = null
+  }
+
+  function storePage(name: PageName, path: string, data: PageData) {
+    if (name === 'teacher-template' || name === 'teacher-templates') data = { ...data, sourceFiles }
+    active.value = { name, path, resource: { status: 'ready', data } }
+  }
+
+  async function load(preserve = false) {
+    loading?.abort()
+    const route = router.currentRoute.value
+    const name = route.name as PageName
+    const account = viewer.value
+    if (!Object.hasOwn(endpoints, name) || !account || account.mustChangePassword || route.meta.role !== account.role) {
+      disposeAttempt()
+      active.value = undefined
+      return
+    }
+    const controller = new AbortController()
+    loading = controller
+    const { signal } = controller
+    const path = route.fullPath
+    disposeAttempt()
+    if (!preserve || active.value?.path !== path) active.value = { name, path, resource: { status: 'loading' } }
+    try {
+      if (name === 'student-attempt') {
+        const base = endpoints[name](route)
+        const [data, server] = await Promise.all([
+          api.get<Omit<Attempt, 'answers' | 'draft'>>(base, { signal }),
+          api.get<ServerDraft>(`${base}/draft`, { signal }),
+        ])
+        if (signal.aborted) return
+        const id = data.assignment.id
+        if (!data.editable) {
+          removeDraft(account.id, id)
+          if (['PENDING_REVIEW', 'GRADED'].includes(data.assignment.status)) {
+            await router.replace({ name: 'student-result', params: { id } })
+            return
+          }
+        }
+        storePage(name, path, { ...data, answers: server.answers, draft: { status: 'idle' } })
+        attemptId = id
+        if (data.editable) {
+          draft = createDraftSession(api, account.id, id, server, (answers, state, submissionRetry) => {
+            if (attemptId !== id) return
+            patchAttempt({ answers, draft: state, submissionRetry })
+            bridge.send('DRAFT_STATUS', { status: state.status })
+          })
+          draft.report()
+        }
+      } else {
+        const data = await api.get<PageData>(endpoints[name](route), { signal })
+        if (!signal.aborted) storePage(name, path, data)
+      }
+    } catch (error) {
+      if (signal.aborted) return
+      if (error instanceof ApiFailure && error.status === 401) {
+        setIdentity(null)
+        return
+      }
+      active.value = { name, path, resource: { status: 'error', message: error instanceof Error ? error.message : '无法加载页面。' } }
+      throw error
+    }
+  }
+
+  watch([() => router.currentRoute.value.fullPath, () => viewer.value?.id, () => viewer.value?.mustChangePassword, ready], () => {
+    if (ready.value) void load().catch(() => undefined)
+  }, { immediate: true })
+
+  async function refresh() {
+    try { await load(true) } catch { /* A completed write remains completed if the next read fails. */ }
+  }
+
+  async function sessionAction(path: string, data: object) {
+    const user = await api.change<Viewer>(path, 'POST', data)
+    api.resetToken()
+    setIdentity(user)
+  }
+
+  function currentDraft(id: string) {
+    if (!draft || attemptId !== id) throw new ApiFailure(409, 'ATTEMPT_CLOSED', '当前作业已不可继续编辑。')
+    return draft
+  }
+
+  async function effect(action: UiAction): Promise<Payload> {
+    switch (action.type) {
+      case 'login':
+        await sessionAction('/auth/login', { username: action.username, password: action.password })
+        return {}
+      case 'logout':
+        await api.change('/auth/logout', 'POST')
+        api.resetToken()
+        setIdentity(null)
+        return {}
+      case 'profile:save':
+        setIdentity(await api.change('/me', 'PATCH', { displayName: action.displayName }))
+        return { message: '昵称已保存。' }
+      case 'profile:avatar':
+        setIdentity(await api.change('/me/avatar', 'POST', upload(action.file)))
+        return { message: '头像已更新。' }
+      case 'profile:password':
+        await sessionAction('/me/password', { currentPassword: action.currentPassword, newPassword: action.newPassword })
+        return { message: '密码已更新。' }
+      case 'profile:appearance': {
+        const appearance = await api.change<Viewer['appearance']>('/me/preferences', 'PUT', action.appearance)
+        if (viewer.value) setIdentity({ ...viewer.value, appearance })
+        return { message: '外观已保存。' }
+      }
+      case 'page:reload':
+        await load(true)
+        return {}
+      case 'draft:save':
+        await currentDraft(action.assignmentId).save()
+        return {}
+      case 'draft:resolve':
+        await currentDraft(action.assignmentId).resolve(action.choice)
+        if (action.choice === 'server') bridge.send('DRAFT_STATUS', { status: 'saved', answers: attempt()?.answers })
+        return {}
+      case 'submit': {
+        try {
+          await currentDraft(action.assignmentId).submit()
+          bridge.send('SUBMIT_RESULT', { status: 'success' })
+          disposeAttempt()
+          return {}
+        } catch (error) {
+          if (error instanceof ApiFailure && error.code === 'ALREADY_SUBMITTED') {
+            if (viewer.value) removeDraft(viewer.value.id, action.assignmentId)
+            disposeAttempt()
+            return {}
+          }
+          bridge.send('SUBMIT_RESULT', { status: 'error' })
+          throw error
+        }
+      }
+      case 'html:reload': {
+        const result = await api.get<Pick<Attempt, 'html' | 'editable'>>(`/student/assignments/${encodeURIComponent(action.assignmentId)}`)
+        patchAttempt(result)
+        return {}
+      }
+      case 'class:create':
+        return mutate('/teacher/classes', 'POST', { name: action.name, grade: action.grade })
+      case 'class:edit':
+        return mutate(`/teacher/classes/${action.classId}`, 'PATCH', { name: action.name, grade: action.grade })
+      case 'class:archive':
+        return mutate(`/teacher/classes/${action.classId}`, 'PATCH', { archive: true })
+      case 'student:create':
+        return mutate(`/teacher/classes/${action.classId}/students`, 'POST', { username: action.username, displayName: action.displayName })
+      case 'student:batch':
+        return mutate(`/teacher/classes/${action.classId}/students/batch`, 'POST', upload(action.file))
+      case 'student:remove':
+        return mutate(`/teacher/classes/${action.classId}/students/${action.studentId}`, 'DELETE')
+      case 'student:reset-password':
+        return mutate(`/teacher/students/${action.studentId}/reset-password`, 'POST')
+      case 'student:deactivate':
+        return mutate(`/teacher/students/${action.studentId}/deactivate`, 'POST')
+      case 'template:import':
+        return mutate(action.templateId ? `/teacher/homeworks/${action.templateId}/versions/import` : '/teacher/homeworks/import',
+          'POST', upload(action.file, action.questionsFile))
+      case 'storage:browse': {
+        const params = new URLSearchParams({ path: action.path })
+        if (action.cursor) params.set('cursor', action.cursor)
+        const result = await api.get<SourceFiles>(`/teacher/storage/${action.sourceId}/files?${params}`)
+        if (action.cursor && sourceFiles?.path === result.path && sourceFiles.sourceId === result.sourceId) {
+          result.files = [...sourceFiles.files, ...result.files]
+        }
+        sourceFiles = result
+        const page = active.value
+        if (page?.resource.status === 'ready') storePage(page.name, page.path, page.resource.data)
+        return {}
+      }
+      case 'storage:import':
+        return mutate(`/teacher/storage/${action.sourceId}/import`, 'POST', { fileId: action.fileId, templateId: action.templateId })
+      case 'publish:preview': {
+        const { type: _type, ...body } = action
+        return api.change('/teacher/assignments/preview', 'POST', body)
+      }
+      case 'publish:confirm': {
+        const { type: _type, ...body } = action
+        return mutate('/teacher/assignments', 'POST', body)
+      }
+      case 'publish:deadline':
+        return mutate(`/teacher/assignments/${action.assignmentId}`, 'PATCH', { deadlineLocal: action.deadlineLocal })
+      case 'grade:save':
+        return mutate(`/teacher/submissions/${action.submissionId}/grades`, 'PUT', { revision: action.revision, grades: action.grades })
+    }
+  }
+
+  async function mutate(path: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', body?: object | FormData) {
+    const response = await api.change<Payload>(path, method, body)
+    await refresh()
+    return response
+  }
+
+  const pages = Object.fromEntries(Object.keys(endpoints).map(name => [name, (route: RouteLocationNormalizedLoaded) => {
+    const current = active.value
+    if (current?.name === name && current.path === route.fullPath) return current.resource
+    return { status: 'loading' }
+  }])) as UiController['pages']
+
+  const controller: UiController = {
+    viewer, pages, requestSubmit,
+    clearSubmitRequest() { requestSubmit.value = null },
+    setAnswer(id, question, value) { if (id === attemptId) draft?.edit(question, value) },
+    setFrame(id, frame) {
+      if (id === attemptId) {
+        bridge.attach(frame)
+      } else if (frame && templateDetails()?.data.versions.some(version => version.id === id && version.html)) {
+        previewId = id
+        bridge.attach(frame)
+      } else if (!frame && previewId === id) {
+        bridge.attach(null)
+        previewId = undefined
+      }
+    },
+    setTheme: bridge.setTheme,
+    async execute(action): Promise<Outcome> {
+      try {
+        return { ok: true, ...await effect(action) }
+      } catch (error) {
+        if (error instanceof ApiFailure) {
+          if (error.code === 'LOGIN_REQUIRED' || error.code === 'SESSION_CHANGED') {
+            setIdentity(null)
+            api.resetToken()
+            void router.replace({ name: 'login' })
+          }
+          return { ok: false, message: error.message, code: error.code, issues: error.details.issues }
+        }
+        return { ok: false, message: '操作暂时无法完成，请重试。' }
+      }
+    },
+  }
+
+  async function initialize() {
+    try {
+      const result = await api.get<Viewer | { viewer: null }>('/auth/me')
+      setIdentity('id' in result ? result : null)
+    } catch {
+      setIdentity(null)
+    } finally {
+      ready.value = true
+    }
+  }
+
+  return { controller, initialize }
+}

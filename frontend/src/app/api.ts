@@ -1,0 +1,67 @@
+import type { FieldIssue } from './controller'
+
+type Details = Record<string, unknown> & { issues?: FieldIssue[] }
+
+export class ApiFailure extends Error {
+  constructor(readonly status: number, readonly code: string, message: string, readonly details: Details = {}) {
+    super(message)
+  }
+}
+
+export function createApi() {
+  let token: Promise<string> | undefined
+
+  async function send<T>(path: string, init: RequestInit = {}, csrf?: string): Promise<T> {
+    const headers = new Headers(init.headers)
+    if (csrf) headers.set('X-CSRF-Token', csrf)
+    if (typeof init.body === 'string') headers.set('Content-Type', 'application/json')
+    const timer = new AbortController()
+    const signal = init.signal
+    const abort = () => timer.abort()
+    signal?.addEventListener('abort', abort, { once: true })
+    if (signal?.aborted) abort()
+    const timeout = window.setTimeout(abort, 20_000)
+    try {
+      const response = await fetch(`/api/v1${path}`, {
+        ...init, headers, signal: timer.signal, credentials: 'same-origin', cache: 'no-store',
+      })
+      const body = await response.json().catch(() => undefined)
+      if (!response.ok || body === undefined) {
+        const error = body?.error
+        throw new ApiFailure(response.status, error?.code ?? 'SERVICE_UNAVAILABLE',
+          error?.message ?? '暂时无法连接作业服务，请重试。', error?.details)
+      }
+      return body as T
+    } catch (error) {
+      if (error instanceof ApiFailure) throw error
+      throw new ApiFailure(0, 'NETWORK_ERROR', '网络连接中断或请求超时，请重试。')
+    } finally {
+      window.clearTimeout(timeout)
+      signal?.removeEventListener('abort', abort)
+    }
+  }
+
+  function csrf() {
+    token ??= send<{ csrfToken: string }>('/auth/csrf').then(result => result.csrfToken).catch(error => {
+      token = undefined
+      throw error
+    })
+    return token
+  }
+
+  async function change<T>(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', data?: object | FormData): Promise<T> {
+    const request = { method, body: data instanceof FormData ? data : data ? JSON.stringify(data) : undefined }
+    const current = await csrf()
+    try {
+      return await send<T>(path, request, current)
+    } catch (error) {
+      if (!(error instanceof ApiFailure) || error.code !== 'CSRF_FAILED') throw error
+      if (token && await token === current) token = undefined
+      return send<T>(path, request, await csrf())
+    }
+  }
+
+  return { get: send, change, resetToken: () => { token = undefined } }
+}
+
+export type BaniraApi = ReturnType<typeof createApi>

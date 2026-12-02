@@ -1,0 +1,138 @@
+<script setup lang="ts">
+import { Check, Monitor, Moon, Sun } from '@lucide/vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { useUiController } from '../../app/controller'
+import type { Accent, Appearance, ColorMode } from '../../app/models'
+import { useOperation } from '../../app/useOperation'
+import { useAppearance } from '../../stores/appearance'
+import AppButton from '../../ui/components/AppButton.vue'
+import AppFile from '../../ui/components/AppFile.vue'
+import AppNotice from '../../ui/components/AppNotice.vue'
+import AppSwitch from '../../ui/components/AppSwitch.vue'
+import AppTextField from '../../ui/components/AppTextField.vue'
+import PageHeading from '../../ui/components/PageHeading.vue'
+import UserAvatar from '../../ui/components/UserAvatar.vue'
+import PasswordForm from '../auth/PasswordForm.vue'
+
+const { viewer } = useUiController()
+const route = useRoute()
+const deviceOnly = computed(() => route.name === 'appearance')
+const signedIn = computed(() => Boolean(viewer.value && !deviceOnly.value))
+const theme = useAppearance()
+const displayName = ref('')
+const avatar = ref<File | null>(null)
+const avatarInput = ref(0)
+const profile = useOperation()
+const preferences = useOperation()
+const { pending, error, notice, run } = profile
+const preferred = computed(() => deviceOnly.value ? theme.device : theme.active)
+
+watch(() => viewer.value?.displayName, name => { displayName.value = name ?? '' }, { immediate: true })
+
+const modes = [
+  { value: 'system', label: '跟随系统', icon: Monitor },
+  { value: 'light', label: '浅色', icon: Sun },
+  { value: 'dark', label: '深色', icon: Moon },
+] as const
+const accents = [
+  { value: 'violet', label: '鸢尾紫', swatch: '#7256b2' },
+  { value: 'teal', label: '薄荷绿', swatch: '#277a66' },
+  { value: 'blue', label: '海盐蓝', swatch: '#3e6faf' },
+] as const
+const animations = computed({ get: () => preferred.value.animations, set: (value: boolean) => update({ animations: value }) })
+
+function update(change: Partial<Appearance>) {
+  preferences.clear()
+  theme.update({ ...preferred.value, ...change }, signedIn.value)
+}
+
+function saveProfile() {
+  void run({ type: 'profile:save', displayName: displayName.value.trim() })
+}
+
+async function saveAvatar() {
+  if (avatar.value && await run({ type: 'profile:avatar', file: avatar.value })) {
+    avatar.value = null
+    avatarInput.value += 1
+  }
+}
+</script>
+
+<template>
+  <div class="page-stack" :class="{ 'guest-settings': deviceOnly }">
+    <PageHeading
+      :title="deviceOnly ? '外观设置' : '个人与外观'"
+      :back="deviceOnly ? { to: { name: viewer?.mustChangePassword ? 'change-password' : 'login' }, label: '返回登录' } : undefined"
+    />
+    <div class="settings-grid">
+      <section v-if="signedIn && viewer" class="surface-card stack">
+        <h2>个人资料</h2>
+        <div class="profile-summary">
+          <UserAvatar :name="viewer.displayName" :url="viewer.avatarUrl" />
+          <div><strong>{{ viewer.displayName }}</strong><p class="muted">{{ viewer.username }}</p></div>
+        </div>
+        <form class="stack" @submit.prevent="saveProfile">
+          <AppTextField v-model="displayName" label="昵称" required maxlength="80" :disabled="pending" />
+          <div><AppButton type="submit" :loading="pending">保存昵称</AppButton></div>
+        </form>
+        <form class="stack" @submit.prevent="saveAvatar">
+          <AppFile :key="avatarInput" v-model="avatar" label="更换头像" accept="image/png,image/jpeg,image/webp"
+            hint="PNG、JPEG 或 WebP" :disabled="pending" required />
+          <div><AppButton variant="outlined" type="submit" :disabled="!avatar" :loading="pending">上传头像</AppButton></div>
+        </form>
+        <AppNotice :error="error" :notice="notice" />
+      </section>
+      <section id="appearance" class="surface-card stack" :key="deviceOnly ? 'device' : 'account'">
+        <div class="section-heading"><h2>界面外观</h2><span class="theme-label">Material 3 Expressive</span></div>
+        <fieldset class="section-stack">
+          <legend class="app-field-label">颜色模式</legend>
+          <div class="appearance-options">
+            <button v-for="mode in modes" :key="mode.value" type="button"
+              :aria-pressed="preferred.colorMode === mode.value" @click="update({ colorMode: mode.value as ColorMode })">
+              <component :is="mode.icon" :size="21" aria-hidden="true" />{{ mode.label }}
+            </button>
+          </div>
+        </fieldset>
+        <fieldset class="section-stack">
+          <legend class="app-field-label">主题色</legend>
+          <div class="appearance-options">
+            <button v-for="option in accents" :key="option.value" type="button"
+              :aria-pressed="preferred.accent === option.value" @click="update({ accent: option.value as Accent })">
+              <span class="color-swatch" :style="{ background: option.swatch }">
+                <Check v-if="preferred.accent === option.value" :size="15" aria-hidden="true" />
+              </span>
+              {{ option.label }}
+            </button>
+          </div>
+        </fieldset>
+        <AppSwitch v-model="animations" label="显示界面动画" />
+        <form v-if="signedIn" class="stack" @submit.prevent="preferences.run({ type: 'profile:appearance', appearance: { ...theme.active } })">
+          <AppNotice :error="preferences.error.value" :notice="preferences.notice.value" />
+          <div><AppButton type="submit" :loading="preferences.pending.value">保存外观设置</AppButton></div>
+        </form>
+      </section>
+      <section v-if="signedIn" class="surface-card stack">
+        <h2>修改密码</h2>
+        <PasswordForm />
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.guest-settings { max-width: 700px; padding: 40px 20px; margin: auto; }
+.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.guest-settings .settings-grid { grid-template-columns: 1fr; }
+.profile-summary { display: flex; gap: .8rem; align-items: center; }
+.profile-summary :deep(.user-avatar) { width: 58px; height: 58px; font-size: 1.25rem; }
+.theme-label { font-size: .84rem; font-weight: 650; color: var(--app-primary); }
+.appearance-options { display: flex; flex-wrap: wrap; gap: .45rem; padding-top: .4rem; }
+.appearance-options button {
+  display: inline-flex; align-items: center; gap: .4rem; padding: .42rem .64rem; min-height: 42px;
+  border: 1px solid var(--app-border); border-radius: 13px; color: var(--app-muted); font-size: .9rem; font-weight: 650;
+}
+.appearance-options button[aria-pressed="true"] { border-color: var(--app-primary); background: var(--app-primary-container); color: var(--app-on-primary-container); }
+.color-swatch { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; color: white; }
+@media (max-width: 980px) { .settings-grid { grid-template-columns: 1fr; } }
+</style>

@@ -1,0 +1,46 @@
+# 部署与运维
+
+## 构建与迁移
+
+安装依赖后运行 `npm --prefix frontend run build` 和 `npm --prefix sdk run build`。部署机器需要 Python 环境、仓库中的后端和规范文件、`frontend/dist` 及 `sdk/dist`。主站直接提供 Vue 构建产物。
+
+将 `BANIRA_ENV` 设为 `production`。分别生成两个随机密钥，配置 HTTPS 的 `BANIRA_APP_ORIGIN` 和 `BANIRA_RESOURCE_ORIGIN`。密钥、账户、上传目录和数据库属于部署环境。运行 `scripts/manage.py db upgrade` 后再启动工作进程。首次迁移和后续迁移均由单个进程执行。
+
+## 启动两个进程
+
+主站配置完整环境变量。资源进程使用 `BANIRA_ENV`、两个 Origin、`BANIRA_RESOURCE_KEY` 和 `BANIRA_PUBLIC_DIR`。通过独立系统账号将资源端的文件权限限制为只读公开版本目录与 SDK 文件。主站密钥、数据库和头像目录由主站账号访问。
+
+以下命令从 `backend/` 运行。使用服务管理器分别注入各进程的环境配置。
+
+| 工作进程 | Windows 或 Linux | Linux 替代 |
+|---|---|---|
+| 主站 | `uv run waitress-serve --listen=127.0.0.1:5000 --threads=6 wsgi:app` | `uv run gunicorn --bind 127.0.0.1:5000 --workers 2 --threads 3 wsgi:app` |
+| HTML 资源 | `uv run waitress-serve --listen=127.0.0.1:5001 --threads=4 resource_wsgi:app` | `uv run gunicorn --bind 127.0.0.1:5001 --workers 2 --threads 2 resource_wsgi:app` |
+
+通过受信任的 HTTPS 反向代理将两个不同站点的主机名分别路由到这两个进程。优先为资源 Origin 分配独立站点域名，使用学校内部 DNS 和受信任的证书。向进程转发原始的 `Host` 与代理计算的 `X-Forwarded-Proto`。如果仅有一层受信反代，将 `BANIRA_PROXY_HOPS` 设为 `1`，并让反代覆盖来自客户端的相关头。主站会话 Cookie 的作用域为主站主机。资源端的 `/work/` 路由含临时访问能力，反代应避免记录完整路径。为学校的数据保留条款配置日志期限和备份访问权限。
+
+## 存储与 WebDAV
+
+将 `BANIRA_DATA_DIR` 放在本地持久磁盘，并把 `BANIRA_DATABASE` 指向本地 SQLite 文件。应用使用 WAL、外键、FULL 同步与 15 秒忙等待。公开资源写入 `homeworks/public`，头像写入 `avatars`，导入临时文件写入 `staging`。发布或导入期间保留足够的磁盘空间。
+
+可选 WebDAV 由维护者在主站设置固定的 `BANIRA_WEBDAV_URL`、允许主机名 `BANIRA_WEBDAV_HOSTS` 和根目录 `BANIRA_WEBDAV_ROOT`。经批准的私有地址填入 `BANIRA_WEBDAV_IPS`。生产 WebDAV 使用 HTTPS 和证书验证，学校内部 CA 可通过 `BANIRA_WEBDAV_CA` 指定。用户名和密码通过进程配置注入。服务提供 JSON 与 ZIP 导入，教师在页面中选择服务列出的文件。
+
+## 备份、恢复与账号维护
+
+以下命令从仓库根目录运行。将备份 ZIP 存放在访问受控的目录。
+
+```sh
+uv run --project backend --env-file .env python scripts/manage.py backup ./school-2026-12.zip
+uv run --project backend --env-file .env python scripts/manage.py check-data
+```
+
+备份期间，SQLite Backup API 创建数据库一致快照。主站的业务写入在快照及附件归档完成后恢复。ZIP 清单记录迁移版本对应的数据库、已登记附件、大小和 SHA-256。
+
+先停止主站与资源进程，再运行恢复。恢复会验证文件、现行迁移版本和数据完整性，保存恢复前的数据库与附件。启动后可再次执行 `check-data`。
+
+```sh
+uv run --project backend --env-file .env python scripts/manage.py restore ./school-2026-12.zip
+uv run --project backend --env-file .env python scripts/manage.py check-data
+```
+
+`teacher deactivate` 停用教师，`reset-password` 交互式恢复账号，`add-class-member` 由维护者添加现有学生，`prune-audit` 清理超期操作日志与过期会话。学校场地的硬件、备份保管和内部证书需由维护者根据实际环境配置。

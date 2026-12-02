@@ -1,0 +1,260 @@
+export type Role = 'student' | 'teacher'
+export type Renderer = 'native' | 'html'
+export type AssignmentStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'PENDING_REVIEW' | 'GRADED' | 'EXPIRED'
+export type ColorMode = 'system' | 'light' | 'dark'
+export type Accent = 'violet' | 'teal' | 'blue'
+
+export interface Appearance {
+  colorMode: ColorMode
+  accent: Accent
+  animations: boolean
+}
+
+export interface Viewer {
+  id: string
+  role: Role
+  displayName: string
+  username: string
+  avatarUrl?: string
+  appearance?: Appearance
+  mustChangePassword?: boolean
+  schoolTimeZone?: string
+}
+
+export interface ListPage<T> {
+  items: T[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface Option {
+  id: string
+  text: string
+}
+
+interface QuestionBase {
+  id: string
+  content: string
+  maxScoreUnits: number
+}
+
+export type Question = QuestionBase & (
+  | { type: 'single_choice' | 'multiple_choice'; options: Option[] }
+  | { type: 'fill_blank'; blanks: { id: string; label?: string }[] }
+  | { type: 'true_false' | 'short_answer' | 'essay' }
+)
+
+export type Answer = string | string[] | boolean | Record<string, string> | null
+export type Answers = Record<string, Answer>
+
+export interface Assignment {
+  id: string
+  title: string
+  description?: string
+  classLabel?: string
+  renderer: Renderer
+  status: AssignmentStatus
+  deadlineAt: string
+  questionCount: number
+  answeredCount?: number
+  maxScoreUnits?: number
+}
+
+export interface StudentAssignments {
+  assignments: ListPage<Assignment>
+  counts: { todo: number; pending: number; graded: number }
+  nextAssignment?: Assignment
+}
+
+export interface HtmlResource {
+  url?: string
+  status: 'loading' | 'ready' | 'error' | 'unavailable'
+  message?: string
+}
+
+export type DraftState =
+  | { status: 'idle' | 'dirty' | 'saving' }
+  | { status: 'saved'; savedAt?: string }
+  | { status: 'error'; message: string }
+  | { status: 'conflict'; message: string; remoteAnswers: Answers }
+
+export interface Attempt {
+  assignment: Assignment
+  questions: Question[]
+  answers: Answers
+  editable: boolean
+  draft: DraftState
+  submissionRetry?: boolean
+  html?: HtmlResource
+}
+
+export interface Score {
+  objectiveScoreUnits: number
+  objectiveMaxUnits: number
+  totalScoreUnits: number | null
+  maxScoreUnits: number
+}
+
+export interface AnswerReview {
+  question: Question
+  answer: Answer
+  scoreUnits?: number | null
+  feedback?: string
+}
+
+export interface StudentResult extends Score {
+  assignment: Assignment
+  submittedAt: string
+  answers: AnswerReview[]
+}
+
+export interface HistoryRow extends Score {
+  id: string
+  title: string
+  classLabel?: string
+  submittedAt: string
+  status: 'PENDING_REVIEW' | 'GRADED'
+}
+
+export interface StudentHistory extends ListPage<HistoryRow> {
+  metrics: Metric[]
+}
+
+export interface ClassSummary {
+  id: string
+  name: string
+  grade?: string
+  memberCount: number
+  archivedAt?: string | null
+}
+
+export interface Student {
+  id: string
+  username: string
+  displayName: string
+  active: boolean
+  managed: boolean
+}
+
+export interface ClassDetail {
+  classInfo: ClassSummary
+  students: ListPage<Student>
+}
+
+export interface TemplateSummary {
+  id: string
+  title: string
+  renderer: Renderer
+  versionCount: number
+  updatedAt: string
+}
+
+export interface HomeworkVersion {
+  id: string
+  version: number
+  title: string
+  renderer: Renderer
+  createdAt: string
+  questions: Question[]
+  grading?: Record<string, unknown>
+  html?: HtmlResource
+}
+
+export interface StorageSource {
+  id: string
+  name: string
+}
+
+export interface SourceFiles {
+  sourceId: string
+  path: string
+  files: { id: string; name: string; directory: boolean }[]
+  nextCursor?: string | null
+}
+
+export interface Templates {
+  templates: ListPage<TemplateSummary>
+  sources: StorageSource[]
+  sourceFiles?: SourceFiles
+}
+
+export interface TemplateDetail {
+  template: TemplateSummary
+  versions: HomeworkVersion[]
+  sources: StorageSource[]
+  sourceFiles?: SourceFiles
+}
+
+export interface Publication {
+  id: string
+  title: string
+  publishedAt: string
+  deadlineAt: string
+  classLabel: string
+  audienceCount: number
+  submittedCount: number
+  reviewCount: number
+}
+
+export interface Publications {
+  assignments: ListPage<Publication>
+  versions: Option[]
+  classes: Option[]
+}
+
+export interface TeacherDashboard {
+  counts: { classes: number; students: number; publications: number; review: number }
+  recent: Publication[]
+}
+
+export interface SubmissionRow {
+  id: string | null
+  assignmentTitle: string
+  studentName: string
+  status: AssignmentStatus
+  submittedAt: string | null
+  totalScoreUnits: number | null
+  maxScoreUnits: number
+}
+
+export interface Submissions {
+  assignments: Option[]
+  rows: ListPage<SubmissionRow>
+}
+
+export interface GradeReview extends AnswerReview {
+  editable: boolean
+}
+
+export interface Grade {
+  id: string
+  assignmentId: string
+  assignmentTitle: string
+  studentName: string
+  submittedAt: string
+  revision: number
+  score: Score
+  answers: GradeReview[]
+}
+
+export interface Metric {
+  label: string
+  value: string | null
+  description?: string
+}
+
+export interface AnalyticsPoint {
+  label: string
+  value: number | null
+}
+
+export interface Analytics {
+  assignments: Option[]
+  classes: Option[]
+  students: Option[]
+  metrics: Metric[]
+  breakdown?: Metric[]
+  chart?: { title: string; unit: '%' | '分'; points: AnalyticsPoint[] }
+  exportUrl?: string
+}

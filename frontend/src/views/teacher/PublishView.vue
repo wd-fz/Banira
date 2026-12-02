@@ -1,0 +1,93 @@
+<script setup lang="ts">
+import { Send } from '@lucide/vue'
+import { ref } from 'vue'
+import { timeZoneLabel } from '../../app/format'
+import type { Publications } from '../../app/models'
+import { useOperation } from '../../app/useOperation'
+import { useQuery } from '../../app/useQuery'
+import AppButton from '../../ui/components/AppButton.vue'
+import AppDialog from '../../ui/components/AppDialog.vue'
+import AppNotice from '../../ui/components/AppNotice.vue'
+import AppSelect from '../../ui/components/AppSelect.vue'
+import AppTextField from '../../ui/components/AppTextField.vue'
+import PageHeading from '../../ui/components/PageHeading.vue'
+import PublicationTable from './PublicationTable.vue'
+
+defineProps<{ model: Publications }>()
+const { field, page } = useQuery()
+const versionId = ref(field('version').value)
+const classIds = ref<string[]>([])
+const deadlineLocal = ref('')
+const validation = ref('')
+const question = ref<{ versionId: string; classIds: string[]; deadlineLocal: string; count: number }>()
+const { pending, error, notice, issues, run, clear } = useOperation()
+
+async function preview() {
+  validation.value = classIds.value.length ? '' : '请选择至少一个班级。'
+  if (validation.value) return
+  const input = { versionId: versionId.value, classIds: [...classIds.value], deadlineLocal: deadlineLocal.value }
+  const result = await run({ type: 'publish:preview', ...input })
+  if (result?.audienceCount != null) question.value = { ...input, count: result.audienceCount }
+}
+
+function dismiss() {
+  question.value = undefined
+  clear()
+}
+
+async function publish() {
+  if (!question.value) return
+  const { versionId, classIds, deadlineLocal, count } = question.value
+  if (await run({ type: 'publish:confirm', versionId, classIds, deadlineLocal, expectedAudienceCount: count })) {
+    question.value = undefined
+  }
+}
+</script>
+
+<template>
+  <div class="page-stack">
+    <PageHeading title="发布作业" description="选择作业版本、班级和截止时间。" />
+    <section class="surface-card stack">
+      <h2>新发布</h2>
+      <form class="stack" @submit.prevent="preview">
+        <div class="form-grid">
+          <AppSelect v-model="versionId" label="作业版本" placeholder="选择版本" :options="model.versions" required :disabled="pending" />
+          <AppTextField v-model="deadlineLocal" label="截止时间" type="datetime-local" :hint="timeZoneLabel()" required :disabled="pending" />
+        </div>
+        <fieldset class="publish-classes" :disabled="pending">
+          <legend class="app-field-label">目标班级</legend>
+          <p v-if="!model.classes.length" class="muted">暂无可发布的班级。</p>
+          <label v-for="item in model.classes" :key="item.id">
+            <input v-model="classIds" type="checkbox" :value="item.id" @change="validation = ''" />
+            {{ item.text }}
+          </label>
+        </fieldset>
+        <AppNotice v-if="!question" :error="validation || error" :issues="issues" :notice="notice" />
+        <div><AppButton type="submit" :loading="pending && !question" :disabled="!model.versions.length || !model.classes.length"><Send :size="17" aria-hidden="true" /> 预览发布</AppButton></div>
+      </form>
+    </section>
+    <section class="section-stack">
+      <div class="section-heading"><h2>发布记录</h2></div>
+      <PublicationTable :rows="model.assignments" @page="page" />
+    </section>
+    <AppDialog :open="Boolean(question)" title="确认发布作业" :busy="pending" @close="dismiss">
+      <p v-if="question">作业将发布给 <strong>{{ question.count }}</strong> 名学生。发布时将保存作业版本和学生名单。</p>
+      <AppNotice :error="error" :issues="issues" />
+      <div class="dialog-actions">
+        <AppButton variant="text" :disabled="pending" @click="dismiss">返回修改</AppButton>
+        <AppButton :loading="pending" :disabled="question?.count === 0" @click="publish">确认发布</AppButton>
+      </div>
+    </AppDialog>
+  </div>
+</template>
+
+<style scoped>
+.publish-classes { display: flex; flex-wrap: wrap; gap: .5rem; }
+.publish-classes label {
+  display: flex; align-items: center; gap: .46rem; border: 1px solid var(--app-border);
+  border-radius: 12px; background: var(--app-surface-low); padding: .45rem .72rem;
+}
+.publish-classes legend { margin-bottom: .32rem; }
+.publish-classes input { accent-color: var(--app-primary); width: 17px; height: 17px; }
+.publish-classes label:has(input:checked) { background: var(--app-primary-container); }
+</style>

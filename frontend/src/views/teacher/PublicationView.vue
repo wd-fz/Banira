@@ -1,0 +1,42 @@
+<script setup lang="ts">
+import { ClipboardList } from '@lucide/vue'
+import { ref, watch } from 'vue'
+import { formatDate, localDateTime, timeZoneLabel } from '../../app/format'
+import type { Publication } from '../../app/models'
+import { useOperation } from '../../app/useOperation'
+import AppButton from '../../ui/components/AppButton.vue'
+import AppNotice from '../../ui/components/AppNotice.vue'
+import AppTextField from '../../ui/components/AppTextField.vue'
+import PageHeading from '../../ui/components/PageHeading.vue'
+import StatCard from '../../ui/components/StatCard.vue'
+
+const props = defineProps<{ model: Publication }>()
+const deadlineLocal = ref('')
+const { pending, error, notice, issues, run } = useOperation()
+watch(() => props.model.deadlineAt, value => { deadlineLocal.value = localDateTime(value) }, { immediate: true })
+</script>
+
+<template>
+  <div class="page-stack">
+    <PageHeading :title="model.title" :description="`${model.classLabel} · 发布于 ${formatDate(model.publishedAt)}`"
+      :back="{ to: { name: 'teacher-publish' }, label: '发布记录' }">
+      <template #actions>
+        <AppButton :to="{ name: 'teacher-submissions', query: { assignment: model.id } }"><ClipboardList :size="18" aria-hidden="true" /> 查看提交</AppButton>
+      </template>
+    </PageHeading>
+    <div class="stat-grid">
+      <StatCard label="发布人数" :value="model.audienceCount" />
+      <StatCard label="已提交" :value="model.submittedCount" tone="mint" />
+      <StatCard label="待批改" :value="model.reviewCount" tone="gold" />
+    </div>
+    <section class="surface-card stack">
+      <h2>延长截止时间</h2>
+      <p class="muted">当前截止时间为 {{ formatDate(model.deadlineAt) }}，{{ timeZoneLabel() }}。</p>
+      <form class="controls" @submit.prevent="run({ type: 'publish:deadline', assignmentId: model.id, deadlineLocal })">
+        <AppTextField v-model="deadlineLocal" label="新截止时间" type="datetime-local" :min="localDateTime(model.deadlineAt)" required :disabled="pending" />
+        <AppButton type="submit" :loading="pending">保存截止时间</AppButton>
+      </form>
+      <AppNotice :error="error" :notice="notice" :issues="issues" />
+    </section>
+  </div>
+</template>

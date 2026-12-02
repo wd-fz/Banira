@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:banira:hwf:1",
+  "title": "Banira HWF v1 native homework",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "title", "renderer", "questions"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "title": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "\\S" },
+    "description": { "type": "string", "maxLength": 12000 },
+    "renderer": { "const": "native" },
+    "questions": { "$ref": "#/$defs/questions" }
+  },
+  "$defs": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "\\S" },
+    "options": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "text": { "type": "string", "minLength": 1, "maxLength": 12000 }
+        }
+      }
+    },
+    "blanks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "label": { "type": "string", "maxLength": 1200 }
+        }
+      }
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "content", "maxScoreUnits"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "enum": ["single_choice", "multiple_choice", "true_false", "fill_blank", "short_answer", "essay"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 20000, "pattern": "\\S" },
+        "maxScoreUnits": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+        "options": { "$ref": "#/$defs/options" },
+        "blanks": { "$ref": "#/$defs/blanks" },
+        "grading": { "type": "object" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "enum": ["single_choice", "multiple_choice"] } } },
+          "then": { "required": ["options"] },
+          "else": { "not": { "required": ["options"] } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "fill_blank" } } },
+          "then": { "required": ["blanks"] },
+          "else": { "not": { "required": ["blanks"] } }
+        },
+        {
+          "if": { "properties": { "type": { "enum": ["short_answer", "essay"] } } },
+          "then": { "not": { "required": ["grading"] } },
+          "else": { "required": ["grading"] }
+        }
+      ]
+    },
+    "questions": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/question" }
+    }
+  }
+}
