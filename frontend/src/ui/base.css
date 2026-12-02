@@ -25,6 +25,9 @@
   --app-ease-ios: cubic-bezier(.32, .72, 0, 1);
   --app-spring-soft: linear(0, .028 2.4%, .227 7.6%, .582 14.5%, .823 20.5%, .945 26.4%, 1.002 32%, 1.024 37.6%, 1.025 43.5%, 1.011 54.6%, 1);
   --app-duration-spring: .62s;
+  --app-entry-distance: clamp(12px, 2vw, 20px);
+  --app-entry-duration: .28s;
+  --app-entry-ease: var(--app-ease-out);
   min-height: 100dvh;
   background: var(--app-surface);
   color: var(--app-on-surface);
@@ -346,7 +349,7 @@
     position: absolute; object-fit: contain; right: 4.5%; bottom: -7%; width: min(38%, 365px); height: 113%;
     filter: drop-shadow(0 12px 13px #240d5530); pointer-events: none;
   }
-  .filter-row { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  .filter-row { position: relative; display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
   .filter-row button {
     min-height: 37px; border-radius: 12px; padding: .35rem .8rem; font-size: .9rem; font-weight: 620;
     border: 1px solid var(--app-border); color: var(--app-muted); background: var(--app-paper);
@@ -357,7 +360,7 @@
   }
   .filter-row button:hover:not([aria-pressed="true"]) { background: var(--app-surface-container); }
   .page-loading { display: grid; gap: .85rem; padding: 1.2rem; }
-  .skeleton { display: block; height: 70px; border-radius: 20px; background: var(--app-surface-container); animation: banira-pulse 1.25s ease-in-out infinite alternate; }
+  .skeleton { display: block; height: 70px; border-radius: 20px; background: var(--app-surface-container); }
   .skeleton:first-child { height: 180px; }
 }
 
@@ -445,14 +448,22 @@
 }
 @keyframes banira-spin { to { transform: rotate(360deg); } }
 
-/* Motion shared by every engine, after ScreenBench's spring micro-motions.
-   Only transform and opacity animate, so the compositor runs it at full frame
-   rate; arrivals ease out without overshoot and only touch feedback springs. */
+/* The shell stays in place. Overview sections arrive in sequence; moving
+   into or out of a record brings its content in together from one side. */
 .banira[data-motion="full"] {
-  .page-stack > *, .page-loading > * { animation: banira-rise .5s var(--app-ease-ios) backwards; }
-  .page-stack > :nth-child(2) { animation-delay: 40ms; }
-  .page-stack > :nth-child(3) { animation-delay: 80ms; }
-  .page-stack > :nth-child(n + 4) { animation-delay: 120ms; }
+  .page-overview-enter-active { animation: banira-fade .32s var(--app-entry-ease); }
+  .page-overview-enter-active.page-stack > :not(dialog) {
+    animation: banira-rise .24s var(--app-entry-ease) backwards;
+    &:nth-child(2) { animation-delay: 35ms; }
+    &:nth-child(n + 3) { animation-delay: 70ms; }
+  }
+  .move-forward-enter-active, .move-back-enter-active {
+    --entry-from: var(--app-entry-distance);
+    animation: banira-step-in var(--app-entry-duration) var(--app-entry-ease);
+  }
+  .move-back-enter-active { --entry-from: calc(-1 * var(--app-entry-distance)); }
+  .app-progress::-webkit-progress-value { transition: width .24s var(--app-ease-out); }
+  .app-progress::-moz-progress-bar { transition: width .24s var(--app-ease-out); }
   :is(.app-button, .filter-row button, .app-icon-button, .topbar-appearance, .question-nav button, .side-nav a) {
     transition: transform .45s var(--app-spring), background-color .25s var(--app-ease), color .25s var(--app-ease), box-shadow .3s var(--app-ease), opacity .2s;
   }
@@ -476,7 +487,7 @@
   }
 }
 /* Segmented rows (v-segmented): one selection pane slides under the pressed button. */
-.banira .filter-row[data-segmented] { position: relative; isolation: isolate; }
+.banira .filter-row[data-segmented] { isolation: isolate; }
 .banira .filter-row[data-segmented]::before {
   content: '';
   position: absolute;
@@ -517,7 +528,8 @@
 }
 .banira .engine-toast .app-button { color: inherit; }
 .banira[data-engine-loading] { cursor: progress; }
-@keyframes banira-rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes banira-rise { from { opacity: .5; transform: translateY(8px); } }
+@keyframes banira-step-in { from { opacity: .35; transform: translateX(var(--entry-from)); } }
 @keyframes banira-dialog-in { from { opacity: 0; transform: translateY(12px) scale(.96); } }
 @keyframes banira-dialog-out { to { opacity: 0; transform: scale(.97); } }
 @keyframes banira-fade { from { opacity: 0; } }
@@ -527,12 +539,16 @@
 @keyframes banira-toast { from { opacity: 0; transform: translate(-50%, 16px); } }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .32s; animation-timing-function: cubic-bezier(.32, .72, 0, 1); }
 
-.banira[data-motion="reduced"] :is(*, *::before, *::after) {
-  animation-duration: .01ms !important;
-  transition-duration: .01ms !important;
-  scroll-behavior: auto !important;
+.banira[data-motion="reduced"] {
+  *, *::before, *::after, dialog::backdrop {
+    /* M3 removes a ripple on animationend, even when motion is off. */
+    animation-duration: .01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }
-@keyframes banira-pulse { to { opacity: .52; } }
 
 @media (max-width: 920px) {
   .banira {

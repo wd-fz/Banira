@@ -51,6 +51,8 @@
   --app-shadow: none;
   --app-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif;
   --app-duration-spring: .5s;
+  --app-entry-duration: .32s;
+  --app-entry-ease: var(--app-ease-ios);
   --ios-green: #34c759;
   --ios-fill: #7676801f;
   --ios-fill-strong: #78788033;
@@ -542,6 +544,10 @@
 }
 
 /* Accessibility fallbacks for both materials. */
+.banira[data-ui-engine="konsta"][data-motion="reduced"] {
+  .topbar::before { animation: none; opacity: 1; }
+  .lg-glass[data-interactive]:active:not(:disabled) { background-color: var(--lg-glass-active); }
+}
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-card, .assignment-row, .auth-main, .sidebar, .bottom-nav, .app-dialog, .engine-toast) { background: rgba(var(--mat-rgb), .94); }
 }

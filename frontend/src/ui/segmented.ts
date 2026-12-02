@@ -10,7 +10,8 @@ function measure(row: Tracked) {
   const state = row._segmented
   if (state) state.frame = 0
   const pressed = row.querySelector<HTMLElement>(':scope > button[aria-pressed="true"]')
-  if (!pressed) {
+  // A row mounted in a closed dialog is measured by the resize observer once it is visible.
+  if (!pressed || !pressed.offsetWidth) {
     delete row.dataset.segmented
     return
   }

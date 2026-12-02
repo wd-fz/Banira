@@ -1,5 +1,6 @@
 import { reactive, watch } from 'vue'
 import type { Directive } from 'vue'
+import { useAppearance } from '../../stores/appearance'
 
 type Runtime = typeof import('./runtime')
 
@@ -49,7 +50,10 @@ function attach(element: Glassy, runtime: Runtime, options: GlassOptions) {
   element.dataset.variant = options.variant ?? 'regular'
   element.toggleAttribute('data-interactive', Boolean(options.interactive))
   const refraction = runtime.attachRefraction(element)
-  const release = options.interactive ? runtime.attachPress(element) : undefined
+  const appearance = useAppearance()
+  const release = options.interactive ? watch(() => appearance.motionEnabled, (enabled, _, onCleanup) => {
+    if (enabled) onCleanup(runtime.attachPress(element))
+  }, { immediate: true }) : undefined
   return {
     refit: refraction.refit,
     stop() {

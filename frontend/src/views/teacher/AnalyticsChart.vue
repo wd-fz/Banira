@@ -25,7 +25,7 @@ function update() {
   const border = style.getPropertyValue('--app-border').trim()
   const percent = props.unit === '%'
   chart.setOption({
-    animation: appearance.active.animations && !matchMedia('(prefers-reduced-motion: reduce)').matches,
+    animation: appearance.motionEnabled,
     grid: { top: 16, left: 38, right: 18, bottom: 52 },
     tooltip: { trigger: 'axis', renderMode: 'richText', valueFormatter: (value: unknown) => typeof value === 'number' ? `${value} ${props.unit}` : '暂无数据' },
     xAxis: { type: 'category', data: props.points.map(point => point.label), axisLabel: { color: text, overflow: 'truncate', width: 115 } },

@@ -21,6 +21,7 @@ const props = defineProps<{ model: Attempt }>()
 const router = useRouter()
 const controller = useUiController()
 const questionIndex = ref(0)
+const questionEntry = ref<'move-forward' | 'move-back'>()
 const questionHeading = ref<HTMLElement>()
 const dialog = ref<'submit' | 'conflict' | 'leave' | null>(null)
 const submitted = ref(false)
@@ -72,7 +73,10 @@ function close(leave = false) {
 }
 
 async function select(index: number) {
-  questionIndex.value = index
+  if (index !== questionIndex.value) {
+    questionEntry.value = index > questionIndex.value ? 'move-forward' : 'move-back'
+    questionIndex.value = index
+  }
   await nextTick()
   questionHeading.value?.focus()
 }
@@ -137,14 +141,18 @@ function setFrame(frame: HTMLIFrameElement | null) {
         <HtmlFrame v-if="assignment.renderer === 'html' && editable" :resource="model.html" :title="assignment.title"
           :busy="pending" :inert="model.submissionRetry" can-retry @frame="setFrame" @retry="run({ type: 'html:reload', assignmentId: assignment.id })" />
         <article v-else-if="question" class="surface-card question-card">
-          <div class="section-heading">
-            <div class="button-row"><AppChip tone="primary">{{ questionTypes[question.type] }}</AppChip><span class="muted">{{ questionIndex + 1 }} / {{ model.questions.length }}</span></div>
-            <span class="muted">{{ formatScore(question.maxScoreUnits) }} 分</span>
-          </div>
-          <h2 id="question-title" ref="questionHeading" tabindex="-1">{{ question.content }}</h2>
-          <QuestionInput v-if="editable" :key="question.id" :question="question" :value="model.answers[question.id]"
-            :disabled="pending || model.submissionRetry" label-id="question-title" @change="change" />
-          <p v-else class="saved-answer">{{ answerText(question, model.answers[question.id]) }}</p>
+          <Transition :key="question.id" :name="questionEntry" :appear="Boolean(questionEntry)">
+            <div class="question-body">
+              <div class="section-heading">
+                <div class="button-row"><AppChip tone="primary">{{ questionTypes[question.type] }}</AppChip><span class="muted">{{ questionIndex + 1 }} / {{ model.questions.length }}</span></div>
+                <span class="muted">{{ formatScore(question.maxScoreUnits) }} 分</span>
+              </div>
+              <h2 id="question-title" ref="questionHeading" tabindex="-1">{{ question.content }}</h2>
+              <QuestionInput v-if="editable" :question="question" :value="model.answers[question.id]"
+                :disabled="pending || model.submissionRetry" label-id="question-title" @change="change" />
+              <p v-else class="saved-answer">{{ answerText(question, model.answers[question.id]) }}</p>
+            </div>
+          </Transition>
           <div class="question-controls">
             <AppButton variant="outlined" :disabled="questionIndex === 0 || pending" @click="select(questionIndex - 1)">上一题</AppButton>
             <AppButton v-if="editable && !model.submissionRetry && model.answers[question.id] != null" variant="text" :disabled="pending" @click="change(null)">清空作答</AppButton>
@@ -209,6 +217,7 @@ function setFrame(frame: HTMLIFrameElement | null) {
 .attempt-meta { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; margin-top: .65rem; color: var(--app-muted); font-size: .9rem; }
 .attempt-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 265px); gap: 1rem; align-items: start; }
 .question-card { display: grid; gap: 1.12rem; }
+.question-body { --app-entry-distance: 12px; --app-entry-duration: .2s; display: grid; min-width: 0; gap: inherit; }
 .question-card h2 { font-size: 1.3rem; line-height: 1.55; white-space: pre-wrap; }
 .question-controls { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-top: .55rem; }
 .progress-card h2 { display: flex; align-items: center; gap: .45rem; }

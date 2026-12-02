@@ -45,6 +45,8 @@
   /* HyperOS moves on a soft, barely overshooting spring. */
   --app-spring: var(--app-spring-soft);
   --app-duration-spring: .5s;
+  --app-entry-distance: 12px;
+  --app-entry-duration: .24s;
   color-scheme: light;
   letter-spacing: 0;
 }
@@ -288,7 +290,7 @@
   .auth-hero { border-radius: 32px; }
   .auth-main { padding: 26px 24px; border-radius: 24px; background: var(--app-paper); }
   .filter-row { --seg-bg: var(--app-primary); --seg-radius: 12px; }
-  .filter-row[data-segmented] button[aria-pressed="true"] { color: var(--app-on-primary); }
+  .filter-row[data-segmented] button[aria-pressed="true"] { color: var(--app-on-primary); background: transparent; }
 }
 .banira[data-ui-engine="miuix"][data-motion="full"] {
   .assignment-row { transition: transform .45s var(--app-spring); }
