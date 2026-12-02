@@ -213,7 +213,7 @@
 
 .banira[data-ui-engine="miuix"][data-motion="full"] {
   .ui-button:active:not(:disabled) { transform: scale(.97); filter: brightness(.94); }
-  .app-dialog[open] { animation: miuix-dialog .5s var(--app-spring); }
+  .app-dialog[open] { animation: miuix-dialog .45s var(--app-ease-ios); }
 }
 @keyframes miuix-dialog { from { opacity: 0; transform: translateY(40px); } }
 @keyframes miuix-sheet { from { transform: translateY(100%); } }
@@ -238,5 +238,66 @@
       margin: auto auto max(12px, env(safe-area-inset-bottom));
     }
   }
-  .banira[data-ui-engine="miuix"][data-motion="full"] .app-dialog[open] { animation: miuix-sheet .5s var(--app-spring); }
+  .banira[data-ui-engine="miuix"][data-motion="full"] .app-dialog[open] { animation: miuix-sheet .45s var(--app-ease-ios); }
 }
+
+/* Inner pages: grey grouped fills inside white cards, accent for selection. */
+.banira[data-ui-engine="miuix"] {
+  input:is([type="checkbox"], [type="radio"]):not([role="switch"]) {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--app-surface-high);
+    transition: background-color .2s var(--app-ease), transform .4s var(--app-spring);
+  }
+  input[type="checkbox"]:not([role="switch"]) { border-radius: 7px; }
+  input:is([type="checkbox"], [type="radio"]):not([role="switch"]):checked { background: var(--app-primary); }
+  input[type="checkbox"]:not([role="switch"]):checked::after {
+    content: '';
+    width: 12px;
+    height: 12px;
+    background: var(--app-on-primary);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.3 4.8 9 10 3.2' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.3 4.8 9 10 3.2' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+  input[type="radio"]:checked::after { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--app-on-primary); }
+  input:is([type="checkbox"], [type="radio"]):focus-visible { outline: 3px solid color-mix(in srgb, var(--app-primary) 45%, transparent); outline-offset: 2px; }
+
+  .assignment-row { border: 0; border-radius: 20px; box-shadow: none; }
+  .assignment-icon { border-radius: 14px; }
+  .count { background: var(--app-surface-container); }
+  .choice-list { gap: .55rem; }
+  .choice { min-height: 54px; border: 2px solid transparent; border-radius: 16px; background: var(--app-surface-container); transition: background-color .2s var(--app-ease), border-color .2s var(--app-ease), transform .4s var(--app-spring); }
+  .choice:has(input:checked) { border-color: var(--app-primary); background: var(--app-primary-container); color: var(--app-on-surface); }
+  .question-nav button { border: 0; border-radius: 12px; background: var(--app-surface-container); color: var(--app-on-surface); font-weight: 600; }
+  .question-nav button[data-answered="true"] { background: var(--app-primary-container); color: var(--app-primary); }
+  .question-nav button[aria-current] { background: var(--app-primary); color: var(--app-on-primary); }
+  .publish-classes label { border: 0; border-radius: 14px; background: var(--app-surface-container); }
+  .publish-classes label:has(input:checked) { background: var(--app-primary-container); }
+  :is(.review-answer, .answer-review, .chart-values > div) { border-radius: 16px; background: var(--app-surface-container); }
+  .outline-link { border: 0; border-radius: 14px; background: var(--app-surface-container); font-weight: 600; }
+  .html-panel iframe { border: 0; border-radius: 20px; background: var(--app-surface-container); }
+  :is(.appearance-options button, .engine-option) { border: 0; border-radius: 16px; background: var(--app-surface-container); color: var(--app-on-surface); }
+  :is(.appearance-options button, .engine-option)[aria-pressed="true"] { background: var(--app-primary-container); color: var(--app-on-surface); box-shadow: inset 0 0 0 2px var(--app-primary); }
+  .auth-hero { border-radius: 32px; }
+  .auth-main { padding: 26px 24px; border-radius: 24px; background: var(--app-paper); }
+  .filter-row { --seg-bg: var(--app-primary); --seg-radius: 12px; }
+  .filter-row[data-segmented] button[aria-pressed="true"] { color: var(--app-on-primary); }
+}
+.banira[data-ui-engine="miuix"][data-motion="full"] {
+  .assignment-row { transition: transform .45s var(--app-spring); }
+  .assignment-row:active, .choice:active { transform: scale(.98); transition-duration: .1s; }
+  input:is([type="checkbox"], [type="radio"]):not([role="switch"]):checked { animation: miuix-mark .4s var(--app-spring); }
+  .app-dialog[data-closing] { animation: banira-dialog-out .22s var(--app-ease) forwards; }
+}
+@keyframes miuix-mark { from { transform: scale(.7); } }
+@media (max-width: 720px) {
+  .banira[data-ui-engine="miuix"][data-motion="full"] .app-dialog[data-closing] { animation: miuix-sheet-out .28s var(--app-ease-ios) forwards; }
+}
+@keyframes miuix-sheet-out { to { transform: translateY(100%); } }

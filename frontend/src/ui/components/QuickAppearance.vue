@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vSegmented } from '../segmented'
 import { Monitor, Moon, Sun } from '@lucide/vue'
 import type { ColorMode, UiEngine } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
@@ -33,14 +34,14 @@ function close() {
 <template>
   <AppDialog :open="open" title="外观" :busy="pending" @close="close">
     <p class="quick-label">界面引擎</p>
-    <div class="filter-row" aria-label="界面引擎">
+    <div v-segmented class="filter-row" aria-label="界面引擎">
       <button v-for="option in engines" :key="option.value" type="button" :aria-pressed="theme.active.uiEngine === option.value"
         :aria-busy="engine.loading === option.value || undefined" :disabled="pending" @click="select({ uiEngine: option.value })">
         {{ option.value === 'konsta' ? 'iOS' : option.value === 'miuix' ? 'Miuix' : 'MD3E' }}
       </button>
     </div>
     <p class="quick-label">颜色模式</p>
-    <div class="filter-row" aria-label="颜色模式">
+    <div v-segmented class="filter-row" aria-label="颜色模式">
       <button v-for="mode in modes" :key="mode.value" type="button" :aria-pressed="theme.active.colorMode === mode.value"
         :disabled="pending" @click="select({ colorMode: mode.value })">
         <component :is="mode.icon" :size="17" aria-hidden="true" />{{ mode.label }}

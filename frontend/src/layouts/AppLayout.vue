@@ -21,11 +21,9 @@ const drawer = ref(false)
 const appearanceOpen = ref(false)
 const leave = ref(false)
 const mainContent = ref<HTMLElement>()
-const sidebar = ref<HTMLElement>()
 const bottomNav = ref<HTMLElement>()
 const engine = useUiEngine()
 const glass = () => engine.applied === 'konsta'
-useLiquidGlass(sidebar, glass, 26)
 useLiquidGlass(bottomNav, glass)
 const home = computed(() => props.viewer?.role === 'teacher' ? 'teacher-home' : 'student-assignments')
 const { pending, error, run, clear } = useOperation()
@@ -49,7 +47,7 @@ async function logout() {
 <template>
   <div v-if="viewer" class="app-shell" :data-role="viewer.role">
     <a href="#main-content" class="skip-link" @click.prevent="mainContent?.focus()">跳到主要内容</a>
-    <aside ref="sidebar" class="sidebar">
+    <aside class="sidebar">
       <RouterLink :to="{ name: home }" class="sidebar-brand" aria-label="Banira 工作台"><BrandMark /></RouterLink>
       <div class="sidebar-role">{{ viewer.role === 'teacher' ? '教师工作台' : '学生工作台' }}</div>
       <SideNav :role="viewer.role" />
