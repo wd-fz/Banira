@@ -96,8 +96,32 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await expect(student.locator('[data-ui-engine]')).toHaveAttribute('data-motion', 'reduced')
   expect(await student.locator('body').evaluate(body => body.scrollWidth)).toBeLessThanOrEqual(390)
 
+  // Capture the actual entry keyframes; even a fast machine can finish one before a locator assertion runs.
+  const entries = await desktop.evaluateHandle(() => {
+    const log = { directions: [] as number[], overflow: 0 }
+    document.addEventListener('animationstart', event => {
+      if (event.animationName !== 'banira-step-in' || !(event.target instanceof HTMLElement)) return
+      const animation = event.target.getAnimations().find(item => item instanceof CSSAnimation && item.animationName === event.animationName)
+      const first = (animation?.effect as KeyframeEffect)?.getKeyframes()[0]?.transform
+      if (typeof first === 'string') log.directions.push(Math.sign(new DOMMatrix(first).m41))
+      log.overflow = Math.max(log.overflow, document.documentElement.scrollWidth - innerWidth)
+    })
+    return log
+  })
+  const directions = () => entries.evaluate(log => log.directions)
   await desktop.getByRole('link', { name: 'Python 基础练习', exact: true }).click()
   await expect(desktop.getByRole('radio', { name: 'input()', exact: true })).toBeVisible()
+  await expect.poll(directions).toEqual([1])
+  await action(desktop, '下一题').focus()
+  await desktop.keyboard.press('Enter')
+  await expect(desktop.locator('#question-title')).toBeFocused()
+  await expect.poll(directions).toEqual([1, 1])
+  await action(desktop, '上一题').click()
+  await expect.poll(directions).toEqual([1, 1, -1])
+  await desktop.goBack()
+  await expect.poll(directions).toEqual([1, 1, -1, -1])
+  expect((await entries.jsonValue()).overflow).toBe(0)
+  await desktop.getByRole('link', { name: 'Python 基础练习', exact: true }).click()
   await student.getByRole('link', { name: 'Python 基础练习', exact: true }).click()
   await student.getByRole('radio', { name: 'print()', exact: true }).check()
   await action(student, '保存草稿').click()
@@ -111,6 +135,8 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await student.reload()
   await expect(student.getByRole('radio', { name: 'print()', exact: true })).toBeChecked()
   await action(student, '下一题').click()
+  await expect(student.locator('#question-title')).toBeFocused()
+  expect(await student.locator('.question-body').evaluate(el => el.getAnimations().length)).toBe(0)
   await student.getByRole('checkbox', { name: 'int', exact: true }).check()
   await student.getByRole('checkbox', { name: 'str', exact: true }).check()
 
@@ -242,6 +268,17 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await desktop.getByRole('button', { name: /^Liquid Glass/ }).click()
   await expect(root).toHaveAttribute('data-material', 'liquid')
   await expect(desktop.locator('.sidebar.lg-glass[data-rim]')).toHaveCount(1)
+  const glassButton = action(desktop, '外观')
+  await glassButton.hover()
+  await desktop.mouse.down()
+  await expect(glassButton).toHaveAttribute('data-pressed', '')
+  await desktop.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(root).toHaveAttribute('data-motion', 'reduced')
+  await expect(glassButton).not.toHaveAttribute('data-pressed', '')
+  await expect(glassButton).toHaveCSS('scale', 'none')
+  await desktop.mouse.move(0, 0)
+  await desktop.mouse.up()
+  await desktop.emulateMedia({ reducedMotion: 'no-preference' })
   await desktop.getByRole('button', { name: /^毛玻璃/ }).click()
   await expect(root).toHaveAttribute('data-material', 'frost')
   await expect(desktop.locator('.lg-glass')).toHaveCount(0)

@@ -22,20 +22,24 @@ const route = useRoute()
 const root = ref<HTMLElement>()
 const router = useRouter()
 const darkPreference = window.matchMedia('(prefers-color-scheme: dark)')
-const reducePreference = window.matchMedia('(prefers-reduced-motion: reduce)')
 const systemDark = ref(darkPreference.matches)
-const systemReduce = ref(reducePreference.matches)
 const mode = computed(() => appearance.active.colorMode === 'system'
   ? (systemDark.value ? 'dark' : 'light')
   : appearance.active.colorMode,
 )
-const motion = computed(() => appearance.active.animations && !systemReduce.value ? 'full' : 'reduced')
+const pageEntry = ref('page-overview')
+watch(router.currentRoute, (to, from) => {
+  if (to.path === from.path) pageEntry.value = ''
+  else if (from.meta.role && to.meta.role && Boolean(from.params.id) !== Boolean(to.params.id)) {
+    pageEntry.value = to.params.id ? 'move-forward' : 'move-back'
+  } else pageEntry.value = 'page-overview'
+})
 
 // An engine change cross-fades the whole workbench where the browser can, and
 // keeps the route, page instance, session and unsaved drafts as they are.
 engine.transition = apply => {
   const start = (document as Document & { startViewTransition?: (update: () => void) => unknown }).startViewTransition
-  if (motion.value === 'full' && start && root.value) start.call(document, apply)
+  if (appearance.motionEnabled && start && root.value) start.call(document, apply)
   else apply()
 }
 watch(() => appearance.active.uiEngine, value => { void engine.use(value) }, { immediate: true })
@@ -47,7 +51,7 @@ watchPostEffect(() => {
   void engine.applied
   const colorMode = mode.value
   const accent = appearance.active.accent
-  const animations = motion.value === 'full'
+  const animations = appearance.motionEnabled
   const colors = getComputedStyle(root.value)
   props.controller.setTheme?.({ uiEngine: engine.applied, colorMode, accent, animations, tokens: {
     primary: colors.getPropertyValue('--app-primary').trim(),
@@ -58,14 +62,9 @@ watchPostEffect(() => {
 
 function updateMedia() {
   systemDark.value = darkPreference.matches
-  systemReduce.value = reducePreference.matches
 }
 darkPreference.addEventListener('change', updateMedia)
-reducePreference.addEventListener('change', updateMedia)
-onUnmounted(() => {
-  darkPreference.removeEventListener('change', updateMedia)
-  reducePreference.removeEventListener('change', updateMedia)
-})
+onUnmounted(() => darkPreference.removeEventListener('change', updateMedia))
 
 watch([() => viewer.value?.id, () => viewer.value?.appearance], ([, preference]) => {
   appearance.setAccount(preference ?? null)
@@ -106,7 +105,7 @@ function retry() {
     :data-theme="mode"
     :data-color-mode="mode"
     :data-accent="appearance.active.accent"
-    :data-motion="motion"
+    :data-motion="appearance.motionEnabled ? 'full' : 'reduced'"
   >
     <AppLayout :viewer="route.meta.bare || !access ? null : viewer">
       <template v-if="$slots.toolbar" #toolbar><slot name="toolbar" /></template>
@@ -128,7 +127,10 @@ function retry() {
         description="连接账号和作业服务后，此处会显示当前账号的数据。"
       />
       <RouterView v-else v-slot="{ Component, route: current }">
-        <component :is="Component" :key="current.path" :model="page?.data" />
+        <!-- Key the transition itself so the old form or iframe leaves immediately. -->
+        <Transition :key="current.path" :name="pageEntry" :appear="Boolean(pageEntry) && appearance.motionEnabled">
+          <component :is="Component" :model="page?.data" />
+        </Transition>
       </RouterView>
     </AppLayout>
     <div v-if="engine.error" class="engine-toast" role="alert">

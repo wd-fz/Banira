@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import type { Appearance, UiEngine } from '../app/models'
 
 const key = 'banira.device-appearance'
@@ -30,6 +30,12 @@ export const useAppearance = defineStore('appearance', () => {
   const device = ref(readDevice())
   const account = ref<Appearance | null>(null)
   const active = computed(() => account.value ?? device.value)
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
+  const systemReduce = ref(reduce.matches)
+  const motionEnabled = computed(() => active.value.animations && !systemReduce.value)
+  const updateMotion = (event: MediaQueryListEvent) => { systemReduce.value = event.matches }
+  reduce.addEventListener('change', updateMotion)
+  onScopeDispose(() => reduce.removeEventListener('change', updateMotion))
 
   watch(device, value => {
     try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* Private browser storage can be disabled. */ }
@@ -44,5 +50,5 @@ export const useAppearance = defineStore('appearance', () => {
     else device.value = { ...appearance }
   }
 
-  return { active, device, setAccount, update }
+  return { active, device, motionEnabled, setAccount, update }
 })
