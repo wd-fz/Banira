@@ -45,8 +45,6 @@
   /* HyperOS moves on a soft, barely overshooting spring. */
   --app-spring: var(--app-spring-soft);
   --app-duration-spring: .5s;
-  --app-entry-distance: 12px;
-  --app-entry-duration: .24s;
   color-scheme: light;
   letter-spacing: 0;
 }

@@ -6,6 +6,7 @@ import { vGlass } from '../liquid'
 const props = defineProps<{ open: boolean; title: string; busy?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
+const presented = ref(false)
 const closing = ref(false)
 const id = useId()
 let trigger: HTMLElement | null = null
@@ -32,6 +33,7 @@ watch([() => props.open, dialog], async ([open, element]) => {
     closing.value = false
     trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
     element.showModal()
+    presented.value = true
   } else if (open && closing.value) {
     closing.value = false
   } else if (!open && element.open) {
@@ -43,6 +45,7 @@ watch([() => props.open, dialog], async ([open, element]) => {
     }
     closing.value = false
     element.close()
+    presented.value = false
     const restore = trigger
     trigger = null
     await nextTick()
@@ -56,8 +59,8 @@ function cancel() {
 </script>
 
 <template>
-  <dialog ref="dialog" v-glass class="app-dialog" :aria-labelledby="id" :data-closing="closing || undefined" @cancel.prevent="cancel">
-    <div v-if="open || closing" class="dialog-content">
+  <dialog v-if="open || presented" ref="dialog" v-glass class="app-dialog" :aria-labelledby="id" :data-closing="closing || undefined" @cancel.prevent="cancel">
+    <div class="dialog-content">
       <div class="dialog-heading">
         <h2 :id="id">{{ title }}</h2>
         <button

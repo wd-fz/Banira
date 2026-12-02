@@ -11,6 +11,7 @@ import { liquid, useLiquidGlass } from '../ui/liquid'
 import { uiControllerKey } from './controller'
 import type { Pages, UiController } from './controller'
 import { useOperation } from './useOperation'
+import { usePageNavigation } from './usePageNavigation'
 
 const props = defineProps<{ controller: UiController }>()
 provide(uiControllerKey, props.controller)
@@ -27,13 +28,7 @@ const mode = computed(() => appearance.active.colorMode === 'system'
   ? (systemDark.value ? 'dark' : 'light')
   : appearance.active.colorMode,
 )
-const pageEntry = ref('page-overview')
-watch(router.currentRoute, (to, from) => {
-  if (to.path === from.path) pageEntry.value = ''
-  else if (from.meta.role && to.meta.role && Boolean(from.params.id) !== Boolean(to.params.id)) {
-    pageEntry.value = to.params.id ? 'move-forward' : 'move-back'
-  } else pageEntry.value = 'page-overview'
-})
+const { destination, showProgress } = usePageNavigation(props.controller)
 
 // An engine change cross-fades the whole workbench where the browser can, and
 // keeps the route, page instance, session and unsaved drafts as they are.
@@ -107,7 +102,7 @@ function retry() {
     :data-accent="appearance.active.accent"
     :data-motion="appearance.motionEnabled ? 'full' : 'reduced'"
   >
-    <AppLayout :viewer="route.meta.bare || !access ? null : viewer">
+    <AppLayout :viewer="route.meta.bare || !access ? null : viewer" :destination="destination">
       <template v-if="$slots.toolbar" #toolbar><slot name="toolbar" /></template>
       <AppEmpty v-if="!access" :title="viewer ? '此页面需要相应的角色' : '请先登录'">
         <AppButton :to="{ name: viewer?.role === 'teacher' ? 'teacher-home' : viewer ? 'student-assignments' : 'login' }">
@@ -127,12 +122,12 @@ function retry() {
         description="连接账号和作业服务后，此处会显示当前账号的数据。"
       />
       <RouterView v-else v-slot="{ Component, route: current }">
-        <!-- Key the transition itself so the old form or iframe leaves immediately. -->
-        <Transition :key="current.path" :name="pageEntry" :appear="Boolean(pageEntry) && appearance.motionEnabled">
-          <component :is="Component" :model="page?.data" />
-        </Transition>
+        <component :is="Component" :key="current.path" :model="page?.data" />
       </RouterView>
     </AppLayout>
+    <div v-if="showProgress" class="route-progress" role="status">
+      <span class="sr-only">正在打开{{ destination?.meta.title }}…</span>
+    </div>
     <div v-if="engine.error" class="engine-toast" role="alert">
       <span>{{ engine.error }}</span>
       <div class="button-row">

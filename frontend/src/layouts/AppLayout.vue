@@ -2,6 +2,7 @@
 import { LogOut, Menu, Palette } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import type { RouteLocationNormalized } from 'vue-router'
 import type { Viewer } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import AppButton from '../ui/components/AppButton.vue'
@@ -13,7 +14,7 @@ import UserAvatar from '../ui/components/UserAvatar.vue'
 import { vGlass } from '../ui/liquid'
 import SideNav from './SideNav.vue'
 
-const props = defineProps<{ viewer: Viewer | null }>()
+const props = defineProps<{ viewer: Viewer | null; destination?: RouteLocationNormalized }>()
 const route = useRoute()
 const router = useRouter()
 const drawer = ref(false)
@@ -21,9 +22,10 @@ const appearanceOpen = ref(false)
 const leave = ref(false)
 const mainContent = ref<HTMLElement>()
 const home = computed(() => props.viewer?.role === 'teacher' ? 'teacher-home' : 'student-assignments')
+const leavingPage = computed(() => Boolean(props.destination && props.destination.path !== route.path))
 const { pending, error, run, clear } = useOperation()
 
-watch(() => route.path, () => { drawer.value = false })
+watch(() => props.destination?.path ?? route.path, () => { drawer.value = false })
 
 function askLogout() {
   drawer.value = false
@@ -45,7 +47,7 @@ async function logout() {
     <aside v-glass class="sidebar">
       <RouterLink :to="{ name: home }" class="sidebar-brand" aria-label="Banira 工作台"><BrandMark /></RouterLink>
       <div class="sidebar-role">{{ viewer.role === 'teacher' ? '教师工作台' : '学生工作台' }}</div>
-      <SideNav :role="viewer.role" />
+      <SideNav :role="viewer.role" :pending-section="destination?.meta.section" />
       <div class="sidebar-account">
         <RouterLink :to="{ name: 'settings' }" class="account-link">
           <UserAvatar :name="viewer.displayName" :url="viewer.avatarUrl" />
@@ -77,12 +79,13 @@ async function logout() {
         </div>
       </header>
       <slot name="toolbar" />
-      <main id="main-content" ref="mainContent" class="main-content" tabindex="-1"><slot /></main>
+      <main id="main-content" ref="mainContent" class="main-content" tabindex="-1"
+        :inert="leavingPage" :aria-busy="destination ? true : undefined"><slot /></main>
     </div>
-    <div v-if="viewer.role === 'student'" v-glass class="bottom-nav"><SideNav role="student" /></div>
+    <div v-if="viewer.role === 'student'" v-glass class="bottom-nav"><SideNav role="student" :pending-section="destination?.meta.section" /></div>
     <QuickAppearance :open="appearanceOpen" @close="appearanceOpen = false" />
     <AppDialog :open="drawer" title="导航" @close="drawer = false">
-      <SideNav :role="viewer.role" />
+      <SideNav :role="viewer.role" :pending-section="destination?.meta.section" />
       <div class="dialog-actions"><AppButton variant="outlined" @click="askLogout">退出登录</AppButton></div>
     </AppDialog>
     <AppDialog :open="leave" title="退出登录？" :busy="pending" @close="leave = false">
@@ -93,5 +96,7 @@ async function logout() {
       </div>
     </AppDialog>
   </div>
-  <main v-else id="main-content" class="bare-main" tabindex="-1"><slot name="toolbar" /><slot /></main>
+  <main v-else id="main-content" class="bare-main" tabindex="-1" :inert="leavingPage" :aria-busy="destination ? true : undefined">
+    <slot name="toolbar" /><slot />
+  </main>
 </template>

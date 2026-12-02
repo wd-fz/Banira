@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import type { Role } from '../app/models'
 
-const props = defineProps<{ role: Role }>()
+const props = defineProps<{ role: Role; pendingSection?: string }>()
 const route = useRoute()
 const student = [
   { name: 'student-assignments', label: '我的作业', icon: BookOpen },
@@ -22,8 +22,8 @@ const items = computed(() => [
   ...(props.role === 'teacher' ? teacher : student),
   { name: 'settings', label: '个人与外观', icon: Settings },
 ])
-// The selection is one indicator that springs between items, not a fill on each.
-const current = computed(() => items.value.findIndex(item => route.meta.section === item.name))
+const selection = computed(() => props.pendingSection ?? route.meta.section)
+const current = computed(() => items.value.findIndex(item => selection.value === item.name))
 </script>
 
 <template>
@@ -38,7 +38,7 @@ const current = computed(() => items.value.findIndex(item => route.meta.section 
       v-for="item in items"
       :key="item.name"
       :to="{ name: item.name }"
-      :class="{ 'nav-current': route.meta.section === item.name }"
+      :class="{ 'nav-current': selection === item.name }"
       :aria-current="route.meta.section === item.name ? 'page' : undefined"
     >
       <component :is="item.icon" :size="21" :stroke-width="2.1" aria-hidden="true" />

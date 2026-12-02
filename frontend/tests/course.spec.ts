@@ -96,7 +96,43 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await expect(student.locator('[data-ui-engine]')).toHaveAttribute('data-motion', 'reduced')
   expect(await student.locator('body').evaluate(body => body.scrollWidth)).toBeLessThanOrEqual(390)
 
-  // Capture the actual entry keyframes; even a fast machine can finish one before a locator assertion runs.
+  // A slow destination keeps the current page visible. The navigation stays usable,
+  // and selecting another destination supersedes the pending read.
+  let releaseGrades!: () => void
+  const heldGrades = new Promise<void>(resolve => { releaseGrades = resolve })
+  const gradesUrl = '**/api/v1/student/grades*'
+  await desktop.route(gradesUrl, async route => { await heldGrades; await route.continue() })
+  const nav = desktop.getByRole('navigation', { name: '主导航' })
+  try {
+    await nav.getByRole('link', { name: '成绩记录' }).click()
+    await expect(desktop.getByRole('status')).toContainText('正在打开成绩记录')
+    await expect(nav.getByRole('link', { name: '成绩记录' })).toHaveClass(/nav-current/)
+    await expect(desktop.locator('main h1')).toHaveText('你好，林小满')
+    await expect(desktop.locator('main')).toHaveJSProperty('inert', true)
+    await expect(desktop.locator('.page-loading')).toHaveCount(0)
+    await nav.getByRole('link', { name: '个人与外观' }).click()
+    await expect(heading(desktop, '个人与外观')).toBeVisible()
+  } finally {
+    releaseGrades()
+    await desktop.unrouteAll({ behavior: 'wait' })
+  }
+  await expect(desktop.locator('.route-progress')).toHaveCount(0)
+  await expect(desktop.locator('main')).toHaveJSProperty('inert', false)
+  let gradeReads = 0
+  await desktop.route(gradesUrl, route => {
+    gradeReads++
+    if (gradeReads > 1) return route.continue()
+    return route.fulfill({ status: 503, json: { error: { code: 'SERVICE_UNAVAILABLE', message: '成绩暂时无法加载' } } })
+  })
+  await nav.getByRole('link', { name: '成绩记录' }).click()
+  await expect(desktop.getByRole('alert')).toContainText('成绩暂时无法加载')
+  await action(desktop, '重新加载').click()
+  await expect(heading(desktop, '成绩记录')).toBeVisible()
+  expect(gradeReads).toBe(2)
+  await desktop.unroute(gradesUrl)
+  await nav.getByRole('link', { name: '我的作业' }).click()
+
+  // Only changing the question moves content. Route changes replace the page in place.
   const entries = await desktop.evaluateHandle(() => {
     const log = { directions: [] as number[], overflow: 0 }
     document.addEventListener('animationstart', event => {
@@ -111,15 +147,16 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   const directions = () => entries.evaluate(log => log.directions)
   await desktop.getByRole('link', { name: 'Python 基础练习', exact: true }).click()
   await expect(desktop.getByRole('radio', { name: 'input()', exact: true })).toBeVisible()
-  await expect.poll(directions).toEqual([1])
+  expect(await directions()).toEqual([])
   await action(desktop, '下一题').focus()
   await desktop.keyboard.press('Enter')
   await expect(desktop.locator('#question-title')).toBeFocused()
-  await expect.poll(directions).toEqual([1, 1])
+  await expect.poll(directions).toEqual([1])
   await action(desktop, '上一题').click()
-  await expect.poll(directions).toEqual([1, 1, -1])
+  await expect.poll(directions).toEqual([1, -1])
   await desktop.goBack()
-  await expect.poll(directions).toEqual([1, 1, -1, -1])
+  await expect(heading(desktop, '你好，林小满')).toBeVisible()
+  expect(await directions()).toEqual([1, -1])
   expect((await entries.jsonValue()).overflow).toBe(0)
   await desktop.getByRole('link', { name: 'Python 基础练习', exact: true }).click()
   await student.getByRole('link', { name: 'Python 基础练习', exact: true }).click()
@@ -127,6 +164,10 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await action(student, '保存草稿').click()
   await expect(student.getByRole('status').filter({ hasText: '已保存' })).toBeVisible()
   await desktop.getByRole('radio', { name: 'input()', exact: true }).check()
+  await nav.getByRole('link', { name: '成绩记录' }).click()
+  await expect(desktop.getByRole('dialog', { name: '离开作答页面？' })).toBeVisible()
+  await action(desktop, '继续作答').click()
+  await expect(desktop.getByRole('radio', { name: 'input()', exact: true })).toBeChecked()
   await action(desktop, '保存草稿').click()
   await action(desktop, '处理冲突').click()
   await expect(desktop.getByRole('dialog', { name: '选择保留的草稿' })).toContainText('print()')

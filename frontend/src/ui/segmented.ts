@@ -15,10 +15,11 @@ function measure(row: Tracked) {
     delete row.dataset.segmented
     return
   }
-  row.style.setProperty('--seg-x', `${pressed.offsetLeft}px`)
-  row.style.setProperty('--seg-y', `${pressed.offsetTop}px`)
-  row.style.setProperty('--seg-w', `${pressed.offsetWidth}px`)
-  row.style.setProperty('--seg-h', `${pressed.offsetHeight}px`)
+  const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = pressed
+  row.style.setProperty('--seg-x', `${offsetLeft}px`)
+  row.style.setProperty('--seg-y', `${offsetTop}px`)
+  row.style.setProperty('--seg-w', `${offsetWidth}px`)
+  row.style.setProperty('--seg-h', `${offsetHeight}px`)
   // The first placement doesn't animate in from the corner.
   if (row.dataset.segmented === undefined) {
     row.dataset.segmented = 'placing'
@@ -38,7 +39,6 @@ export const vSegmented: Directive<Tracked> = {
     const sizes = new ResizeObserver(() => schedule(row))
     sizes.observe(row)
     row._segmented = { mutations, sizes, frame: 0 }
-    measure(row)
   },
   unmounted(row) {
     const state = row._segmented

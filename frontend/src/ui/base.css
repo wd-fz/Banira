@@ -25,9 +25,6 @@
   --app-ease-ios: cubic-bezier(.32, .72, 0, 1);
   --app-spring-soft: linear(0, .028 2.4%, .227 7.6%, .582 14.5%, .823 20.5%, .945 26.4%, 1.002 32%, 1.024 37.6%, 1.025 43.5%, 1.011 54.6%, 1);
   --app-duration-spring: .62s;
-  --app-entry-distance: clamp(12px, 2vw, 20px);
-  --app-entry-duration: .28s;
-  --app-entry-ease: var(--app-ease-out);
   min-height: 100dvh;
   background: var(--app-surface);
   color: var(--app-on-surface);
@@ -127,7 +124,7 @@
     background: var(--app-primary-container);
     opacity: 0;
     transform: translateY(calc(var(--nav-index) * (var(--nav-item) + var(--nav-gap))));
-    transition: transform var(--app-duration-spring) var(--app-spring), opacity .2s var(--app-ease);
+    transition: transform .18s var(--app-ease-out), opacity .12s var(--app-ease);
     pointer-events: none;
   }
   .side-nav[data-has-current] .nav-indicator { opacity: 1; }
@@ -360,6 +357,13 @@
   }
   .filter-row button:hover:not([aria-pressed="true"]) { background: var(--app-surface-container); }
   .page-loading { display: grid; gap: .85rem; padding: 1.2rem; }
+  .route-progress {
+    position: fixed; inset: 0 0 auto; z-index: 30; height: 3px; overflow: hidden;
+    background: var(--app-primary-container); pointer-events: none;
+  }
+  .route-progress::after {
+    content: ''; display: block; width: 40%; height: 100%; background: var(--app-primary);
+  }
   .skeleton { display: block; height: 70px; border-radius: 20px; background: var(--app-surface-container); }
   .skeleton:first-child { height: 180px; }
 }
@@ -448,20 +452,12 @@
 }
 @keyframes banira-spin { to { transform: rotate(360deg); } }
 
-/* The shell stays in place. Overview sections arrive in sequence; moving
-   into or out of a record brings its content in together from one side. */
 .banira[data-motion="full"] {
-  .page-overview-enter-active { animation: banira-fade .32s var(--app-entry-ease); }
-  .page-overview-enter-active.page-stack > :not(dialog) {
-    animation: banira-rise .24s var(--app-entry-ease) backwards;
-    &:nth-child(2) { animation-delay: 35ms; }
-    &:nth-child(n + 3) { animation-delay: 70ms; }
+  .route-progress::after { animation: banira-loading 1s ease-in-out infinite alternate; }
+  .question-body:is(.move-forward-enter-active, .move-back-enter-active) {
+    animation: banira-step-in .2s var(--question-ease, var(--app-ease-out));
   }
-  .move-forward-enter-active, .move-back-enter-active {
-    --entry-from: var(--app-entry-distance);
-    animation: banira-step-in var(--app-entry-duration) var(--app-entry-ease);
-  }
-  .move-back-enter-active { --entry-from: calc(-1 * var(--app-entry-distance)); }
+  .question-body.move-back-enter-active { --question-offset: -12px; }
   .app-progress::-webkit-progress-value { transition: width .24s var(--app-ease-out); }
   .app-progress::-moz-progress-bar { transition: width .24s var(--app-ease-out); }
   :is(.app-button, .filter-row button, .app-icon-button, .topbar-appearance, .question-nav button, .side-nav a) {
@@ -528,8 +524,8 @@
 }
 .banira .engine-toast .app-button { color: inherit; }
 .banira[data-engine-loading] { cursor: progress; }
-@keyframes banira-rise { from { opacity: .5; transform: translateY(8px); } }
-@keyframes banira-step-in { from { opacity: .35; transform: translateX(var(--entry-from)); } }
+@keyframes banira-loading { to { transform: translateX(150%); } }
+@keyframes banira-step-in { from { opacity: .35; transform: translateX(var(--question-offset, 12px)); } }
 @keyframes banira-dialog-in { from { opacity: 0; transform: translateY(12px) scale(.96); } }
 @keyframes banira-dialog-out { to { opacity: 0; transform: scale(.97); } }
 @keyframes banira-fade { from { opacity: 0; } }
