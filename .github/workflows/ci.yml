@@ -40,8 +40,14 @@ jobs:
       - run: npm --prefix frontend run typecheck
       - run: npm --prefix frontend run build
       - run: uv run --project backend python examples/package_html.py
-      - run: npm exec -- playwright install --with-deps chromium
+      - name: Prepare browser for Playwright
         working-directory: frontend
+        run: |
+          if command -v google-chrome >/dev/null 2>&1; then
+            printf 'PLAYWRIGHT_CHROMIUM_EXECUTABLE=%s\n' "$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            npm exec -- playwright install --with-deps chromium
+          fi
       - run: npm --prefix frontend test
       - uses: actions/upload-artifact@v4
         if: failure()

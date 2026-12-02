@@ -199,6 +199,7 @@ test('MD3E real teacher and student workflows, native and sandbox HTML', async (
   }
 
   await teacher.getByRole('link', { name: '学情分析' }).click()
+  await expect(heading(teacher, '学情分析')).toBeVisible()
   await teacher.getByLabel('作业', { exact: true }).selectOption({ label: 'Python 基础练习' })
   await expect(teacher.getByRole('heading', { name: '客观题错误率' })).toBeVisible()
   const download = teacher.waitForEvent('download')
