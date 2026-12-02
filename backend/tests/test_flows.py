@@ -290,16 +290,21 @@ def test_ui_engine_preference_defaults_and_survives_old_clients(app):
     assert teacher.get("/api/v1/auth/me").json["appearance"]["uiEngine"] == "md3e"
     assert teacher.get("/api/v1/me/preferences").json["uiEngine"] == "md3e"
 
-    chosen = {"uiEngine": "konsta", "colorMode": "dark", "accent": "blue", "animations": True}
+    assert teacher.get("/api/v1/me/preferences").json["material"] == "frost"
+
+    chosen = {"uiEngine": "konsta", "material": "liquid", "colorMode": "dark", "accent": "blue", "animations": True}
     saved = change(teacher, "PUT", "/me/preferences", json=chosen)
     assert saved.status_code == 200, saved.json
     assert saved.json == chosen
 
     # A client that predates engines leaves the stored engine as it was.
     legacy = change(teacher, "PUT", "/me/preferences", json={"colorMode": "light", "accent": "teal", "animations": False})
-    assert legacy.json == {"uiEngine": "konsta", "colorMode": "light", "accent": "teal", "animations": False}
+    assert legacy.json == {
+        "uiEngine": "konsta", "material": "liquid", "colorMode": "light", "accent": "teal", "animations": False
+    }
     assert teacher.get("/api/v1/auth/me").json["appearance"]["uiEngine"] == "konsta"
 
     unknown = change(teacher, "PUT", "/me/preferences", json={**chosen, "uiEngine": "cupertino"})
     assert unknown.status_code == 422
+    assert change(teacher, "PUT", "/me/preferences", json={**chosen, "material": "glass"}).status_code == 422
     assert teacher.get("/api/v1/me/preferences").json["uiEngine"] == "konsta"

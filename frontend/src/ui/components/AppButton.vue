@@ -4,6 +4,7 @@ import { LoaderCircle } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
 import { useUiEngine } from '../engines'
+import { vGlass } from '../liquid'
 
 withDefaults(defineProps<{
   variant?: 'filled' | 'tonal' | 'outlined' | 'text'
@@ -36,6 +37,7 @@ const engine = useUiEngine()
   </MButton>
   <RouterLink
     v-else-if="to && !disabled"
+    v-glass="variant === 'outlined' && { interactive: true }"
     :to="to"
     class="app-button ui-button"
     :data-variant="variant"
@@ -44,6 +46,7 @@ const engine = useUiEngine()
   ><slot /></RouterLink>
   <button
     v-else
+    v-glass="variant === 'outlined' && { interactive: true }"
     class="app-button ui-button"
     :type="type"
     :disabled="disabled || loading"

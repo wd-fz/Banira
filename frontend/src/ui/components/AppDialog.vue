@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue'
 import { nextTick, ref, useId, watch } from 'vue'
+import { vGlass } from '../liquid'
 
 const props = defineProps<{ open: boolean; title: string; busy?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -55,7 +56,7 @@ function cancel() {
 </script>
 
 <template>
-  <dialog ref="dialog" class="app-dialog" :aria-labelledby="id" :data-closing="closing || undefined" @cancel.prevent="cancel">
+  <dialog ref="dialog" v-glass class="app-dialog" :aria-labelledby="id" :data-closing="closing || undefined" @cancel.prevent="cancel">
     <div v-if="open || closing" class="dialog-content">
       <div class="dialog-heading">
         <h2 :id="id">{{ title }}</h2>

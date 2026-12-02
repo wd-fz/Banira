@@ -4,13 +4,14 @@ import type { Appearance, UiEngine } from '../app/models'
 
 const key = 'banira.device-appearance'
 const engines: readonly UiEngine[] = ['md3e', 'miuix', 'konsta']
-const defaults: Appearance = { uiEngine: 'md3e', colorMode: 'system', accent: 'violet', animations: true }
+const defaults: Appearance = { uiEngine: 'md3e', material: 'frost', colorMode: 'system', accent: 'violet', animations: true }
 
-/** Fills what an older account or device record lacks: a missing or unknown engine is MD3E. */
+/** Fills what an older account or device record lacks: a missing or unknown engine is MD3E, a missing material frost. */
 export function normalizeAppearance(stored: Partial<Appearance> | null | undefined): Appearance {
   if (!stored) return { ...defaults }
   return {
     uiEngine: engines.includes(stored.uiEngine as UiEngine) ? stored.uiEngine as UiEngine : 'md3e',
+    material: stored.material === 'liquid' ? 'liquid' : 'frost',
     colorMode: stored.colorMode === 'light' || stored.colorMode === 'dark' ? stored.colorMode : 'system',
     accent: stored.accent === 'teal' || stored.accent === 'blue' ? stored.accent : 'violet',
     animations: stored.animations !== false,

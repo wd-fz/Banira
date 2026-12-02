@@ -3,10 +3,11 @@ import { Check, LoaderCircle, Monitor, Moon, Sun } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUiController } from '../../app/controller'
-import type { Accent, Appearance, ColorMode, UiEngine } from '../../app/models'
+import type { Accent, Appearance, ColorMode, Material, UiEngine } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import { useAppearance } from '../../stores/appearance'
 import { engineInfo, engines, useUiEngine } from '../../ui/engines'
+import { liquid } from '../../ui/liquid'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppFile from '../../ui/components/AppFile.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
@@ -36,6 +37,10 @@ const modes = [
   { value: 'system', label: '跟随系统', icon: Monitor },
   { value: 'light', label: '浅色', icon: Sun },
   { value: 'dark', label: '深色', icon: Moon },
+] as const
+const materials = [
+  { value: 'frost', label: '毛玻璃', badge: '默认', description: '标准材质：磨砂、通透，耗电与性能开销最小。' },
+  { value: 'liquid', label: 'Liquid Glass', badge: '升级', description: 'LiquidUI 液态玻璃：边缘折射与受光，按压时随手指形变。首次开启时下载，较耗性能。' },
 ] as const
 const accents = [
   { value: 'violet', label: '鸢尾紫', swatch: '#7256b2' },
@@ -101,6 +106,23 @@ async function saveAvatar() {
               </span>
               <LoaderCircle v-if="engine.loading === option.value" class="engine-state spin" :size="18" aria-hidden="true" />
               <Check v-else-if="preferred.uiEngine === option.value" class="engine-state" :size="18" aria-hidden="true" />
+            </button>
+          </div>
+        </fieldset>
+        <fieldset v-if="preferred.uiEngine === 'konsta'" class="section-stack">
+          <legend class="app-field-label">材质</legend>
+          <div class="engine-options">
+            <button v-for="option in materials" :key="option.value" type="button" class="engine-option"
+              :data-material-option="option.value" :aria-pressed="preferred.material === option.value"
+              :aria-busy="(option.value === 'liquid' && liquid.loading) || undefined"
+              @click="update({ material: option.value as Material })">
+              <span class="material-preview" :data-kind="option.value" aria-hidden="true" />
+              <span class="engine-copy">
+                <strong>{{ option.label }} <small class="material-badge">{{ option.badge }}</small></strong>
+                <small>{{ option.description }}</small>
+              </span>
+              <LoaderCircle v-if="option.value === 'liquid' && liquid.loading" class="engine-state spin" :size="18" aria-hidden="true" />
+              <Check v-else-if="preferred.material === option.value" class="engine-state" :size="18" aria-hidden="true" />
             </button>
           </div>
         </fieldset>
@@ -179,6 +201,17 @@ async function saveAvatar() {
 [data-engine="konsta"] .engine-preview i:nth-child(1) { background: #ffffffb3; box-shadow: inset 0 0 0 .5px #fff; }
 [data-engine="konsta"] .engine-preview i:nth-child(2) { width: 34px; left: 6px; background: #ffffff99; box-shadow: inset 1px 1px 0 #fff; }
 [data-engine="konsta"] .engine-preview i:nth-child(3) { right: 8px; width: 8px; height: 5px; bottom: 8px; background: #5856d6; }
+.material-badge { margin-left: .3rem; padding: .05rem .45rem; border-radius: 999px; background: var(--app-primary-container); color: var(--app-on-primary-container); font-size: .72rem; font-weight: 650; vertical-align: middle; }
+.material-preview {
+  position: relative; flex: none; width: 46px; height: 40px; border-radius: 11px; overflow: hidden;
+  background: linear-gradient(135deg, #8f8dff, #ff9ec7 55%, #7fd3ff);
+}
+.material-preview::after { content: ''; position: absolute; inset: 9px 7px; border-radius: 999px; }
+.material-preview[data-kind="frost"]::after { background: #ffffffa6; backdrop-filter: blur(6px); }
+.material-preview[data-kind="liquid"]::after {
+  background: #ffffff38; backdrop-filter: blur(1px) saturate(1.8);
+  box-shadow: inset 1.5px 1.5px 0 -.5px #fff, inset -1px -1px 0 -.5px #ffffff99, 0 3px 8px #0003;
+}
 .color-swatch { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; color: white; }
 @media (max-width: 980px) { .settings-grid { grid-template-columns: 1fr; } }
 </style>

@@ -2,6 +2,7 @@
 import { ChevronLeft } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
+import { vGlass } from '../liquid'
 
 defineProps<{ title: string; description?: string; back?: { to: RouteLocationRaw; label: string } }>()
 </script>
@@ -9,7 +10,7 @@ defineProps<{ title: string; description?: string; back?: { to: RouteLocationRaw
 <template>
   <div class="page-heading">
     <div>
-      <RouterLink v-if="back" :to="back.to" class="back-link"><ChevronLeft :size="18" aria-hidden="true" /> {{ back.label }}</RouterLink>
+      <RouterLink v-if="back" v-glass="{ interactive: true }" :to="back.to" class="back-link"><ChevronLeft :size="18" aria-hidden="true" /> {{ back.label }}</RouterLink>
       <h1 id="page-title" tabindex="-1">{{ title }}</h1>
       <p v-if="description">{{ description }}</p>
       <slot name="summary" />

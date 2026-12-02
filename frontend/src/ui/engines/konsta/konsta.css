@@ -1,15 +1,17 @@
+@import "../../liquid/liquid.css";
+
 /* Konsta UI · iOS 26 engine.
-   Two materials over a fixed, colourful ambient backdrop:
-   · Frosted glass (standard material) for the content layer: cards, list rows,
-     the login card, tables. Controls inside it use vibrant fills, never a second
-     layer of glass.
-   · Liquid Glass for the functional layer: sidebar, top-bar buttons, the
-     floating tab bar, sheets and alerts, segmented panes and glass buttons. It is
-     clearer than frost, lit on its rim from the top left (LiquidUI's model), and
-     in Chromium bends what's behind it through --glass-refraction (an SVG
-     displacement map from ../liquidGlass.ts).
-   Motion uses iOS's system curve for arrivals and sheets and a light spring for
-   touch feedback; only transform and opacity animate. */
+   Over a fixed, colourful ambient backdrop, the default material is frosted
+   glass (Apple's standard materials) on both layers:
+   · the content layer (cards, list rows, the login card, tables) in a thinner
+     frost, with vibrant fills for the controls inside it, never glass on glass;
+   · the functional layer (sidebar, top-bar buttons, floating tab bar, sheets,
+     glass buttons) in a thicker frost.
+   Liquid Glass is an upgrade chosen in settings (data-material="liquid"): the
+   functional layer then becomes LiquidUI's own glass (../../liquid), which
+   bends, frosts and lights what's behind it and answers a press as iOS 26's
+   controls do. Motion uses iOS's system curve for arrivals and sheets and a
+   light spring for touch feedback; only transform and opacity animate. */
 
 .banira[data-ui-engine="konsta"] {
   --app-primary: #5856d6;
@@ -68,10 +70,9 @@
   --frost-blur: 26px;
   --frost-sat: 1.9;
   --frost-shadow: 0 10px 30px -16px #1e1e5a33, 0 1px 2px #1e1e5a0d;
-  --glass-a: .26;
-  --glass-blur: 14px;
-  --glass-sat: 2;
-  --glass-shadow: 0 12px 34px -12px #0a0e1e40, 0 2px 6px -2px #0a0e1e1a;
+  --bar-a: .68;
+  --bar-blur: 30px;
+  --bar-shadow: 0 10px 30px -14px #0a0e1e38, 0 1px 3px #0a0e1e0f;
   --vibrant-fill: #7676801f;
   --vibrant-fill-strong: #76768033;
 
@@ -168,8 +169,8 @@
   --mat-edge-2: #ffffff14;
   --frost-a: .5;
   --frost-shadow: 0 10px 30px -16px #000000b3;
-  --glass-a: .34;
-  --glass-shadow: 0 12px 36px -12px #000000b3, 0 2px 6px -2px #00000066;
+  --bar-a: .62;
+  --bar-shadow: 0 12px 36px -12px #000000b3, 0 1px 3px #00000066;
   --vibrant-fill: #7676803d;
   --vibrant-fill-strong: #7676805c;
 }
@@ -197,7 +198,7 @@
 .banira[data-ui-engine="konsta"] {
   /* ================= Materials ================= */
 
-  /* Frosted glass: the content layer. */
+  /* Thin frost: the content layer. */
   :is(.surface-card, .stat-card, .assignment-row, .auth-main, .hero) {
     border: 0;
     background: rgba(var(--mat-rgb), var(--frost-a));
@@ -206,38 +207,14 @@
     box-shadow: inset 0 0 0 .5px var(--mat-edge-2), inset 0 1px 0 var(--mat-edge), var(--frost-shadow);
   }
 
-  /* Liquid Glass: the functional layer. */
+  /* Thick frost: the functional layer (Liquid Glass replaces it when chosen). */
   :is(.sidebar, .bottom-nav, .app-dialog, .engine-toast, .topbar-appearance, .topbar-avatar, .topbar .app-icon-button,
-    .ui-button[data-variant="outlined"], .back-link) {
-    background: linear-gradient(180deg,
-      rgba(var(--mat-rgb), calc(var(--glass-a) + .12)) 0%,
-      rgba(var(--mat-rgb), var(--glass-a)) 48%,
-      rgba(var(--mat-rgb), calc(var(--glass-a) - .04)) 100%);
-    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat)) brightness(1.05);
-    backdrop-filter: var(--glass-refraction,) blur(var(--glass-blur)) saturate(var(--glass-sat)) brightness(1.05);
-    box-shadow:
-      inset 1.5px 1.5px 0 -.75px var(--mat-edge),
-      inset -1px -1px 0 -.5px var(--mat-edge-2),
-      inset 0 0 0 .5px var(--mat-edge-2),
-      inset 0 0 18px -6px #ffffff66,
-      var(--glass-shadow);
+    .ui-button[data-variant="outlined"], .back-link):not(.lg-glass) {
+    background: rgba(var(--mat-rgb), var(--bar-a));
+    -webkit-backdrop-filter: blur(var(--bar-blur)) saturate(var(--frost-sat));
+    backdrop-filter: blur(var(--bar-blur)) saturate(var(--frost-sat));
+    box-shadow: inset 0 0 0 .5px var(--mat-edge-2), var(--bar-shadow);
   }
-  /* The rim's light: brightest where it faces the light at the top left, its
-     reflection on the bottom right. */
-  :is(.sidebar, .bottom-nav, .app-dialog)::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    border-radius: inherit;
-    padding: 1px;
-    background: linear-gradient(135deg, #fffffff2 0%, #ffffff00 30%, #ffffff00 70%, #ffffff73 100%);
-    -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-    opacity: .9;
-    pointer-events: none;
-  }
-  &[data-color-mode="dark"] :is(.sidebar, .bottom-nav, .app-dialog)::after { opacity: .45; }
 
   /* ================= Shell ================= */
   .app-shell { grid-template-columns: 276px minmax(0, 1fr); }
@@ -427,11 +404,7 @@
   /* ================= Controls ================= */
   .ui-button { font-size: 1.0625rem; font-weight: 590; letter-spacing: -.01em; }
   .ui-button[data-size="sm"] { --app-button-height: 40px; font-size: .97rem; }
-  /* Filled = tinted glass: the accent with a lit rim and a soft inner glow. */
-  .ui-button[data-variant="filled"] {
-    background: linear-gradient(180deg, color-mix(in srgb, var(--btn-bg) 78%, #fff) 0%, var(--btn-bg) 55%);
-    box-shadow: inset 1px 1.5px 0 -.5px #ffffff8c, inset 0 -1px 0 #0000001a, inset 0 0 14px -4px #ffffff59, 0 6px 16px -8px color-mix(in srgb, var(--btn-bg) 85%, transparent);
-  }
+  .ui-button[data-variant="filled"] { box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--btn-bg) 85%, transparent); }
   .ui-button[data-variant="tonal"] { --btn-bg: color-mix(in srgb, var(--app-primary) 15%, transparent); --btn-ink: var(--app-primary); }
   .ui-button[data-variant="outlined"] { --btn-ink: var(--app-on-surface); }
   .ui-button[data-variant="text"] { font-weight: 400; }
@@ -442,14 +415,8 @@
 
   .ui-switch { --switch-width: 51px; --switch-height: 31px; --switch-thumb: 27px; --switch-on: var(--ios-green); --switch-off: var(--ios-fill-strong); }
   .ui-switch-label { font-size: 1.0625rem; }
-  /* Held, the thumb stretches into a lens of glass over the track, as on iOS 26. */
-  .ui-switch:active .ui-switch-thumb {
-    width: 36px;
-    background: #ffffff99;
-    -webkit-backdrop-filter: blur(4px) saturate(1.8);
-    backdrop-filter: blur(4px) saturate(1.8);
-    box-shadow: inset 1px 1px 0 #fff, inset 0 0 0 .5px #ffffffcc, 0 4px 14px #0000002e;
-  }
+  /* Held, the thumb stretches, as on iOS. */
+  .ui-switch:active .ui-switch-thumb { width: 36px; }
   .ui-switch:active input:checked + .ui-switch-track .ui-switch-thumb { left: -7px; }
   .ui-chip { min-height: 24px; padding: 0 .6rem; font-size: .8125rem; font-weight: 590; }
 
@@ -486,8 +453,7 @@
 
   /* Sheets and alerts. */
   .app-dialog {
-    --glass-a: .62;
-    --glass-blur: 30px;
+    --bar-a: .78;
     border: 0;
     border-radius: 34px;
     color: var(--app-on-surface);
@@ -499,19 +465,14 @@
   .dialog-heading .app-icon-button { width: 34px; height: 34px; background: var(--vibrant-fill); color: var(--app-muted); }
   .app-dialog .choice, .app-dialog .app-field :is(input, textarea, select) { background: var(--vibrant-fill); }
 
-  .engine-toast { --glass-a: .7; color: var(--app-on-surface); border-radius: 999px; }
+  .engine-toast { --bar-a: .8; color: var(--app-on-surface); border-radius: 999px; }
   .engine-toast .app-button { color: var(--app-primary); }
 }
 
 /* ================= Motion ================= */
 .banira[data-ui-engine="konsta"][data-motion="full"] {
-  /* Glass gives like a drop of water under the finger, then springs back. */
-  :is(.ui-button[data-variant="outlined"], .topbar-appearance, .topbar .app-icon-button, .back-link):active:not(:disabled) {
-    transform: scale(1.05, .95);
-    transition-duration: .12s;
-    box-shadow: inset 1px 1px 0 0 #fff, inset 0 0 0 1px var(--mat-edge), inset 0 0 24px -4px #ffffff8c, var(--glass-shadow);
-  }
-  :is(.topbar-appearance, .topbar-avatar, .back-link) { transition: transform .5s var(--app-spring), box-shadow .3s var(--app-ease); }
+  :is(.ui-button[data-variant="outlined"], .topbar-appearance, .topbar-avatar, .back-link):not(.lg-glass):active { transform: scale(.95); transition-duration: .1s; }
+  :is(.topbar-appearance, .topbar-avatar, .back-link):not(.lg-glass) { transition: transform .5s var(--app-spring), box-shadow .3s var(--app-ease); }
   .assignment-row { transition: transform .5s var(--app-spring), box-shadow .3s var(--app-ease); }
   .assignment-row:active { transform: scale(.985); transition-duration: .12s; }
   .choice:active { transform: scale(.985); transition-duration: .1s; }
@@ -529,7 +490,6 @@
 @keyframes ios-sheet-out { to { transform: translateY(105%); } }
 @keyframes ios-mark { from { transform: scale(.6); } }
 @keyframes ios-tap { 40% { transform: scale(1.18); } }
-@keyframes ios-lens { 50% { transform: translateX(calc(var(--nav-index) * (100% + var(--nav-gap)))) scale(1.12, 1.16); } }
 
 @media (max-width: 920px) {
   .banira[data-ui-engine="konsta"] .app-shell { grid-template-columns: 224px minmax(0, 1fr); }
@@ -542,9 +502,8 @@
     .page-heading h1 { font-size: 2.125rem; }
     .main-content { padding: 4px 16px 40px; }
     .app-shell[data-role="student"] .main-content { padding-bottom: 116px; }
-    /* iOS 26 floating tab bar: a capsule of clear glass over the content. */
+    /* iOS 26 floating tab bar: a capsule of frost (or glass) over the content. */
     .bottom-nav {
-      --glass-a: .22;
       inset: auto 14px max(12px, env(safe-area-inset-bottom));
       padding: 5px;
       border: 0;
@@ -556,7 +515,7 @@
     .bottom-nav .side-nav a > svg { color: inherit; width: 24px; height: 24px; }
     .bottom-nav .side-nav a.nav-current { color: var(--app-primary); }
     .bottom-nav .side-nav a:hover:not(.nav-current) { background: transparent; }
-    /* The selection is a lens of glass inside the bar. */
+    /* The selection is a pane inside the bar. */
     .bottom-nav .nav-indicator {
       border-radius: 999px;
       background: rgba(var(--mat-rgb), .5);
@@ -579,8 +538,6 @@
     .app-dialog[open] { animation: ios-sheet .5s var(--app-ease-ios); }
     .app-dialog[data-closing] { animation: ios-sheet-out .28s var(--app-ease-ios) forwards; }
     .bottom-nav .nav-indicator { transition: transform .55s var(--app-spring), opacity .2s; }
-    /* Held, the selection lifts and swells into a lens. */
-    .bottom-nav .side-nav:active .nav-indicator { animation: ios-lens .5s var(--app-spring); }
   }
 }
 
@@ -604,3 +561,44 @@
 
 /* The Pages demo's own toolbar sits on the ambient backdrop, not on a grey strip. */
 .banira[data-ui-engine="konsta"] .demo-toolbar { background: transparent; border-color: var(--ios-separator); }
+
+/* ================= Liquid Glass (upgrade) =================
+   The functional layer is LiquidUI's .lg-glass (see ../../liquid/liquid.css).
+   Banira's own layout rules set backgrounds on these elements, so the glass's
+   surface is restated here at a weight that wins over them, leaving LiquidUI
+   to paint its rim (--lg-rim), its bend (--lg-filter) and its press. */
+.banira[data-ui-engine="konsta"][data-material="liquid"] {
+  --lg-glass: rgb(255 255 255 / .42);
+  --lg-glass-active: rgb(240 240 246 / .7);
+  --lg-drop: rgb(10 14 30 / .1);
+  .lg-glass {
+    border: 0;
+    background-color: var(--lg-glass);
+    background-image: var(--lg-rim, none);
+    background-size: 100% 100%;
+    -webkit-backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-filter, var(--lg-finish));
+    backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-filter, var(--lg-finish));
+    box-shadow: inset 0 0 0 .5px var(--lg-edge), 0 1px 3px var(--lg-drop);
+  }
+  .lg-glass[data-rim] { box-shadow: 0 1px 3px var(--lg-drop); }
+  .lg-glass[data-interactive] { cursor: pointer; }
+  .lg-glass[data-interactive][data-pressed] { background-color: var(--lg-glass-active); }
+  /* Floating glass casts iOS's soft shadow; a sheet's glass is denser, for reading. */
+  :is(.sidebar, .bottom-nav, .app-dialog).lg-glass { box-shadow: 0 12px 34px -12px rgb(10 14 30 / .28), 0 1px 3px var(--lg-drop); }
+  .app-dialog.lg-glass { --lg-glass: rgb(250 250 252 / .72); --lg-blur: 24px; }
+  .sidebar.lg-glass { --lg-blur: 20px; }
+  .bottom-nav.lg-glass { --lg-blur: 8px; }
+  .bottom-nav .nav-indicator { background: var(--lg-selection); box-shadow: none; }
+  /* Held, the switch's thumb becomes a lens of glass over its track. */
+  .ui-switch:active .ui-switch-thumb {
+    background: rgb(255 255 255 / .55);
+    -webkit-backdrop-filter: blur(3px) saturate(1.8);
+    backdrop-filter: blur(3px) saturate(1.8);
+    box-shadow: inset 1px 1px 0 #fff, inset 0 0 0 .5px rgb(255 255 255 / .8), 0 4px 14px rgb(0 0 0 / .18);
+  }
+}
+.banira[data-ui-engine="konsta"][data-material="liquid"][data-color-mode="dark"] {
+  --lg-glass: rgb(40 40 44 / .5);
+  --lg-glass-active: rgb(70 70 76 / .6);
+  .app-dialog.lg-glass { --lg-glass: rgb(30 30 34 / .74); }
+}
