@@ -12,9 +12,9 @@ let closeTicket = 0
 
 // With animations on, the dialog plays its exit (the engine's `data-closing`
 // animation) before it leaves the top layer; otherwise it closes at once.
+const animated = (element: HTMLDialogElement) => element.closest('[data-motion]')?.getAttribute('data-motion') === 'full'
+
 function animateOut(element: HTMLDialogElement) {
-  const animated = element.closest('[data-motion]')?.getAttribute('data-motion') === 'full'
-  if (!animated) return Promise.resolve()
   closing.value = true
   return new Promise<void>(resolve => {
     const done = () => { clearTimeout(timer); element.removeEventListener('animationend', finished); resolve() }
@@ -34,8 +34,12 @@ watch([() => props.open, dialog], async ([open, element]) => {
   } else if (open && closing.value) {
     closing.value = false
   } else if (!open && element.open) {
-    await animateOut(element)
-    if (ticket !== closeTicket) return
+    // Without animation the dialog leaves the top layer in this same flush,
+    // so the page behind it is interactive again at once.
+    if (animated(element)) {
+      await animateOut(element)
+      if (ticket !== closeTicket) return
+    }
     closing.value = false
     element.close()
     const restore = trigger

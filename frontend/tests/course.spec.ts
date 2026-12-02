@@ -186,6 +186,7 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await expect(frame.locator('body')).toHaveAttribute('data-engine', 'miuix')
   await expect(action(student, 'Miuix')).toBeEnabled()
   await student.keyboard.press('Escape')
+  await expect(student.getByRole('dialog', { name: '外观' })).toBeHidden()
   await expect(frame.getByRole('radio', { name: '条件不成立' })).toBeChecked()
   await frame.getByRole('button', { name: '打开交卷确认' }).click()
   await expect(student.getByRole('dialog', { name: '确认正式提交' })).toBeVisible()
