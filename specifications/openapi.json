@@ -421,7 +421,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Appearance"
+                  "$ref": "#/components/schemas/Preferences"
                 }
               }
             }
@@ -455,7 +455,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Appearance"
+                  "$ref": "#/components/schemas/Preferences"
                 }
               }
             }
@@ -3047,6 +3047,22 @@
       "Appearance": {
         "additionalProperties": false,
         "properties": {
+          "uiEngine": {
+            "anyOf": [
+              {
+                "enum": [
+                  "md3e",
+                  "konsta"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Uiengine"
+          },
           "colorMode": {
             "enum": [
               "system",
@@ -3443,6 +3459,49 @@
         "title": "PublishInput",
         "type": "object"
       },
+      "Preferences": {
+        "additionalProperties": false,
+        "properties": {
+          "uiEngine": {
+            "enum": [
+              "md3e",
+              "konsta"
+            ],
+            "type": "string",
+            "title": "Uiengine"
+          },
+          "colorMode": {
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "title": "Colormode",
+            "type": "string"
+          },
+          "accent": {
+            "enum": [
+              "violet",
+              "teal",
+              "blue"
+            ],
+            "title": "Accent",
+            "type": "string"
+          },
+          "animations": {
+            "title": "Animations",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "uiEngine",
+          "colorMode",
+          "accent",
+          "animations"
+        ],
+        "title": "Preferences",
+        "type": "object"
+      },
       "Error": {
         "type": "object",
         "properties": {
@@ -3517,7 +3576,7 @@
             "type": "boolean"
           },
           "appearance": {
-            "$ref": "#/components/schemas/Appearance"
+            "$ref": "#/components/schemas/Preferences"
           },
           "schoolTimeZone": {
             "type": "string"

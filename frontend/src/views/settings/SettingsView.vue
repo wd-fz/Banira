@@ -3,9 +3,10 @@ import { Check, Monitor, Moon, Sun } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUiController } from '../../app/controller'
-import type { Accent, Appearance, ColorMode } from '../../app/models'
+import type { Accent, Appearance, ColorMode, UiEngine } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import { useAppearance } from '../../stores/appearance'
+import { engineOptions } from '../../ui/engines/registry'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppFile from '../../ui/components/AppFile.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
@@ -84,7 +85,19 @@ async function saveAvatar() {
         <AppNotice :error="error" :notice="notice" />
       </section>
       <section id="appearance" class="surface-card stack" :key="deviceOnly ? 'device' : 'account'">
-        <div class="section-heading"><h2>界面外观</h2><span class="theme-label">Material 3 Expressive</span></div>
+        <div class="section-heading"><h2>界面外观</h2><span class="theme-label">{{ engineOptions.find(option => option.value === preferred.uiEngine)?.label }}</span></div>
+        <fieldset class="section-stack">
+          <legend class="app-field-label">界面风格</legend>
+          <div class="engine-options">
+            <button v-for="option in engineOptions" :key="option.value" type="button" class="engine-option"
+              :data-engine="option.value" :aria-pressed="preferred.uiEngine === option.value"
+              @click="update({ uiEngine: option.value as UiEngine })">
+              <span class="engine-preview" aria-hidden="true"><i /><i /><i /></span>
+              <span class="engine-text"><strong>{{ option.label }}</strong><small>{{ option.description }}</small></span>
+              <Check v-if="preferred.uiEngine === option.value" class="engine-check" :size="18" aria-hidden="true" />
+            </button>
+          </div>
+        </fieldset>
         <fieldset class="section-stack">
           <legend class="app-field-label">颜色模式</legend>
           <div class="appearance-options">
@@ -133,6 +146,27 @@ async function saveAvatar() {
   border: 1px solid var(--app-border); border-radius: 13px; color: var(--app-muted); font-size: .9rem; font-weight: 650;
 }
 .appearance-options button[aria-pressed="true"] { border-color: var(--app-primary); background: var(--app-primary-container); color: var(--app-on-primary-container); }
+.engine-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: .6rem; padding-top: .4rem; }
+.engine-option {
+  position: relative; display: flex; align-items: center; gap: .75rem; min-width: 0; padding: .7rem .8rem; text-align: left;
+  border: 1px solid var(--app-border); border-radius: 18px; background: var(--app-paper);
+}
+.engine-option[aria-pressed="true"] { border-color: var(--app-primary); box-shadow: inset 0 0 0 1px var(--app-primary); }
+.engine-text { display: grid; min-width: 0; }
+.engine-text strong { font-size: .93rem; }
+.engine-text small { color: var(--app-muted); font-size: .8rem; line-height: 1.35; }
+.engine-check { position: absolute; top: .55rem; right: .6rem; color: var(--app-primary); }
+/* A miniature of each engine: M3's tonal blocks, iOS's glass capsule over a grouped card. */
+.engine-preview { position: relative; flex: none; width: 54px; height: 54px; overflow: hidden; border-radius: 14px; }
+.engine-preview i { position: absolute; display: block; }
+[data-engine="md3e"] .engine-preview { background: #efeaf5; }
+[data-engine="md3e"] .engine-preview i:nth-child(1) { inset: 8px 8px auto; height: 14px; border-radius: 7px; background: #5c4496; }
+[data-engine="md3e"] .engine-preview i:nth-child(2) { inset: 27px 8px auto; height: 9px; border-radius: 5px; background: #d9ccf5; }
+[data-engine="md3e"] .engine-preview i:nth-child(3) { inset: auto 8px 8px; width: 20px; height: 9px; border-radius: 5px; background: #fff; }
+[data-engine="konsta"] .engine-preview { background: linear-gradient(150deg, #c9d8ff, #f6d3ec); }
+[data-engine="konsta"] .engine-preview i:nth-child(1) { inset: 8px 8px auto; height: 22px; border-radius: 8px; background: #fff; }
+[data-engine="konsta"] .engine-preview i:nth-child(2) { inset: auto 7px 7px; height: 14px; border-radius: 99px; background: rgb(255 255 255 / .55); backdrop-filter: blur(4px); box-shadow: inset 0 1px 0 #fff, 0 3px 8px -3px rgb(0 0 0 / .3); }
+[data-engine="konsta"] .engine-preview i:nth-child(3) { left: 11px; bottom: 10px; width: 14px; height: 8px; border-radius: 99px; background: #5856d6; }
 .color-swatch { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; color: white; }
 @media (max-width: 980px) { .settings-grid { grid-template-columns: 1fr; } }
 </style>

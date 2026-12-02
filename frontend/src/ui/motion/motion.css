@@ -1,0 +1,105 @@
+/* Banira motion layer, shared by every engine.
+   Springs follow ScreenBench's motion rules: interactive elements answer a press with a spring,
+   content enters with a short staggered rise, and nothing moves when data-motion="reduced".
+   Engines retune the tokens: MD3E uses Material 3 Expressive springs, the iOS engine Apple's. */
+
+.banira {
+  --motion-ease: cubic-bezier(.2, 0, 0, 1);
+  --motion-ease-out: cubic-bezier(.16, 1, .3, 1);
+  --motion-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --motion-spring-soft: cubic-bezier(.3, 1.3, .5, 1);
+  --motion-spring-duration: 560ms;
+  --motion-soft-duration: 640ms;
+  --motion-press-scale: .96;
+  --motion-rise: 14px;
+  --motion-stagger: 45ms;
+}
+/* Damped springs sampled into linear(): Material 3 Expressive's fast spatial and default spatial springs. */
+@supports (transition-timing-function: linear(0, 1)) {
+  .banira {
+    --motion-spring: linear(0, 0.029, 0.105, 0.21, 0.331, 0.458, 0.581, 0.695, 0.796, 0.882, 0.952, 1.006, 1.045, 1.072, 1.088, 1.094, 1.094, 1.088, 1.079, 1.068, 1.057, 1.045, 1.033, 1.023, 1.015, 1.007, 1.001, 0.997, 0.994, 0.992, 0.991, 0.991, 0.991, 0.992, 0.993, 0.994, 0.995, 0.996, 0.997, 0.998, 1);
+    --motion-spring-soft: linear(0, 0.018, 0.065, 0.133, 0.212, 0.299, 0.387, 0.473, 0.555, 0.631, 0.7, 0.762, 0.816, 0.862, 0.901, 0.933, 0.959, 0.98, 0.996, 1.008, 1.017, 1.023, 1.026, 1.028, 1.028, 1.028, 1.026, 1.024, 1.022, 1.019, 1.017, 1.014, 1.012, 1.01, 1.008, 1.006, 1.005, 1.004, 1.003, 1.002, 1);
+  }
+}
+
+/* Content enters: each section of a page rises into place, one after the other. */
+.banira[data-motion="full"] {
+  .page-stack > *, .page-loading > *, .app-empty {
+    animation: banira-rise var(--motion-soft-duration) var(--motion-ease-out) backwards;
+    animation-delay: calc(var(--motion-order, 0) * var(--motion-stagger));
+  }
+  .page-stack > :nth-child(2), .page-loading > :nth-child(2) { --motion-order: 1; }
+  .page-stack > :nth-child(3), .page-loading > :nth-child(3) { --motion-order: 2; }
+  .page-stack > :nth-child(4) { --motion-order: 3; }
+  .page-stack > :nth-child(5) { --motion-order: 4; }
+  .page-stack > :nth-child(n + 6) { --motion-order: 5; }
+  .stat-grid > * { animation: banira-rise var(--motion-soft-duration) var(--motion-ease-out) backwards; }
+  .stat-grid > :nth-child(2) { animation-delay: calc(1 * var(--motion-stagger)); }
+  .stat-grid > :nth-child(3) { animation-delay: calc(2 * var(--motion-stagger)); }
+  .stat-grid > :nth-child(4) { animation-delay: calc(3 * var(--motion-stagger)); }
+
+  /* Feedback pops in with a spring, so a saved or failed action is noticed. */
+  .app-notice { animation: banira-pop var(--motion-spring-duration) var(--motion-spring) backwards; transform-origin: top left; }
+
+  /* Pressed controls give a little under the finger and spring back on release. */
+  :is(.app-icon-button, .side-nav a, .filter-row button, .appearance-options button, .topbar-appearance, .engine-option) {
+    transition: transform var(--motion-spring-duration) var(--motion-spring), background-color .2s var(--motion-ease),
+      color .2s var(--motion-ease), border-color .2s var(--motion-ease), box-shadow .25s var(--motion-ease);
+  }
+  :is(.app-icon-button, .side-nav a, .filter-row button, .appearance-options button, .topbar-appearance, .engine-option):active:not(:disabled) {
+    transform: scale(var(--motion-press-scale));
+    transition-duration: 120ms, .2s, .2s, .2s, .25s;
+    transition-timing-function: var(--motion-ease);
+  }
+
+  /* The current-page pill slides between destinations instead of jumping (see SideNav). */
+  .nav-indicator[data-animate] {
+    transition: translate var(--motion-spring-duration) var(--motion-spring-soft),
+      width var(--motion-spring-duration) var(--motion-spring-soft), height var(--motion-spring-duration) var(--motion-spring-soft);
+  }
+
+  .app-dialog[open] { animation: banira-dialog-in var(--motion-spring-duration) var(--motion-spring-soft); }
+  .app-dialog[open]::backdrop { animation: banira-fade .24s ease-out; }
+
+  .hero-art { animation: banira-float 7s ease-in-out infinite; }
+  .skeleton {
+    background: linear-gradient(100deg, var(--app-surface-container) 30%, var(--app-surface-high) 50%, var(--app-surface-container) 70%) 0 0 / 300% 100%;
+    animation: banira-shimmer 1.4s linear infinite;
+  }
+}
+
+/* The current-page pill (SideNav measures the current link and moves it there). */
+.side-nav { position: relative; isolation: isolate; }
+.nav-indicator {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  width: var(--nav-w, 0);
+  height: var(--nav-h, 0);
+  translate: var(--nav-x, 0) var(--nav-y, 0);
+  border-radius: 99px;
+  background: var(--app-primary-container);
+  opacity: 0;
+  pointer-events: none;
+}
+.banira .side-nav[data-indicator="ready"] {
+  .nav-indicator { opacity: 1; }
+  a.nav-current { background: transparent; }
+}
+
+/* Theme changes reveal the new theme in a circle from where the person pressed (themeTransition.ts). */
+:root[data-theme-transition]::view-transition-old(root),
+:root[data-theme-transition]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+:root[data-theme-transition]::view-transition-new(root) { animation: banira-reveal .6s cubic-bezier(.2, 0, 0, 1); }
+
+@keyframes banira-rise { from { opacity: 0; transform: translateY(var(--motion-rise)); } }
+@keyframes banira-pop { from { opacity: 0; transform: scale(.94); } }
+@keyframes banira-fade { from { opacity: 0; } }
+@keyframes banira-dialog-in { from { opacity: 0; transform: translateY(12px) scale(.94); } }
+@keyframes banira-float { 50% { transform: translateY(-7px); } }
+@keyframes banira-shimmer { to { background-position: -150% 0; } }
+@keyframes banira-reveal {
+  from { clip-path: circle(0 at var(--theme-x, 50%) var(--theme-y, 50%)); }
+  to { clip-path: circle(var(--theme-r, 150%) at var(--theme-x, 50%) var(--theme-y, 50%)); }
+}

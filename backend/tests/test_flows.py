@@ -282,3 +282,25 @@ def test_import_isolation_backup_and_restore(app, tmp_path):
     assert student.get(f"/api/v1{work}/result").json["objectiveScoreUnits"] == 4000
     with app.app_context():
         assert db.session.scalar(select(func.count()).select_from(Grade)) == 2
+
+
+def test_ui_engine_preference_defaults_and_survives_older_clients(app):
+    account(app, "engine-teacher", "teacher")
+    client = sign_in(app, "engine-teacher")
+    assert client.get("/api/v1/auth/me").json["appearance"]["uiEngine"] == "md3e"
+
+    chosen = {"uiEngine": "konsta", "colorMode": "dark", "accent": "teal", "animations": False}
+    saved = change(client, "PUT", "/me/preferences", json=chosen)
+    assert saved.status_code == 200, saved.json
+    assert saved.json == chosen
+
+    # A client that predates engine switching sends only the older fields.
+    older = change(client, "PUT", "/me/preferences", json={"colorMode": "light", "accent": "blue", "animations": True})
+    assert older.status_code == 200, older.json
+    assert older.json["uiEngine"] == "konsta"
+    assert client.get("/api/v1/me/preferences").json == {
+        "uiEngine": "konsta", "colorMode": "light", "accent": "blue", "animations": True,
+    }
+
+    unknown = change(client, "PUT", "/me/preferences", json={**chosen, "uiEngine": "unknown"})
+    assert unknown.status_code == 422

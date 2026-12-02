@@ -42,6 +42,7 @@ class PasswordChange(Input):
 
 
 class Appearance(Input):
+    uiEngine: Literal["md3e", "konsta"] | None = None
     colorMode: Literal["system", "light", "dark"]
     accent: Literal["violet", "teal", "blue"]
     animations: bool
@@ -119,10 +120,12 @@ def set_appearance():
     if setting is None:
         setting = Preference(user_id=current_user.id)
         db.session.add(setting)
+    if body.uiEngine is not None:
+        setting.ui_engine = body.uiEngine
     setting.color_mode = body.colorMode
     setting.accent = body.accent
     setting.animations = body.animations
-    return body.model_dump()
+    return preferences(current_user.id)
 
 
 @bp.post("/me/avatar")

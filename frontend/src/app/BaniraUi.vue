@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed, onUnmounted, provide, ref, watch, watchEffect, watchPostEffect } from 'vue'
+import { computed, nextTick, onUnmounted, provide, ref, shallowRef, watch, watchEffect, watchPostEffect } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppLayout from '../layouts/AppLayout.vue'
 import AppButton from '../ui/components/AppButton.vue'
 import AppEmpty from '../ui/components/AppEmpty.vue'
 import AppNotice from '../ui/components/AppNotice.vue'
+import { colorModeKey, engineKey, engineOptions, loadEngine, md3eKit } from '../ui/engines/registry'
+import type { EngineKit } from '../ui/engines/registry'
 import { useAppearance } from '../stores/appearance'
+import { startThemeTransition } from '../ui/motion/themeTransition'
+import type { UiEngine } from './models'
 import { uiControllerKey } from './controller'
 import type { Pages, UiController } from './controller'
 import { useOperation } from './useOperation'
@@ -27,6 +31,36 @@ const mode = computed(() => appearance.active.colorMode === 'system'
   : appearance.active.colorMode,
 )
 const motion = computed(() => appearance.active.animations && !systemReduce.value ? 'full' : 'reduced')
+const engine = shallowRef<EngineKit>(md3eKit)
+const engineFailure = ref<UiEngine | null>(null)
+provide(engineKey, engine)
+provide(colorModeKey, mode)
+
+// The interface changes engine only once the target's script and styles have loaded, so a
+// failed load leaves the current interface, its route, page state and drafts as they were.
+async function applyEngine(target: UiEngine) {
+  if (engine.value.id === target) {
+    engineFailure.value = null
+    return
+  }
+  let kit: EngineKit
+  try {
+    kit = await loadEngine(target)
+  } catch {
+    if (appearance.active.uiEngine === target) engineFailure.value = target
+    return
+  }
+  if (appearance.active.uiEngine !== target) return
+  engineFailure.value = null
+  // The first engine is applied while the page is still loading: there's nothing to morph from.
+  const animate = motion.value === 'full' && Boolean(root.value)
+  await startThemeTransition(animate, async () => {
+    engine.value = kit
+    await nextTick()
+  })
+}
+watch(() => appearance.active.uiEngine, target => { void applyEngine(target) }, { immediate: true })
+const failedEngine = computed(() => engineOptions.find(option => option.value === engineFailure.value)?.label)
 
 watchPostEffect(() => {
   if (!root.value) return
@@ -34,7 +68,7 @@ watchPostEffect(() => {
   const accent = appearance.active.accent
   const animations = motion.value === 'full'
   const colors = getComputedStyle(root.value)
-  props.controller.setTheme?.({ uiEngine: 'md3e', colorMode, accent, animations, tokens: {
+  props.controller.setTheme?.({ uiEngine: engine.value.id, colorMode, accent, animations, tokens: {
     primary: colors.getPropertyValue('--app-primary').trim(),
     surface: colors.getPropertyValue('--app-surface').trim(),
     onSurface: colors.getPropertyValue('--app-on-surface').trim(),
@@ -85,11 +119,15 @@ function retry() {
   <div
     ref="root"
     class="banira"
-    data-ui-engine="md3e"
+    :data-ui-engine="engine.id"
     :data-color-mode="mode"
     :data-accent="appearance.active.accent"
     :data-motion="motion"
   >
+    <div v-if="failedEngine" class="engine-failure" role="alert">
+      <span>无法加载「{{ failedEngine }}」界面资源，已保留当前界面。</span>
+      <AppButton size="xs" variant="tonal" @click="engineFailure && applyEngine(engineFailure)">重试</AppButton>
+    </div>
     <AppLayout :viewer="route.meta.bare || !access ? null : viewer">
       <template v-if="$slots.toolbar" #toolbar><slot name="toolbar" /></template>
       <AppEmpty v-if="!access" :title="viewer ? '此页面需要相应的角色' : '请先登录'">

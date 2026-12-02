@@ -1,0 +1,469 @@
+/* iOS Liquid Glass engine.
+   Controls come from Konsta UI 5.6 (its iOS toggle and preloader); the shell, fields, dialogs and
+   lists are drawn here. Glass follows Apple's HIG as ScreenBench's material layer applies it:
+   Liquid Glass is for the functional layer only (sidebar, top bar, tab bar, dialogs), content sits
+   on opaque grouped cards. Glass tints and rims are LiquidUI's (Glisse) measured values. */
+@layer theme, base, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "../../../../node_modules/konsta/styles/glass.css";
+@import "../../../../node_modules/konsta/styles/preloader.css";
+@source "../../../../node_modules/konsta/vue/components/Toggle.vue";
+@source "../../../../node_modules/konsta/vue/components/Preloader.vue";
+@source "../../../../node_modules/konsta/shared/classes/ToggleClasses.js";
+@source "../../../../node_modules/konsta/shared/classes/PreloaderClasses.js";
+@source "../../../../node_modules/konsta/shared/colors/ToggleColors.js";
+@source "../../../../node_modules/konsta/shared/colors/PreloaderColors.js";
+@source "./IosSwitch.vue";
+
+@custom-variant dark (&:where([data-color-mode="dark"], [data-color-mode="dark"] *));
+
+@theme inline {
+  --color-primary: var(--app-primary);
+  --color-ios-on: var(--ios-switch-on);
+  --color-ios-light-surface-1-shade: var(--ios-fill);
+  --color-ios-dark-surface-1-tint: var(--ios-fill);
+  --font-ios: var(--app-font);
+  --shadow-ios-thumb: 0 .5px 4px rgb(0 0 0 / .12), 0 6px 13px rgb(0 0 0 / .12);
+}
+
+.banira[data-ui-engine="konsta"] {
+  --app-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC Variable", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  --app-font-rounded: ui-rounded, "SF Pro Rounded", var(--app-font);
+  --app-primary: #5856d6;
+  --app-on-primary: #fff;
+  /* Filled controls carry white labels; in dark mode the bright accent is deepened under them. */
+  --app-primary-fill: var(--app-primary);
+  --app-error-fill: var(--app-error);
+  --app-primary-container: color-mix(in srgb, var(--app-primary) 13%, var(--app-paper));
+  --app-on-primary-container: color-mix(in srgb, var(--app-primary) 80%, #000);
+  --app-secondary-container: rgb(118 118 128 / .12);
+  --app-on-secondary-container: #1c1c1e;
+  --app-surface: #f2f2f7;
+  --app-paper: #fff;
+  --app-surface-low: #f7f7fa;
+  --app-surface-container: rgb(118 118 128 / .12);
+  --app-surface-high: rgb(118 118 128 / .2);
+  --app-on-surface: #1c1c1e;
+  --app-muted: rgb(60 60 67 / .78);
+  --app-outline: rgb(60 60 67 / .29);
+  --app-border: rgb(60 60 67 / .15);
+  --app-error: #d70015;
+  --app-on-error: #fff;
+  --app-error-container: #ffe5e7;
+  --app-on-error-container: #a3000f;
+  --app-mint: #e1f6e6;
+  --app-on-mint: #1b6a31;
+  --app-gold: #fff1d6;
+  --app-on-gold: #854f00;
+  --app-blue: #e2eeff;
+  --app-on-blue: #0b4fa8;
+  --app-radius-card: 22px;
+  --app-focus-ring: color-mix(in srgb, var(--app-primary) 70%, transparent);
+  --app-hero-start: color-mix(in srgb, var(--app-primary) 16%, #fff);
+  --app-hero-end: color-mix(in srgb, var(--app-primary) 34%, #fff);
+  --app-hero-ink: #1c1c1e;
+  --app-hero-muted: rgb(60 60 67 / .85);
+  --app-hero-mark: rgb(255 255 255 / .45);
+  --app-shadow: 0 .5px 1px rgb(0 0 0 / .04), 0 10px 30px -18px rgb(0 0 0 / .18);
+
+  --ios-fill: rgb(120 120 128 / .16);
+  --ios-switch-on: #34c759;
+  --ios-segment-thumb: #fff;
+  --ios-lens: rgb(118 118 128 / .16);
+  --ios-selection: color-mix(in srgb, var(--app-primary) 14%, transparent);
+  /* Liquid Glass: Glisse's tints, with ScreenBench's rim and drop. */
+  --ios-glass: rgb(255 255 255 / .6);
+  --ios-glass-sidebar: rgb(236 236 240 / .62);
+  --ios-glass-thick: rgb(250 250 252 / .84);
+  --ios-glass-blur: 26px;
+  --ios-glass-saturate: 1.8;
+  --ios-glass-rim: inset 0 1px 0 .5px rgb(255 255 255 / .75), inset 0 -1px 0 rgb(255 255 255 / .25), inset 0 0 0 .5px rgb(0 0 0 / .06);
+  --ios-glass-drop: 0 12px 32px -12px rgb(10 14 30 / .22), 0 2px 6px -2px rgb(10 14 30 / .1);
+  --ios-backdrop: rgb(0 0 0 / .22);
+
+  /* Apple's springs: the default (no bounce) for things that move, a bouncier one for presses. */
+  --motion-ease: cubic-bezier(.25, .1, .25, 1);
+  --motion-spring: cubic-bezier(.3, 1.4, .5, 1);
+  --motion-spring-soft: cubic-bezier(.32, .72, 0, 1);
+  --motion-spring-duration: 620ms;
+  --motion-soft-duration: 600ms;
+  --motion-press-scale: .97;
+  --motion-rise: 10px;
+  --motion-stagger: 40ms;
+
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -.01em;
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  .banira[data-ui-engine="konsta"] {
+    --motion-spring: linear(0, 0.03, 0.105, 0.209, 0.326, 0.447, 0.563, 0.669, 0.762, 0.841, 0.905, 0.956, 0.994, 1.021, 1.039, 1.049, 1.054, 1.054, 1.051, 1.046, 1.04, 1.033, 1.027, 1.021, 1.015, 1.011, 1.007, 1.004, 1.001, 1, 0.998, 0.998, 0.997, 0.997, 0.997, 0.997, 0.998, 0.998, 0.998, 0.999, 1);
+    --motion-spring-soft: linear(0, 0.021, 0.075, 0.148, 0.233, 0.322, 0.409, 0.493, 0.571, 0.641, 0.704, 0.759, 0.806, 0.846, 0.879, 0.907, 0.93, 0.949, 0.963, 0.975, 0.984, 0.991, 0.996, 0.999, 1.002, 1.003, 1.004, 1.005, 1.005, 1.005, 1.005, 1.004, 1.004, 1.003, 1.003, 1.003, 1.002, 1.002, 1.002, 1.001, 1);
+  }
+}
+.banira[data-ui-engine="konsta"][data-accent="teal"] { --app-primary: #00747a; }
+.banira[data-ui-engine="konsta"][data-accent="blue"] { --app-primary: #0066d6; }
+
+.banira[data-ui-engine="konsta"][data-color-mode="dark"] {
+  --app-primary: #8e8cff;
+  --app-on-primary: #fff;
+  --app-primary-fill: color-mix(in srgb, var(--app-primary) 64%, #000);
+  --app-error-fill: #d70015;
+  --app-on-primary-container: color-mix(in srgb, var(--app-primary) 55%, #fff);
+  --app-primary-container: color-mix(in srgb, var(--app-primary) 24%, var(--app-paper));
+  --app-on-secondary-container: #f5f5f7;
+  --app-surface: #000;
+  --app-paper: #1c1c1e;
+  --app-surface-low: #1c1c1e;
+  --app-surface-container: rgb(118 118 128 / .24);
+  --app-surface-high: rgb(118 118 128 / .36);
+  --app-on-surface: #f5f5f7;
+  --app-muted: rgb(235 235 245 / .7);
+  --app-outline: rgb(235 235 245 / .3);
+  --app-border: rgb(84 84 88 / .6);
+  --app-error: #ff6961;
+  --app-on-error: #2b0003;
+  --app-error-container: #3d1416;
+  --app-on-error-container: #ffb3ae;
+  --app-mint: #12301c;
+  --app-on-mint: #8fe3a5;
+  --app-gold: #352610;
+  --app-on-gold: #ffd28a;
+  --app-blue: #10253f;
+  --app-on-blue: #9cc8ff;
+  --app-hero-start: color-mix(in srgb, var(--app-primary) 22%, #000);
+  --app-hero-end: color-mix(in srgb, var(--app-primary) 46%, #1c1c1e);
+  --app-hero-ink: #fff;
+  --app-hero-muted: rgb(235 235 245 / .8);
+  --app-hero-mark: rgb(255 255 255 / .08);
+  --app-shadow: none;
+
+  --ios-fill: rgb(120 120 128 / .36);
+  --ios-switch-on: #30d158;
+  --ios-segment-thumb: #636366;
+  --ios-lens: rgb(255 255 255 / .12);
+  --ios-selection: color-mix(in srgb, var(--app-primary) 26%, transparent);
+  --ios-glass: rgb(40 40 40 / .62);
+  --ios-glass-sidebar: rgb(28 28 30 / .66);
+  --ios-glass-thick: rgb(36 36 38 / .86);
+  --ios-glass-rim: inset 0 1px 0 .5px rgb(255 255 255 / .16), inset 0 -1px 0 rgb(255 255 255 / .05), inset 0 0 0 .5px rgb(255 255 255 / .1);
+  --ios-glass-drop: 0 12px 32px -12px rgb(0 0 0 / .6);
+  --ios-backdrop: rgb(0 0 0 / .48);
+}
+.banira[data-ui-engine="konsta"][data-color-mode="dark"][data-accent="teal"] { --app-primary: #40c8e0; }
+.banira[data-ui-engine="konsta"][data-color-mode="dark"][data-accent="blue"] { --app-primary: #0a84ff; }
+
+.banira[data-ui-engine="konsta"] {
+  /* Liquid Glass recipe, shared by everything on the functional layer. */
+  .sidebar, .topbar-appearance, .mobile-menu, .bottom-nav, .app-dialog {
+    -webkit-backdrop-filter: blur(var(--ios-glass-blur)) saturate(var(--ios-glass-saturate));
+    backdrop-filter: blur(var(--ios-glass-blur)) saturate(var(--ios-glass-saturate));
+  }
+  :is(.surface-card, .stat-card, .hero, .app-dialog, .sidebar, .brand-symbol, .stat-icon, .skeleton) { corner-shape: squircle; }
+
+  ::selection { background: color-mix(in srgb, var(--app-primary) 28%, transparent); color: inherit; }
+  :focus-visible { outline: 3px solid var(--app-focus-ring); outline-offset: 2px; }
+
+  /* Shell: a floating glass sidebar beside the content, as on iPadOS 26. */
+  .app-shell { grid-template-columns: 264px minmax(0, 1fr); }
+  .sidebar {
+    top: 10px;
+    height: calc(100dvh - 20px);
+    margin: 10px 0 10px 10px;
+    padding: 22px 12px 12px;
+    border: 0;
+    border-radius: 26px;
+    background: var(--ios-glass-sidebar);
+    box-shadow: var(--ios-glass-rim), var(--ios-glass-drop);
+  }
+  .sidebar-brand { margin: 0 10px 26px; }
+  .sidebar-role { margin: 0 12px .45rem; font-size: .8rem; font-weight: 600; }
+  .side-nav { gap: 2px; }
+  .side-nav a { min-height: 44px; padding: .45rem .8rem; gap: .7rem; border-radius: 12px; font-weight: 500; color: var(--app-on-surface); }
+  .side-nav a svg { color: var(--app-primary); }
+  .side-nav a:hover { background: rgb(118 118 128 / .08); }
+  .side-nav a.nav-current { color: var(--app-primary); font-weight: 600; }
+  .side-nav:not([data-indicator="ready"]) a.nav-current { background: var(--ios-selection); }
+  .nav-indicator { border-radius: 12px; background: var(--ios-selection); }
+  .sidebar-account { border-top: 0; padding: .5rem .25rem 0 .4rem; }
+  .account-link { padding: .3rem .4rem; border-radius: 14px; }
+  .account-link:hover { background: rgb(118 118 128 / .08); }
+
+  /* The top bar is glass-free: content fades and blurs under it (ScreenBench's scroll edge). */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    isolation: isolate;
+    height: 64px;
+    border-bottom: 0;
+    background: transparent;
+  }
+  .topbar::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 -22px;
+    background: linear-gradient(var(--app-surface) 30%, transparent);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    -webkit-mask-image: linear-gradient(#000 45%, transparent);
+    mask-image: linear-gradient(#000 45%, transparent);
+    pointer-events: none;
+  }
+  .topbar-title { font-size: 1.06rem; font-weight: 600; }
+  .topbar-appearance, .mobile-menu {
+    min-height: 40px;
+    border-radius: 999px;
+    color: var(--app-on-surface);
+    background: var(--ios-glass);
+    box-shadow: var(--ios-glass-rim), 0 4px 14px -6px rgb(10 14 30 / .18);
+  }
+  .topbar-appearance { padding: 0 .9rem; font-weight: 600; }
+  .topbar-appearance svg, .mobile-menu svg { color: var(--app-primary); }
+  .mobile-menu { width: 40px; height: 40px; }
+  .topbar-appearance:hover, .mobile-menu:hover:not(:disabled) { background: var(--ios-glass-thick); color: var(--app-on-surface); }
+  .main-content { padding-top: 14px; }
+
+  .brand-symbol {
+    border-radius: 12px;
+    background: linear-gradient(160deg, color-mix(in srgb, var(--app-primary-fill) 70%, #fff), var(--app-primary-fill) 70%);
+    color: #fff;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .4), 0 6px 16px -8px var(--app-primary);
+  }
+  .brand-name { font-weight: 700; letter-spacing: -.04em; }
+  .skip-link { background: var(--app-primary-fill); color: #fff; }
+
+  .page-heading h1 { font-size: clamp(1.9rem, 2.7vw, 2.5rem); font-weight: 700; letter-spacing: -.025em; }
+  .back-link { font-weight: 500; font-size: 1rem; }
+  .section-heading h2, .surface-card h2 { font-weight: 650; letter-spacing: -.015em; }
+
+  /* Content layer: opaque inset-grouped cards. */
+  .surface-card, .stat-card { border: 0; box-shadow: var(--app-shadow); }
+  .stat-card { border-radius: 22px; }
+  .stat-icon { border-radius: 12px; }
+  .stat-value { font-family: var(--app-font-rounded); font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .stat-label { font-weight: 500; }
+
+  .hero { border-radius: 30px; }
+  .hero::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(60% 80% at 12% 0%, rgb(255 255 255 / .55), transparent 70%),
+      radial-gradient(50% 70% at 95% 100%, color-mix(in srgb, var(--app-primary) 30%, transparent), transparent 70%);
+    pointer-events: none;
+  }
+  &[data-color-mode="dark"] .hero::after {
+    background: radial-gradient(50% 70% at 95% 100%, color-mix(in srgb, var(--app-primary) 40%, transparent), transparent 70%);
+  }
+  .hero h1 { font-weight: 700; letter-spacing: -.03em; }
+
+  /* Buttons: capsules. Filled is tinted Liquid Glass; outlined is iOS's grey button. */
+  .ios-button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .4rem;
+    min-height: 44px;
+    padding: 0 1.15rem;
+    border: 0;
+    border-radius: 999px;
+    font-size: .95rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    text-decoration: none;
+    --tint: var(--app-primary);
+    --tint-fill: var(--app-primary-fill);
+    --on-tint: var(--app-on-primary);
+    transition: transform var(--motion-spring-duration) var(--motion-spring), filter .2s var(--motion-ease),
+      background-color .2s var(--motion-ease), opacity .2s var(--motion-ease);
+  }
+  .ios-button[data-color="error"] { --tint: var(--app-error); --tint-fill: var(--app-error-fill); --on-tint: #fff; }
+  .ios-button[data-size="xs"] { min-height: 32px; padding: 0 .85rem; font-size: .85rem; }
+  .ios-button[data-size="md"] { min-height: 50px; padding: 0 1.5rem; font-size: 1.02rem; }
+  .ios-button[data-variant="filled"] {
+    color: var(--on-tint);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--tint-fill) 84%, #fff), var(--tint-fill) 62%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .32), inset 0 0 0 .5px rgb(0 0 0 / .06), 0 6px 16px -10px var(--tint);
+  }
+  .ios-button[data-variant="tonal"] { color: var(--tint); background: color-mix(in srgb, var(--tint) 15%, transparent); }
+  .ios-button[data-variant="outlined"] { color: var(--tint); background: var(--ios-fill); }
+  .ios-button[data-variant="text"] { color: var(--tint); background: transparent; padding-inline: .65rem; }
+  .ios-button[data-variant="text"]:hover:not(:disabled) { background: color-mix(in srgb, var(--tint) 10%, transparent); }
+  .ios-button:hover:not(:disabled) { filter: brightness(1.05); }
+  .ios-button:active:not(:disabled) { transform: scale(var(--motion-press-scale)); filter: brightness(.94); transition-duration: 120ms; }
+  .ios-button:disabled { cursor: default; opacity: .42; }
+  .ios-button[data-loading] { opacity: .78; }
+  .ios-button-spinner { width: 1.1em; height: 1.1em; color: currentColor; }
+
+  .ios-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    padding: 0 .65rem;
+    border-radius: 999px;
+    font-size: .8rem;
+    font-weight: 600;
+    white-space: nowrap;
+    background: var(--app-secondary-container);
+    color: var(--app-muted);
+  }
+  .ios-chip[data-tone="primary"] { background: color-mix(in srgb, var(--app-primary) 15%, transparent); color: var(--app-on-primary-container); }
+  .ios-chip[data-tone="success"] { background: var(--app-mint); color: var(--app-on-mint); }
+  .ios-chip[data-tone="tertiary"] { background: var(--app-gold); color: var(--app-on-gold); }
+  .ios-chip[data-tone="error"] { background: var(--app-error-container); color: var(--app-on-error-container); }
+  .ios-chip[data-tone="secondary"] { background: var(--app-blue); color: var(--app-on-blue); }
+
+  .ios-switch { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 44px; cursor: pointer; }
+  .ios-switch[data-disabled] { cursor: default; opacity: .5; }
+  .ios-switch-label { font-weight: 500; }
+  .ios-switch-toggle { flex: none; }
+  .ios-switch:has(input:focus-visible) .ios-switch-toggle { outline: 3px solid var(--app-focus-ring); outline-offset: 2px; }
+
+  /* Fields: iOS's filled text fields. */
+  .app-field-label { font-size: .85rem; font-weight: 600; color: var(--app-muted); }
+  .app-field :is(input, textarea, select) {
+    min-height: 44px;
+    padding: .6rem .85rem;
+    border: 0;
+    border-radius: 12px;
+    background: var(--ios-fill);
+    transition: box-shadow .2s var(--motion-ease), background-color .2s var(--motion-ease);
+  }
+  .app-field :is(input, textarea, select):focus {
+    outline: none;
+    background: var(--app-paper);
+    box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--app-primary) 38%, transparent);
+  }
+  .app-field input[type="file"] { border: 1.5px dashed var(--app-outline); background: transparent; }
+  .app-field input::file-selector-button { background: color-mix(in srgb, var(--app-primary) 15%, transparent); color: var(--app-primary); font-weight: 600; }
+  .app-field[data-invalid="true"] :is(input, textarea) { border: 0; box-shadow: 0 0 0 2px var(--app-error); }
+  .field-trailing { top: 0; right: 0; }
+  .app-field .app-icon-button { width: 44px; height: 44px; }
+
+  .app-notice { border-radius: 16px; }
+  .empty-icon { border-radius: 16px; background: color-mix(in srgb, var(--app-primary) 13%, transparent); color: var(--app-primary); }
+
+  /* Segmented controls for filters and appearance choices. */
+  .filter-row, .appearance-options {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    width: fit-content;
+    max-width: 100%;
+    padding: 2px;
+    border-radius: 11px;
+    background: var(--ios-fill);
+  }
+  :is(.filter-row, .appearance-options) button {
+    min-height: 34px;
+    padding: .3rem .85rem;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--app-on-surface);
+    font-size: .88rem;
+    font-weight: 500;
+  }
+  :is(.filter-row, .appearance-options) button:hover:not([aria-pressed="true"]):not(:disabled) { background: rgb(118 118 128 / .12); }
+  :is(.filter-row, .appearance-options) button[aria-pressed="true"] {
+    border-radius: 9px;
+    background: var(--ios-segment-thumb);
+    color: var(--app-on-surface);
+    font-weight: 600;
+    box-shadow: 0 3px 8px rgb(0 0 0 / .12), 0 3px 1px rgb(0 0 0 / .04), inset 0 0 0 .5px rgb(0 0 0 / .04);
+  }
+
+  /* Tables as inset-grouped lists. */
+  .table-card { border-radius: 22px; }
+  .app-table th { background: transparent; color: var(--app-muted); font-size: .8rem; font-weight: 600; }
+  .app-table :is(th, td) { border-bottom: .5px solid var(--app-border); }
+  .app-table tbody tr { transition: background-color .15s; }
+  .app-table tbody tr:hover { background: rgb(118 118 128 / .06); }
+  .app-table td a:not(.app-button) { font-weight: 600; }
+  .app-pagination { border-top: .5px solid var(--app-border); }
+
+  .app-progress { height: 6px; background: var(--ios-fill); }
+  .app-progress::-webkit-progress-bar { background: var(--ios-fill); }
+
+  .skeleton { border-radius: 22px; }
+
+  /* Dialogs: an alert of thick glass that zooms in; a bottom sheet on phones. */
+  .app-dialog {
+    border: 0;
+    border-radius: 30px;
+    background: var(--ios-glass-thick);
+    box-shadow: var(--ios-glass-rim), 0 30px 80px -20px rgb(0 0 0 / .35);
+  }
+  .app-dialog::backdrop { background: rgb(0 0 0 / .22); }
+  &[data-color-mode="dark"] .app-dialog::backdrop { background: rgb(0 0 0 / .48); }
+  .dialog-heading h2 { font-size: 1.2rem; font-weight: 650; }
+  .dialog-heading .app-icon-button { width: 32px; height: 32px; background: var(--ios-fill); color: var(--app-muted); }
+  .dialog-heading .app-icon-button svg { width: 18px; height: 18px; }
+  .app-icon-button:hover:not(:disabled) { background: var(--ios-fill); color: var(--app-primary); }
+}
+
+.banira[data-ui-engine="konsta"][data-motion="full"] {
+  .app-dialog[open] { animation: banira-ios-alert-in .5s var(--motion-spring-soft); }
+  /* Glass on the functional layer grows a little under the finger, as Liquid Glass does. */
+  :is(.topbar-appearance, .mobile-menu):active { transform: scale(1.06); }
+  .bottom-nav .side-nav a:active { transform: scale(1.08); }
+}
+@keyframes banira-ios-alert-in { from { opacity: 0; transform: scale(1.08); } }
+@keyframes banira-ios-sheet-in { from { transform: translateY(100%); } }
+
+@media (max-width: 920px) {
+  .banira[data-ui-engine="konsta"] .app-shell { grid-template-columns: 218px minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .banira[data-ui-engine="konsta"] {
+    .topbar { height: 56px; }
+    .main-content { padding-top: 8px; }
+    .app-shell[data-role="student"] .main-content { padding-bottom: 112px; }
+    /* A floating capsule tab bar of Liquid Glass (iOS 26). */
+    .bottom-nav {
+      inset: auto 14px max(12px, env(safe-area-inset-bottom));
+      padding: 5px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--ios-glass);
+      box-shadow: var(--ios-glass-rim), var(--ios-glass-drop);
+    }
+    .bottom-nav .side-nav { gap: 0; }
+    .bottom-nav .side-nav a { min-height: 54px; border-radius: 999px; font-size: .7rem; font-weight: 600; gap: 2px; color: var(--app-on-surface); }
+    .bottom-nav .side-nav a.nav-current { color: var(--app-primary); }
+    .bottom-nav .nav-indicator { border-radius: 999px; background: var(--ios-lens); box-shadow: inset 0 1px 0 rgb(255 255 255 / .35); }
+    .app-dialog {
+      width: calc(100% - 16px);
+      max-width: none;
+      margin: auto 8px 8px;
+      border-radius: 34px;
+    }
+    .page-heading h1 { font-size: 2rem; }
+  }
+  .banira[data-ui-engine="konsta"][data-motion="full"] .app-dialog[open] { animation: banira-ios-sheet-in .5s var(--motion-spring-soft); }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .banira[data-ui-engine="konsta"] { --ios-glass: var(--app-paper); --ios-glass-sidebar: var(--app-surface-low); --ios-glass-thick: var(--app-paper); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .banira[data-ui-engine="konsta"] {
+    --ios-glass: var(--app-paper);
+    --ios-glass-sidebar: var(--app-surface-low);
+    --ios-glass-thick: var(--app-paper);
+    .sidebar, .topbar-appearance, .mobile-menu, .bottom-nav, .app-dialog, .topbar::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  }
+}
+@media (prefers-contrast: more) {
+  .banira[data-ui-engine="konsta"] {
+    --app-muted: var(--app-on-surface);
+    --app-border: var(--app-outline);
+    .sidebar, .bottom-nav, .app-dialog, .surface-card, .stat-card { box-shadow: inset 0 0 0 1.5px var(--app-outline); }
+  }
+}

@@ -123,7 +123,9 @@ def verify_login(username, password, ip):
 
 def preferences(user_id):
     setting = db.session.get(Preference, user_id)
+    engine = setting.ui_engine if setting else "md3e"
     return {
+        "uiEngine": engine if engine in ("md3e", "konsta") else "md3e",
         "colorMode": setting.color_mode if setting else "system",
         "accent": setting.accent if setting else "violet",
         "animations": setting.animations if setting else True,

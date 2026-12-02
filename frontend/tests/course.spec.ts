@@ -232,3 +232,68 @@ test('MD3E real teacher and student workflows, native and sandbox HTML', async (
   expect(external).toEqual([])
   await Promise.all([teacherContext.close(), studentContext.close(), desktopStudent.close()])
 })
+
+test('iOS Liquid Glass engine loads on demand, survives a failed load and follows the account', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  const page = await context.newPage()
+  const errors: string[] = []
+  let blockEngine = true
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url())
+    if (!['localhost', '127.0.0.1'].includes(url.hostname)) return route.abort()
+    // The iOS engine is its own chunk; the first attempt to fetch it fails, as it would offline.
+    if (blockEngine && /\/assets\/kit-[^/]+\.(js|css)$/.test(url.pathname)) return route.abort()
+    return route.continue()
+  })
+  page.on('pageerror', error => errors.push(error.message))
+  const root = page.locator('[data-ui-engine]')
+
+  await login(page, 'engine-teacher', 'classroom-engine-2026')
+  await expect(heading(page, '你好，周老师')).toBeVisible()
+  await expect(root).toHaveAttribute('data-ui-engine', 'md3e')
+  await expect(page.locator('.sidebar .side-nav')).toHaveAttribute('data-indicator', 'ready')
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '个人与外观' }).click()
+  await expect(heading(page, '个人与外观')).toBeVisible()
+
+  await page.getByRole('button', { name: /iOS 液态玻璃/ }).click()
+  await expect(page.getByRole('alert').filter({ hasText: '无法加载「iOS 液态玻璃」界面资源' })).toBeVisible()
+  await expect(root).toHaveAttribute('data-ui-engine', 'md3e')
+  await expect(heading(page, '个人与外观')).toBeVisible()
+
+  blockEngine = false
+  await action(page, '重试').click()
+  await expect(root).toHaveAttribute('data-ui-engine', 'konsta')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(heading(page, '个人与外观')).toBeVisible()
+
+  // Konsta's toggle is a real switch: it's named by its label and works from the keyboard.
+  const motion = page.getByRole('switch', { name: '显示界面动画' })
+  await expect(motion).toBeChecked()
+  await motion.focus()
+  await page.keyboard.press('Space')
+  await expect(motion).not.toBeChecked()
+  await expect(root).toHaveAttribute('data-motion', 'reduced')
+  await page.keyboard.press('Space')
+  await expect(root).toHaveAttribute('data-motion', 'full')
+  await action(page, '保存外观设置').click()
+  await expect(page.getByText('外观已保存。')).toBeVisible()
+
+  await page.reload()
+  await expect(heading(page, '个人与外观')).toBeVisible()
+  await expect(root).toHaveAttribute('data-ui-engine', 'konsta')
+  await expect(page.getByRole('button', { name: /iOS 液态玻璃/ })).toHaveAttribute('aria-pressed', 'true')
+
+  await action(page, '外观').click()
+  await action(page, 'Material 3 Expressive').click()
+  await expect(root).toHaveAttribute('data-ui-engine', 'md3e')
+  await expect(action(page, 'Material 3 Expressive')).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await expect(action(page, '外观')).toBeFocused()
+  await page.reload()
+  await expect(root).toHaveAttribute('data-ui-engine', 'md3e')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('button', { name: '打开导航' })).toBeVisible()
+  expect(errors).toEqual([])
+  await context.close()
+})

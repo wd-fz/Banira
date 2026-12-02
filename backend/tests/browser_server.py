@@ -41,6 +41,17 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
                 must_change_password=True,
             )
         )
+        # A second fictional teacher, already past the first sign-in, for the engine-switching test.
+        db.session.add(
+            User(
+                username="engine-teacher",
+                username_key="engine-teacher",
+                role="teacher",
+                display_name="周老师",
+                password_hash=hash_password("classroom-engine-2026"),
+                must_change_password=False,
+            )
+        )
         db.session.commit()
     resources = make_server("127.0.0.1", resource_port, create_resource_app(settings), threaded=True)
     Thread(target=resources.serve_forever, daemon=True).start()

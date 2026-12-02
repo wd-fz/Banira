@@ -1,6 +1,6 @@
 # Claude 交接
 
-Claude 接手 **Miuix、Konsta UI 和三套 UI 的运行时切换**。当前工作台采用 MD3 Expressive，师生流程已连接 Flask、SQLite、独立资源端和 HTML SDK。
+Claude 接手 **Miuix、Konsta UI 和三套 UI 的运行时切换**。工作台已可在 MD3 Expressive 与 iOS 液态玻璃（Konsta UI，引擎标识 `konsta`）之间运行时切换，师生流程已连接 Flask、SQLite、独立资源端和 HTML SDK。Miuix 尚未接入。
 
 ## 接入点
 
@@ -8,17 +8,20 @@ Claude 接手 **Miuix、Konsta UI 和三套 UI 的运行时切换**。当前工�
 - [ui/components/](../frontend/src/ui/components/) 提供按钮、通知、弹窗、表单、表格和分页入口。M3UI Vue 使用正式包 `@m3ui-vue/m3ui-vue`。主题与基础布局令牌位于 [MD3E 样式](../frontend/src/ui/engines/md3e/styles.css)。
 - [BaniraUi.vue](../frontend/src/app/BaniraUi.vue) 负责渲染和外观令牌通知，[appearance.ts](../frontend/src/stores/appearance.ts) 负责设备与账号模式。将 UI 引擎偏好接入账号接口及设备默认值。数据库偏好表已经预留 `ui_engine`，HTML SDK 的主题类型已列出 `md3e`、`miuix`、`konsta`。
 - [前端路由](../frontend/src/app/router.ts) 和 [业务页面](../frontend/src/views/) 共用相同的页面模型。先确认两个第三方库的真实版本、组件和样式入口，再实现独立的基础控件、导航、交互和主题。
+- [引擎注册表](../frontend/src/ui/engines/registry.ts) 按需加载引擎。每个引擎导出一个 `EngineKit`，只提供标记不同的控件（目前是按钮、状态片和开关），其余控件沿用共用实现。[BaniraUi.vue](../frontend/src/app/BaniraUi.vue) 在目标引擎加载成功后才切换 `data-ui-engine`，失败时保留当前界面并显示重试。
+- 样式分三层。[shell.css](../frontend/src/ui/shell.css) 是各引擎共用的布局和结构，只读取 `--app-*` 令牌。各引擎目录下的 `styles.css` 设置令牌并改写外观，其 Tailwind 工具类由 [Vite 配置](../frontend/vite.config.ts) 限定在本引擎根内。[motion.css](../frontend/src/ui/motion/motion.css) 是共用动效层，引擎通过 `--motion-*` 令牌调整弹簧曲线和时长。
+- iOS 引擎位于 [engines/konsta/](../frontend/src/ui/engines/konsta/)。开关与加载指示来自 `konsta@5.6.0`，主题上下文由 `IosSwitch.vue` 提供，暗色由 Banira 的颜色模式决定。玻璃材质的取值参考 LiquidUI（Glisse），材质分层和无障碍降级参考 ScreenBench 材质层，动效参考 ScreenBench 动效库。
 
 ## 接下来的开发任务
 
 先验证依赖并确定组件接口。Miuix 与 Konsta UI 的适配可以随后独立开发，两者接入后再做三引擎回归。
 
-1. [ ] **验证 Miuix 和 Konsta UI 的依赖与样式。** 核对 Vue 3、Vite 和 Tailwind 的兼容版本。每套引擎先做按钮、输入框和对话框样例，验证按需导入、键盘焦点和深色模式。将验证过的版本写入锁文件，记录各组件的实现来源和需要补齐的控件。 [前端依赖](../frontend/package.json) · [Vite 配置](../frontend/vite.config.ts)
-2. [ ] **建立可切换的组件层。** 以现有组件的属性、事件和插槽为接口，将 MD3E 专用实现移入引擎目录。把页面共用的布局规则与各引擎的颜色、形状和动画令牌拆开。切换时复用当前路由、页面实例、账号会话和草稿状态。完成后先跑通现有 MD3E 流程。 [组件入口](../frontend/src/ui/components/) · [应用根组件](../frontend/src/app/BaniraUi.vue)
-3. [ ] **补齐 Miuix 与 Konsta UI 页面。** 两套引擎分别实现导航、表单、弹窗、状态、表格和窄屏交互。以登录、教师班级管理、学生原生作答为首批页面，随后覆盖导入发布、HTML 作答、交卷确认、成绩、批改、学情和个人设置。逐页检查加载、空列表和出错状态。 [页面目录](../frontend/src/views/) · [师生使用指南](usage.md)
-4. [ ] **打通账号偏好和运行时切换。** 在设置页加入引擎选项，用 `uiEngine` 对接现有 `ui_engine` 字段，连通 `GET /auth/me` 和 `GET/PUT /me/preferences`。新账号与缺失偏好的旧账号默认使用 MD3E。旧客户端保存其他外观选项时保留已存的引擎。游客使用设备偏好，登录后使用各自的账号偏好。目标引擎的脚本和样式加载成功后再启用，引擎资源加载失败时保留当前界面并显示错误。同步更新 OpenAPI 契约。 [设置页](../frontend/src/views/settings/SettingsView.vue) · [偏好接口](../backend/banira/api/account.py) · [契约生成脚本](../scripts/openapi.py)
+1. [ ] **验证 Miuix 和 Konsta UI 的依赖与样式。** Konsta UI 已完成：`konsta@5.6.0` 的 Vue 组件可直接用于 Vue 3.5、Vite 7 和 Tailwind 4，只扫描用到的组件，颜色令牌以 `@theme inline` 指向 Banira 令牌，避免与 MD3E 的同名工具类互相覆盖。Konsta 的 `Button` 渲染为 `role="button"` 且不支持路由链接，因此按钮由 Banira 自绘。Miuix 待核对。 [前端依赖](../frontend/package.json) · [Vite 配置](../frontend/vite.config.ts)
+2. [x] **建立可切换的组件层。** 共用布局已移入 `shell.css`，MD3E 只保留令牌和 M3 特有样式。切换时复用当前路由、页面实例、账号会话和草稿状态。 [组件入口](../frontend/src/ui/components/) · [应用根组件](../frontend/src/app/BaniraUi.vue)
+3. [ ] **补齐 Miuix 与 Konsta UI 页面。** iOS 液态玻璃已覆盖导航（浮动玻璃侧栏、渐隐顶栏、窄屏浮动标签栏）、表单、弹窗（窄屏为底部面板）、状态片、分段筛选和表格，现有页面均可使用。Miuix 待实现。 [页面目录](../frontend/src/views/) · [师生使用指南](usage.md)
+4. [x] **打通账号偏好和运行时切换。** 设置页和顶部外观菜单可选择引擎。`uiEngine` 已接入 `GET /auth/me` 和 `GET/PUT /me/preferences`，请求中省略 `uiEngine` 时保留已存的引擎，OpenAPI 已更新。新增引擎时在后端 `Appearance` 和前端 `UiEngine` 中同时登记。 [设置页](../frontend/src/views/settings/SettingsView.vue) · [偏好接口](../backend/banira/api/account.py) · [契约生成脚本](../scripts/openapi.py)
 5. [ ] **验证切换中的作答与交卷。** 用原生作答页验证切换时保留题号、未保存答案和草稿冲突处理状态。用 HTML 作答页验证当前 iframe 通过 `THEME_CHANGED` 接收新引擎和主题令牌。已有的交卷确认与在途交卷请求继续有效，同一次交卷沿用原请求 ID。教师端同时验证列表筛选和未保存表单。 [草稿会话](../frontend/src/app/draftSession.ts) · [HTML 桥接](../frontend/src/app/htmlBridge.ts) · [SDK 协议](../sdk/src/protocol.ts)
-6. [ ] **扩充自动化验收并更新交付文档。** 为每套引擎准备独立的测试账号或临时库，跑通教师发布到学生查成绩的两种作业路径。加入引擎加载失败、刷新恢复账号偏好、键盘操作、窄屏和阻断外网的切换测试。GitHub Actions 的三套用例均通过后更新用户指南、构建说明和实现报告。 [浏览器测试](../frontend/tests/course.spec.ts) · [CI 工作流](../.github/workflows/ci.yml) · [验证命令](../README.md#示例与验证)
+6. [ ] **扩充自动化验收并更新交付文档。** 已加入 iOS 引擎的 Playwright 用例：资源加载失败与重试、键盘操作开关、刷新恢复账号偏好、切回 MD3E。仍需为 iOS 与 Miuix 各跑一遍教师发布到学生查成绩的两种作业路径。 [浏览器测试](../frontend/tests/course.spec.ts) · [CI 工作流](../.github/workflows/ci.yml) · [验证命令](../README.md#示例与验证)
 
 ## 验收
 

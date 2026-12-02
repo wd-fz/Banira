@@ -64,11 +64,15 @@ def specification():
                  scoreUnits=NULL_INT, feedback=S)
     token = {"type": "string", "format": "uri"}
     summaries = obj(id=S, title=S, renderer=ref("Renderer"), versionCount=I, updatedAt=D)
+    engine = schemas["Appearance"]["properties"]["uiEngine"]["anyOf"][0]
+    preferences = {**schemas["Appearance"], "title": "Preferences", "required": ["uiEngine", "colorMode", "accent", "animations"]}
+    preferences["properties"] = {**preferences["properties"], "uiEngine": {**engine, "title": "Uiengine"}}
     schemas.update({
+        "Preferences": preferences,
         "Error": obj(error=obj(code=S, message=S, details={"type": "object"}, requestId=S)),
         "Message": obj(message=S),
         "Viewer": obj(id=S, username=S, role={"enum": ["teacher", "student"]}, displayName=S,
-                      avatarUrl=nullable(S), mustChangePassword=B, appearance=ref("Appearance"), schoolTimeZone=S),
+                      avatarUrl=nullable(S), mustChangePassword=B, appearance=ref("Preferences"), schoolTimeZone=S),
         "Renderer": {"enum": ["native", "html"]},
         "Option": obj(id=S, text=S),
         "AssignmentStatus": status,
@@ -151,8 +155,8 @@ def specification():
     add("POST", "/me/avatar", "上传头像", ref("Viewer"), upload=("file",), **account)
     add("GET", "/me/avatar/{asset}", "读取自己的头像", {"type": "string", "format": "binary"}, mime="image/webp", **account)
     add("POST", "/me/password", "修改密码并撤销旧会话", ref("Viewer"), body="PasswordChange", **account)
-    add("GET", "/me/preferences", "当前外观", ref("Appearance"), **account)
-    add("PUT", "/me/preferences", "保存外观", ref("Appearance"), body="Appearance", **account)
+    add("GET", "/me/preferences", "当前外观", ref("Preferences"), **account)
+    add("PUT", "/me/preferences", "保存外观", ref("Preferences"), body="Appearance", **account)
 
     classes = "/teacher/classes"
     roster = classes + "/{class_id}/students"
