@@ -6,6 +6,8 @@ import AppButton from '../ui/components/AppButton.vue'
 import AppEmpty from '../ui/components/AppEmpty.vue'
 import AppNotice from '../ui/components/AppNotice.vue'
 import { useAppearance } from '../stores/appearance'
+import { engineInfo, useUiEngine } from '../ui/engines'
+import { liquid, useLiquidGlass } from '../ui/liquid'
 import { uiControllerKey } from './controller'
 import type { Pages, UiController } from './controller'
 import { useOperation } from './useOperation'
@@ -15,6 +17,7 @@ provide(uiControllerKey, props.controller)
 
 const { viewer, pages } = props.controller
 const appearance = useAppearance()
+const engine = useUiEngine()
 const route = useRoute()
 const root = ref<HTMLElement>()
 const router = useRouter()
@@ -28,13 +31,25 @@ const mode = computed(() => appearance.active.colorMode === 'system'
 )
 const motion = computed(() => appearance.active.animations && !systemReduce.value ? 'full' : 'reduced')
 
+// An engine change cross-fades the whole workbench where the browser can, and
+// keeps the route, page instance, session and unsaved drafts as they are.
+engine.transition = apply => {
+  const start = (document as Document & { startViewTransition?: (update: () => void) => unknown }).startViewTransition
+  if (motion.value === 'full' && start && root.value) start.call(document, apply)
+  else apply()
+}
+watch(() => appearance.active.uiEngine, value => { void engine.use(value) }, { immediate: true })
+// Liquid Glass is the iOS engine's optional material; frost is the default.
+watch(() => engine.applied === 'konsta' && appearance.active.material === 'liquid', on => { void useLiquidGlass(on) }, { immediate: true })
+
 watchPostEffect(() => {
   if (!root.value) return
+  void engine.applied
   const colorMode = mode.value
   const accent = appearance.active.accent
   const animations = motion.value === 'full'
   const colors = getComputedStyle(root.value)
-  props.controller.setTheme?.({ uiEngine: 'md3e', colorMode, accent, animations, tokens: {
+  props.controller.setTheme?.({ uiEngine: engine.applied, colorMode, accent, animations, tokens: {
     primary: colors.getPropertyValue('--app-primary').trim(),
     surface: colors.getPropertyValue('--app-surface').trim(),
     onSurface: colors.getPropertyValue('--app-on-surface').trim(),
@@ -85,7 +100,10 @@ function retry() {
   <div
     ref="root"
     class="banira"
-    data-ui-engine="md3e"
+    :data-ui-engine="engine.applied"
+    :data-engine-loading="engine.loading ?? undefined"
+    :data-material="liquid.ready ? 'liquid' : 'frost'"
+    :data-theme="mode"
     :data-color-mode="mode"
     :data-accent="appearance.active.accent"
     :data-motion="motion"
@@ -113,5 +131,19 @@ function retry() {
         <component :is="Component" :key="current.path" :model="page?.data" />
       </RouterView>
     </AppLayout>
+    <div v-if="engine.error" class="engine-toast" role="alert">
+      <span>{{ engine.error }}</span>
+      <div class="button-row">
+        <AppButton v-if="engine.failed" variant="text" @click="engine.use(engine.failed)">重试</AppButton>
+        <AppButton variant="text" @click="engine.dismiss()">知道了</AppButton>
+      </div>
+    </div>
+    <div v-else-if="liquid.error && liquid.wanted" class="engine-toast" role="alert">
+      <span>{{ liquid.error }}</span>
+      <div class="button-row"><AppButton variant="text" @click="useLiquidGlass(true)">重试</AppButton></div>
+    </div>
+    <div v-else-if="engine.loading" class="engine-toast" role="status">
+      正在载入 {{ engineInfo(engine.loading).label }}…
+    </div>
   </div>
 </template>

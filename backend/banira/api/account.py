@@ -6,7 +6,7 @@ from flask import Blueprint, current_app, request, send_from_directory
 from flask_login import current_user
 from flask_wtf.csrf import generate_csrf
 from PIL import Image, UnidentifiedImageError
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 from werkzeug.security import check_password_hash
 
 from ..auth import (
@@ -42,6 +42,12 @@ class PasswordChange(Input):
 
 
 class Appearance(Input):
+    uiEngine: Literal["md3e", "miuix", "konsta"] | None = Field(
+        default=None, description="界面引擎。旧客户端省略此字段时保留已保存的引擎，响应总会返回当前引擎。"
+    )
+    material: Literal["frost", "liquid"] | None = Field(
+        default=None, description="iOS 引擎的材质：frost 为毛玻璃（默认），liquid 为 Liquid Glass。省略时保留已保存的材质。"
+    )
     colorMode: Literal["system", "light", "dark"]
     accent: Literal["violet", "teal", "blue"]
     animations: bool
@@ -119,10 +125,15 @@ def set_appearance():
     if setting is None:
         setting = Preference(user_id=current_user.id)
         db.session.add(setting)
+    if body.uiEngine is not None:
+        setting.ui_engine = body.uiEngine
+    if body.material is not None:
+        setting.ui_material = body.material
     setting.color_mode = body.colorMode
     setting.accent = body.accent
     setting.animations = body.animations
-    return body.model_dump()
+    db.session.flush()
+    return preferences(current_user.id)
 
 
 @bp.post("/me/avatar")

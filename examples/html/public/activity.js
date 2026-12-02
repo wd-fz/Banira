@@ -7,6 +7,7 @@ const submit = document.querySelector('#submit')
 function applyTheme(theme) {
   document.documentElement.style.colorScheme = theme.colorMode
   document.body.dataset.mode = theme.colorMode
+  document.body.dataset.engine = theme.uiEngine
   document.body.style.setProperty('--work-bg', theme.tokens.surface)
   document.body.style.setProperty('--work-text', theme.tokens.onSurface)
   document.body.style.setProperty('--work-accent', theme.tokens.primary)

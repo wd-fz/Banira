@@ -13,12 +13,12 @@ Claude 接手 **Miuix、Konsta UI 和三套 UI 的运行时切换**。当前工�
 
 先验证依赖并确定组件接口。Miuix 与 Konsta UI 的适配可以随后独立开发，两者接入后再做三引擎回归。
 
-1. [ ] **验证 Miuix 和 Konsta UI 的依赖与样式。** 核对 Vue 3、Vite 和 Tailwind 的兼容版本。每套引擎先做按钮、输入框和对话框样例，验证按需导入、键盘焦点和深色模式。将验证过的版本写入锁文件，记录各组件的实现来源和需要补齐的控件。 [前端依赖](../frontend/package.json) · [Vite 配置](../frontend/vite.config.ts)
-2. [ ] **建立可切换的组件层。** 以现有组件的属性、事件和插槽为接口，将 MD3E 专用实现移入引擎目录。把页面共用的布局规则与各引擎的颜色、形状和动画令牌拆开。切换时复用当前路由、页面实例、账号会话和草稿状态。完成后先跑通现有 MD3E 流程。 [组件入口](../frontend/src/ui/components/) · [应用根组件](../frontend/src/app/BaniraUi.vue)
-3. [ ] **补齐 Miuix 与 Konsta UI 页面。** 两套引擎分别实现导航、表单、弹窗、状态、表格和窄屏交互。以登录、教师班级管理、学生原生作答为首批页面，随后覆盖导入发布、HTML 作答、交卷确认、成绩、批改、学情和个人设置。逐页检查加载、空列表和出错状态。 [页面目录](../frontend/src/views/) · [师生使用指南](usage.md)
-4. [ ] **打通账号偏好和运行时切换。** 在设置页加入引擎选项，用 `uiEngine` 对接现有 `ui_engine` 字段，连通 `GET /auth/me` 和 `GET/PUT /me/preferences`。新账号与缺失偏好的旧账号默认使用 MD3E。旧客户端保存其他外观选项时保留已存的引擎。游客使用设备偏好，登录后使用各自的账号偏好。目标引擎的脚本和样式加载成功后再启用，引擎资源加载失败时保留当前界面并显示错误。同步更新 OpenAPI 契约。 [设置页](../frontend/src/views/settings/SettingsView.vue) · [偏好接口](../backend/banira/api/account.py) · [契约生成脚本](../scripts/openapi.py)
-5. [ ] **验证切换中的作答与交卷。** 用原生作答页验证切换时保留题号、未保存答案和草稿冲突处理状态。用 HTML 作答页验证当前 iframe 通过 `THEME_CHANGED` 接收新引擎和主题令牌。已有的交卷确认与在途交卷请求继续有效，同一次交卷沿用原请求 ID。教师端同时验证列表筛选和未保存表单。 [草稿会话](../frontend/src/app/draftSession.ts) · [HTML 桥接](../frontend/src/app/htmlBridge.ts) · [SDK 协议](../sdk/src/protocol.ts)
-6. [ ] **扩充自动化验收并更新交付文档。** 为每套引擎准备独立的测试账号或临时库，跑通教师发布到学生查成绩的两种作业路径。加入引擎加载失败、刷新恢复账号偏好、键盘操作、窄屏和阻断外网的切换测试。GitHub Actions 的三套用例均通过后更新用户指南、构建说明和实现报告。 [浏览器测试](../frontend/tests/course.spec.ts) · [CI 工作流](../.github/workflows/ci.yml) · [验证命令](../README.md#示例与验证)
+1. [ ] **验证 Miuix 和 Konsta UI 的依赖与样式。** 当前两套引擎按设计规范自绘，未引入 `miuix-vue@0.1.1` 和 `konsta@5.6.0`；仍需评估两个包的组件覆盖面以及与 MD3E 样式层的共存方式。 核对 Vue 3、Vite 和 Tailwind 的兼容版本。每套引擎先做按钮、输入框和对话框样例，验证按需导入、键盘焦点和深色模式。将验证过的版本写入锁文件，记录各组件的实现来源和需要补齐的控件。 [前端依赖](../frontend/package.json) · [Vite 配置](../frontend/vite.config.ts)
+2. [x] **建立可切换的组件层。** 共用布局在 `ui/base.css`，引擎令牌与控件在 `ui/engines/<engine>/`，加载器为 `ui/engines/index.ts`。 以现有组件的属性、事件和插槽为接口，将 MD3E 专用实现移入引擎目录。把页面共用的布局规则与各引擎的颜色、形状和动画令牌拆开。切换时复用当前路由、页面实例、账号会话和草稿状态。完成后先跑通现有 MD3E 流程。 [组件入口](../frontend/src/ui/components/) · [应用根组件](../frontend/src/app/BaniraUi.vue)
+3. [ ] **补齐 Miuix 与 Konsta UI 页面。** 已覆盖导航、表单、弹窗、状态、表格、分段筛选和窄屏底栏；仍需逐页走查加载、空列表和出错状态。 两套引擎分别实现导航、表单、弹窗、状态、表格和窄屏交互。以登录、教师班级管理、学生原生作答为首批页面，随后覆盖导入发布、HTML 作答、交卷确认、成绩、批改、学情和个人设置。逐页检查加载、空列表和出错状态。 [页面目录](../frontend/src/views/) · [师生使用指南](usage.md)
+4. [x] **打通账号偏好和运行时切换。** 在设置页加入引擎选项，用 `uiEngine` 对接现有 `ui_engine` 字段，连通 `GET /auth/me` 和 `GET/PUT /me/preferences`。新账号与缺失偏好的旧账号默认使用 MD3E。旧客户端保存其他外观选项时保留已存的引擎。游客使用设备偏好，登录后使用各自的账号偏好。目标引擎的脚本和样式加载成功后再启用，引擎资源加载失败时保留当前界面并显示错误。同步更新 OpenAPI 契约。 [设置页](../frontend/src/views/settings/SettingsView.vue) · [偏好接口](../backend/banira/api/account.py) · [契约生成脚本](../scripts/openapi.py)
+5. [ ] **验证切换中的作答与交卷。** 已验证：切换后题号、未保存答案保留，HTML iframe 经 `THEME_CHANGED` 收到新引擎。待补：交卷确认打开时切换、教师端未保存表单和列表筛选。 用原生作答页验证切换时保留题号、未保存答案和草稿冲突处理状态。用 HTML 作答页验证当前 iframe 通过 `THEME_CHANGED` 接收新引擎和主题令牌。已有的交卷确认与在途交卷请求继续有效，同一次交卷沿用原请求 ID。教师端同时验证列表筛选和未保存表单。 [草稿会话](../frontend/src/app/draftSession.ts) · [HTML 桥接](../frontend/src/app/htmlBridge.ts) · [SDK 协议](../sdk/src/protocol.ts)
+6. [ ] **扩充自动化验收并更新交付文档。** 已加入：作答中切换、HTML iframe 引擎同步、引擎加载失败与重试、刷新恢复账号偏好、键盘选择。待补：三套引擎各自跑完整师生路径。 为每套引擎准备独立的测试账号或临时库，跑通教师发布到学生查成绩的两种作业路径。加入引擎加载失败、刷新恢复账号偏好、键盘操作、窄屏和阻断外网的切换测试。GitHub Actions 的三套用例均通过后更新用户指南、构建说明和实现报告。 [浏览器测试](../frontend/tests/course.spec.ts) · [CI 工作流](../.github/workflows/ci.yml) · [验证命令](../README.md#示例与验证)
 
 ## 验收
 

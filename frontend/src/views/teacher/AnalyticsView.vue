@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vSegmented } from '../../ui/segmented'
 import { Download } from '@lucide/vue'
 import { defineAsyncComponent } from 'vue'
 import type { Analytics } from '../../app/models'
@@ -28,7 +29,7 @@ const to = field('to')
       </template>
     </PageHeading>
     <section class="surface-card stack">
-      <div class="filter-row" aria-label="分析维度">
+      <div v-segmented class="filter-row" aria-label="分析维度">
         <button type="button" :aria-pressed="mode === 'assignment'" @click="update({ mode: undefined, student: undefined })">按作业</button>
         <button type="button" :aria-pressed="mode === 'student'" @click="update({ mode: 'student', assignment: undefined })">按学生</button>
       </div>

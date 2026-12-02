@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { MButton } from '@m3ui-vue/m3ui-vue'
+import { LoaderCircle } from '@lucide/vue'
+import { RouterLink } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
+import { useUiEngine } from '../engines'
+import { vGlass } from '../liquid'
 
 withDefaults(defineProps<{
   variant?: 'filled' | 'tonal' | 'outlined' | 'text'
@@ -11,11 +15,13 @@ withDefaults(defineProps<{
   disabled?: boolean
   loading?: boolean
   to?: RouteLocationRaw
-}>(), { size: 'sm', type: 'button' })
+}>(), { variant: 'filled', size: 'sm', type: 'button' })
+const engine = useUiEngine()
 </script>
 
 <template>
   <MButton
+    v-if="engine.applied === 'md3e'"
     class="app-button"
     :variant="variant"
     :size="size"
@@ -29,4 +35,26 @@ withDefaults(defineProps<{
   >
     <slot />
   </MButton>
+  <RouterLink
+    v-else-if="to && !disabled"
+    v-glass="variant === 'outlined' && { interactive: true }"
+    :to="to"
+    class="app-button ui-button"
+    :data-variant="variant"
+    :data-size="size"
+    :data-color="color"
+  ><slot /></RouterLink>
+  <button
+    v-else
+    v-glass="variant === 'outlined' && { interactive: true }"
+    class="app-button ui-button"
+    :type="type"
+    :disabled="disabled || loading"
+    :data-variant="variant"
+    :data-size="size"
+    :data-color="color"
+    :aria-busy="loading || undefined"
+  >
+    <LoaderCircle v-if="loading" class="ui-button-spinner" :size="17" aria-hidden="true" /><slot />
+  </button>
 </template>

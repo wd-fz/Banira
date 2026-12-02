@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vSegmented } from '../../ui/segmented'
 import { FolderOpen, Upload } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import type { SourceFiles, StorageSource } from '../../app/models'
@@ -53,7 +54,7 @@ function browse(path = '', cursor?: string) {
 
 <template>
   <AppDialog :open="open" :title="templateId ? '导入新版本' : '导入作业'" :busy="pending" @close="emit('close')">
-    <div class="filter-row" aria-label="导入来源">
+    <div v-segmented class="filter-row" aria-label="导入来源">
       <button type="button" :aria-pressed="mode === 'local'" :disabled="pending" @click="mode = 'local'; clear()">本地上传</button>
       <button type="button" :aria-pressed="mode === 'cloud'" :disabled="pending" @click="mode = 'cloud'; clear()">云端导入</button>
     </div>

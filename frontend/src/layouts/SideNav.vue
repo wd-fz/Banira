@@ -22,10 +22,18 @@ const items = computed(() => [
   ...(props.role === 'teacher' ? teacher : student),
   { name: 'settings', label: '个人与外观', icon: Settings },
 ])
+// The selection is one indicator that springs between items, not a fill on each.
+const current = computed(() => items.value.findIndex(item => route.meta.section === item.name))
 </script>
 
 <template>
-  <nav class="side-nav" aria-label="主导航">
+  <nav
+    class="side-nav"
+    aria-label="主导航"
+    :style="{ '--nav-index': Math.max(current, 0), '--nav-count': items.length }"
+    :data-has-current="current >= 0 || undefined"
+  >
+    <span class="nav-indicator" aria-hidden="true" />
     <RouterLink
       v-for="item in items"
       :key="item.name"

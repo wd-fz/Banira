@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vSegmented } from '../../ui/segmented'
 import { BookOpenText, CalendarClock, CircleCheck, Clock3, CodeXml, ListTodo, PencilLine } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import { useUiController } from '../../app/controller'
@@ -61,7 +62,7 @@ function actionText(item: Assignment) {
     <section class="section-stack" aria-labelledby="assignments-title">
       <div class="section-heading">
         <h2 id="assignments-title">我的作业 <span class="count">{{ model.assignments.total }}</span></h2>
-        <div class="filter-row" aria-label="按作业状态筛选">
+        <div v-segmented class="filter-row" aria-label="按作业状态筛选">
           <button v-for="item in filters" :key="item.id" type="button" :aria-pressed="filter === item.id"
             @click="update({ status: item.id || undefined })">{{ item.text }}</button>
         </div>

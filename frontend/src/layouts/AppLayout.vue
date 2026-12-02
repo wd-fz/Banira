@@ -10,6 +10,7 @@ import AppNotice from '../ui/components/AppNotice.vue'
 import QuickAppearance from '../ui/components/QuickAppearance.vue'
 import BrandMark from '../ui/components/BrandMark.vue'
 import UserAvatar from '../ui/components/UserAvatar.vue'
+import { vGlass } from '../ui/liquid'
 import SideNav from './SideNav.vue'
 
 const props = defineProps<{ viewer: Viewer | null }>()
@@ -41,7 +42,7 @@ async function logout() {
 <template>
   <div v-if="viewer" class="app-shell" :data-role="viewer.role">
     <a href="#main-content" class="skip-link" @click.prevent="mainContent?.focus()">跳到主要内容</a>
-    <aside class="sidebar">
+    <aside v-glass class="sidebar">
       <RouterLink :to="{ name: home }" class="sidebar-brand" aria-label="Banira 工作台"><BrandMark /></RouterLink>
       <div class="sidebar-role">{{ viewer.role === 'teacher' ? '教师工作台' : '学生工作台' }}</div>
       <SideNav :role="viewer.role" />
@@ -61,16 +62,16 @@ async function logout() {
     <div class="shell-body">
       <header class="topbar">
         <div class="topbar-start">
-          <button type="button" class="app-icon-button mobile-menu" aria-label="打开导航" @click="drawer = true">
+          <button v-glass="{ interactive: true }" type="button" class="app-icon-button mobile-menu" aria-label="打开导航" @click="drawer = true">
             <Menu :size="23" aria-hidden="true" />
           </button>
           <span class="topbar-title">{{ route.meta.title }}</span>
         </div>
         <div class="topbar-actions">
-          <button type="button" class="topbar-appearance" @click="appearanceOpen = true">
+          <button v-glass="{ interactive: true }" type="button" class="topbar-appearance" @click="appearanceOpen = true">
             <Palette :size="19" aria-hidden="true" /><span>外观</span>
           </button>
-          <RouterLink :to="{ name: 'settings' }" class="topbar-avatar" aria-label="个人设置">
+          <RouterLink v-glass="{ interactive: true }" :to="{ name: 'settings' }" class="topbar-avatar" aria-label="个人设置">
             <UserAvatar :name="viewer.displayName" :url="viewer.avatarUrl" />
           </RouterLink>
         </div>
@@ -78,7 +79,7 @@ async function logout() {
       <slot name="toolbar" />
       <main id="main-content" ref="mainContent" class="main-content" tabindex="-1"><slot /></main>
     </div>
-    <div v-if="viewer.role === 'student'" class="bottom-nav"><SideNav role="student" /></div>
+    <div v-if="viewer.role === 'student'" v-glass class="bottom-nav"><SideNav role="student" /></div>
     <QuickAppearance :open="appearanceOpen" @close="appearanceOpen = false" />
     <AppDialog :open="drawer" title="导航" @close="drawer = false">
       <SideNav :role="viewer.role" />
