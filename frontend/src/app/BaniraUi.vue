@@ -91,6 +91,7 @@ function retry() {
     :data-motion="motion"
   >
     <AppLayout :viewer="route.meta.bare || !access ? null : viewer">
+      <template v-if="$slots.toolbar" #toolbar><slot name="toolbar" /></template>
       <AppEmpty v-if="!access" :title="viewer ? '此页面需要相应的角色' : '请先登录'">
         <AppButton :to="{ name: viewer?.role === 'teacher' ? 'teacher-home' : viewer ? 'student-assignments' : 'login' }">
           {{ viewer ? '返回工作台' : '去登录' }}

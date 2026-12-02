@@ -2,6 +2,20 @@
 
 Banira 是高中信息技术课的作业工作台。教师可管理班级、导入并发布 JSON 或 HTML 作业、批改答卷和查看学情。学生可作答、同步草稿、正式交卷并查看成绩。界面使用 Material 3 Expressive，数据保存在学校部署的 Flask + SQLite 服务中。
 
+## GitHub Pages 演示
+
+在线演示无需登录，可切换学生和教师身份，体验发布样例作业、作答、交卷和批改。演示使用虚构数据，改动保存在当前标签页，刷新会恢复样例。 [在线演示](https://wd-fz.github.io/Banira/)
+
+在本地查看 Pages 构建时，从仓库根目录运行以下命令，然后打开 `http://localhost:4173/Banira/`。
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run build:pages
+npm --prefix frontend run preview:pages
+```
+
+推送到 `main` 会由 GitHub Actions 构建并发布 `frontend/dist-pages/`。也可在 Actions 中手动运行 **Deploy Banira demo to Pages**。 [部署工作流](.github/workflows/pages.yml)
+
 ## 本地运行
 
 需要 Node.js 22.13+、Python 3.11+ 和 uv。首次安装依赖时需要访问软件包仓库。

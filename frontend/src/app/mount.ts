@@ -1,5 +1,6 @@
 import { createPinia } from 'pinia'
-import { createApp } from 'vue'
+import { createApp, h } from 'vue'
+import type { Slots } from 'vue'
 import type { Router } from 'vue-router'
 import '@fontsource-variable/dm-sans'
 import '@fontsource-variable/noto-sans-sc'
@@ -8,6 +9,7 @@ import BaniraUi from './BaniraUi.vue'
 import type { UiController } from './controller'
 import { createBaniraRouter } from './router'
 
-export function mountBanira(controller: UiController, target: string | Element, router: Router = createBaniraRouter()) {
-  return createApp(BaniraUi, { controller }).use(createPinia()).use(router).mount(target)
+export function mountBanira(controller: UiController, target: string | Element, router: Router = createBaniraRouter(), slots?: Slots) {
+  const app = createApp({ render: () => h(BaniraUi, { controller }, slots) })
+  return app.use(createPinia()).use(router).mount(target)
 }
