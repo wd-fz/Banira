@@ -51,8 +51,7 @@
   --app-shadow: none;
   --app-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif;
   --app-duration-spring: .5s;
-  --app-entry-duration: .32s;
-  --app-entry-ease: var(--app-ease-ios);
+  --question-ease: var(--app-ease-ios);
   --ios-green: #34c759;
   --ios-fill: #7676801f;
   --ios-fill-strong: #78788033;
@@ -539,7 +538,6 @@
   .banira[data-ui-engine="konsta"][data-motion="full"] {
     .app-dialog[open] { animation: ios-sheet .5s var(--app-ease-ios); }
     .app-dialog[data-closing] { animation: ios-sheet-out .28s var(--app-ease-ios) forwards; }
-    .bottom-nav .nav-indicator { transition: transform .55s var(--app-spring), opacity .2s; }
   }
 }
 

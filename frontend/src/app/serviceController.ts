@@ -1,5 +1,5 @@
 import { ref, shallowRef, watch } from 'vue'
-import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
+import type { RouteLocationNormalized, RouteLocationNormalizedLoaded, Router } from 'vue-router'
 import { ApiFailure, createApi } from './api'
 import type { Outcome, Pages, Resource, UiAction, UiController } from './controller'
 import { createDraftSession, removeDraft, retainDrafts } from './draftSession'
@@ -12,11 +12,11 @@ type PageName = keyof Pages
 type PageData = Pages[PageName]
 type Payload = { message?: string; audienceCount?: number; credentials?: { username: string; temporaryPassword: string }[] }
 
-function param(route: RouteLocationNormalizedLoaded) {
+function param(route: RouteLocationNormalized) {
   return encodeURIComponent(String(route.params.id ?? ''))
 }
 
-function query(route: RouteLocationNormalizedLoaded, names: string[]) {
+function query(route: RouteLocationNormalized, names: string[]) {
   const fields = new URLSearchParams()
   for (const name of names) {
     if (typeof route.query[name] === 'string') fields.set(name, route.query[name])
@@ -24,7 +24,7 @@ function query(route: RouteLocationNormalizedLoaded, names: string[]) {
   return fields.size ? `?${fields}` : ''
 }
 
-const endpoints: Record<PageName, (route: RouteLocationNormalizedLoaded) => string> = {
+const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = {
   'student-assignments': route => `/student/assignments${query(route, ['page', 'status'])}`,
   'student-attempt': route => `/student/assignments/${param(route)}`,
   'student-grades': route => `/student/grades${query(route, ['page'])}`,
@@ -60,6 +60,8 @@ export function createServiceController(router: Router) {
   const active = shallowRef<{ path: string; name: PageName; resource: Resource<PageData> }>()
   const requestSubmit = shallowRef<string | null>(null)
   let loading: AbortController | undefined
+  type Preparation = { route: RouteLocationNormalized; result?: Awaited<ReturnType<typeof readPage>> }
+  let prepared: Preparation | undefined
   let draft: ReturnType<typeof createDraftSession> | undefined
   let attemptId: string | undefined
   let previewId: string | undefined
@@ -106,7 +108,9 @@ export function createServiceController(router: Router) {
   })
 
   function setIdentity(account: Viewer | null) {
+    prepared = undefined
     if (account?.id !== viewer.value?.id) {
+      loading?.abort()
       disposeAttempt()
       sourceFiles = undefined
       active.value = undefined
@@ -130,12 +134,45 @@ export function createServiceController(router: Router) {
     active.value = { name, path, resource: { status: 'ready', data } }
   }
 
+  function canRead(route: RouteLocationNormalized, account: Viewer | null): account is Viewer {
+    return Boolean(account && !account.mustChangePassword && route.meta.role === account.role && Object.hasOwn(endpoints, route.name as PageName))
+  }
+
+  async function readPage(route: RouteLocationNormalized, signal: AbortSignal) {
+    const name = route.name as PageName
+    const url = endpoints[name](route)
+    try {
+      if (name === 'student-attempt') {
+        const [data, server] = await Promise.all([
+          api.get<Omit<Attempt, 'answers' | 'draft'>>(url, { signal }),
+          api.get<ServerDraft>(`${url}/draft`, { signal }),
+        ])
+        return { kind: 'attempt' as const, data, server }
+      }
+      return { kind: 'page' as const, data: await api.get<PageData>(url, { signal }) }
+    } catch (error) {
+      return { kind: 'error' as const, error }
+    }
+  }
+
+  // Only a confirmed route can install a new draft, iframe bridge or error.
+  // The route object identifies this particular visit, even on back/forward.
+  async function preparePage(to: RouteLocationNormalized, signal: AbortSignal) {
+    prepared = undefined
+    const account = viewer.value
+    if (!ready.value || !canRead(to, account)) return
+    const entry: Preparation = { route: to }
+    prepared = entry
+    const result = await readPage(to, signal)
+    if (!signal.aborted && prepared === entry) entry.result = result
+  }
+
   async function load(preserve = false) {
     loading?.abort()
     const route = router.currentRoute.value
     const name = route.name as PageName
     const account = viewer.value
-    if (!Object.hasOwn(endpoints, name) || !account || account.mustChangePassword || route.meta.role !== account.role) {
+    if (!canRead(route, account)) {
       disposeAttempt()
       active.value = undefined
       return
@@ -144,16 +181,17 @@ export function createServiceController(router: Router) {
     loading = controller
     const { signal } = controller
     const path = route.fullPath
+    const staged = !preserve && prepared?.route === route ? prepared.result : undefined
+    // A refresh after a write also invalidates any overlapping destination read.
+    if (preserve || prepared?.route === route) prepared = undefined
     disposeAttempt()
-    if (!preserve || active.value?.path !== path) active.value = { name, path, resource: { status: 'loading' } }
+    if (!staged && (!preserve || active.value?.path !== path)) active.value = { name, path, resource: { status: 'loading' } }
     try {
-      if (name === 'student-attempt') {
-        const base = endpoints[name](route)
-        const [data, server] = await Promise.all([
-          api.get<Omit<Attempt, 'answers' | 'draft'>>(base, { signal }),
-          api.get<ServerDraft>(`${base}/draft`, { signal }),
-        ])
-        if (signal.aborted) return
+      const result = staged ?? await readPage(route, signal)
+      if (signal.aborted) return
+      if (result.kind === 'error') throw result.error
+      if (result.kind === 'attempt') {
+        const { data, server } = result
         const id = data.assignment.id
         if (!data.editable) {
           removeDraft(account.id, id)
@@ -173,8 +211,7 @@ export function createServiceController(router: Router) {
           draft.report()
         }
       } else {
-        const data = await api.get<PageData>(endpoints[name](route), { signal })
-        if (!signal.aborted) storePage(name, path, data)
+        storePage(name, path, result.data)
       }
     } catch (error) {
       if (signal.aborted) return
@@ -322,7 +359,7 @@ export function createServiceController(router: Router) {
   }])) as UiController['pages']
 
   const controller: UiController = {
-    viewer, pages, requestSubmit,
+    viewer, pages, preparePage, requestSubmit,
     clearSubmitRequest() { requestSubmit.value = null },
     setAnswer(id, question, value) { if (id === attemptId) draft?.edit(question, value) },
     setFrame(id, frame) {

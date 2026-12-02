@@ -217,7 +217,7 @@ function setFrame(frame: HTMLIFrameElement | null) {
 .attempt-meta { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; margin-top: .65rem; color: var(--app-muted); font-size: .9rem; }
 .attempt-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 265px); gap: 1rem; align-items: start; }
 .question-card { display: grid; gap: 1.12rem; }
-.question-body { --app-entry-distance: 12px; --app-entry-duration: .2s; display: grid; min-width: 0; gap: inherit; }
+.question-body { display: grid; min-width: 0; gap: inherit; }
 .question-card h2 { font-size: 1.3rem; line-height: 1.55; white-space: pre-wrap; }
 .question-controls { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-top: .55rem; }
 .progress-card h2 { display: flex; align-items: center; gap: .45rem; }

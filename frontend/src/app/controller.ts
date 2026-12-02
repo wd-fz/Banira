@@ -1,7 +1,7 @@
 import { inject } from 'vue'
 import type { Theme } from '../../../sdk/src/protocol'
 import type { InjectionKey, Ref } from 'vue'
-import type { RouteLocationNormalizedLoaded } from 'vue-router'
+import type { RouteLocationNormalized, RouteLocationNormalizedLoaded } from 'vue-router'
 import type {
   Analytics, Answer, Appearance, Attempt, ClassDetail, ClassSummary, Grade, StudentHistory,
   ListPage, Publication, Publications, StudentAssignments, StudentResult, Submissions,
@@ -86,6 +86,8 @@ export type Outcome =
 
 export interface UiController {
   viewer: Readonly<Ref<Viewer | null>>
+  /** Read destination data without changing the displayed page until the router confirms it. */
+  preparePage?: (to: RouteLocationNormalized, signal: AbortSignal) => Promise<void>
   pages?: { [K in keyof Pages]?: (route: RouteLocationNormalizedLoaded) => Resource<Pages[K]> }
   execute?: (action: UiAction) => Promise<Outcome>
   setAnswer?: (assignmentId: string, questionId: string, answer: Answer) => void

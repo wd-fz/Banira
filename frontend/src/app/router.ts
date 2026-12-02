@@ -38,7 +38,8 @@ export function createBaniraRouter(history: RouterHistory = createWebHistory()) 
   return createRouter({
     history,
     routes,
-    scrollBehavior(to, from) {
+    scrollBehavior(to, from, savedPosition) {
+      if (savedPosition) return savedPosition
       if (to.path !== from.path) return { top: 0 }
     },
   })
