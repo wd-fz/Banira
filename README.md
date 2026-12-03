@@ -1,6 +1,21 @@
 # Banira
 
-Banira 是高中信息技术课的作业工作台。教师可管理班级、导入并发布 JSON 或 HTML 作业、批改答卷和查看学情。学生可作答、同步草稿、正式交卷并查看成绩。界面可在 Material 3 Expressive（默认）、Miuix（HyperOS）和 Konsta UI · iOS（Liquid Glass）三套引擎之间切换，数据保存在学校部署的 Flask + SQLite 服务中。
+**面向高中信息技术课堂的作业工作台。**
+
+<p align="center">
+  <img src="docs/assets/banira-portrait.webp" alt="Banira 原创宣传立绘。一位穿紫色夹克的猫耳编程助教手持平板挥手。" width="320">
+</p>
+
+## 名称由来
+
+**Banira** 取自《猫娘乐园》（NEKOPARA）中的角色**香草（Vanilla）**。香草的日文名是「バニラ」，罗马字写作 Banira。上图是为 Banira 项目创作的宣传立绘。
+
+## 课堂功能
+
+- **教师端**可管理班级和学生、导入并发布 JSON 或 HTML 作业、批改答卷和查看学情。
+- **学生端**可作答、同步草稿、正式交卷和查看成绩。
+- **界面**可在 Material 3 Expressive（默认）、Miuix（HyperOS）和 Konsta UI · iOS（Liquid Glass）之间切换。
+- 正式服务使用 Flask 和 SQLite。交互 HTML 作业由独立资源端提供，通过 SDK 接入作答流程。
 
 ## GitHub Pages 演示
 
@@ -68,4 +83,4 @@ Playwright 启动真实主站、独立 HTML 资源服务与临时 SQLite。可�
 - 两个 Origin、存储权限和恢复流程见 [部署与运维](docs/deployment.md)。
 - 作业格式与浏览器桥接见 [HWF v1](specifications/hwf-v1.md) 和 [Homework SDK](sdk/README.md)。
 - HTTP 契约见 [OpenAPI](specifications/openapi.json)，验证结果见 [实现报告](docs/implementation-report.md)。
-- Miuix、Konsta UI 与多引擎切换由 Claude 接续。[Claude 交接](docs/claude-handoff.md)
+- 多引擎接入点和后续开发候选见 [Claude 交接](docs/claude-handoff.md)。
