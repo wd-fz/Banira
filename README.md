@@ -2,13 +2,9 @@
 
 **面向高中信息技术课堂的作业工作台。**
 
-<p align="center">
-  <img src="docs/assets/banira-portrait.webp" alt="Banira 原创宣传立绘。一位穿紫色夹克的猫耳编程助教手持平板挥手。" width="320">
-</p>
-
 ## 名称由来
 
-**Banira** 取自《猫娘乐园》（NEKOPARA）中的角色**香草（Vanilla）**。香草的日文名是「バニラ」，罗马字写作 Banira。上图是为 Banira 项目创作的宣传立绘。
+**Banira** 取自《猫娘乐园》（NEKOPARA）中的角色**香草（Vanilla）**。香草的日文名是「バニラ」，罗马字写作 Banira。
 
 ## 课堂功能
 
