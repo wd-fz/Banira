@@ -37,7 +37,6 @@
   --app-shadow: none;
   --app-font: "MiSans", "MiSans VF", "Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif;
   --miuix-gutter: clamp(18px, 3vw, 38px);
-  --miuix-tab: var(--app-paper);
 
   /* Bind the library's local tokens to the same palette as native controls. */
   --m-color-surface: var(--app-surface);
@@ -77,7 +76,6 @@
   --app-on-mint: #91e1b2;
   --app-gold: #3d2e15;
   --app-on-gold: #ffd587;
-  --miuix-tab: #44444b;
 }
 
 .banira[data-ui-engine="miuix"] {
@@ -198,28 +196,6 @@
   .assignment-chevron { display: block; color: var(--app-muted); }
   .count { background: var(--app-surface-high); }
 
-  /* Tab rows keep the shared sliding selection and native keyboard controls. */
-  .filter-row {
-    --seg-bg: var(--miuix-tab);
-    --seg-radius: 11px;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 14px;
-    background: var(--app-surface-container);
-  }
-  .filter-row button {
-    min-height: 36px;
-    padding: .3rem .65rem;
-    border: 0;
-    border-radius: var(--seg-radius);
-    background: transparent;
-    color: var(--app-muted);
-    font-weight: 500;
-  }
-  .filter-row button[aria-pressed="true"] { border-radius: var(--seg-radius); background: var(--miuix-tab); color: var(--app-on-surface); font-weight: 680; }
-  .filter-row[data-segmented] button[aria-pressed="true"] { background: transparent; }
-  .filter-row button:hover:not([aria-pressed="true"]) { background: var(--app-surface-high); }
-
   /* Preferences */
   .appearance-panel { order: -1; }
   :is(.appearance-panel, .python-panel) {
@@ -257,7 +233,7 @@
   }
   .m-basic-component__center { text-align: start; overflow-wrap: anywhere; }
   .m-basic-component:focus-visible { outline: 2px solid var(--app-focus-ring); outline-offset: -3px; }
-  .appearance-panel .ui-switch {
+  .appearance-panel .switch-row {
     min-height: 56px;
     padding-inline: 16px;
     border-radius: var(--app-radius-card);
@@ -304,8 +280,6 @@
   .app-field input[type="file"] { border-color: var(--app-outline); }
   .app-field input::file-selector-button { border-radius: 10px; background: var(--app-primary-container); color: var(--app-on-primary-container); }
 
-  .ui-switch { --switch-width: 49px; --switch-height: 28px; --switch-thumb: 20px; --switch-inset: 4px; }
-  .ui-switch-thumb { background: #fff; box-shadow: none; }
   .choice-list { gap: 0; overflow: clip; border-radius: 14px; background: var(--app-surface-low); }
   .choice { min-height: 53px; border: 0; border-radius: 0; background: transparent; }
   .choice + .choice { border-top: 1px solid var(--app-border); }
@@ -403,8 +377,6 @@
     .stat-overview .stat-icon { top: 10px; right: 8px; }
     .assignment-section > .section-heading { flex-direction: column; align-items: stretch; gap: .55rem; padding-inline: 0; }
     .assignment-heading { padding-inline: 8px; }
-    .assignment-section .filter-row { flex-wrap: nowrap; }
-    .assignment-section .filter-row button { flex: 1 1 auto; min-width: 0; padding-inline: .26rem; font-size: .82rem; white-space: nowrap; }
 
     .app-dialog:not([data-presentation]) {
       width: calc(100% - 24px);

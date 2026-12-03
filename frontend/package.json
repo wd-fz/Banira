@@ -22,7 +22,6 @@
     "@lucide/vue": "1.86.0",
     "@m3ui-vue/m3ui-vue": "1.10.1",
     "@micropython/micropython-webassembly-pyscript": "1.29.0-6",
-    "@tanstack/vue-table": "8.21.3",
     "echarts": "6.1.0",
     "konsta": "5.5.0",
     "miuix-vue": "0.1.1",

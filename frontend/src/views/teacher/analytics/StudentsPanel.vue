@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { percent } from '../../../app/analytics'
 import type { Dashboard, StudentStat } from '../../../app/analytics'
-import { vSegmented } from '../../../ui/segmented'
+import AppSegmented from '../../../ui/components/AppSegmented.vue'
 import type { Palette } from './charts'
 import { scatterOption } from './charts'
 import EChart from './EChart.vue'
@@ -12,6 +12,7 @@ import { useSort } from './useSort'
 const props = defineProps<{ board: Dashboard }>()
 const emit = defineEmits<{ open: [Target] }>()
 const layout = ref<'tiles' | 'table'>('tiles')
+const layouts = [{ value: 'tiles', label: '按班级' }, { value: 'table', label: '表格' }] as const
 const submissionRate = (item: StudentStat) => item.assigned ? Math.round(item.submitted * 1000 / item.assigned) / 10 : null
 const rows = computed(() => props.board.students.map(item => ({ ...item, submissionRate: submissionRate(item), weak: item.weakest.join('、') })))
 const { sorted, sortBy, sortState } = useSort(rows, 'averageRate')
@@ -60,10 +61,7 @@ const trendText = (value: number | null) => value == null ? '—' : value > 0 ? 
     <section class="surface-card an-card" aria-labelledby="st-all">
       <header>
         <div><h2 id="st-all">全部学生</h2><p>颜色表示平均得分率所在区间，条形为提交进度。点击查看个人学情。</p></div>
-        <div v-segmented class="filter-row" aria-label="显示方式">
-          <button type="button" :aria-pressed="layout === 'tiles'" @click="layout = 'tiles'">按班级</button>
-          <button type="button" :aria-pressed="layout === 'table'" @click="layout = 'table'">表格</button>
-        </div>
+        <AppSegmented v-model="layout" :options="layouts" label="显示方式" />
       </header>
       <p v-if="!board.students.length" class="an-empty">这个范围内还没有学生。</p>
       <template v-else-if="layout === 'tiles'">

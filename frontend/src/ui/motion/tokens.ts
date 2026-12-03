@@ -1,5 +1,5 @@
+import { calcGeneratorDuration, generateLinearEasing, spring } from 'motion-v'
 import type { UiEngine } from '../../app/models'
-import { advance } from '../liquid/core/spring'
 
 type Family = 'spatial' | 'effects'
 type Speed = 'fast' | 'default' | 'slow'
@@ -22,18 +22,14 @@ const schemes = {
 } satisfies Record<Exclude<UiEngine, 'html'>, Record<Family, Record<Speed, Pair>>>
 const bands: Record<Band, Pair> = { micro: [120, 200], component: [250, 400], page: [350, 550] }
 
-export function springCurve([stiffness, ratio]: Pair) {
+function springCurve([stiffness, ratio]: Pair) {
   const damping = 2 * ratio * Math.sqrt(stiffness)
-  const state = { value: 0, target: 1, velocity: 0, stiffness, damping }
-  const values = [0]
-  for (let step = 1; step <= 120; step++) {
-    advance(state, 1 / 120)
-    values.push(Number(state.value.toFixed(4)))
-    if (Math.abs(1 - state.value) < .002 && Math.abs(state.velocity) < .10) break
-  }
-  values[values.length - 1] = 1
-  const natural = Math.round((values.length - 1) * 1000 / 120)
-  return { stiffness, damping, natural, easing: 'linear(' + values.join(',') + ')',
+  const curve = spring({ keyframes: [0, 1], stiffness, damping, restDelta: .002, restSpeed: .10 })
+  const natural = calcGeneratorDuration(curve)
+  const easing = supportsLinear
+    ? generateLinearEasing(progress => curve.next(progress * natural).value, natural)
+    : 'cubic-bezier(.2,.8,.2,1)'
+  return { stiffness, damping, natural, easing,
     duration(band: Band) { const [min, max] = bands[band]; return Math.max(min, Math.min(max, natural)) } }
 }
 
@@ -43,9 +39,7 @@ export function token(engine: UiEngine, family: Family, speed: Speed) {
   const styled = engine === 'html' ? 'md3e' : engine
   const key = [styled, family, speed].join('-')
   if (!generated.has(key)) {
-    const curve = springCurve(schemes[styled][family][speed])
-    if (!supportsLinear) curve.easing = 'cubic-bezier(.2,.8,.2,1)'
-    generated.set(key, curve)
+    generated.set(key, springCurve(schemes[styled][family][speed]))
   }
   return generated.get(key)!
 }

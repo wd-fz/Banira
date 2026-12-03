@@ -7,13 +7,27 @@ Claude 接手 **Miuix、Konsta UI 和三套 UI 的运行时切换**。当前工�
 - [controller.ts](../frontend/src/app/controller.ts) 声明页面输入、操作和响应。接入新引擎时共享 [serviceController.ts](../frontend/src/app/serviceController.ts) 和 [draftSession.ts](../frontend/src/app/draftSession.ts) 的实例。
 - [ui/components/](../frontend/src/ui/components/) 提供按钮、通知、弹窗、表单、表格和分页入口。M3UI Vue 使用正式包 `@m3ui-vue/m3ui-vue`。主题与基础布局令牌位于 [MD3E 样式](../frontend/src/ui/engines/md3e/styles.css)。
 - [BaniraUi.vue](../frontend/src/app/BaniraUi.vue) 负责渲染和外观令牌通知，[appearance.ts](../frontend/src/stores/appearance.ts) 负责设备与账号模式。将 UI 引擎偏好接入账号接口及设备默认值。数据库偏好表已经预留 `ui_engine`，HTML SDK 的主题类型已列出 `md3e`、`miuix`、`konsta`。
-- [前端路由](../frontend/src/app/router.ts) 和 [业务页面](../frontend/src/views/) 共用相同的页面模型。先确认两个第三方库的真实版本、组件和样式入口，再实现独立的基础控件、导航、交互和主题。
+- 样式界面共用页面模型。业务页面通过公共组件接入界面库。 [前端路由](../frontend/src/app/router.ts) · [业务页面](../frontend/src/views/)
+
+## 组件覆盖
+
+| 控件 | MD3 Expressive | Miuix | Konsta UI |
+| --- | --- | --- | --- |
+| 操作按钮 | `MButton` | `MiuixButton`，路由链接和表单按钮使用原生元素 | `Button`，含路由链接和表单按钮 |
+| 设置选项 | `MButton` | `MiuixBasicComponent` | `ListItem` |
+| 开关 | `MSwitch` | `MiuixSwitch` | `Toggle` |
+| 分段筛选 | `MSegmentedButton` | `MiuixTabRow` | `Segmented` / `SegmentedButton` |
+| 作答进度 | `MProgressBar` | `MiuixProgressIndicator` | `Progressbar` |
+| 顶栏标题 | 文本 | `MiuixTopAppBar` | `Navbar` |
+| 状态标签 | `MChip` | 文本标签 | `Chip` |
+| 表单下拉选择 | 原生 `select` | 原生 `select` | `ListInput` 渲染原生 `select` |
+| 行内通知 | `MAlert` | 原生状态区域 | 原生状态区域 |
+
+表格直接渲染服务端分页结果。作业列表使用 Vue 的 `TransitionGroup`，弹簧曲线由 Motion 计算。对话框沿用浏览器 `dialog` 的焦点管理，文本和文件表单继续使用 HTML 的输入约束。Konsta 由工作台根部的单个 Provider 传递明暗主题。极简 HTML 有独立入口。 [组件入口](../frontend/src/ui/components/) · [应用根组件](../frontend/src/app/BaniraUi.vue) · [极简入口](../frontend/lite.html)
 
 ## 接下来的开发任务
 
-先验证依赖并确定组件接口。Miuix 与 Konsta UI 的适配可以随后独立开发，两者接入后再做三引擎回归。
-
-1. [x] **接入 Miuix 与 Konsta UI 官方组件。** Miuix 按需加载 `miuix-vue@0.1.1` 的顶栏、设置行和操作按钮。iOS 引擎按需加载 `konsta@5.5.0`（`konsta/vue`）的 Button、Toggle、Chip、ListItem 和 Navbar，每个组件外包一层 Konsta 的 Provider 传入 iOS 主题和明暗；Konsta 的 Tailwind 样式只从这几个组件生成，放在独立样式表里，不影响 MD3E。表单输入、路由链接和对话框继续使用 Banira 的公共组件。 [前端依赖](../frontend/package.json) · [Miuix 适配](../frontend/src/ui/engines/miuix/) · [Konsta 适配](../frontend/src/ui/engines/konsta/)
+1. [x] **接入 Miuix 与 Konsta UI 组件。** Miuix 按需加载 `miuix-vue@0.1.1` 组件。Konsta 按需加载 `konsta@5.5.0` 的界面组件和独立样式表，Tailwind 从实际使用的组件生成样式。 [前端依赖](../frontend/package.json) · [Miuix 适配](../frontend/src/ui/engines/miuix/) · [Konsta 适配](../frontend/src/ui/engines/konsta/)
 2. [x] **建立可切换的组件层。** 共用布局在 `ui/base.css`，引擎令牌与控件在 `ui/engines/<engine>/`，加载器为 `ui/engines/index.ts`。 以现有组件的属性、事件和插槽为接口，将 MD3E 专用实现移入引擎目录。把页面共用的布局规则与各引擎的颜色、形状和动画令牌拆开。切换时复用当前路由、页面实例、账号会话和草稿状态。完成后先跑通现有 MD3E 流程。 [组件入口](../frontend/src/ui/components/) · [应用根组件](../frontend/src/app/BaniraUi.vue)
 3. [ ] **补齐 Miuix 与 Konsta UI 页面。** 已覆盖导航、表单、弹窗、状态、表格、分段筛选和窄屏底栏；仍需逐页走查加载、空列表和出错状态。 两套引擎分别实现导航、表单、弹窗、状态、表格和窄屏交互。以登录、教师班级管理、学生原生作答为首批页面，随后覆盖导入发布、HTML 作答、交卷确认、成绩、批改、学情和个人设置。逐页检查加载、空列表和出错状态。 [页面目录](../frontend/src/views/) · [师生使用指南](usage.md)
 4. [x] **打通账号偏好和运行时切换。** 在设置页加入引擎选项，用 `uiEngine` 对接现有 `ui_engine` 字段，连通 `GET /auth/me` 和 `GET/PUT /me/preferences`。新账号与缺失偏好的旧账号默认使用 MD3E。旧客户端保存其他外观选项时保留已存的引擎。游客使用设备偏好，登录后使用各自的账号偏好。目标引擎的脚本和样式加载成功后再启用，引擎资源加载失败时保留当前界面并显示错误。同步更新 OpenAPI 契约。 [设置页](../frontend/src/views/settings/SettingsView.vue) · [偏好接口](../backend/banira/api/account.py) · [契约生成脚本](../scripts/openapi.py)

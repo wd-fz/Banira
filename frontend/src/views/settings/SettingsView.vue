@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Check, LoaderCircle, Monitor, Moon, Sun } from '@lucide/vue'
+import { Check, Monitor, Moon, Sun } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUiController } from '../../app/controller'
 import { switchInterface } from '../../app/interfaceMode'
-import type { Accent, Appearance, ColorMode, Material, UiEngine } from '../../app/models'
+import type { Appearance, UiEngine } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import { useAppearance } from '../../stores/appearance'
 import { engineInfo, engines, useUiEngine } from '../../ui/engines'
@@ -14,6 +14,7 @@ import AppButton from '../../ui/components/AppButton.vue'
 import AppFile from '../../ui/components/AppFile.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
 import AppOption from '../../ui/components/AppOption.vue'
+import AppSegmented from '../../ui/components/AppSegmented.vue'
 import AppSwitch from '../../ui/components/AppSwitch.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
@@ -121,18 +122,13 @@ async function saveAvatar() {
         <fieldset v-if="preferred.uiEngine === 'konsta'" class="section-stack">
           <legend class="app-field-label">材质</legend>
           <div class="engine-options">
-            <button v-for="option in materials" :key="option.value" type="button" class="engine-option"
-              :data-material-option="option.value" :aria-pressed="preferred.material === option.value"
-              :aria-busy="(option.value === 'liquid' && liquid.loading) || undefined"
-              @click="update({ material: option.value as Material })">
-              <span class="material-preview" :data-kind="option.value" aria-hidden="true" />
-              <span class="engine-copy">
-                <strong>{{ option.label }} <small class="material-badge">{{ option.badge }}</small></strong>
-                <small>{{ option.description }}</small>
-              </span>
-              <LoaderCircle v-if="option.value === 'liquid' && liquid.loading" class="engine-state spin" :size="18" aria-hidden="true" />
-              <Check v-else-if="preferred.material === option.value" class="engine-state" :size="18" aria-hidden="true" />
-            </button>
+            <AppOption v-for="option in materials" :key="option.value" class="engine-option"
+              :data-material-option="option.value" :label="option.label" :description="option.description"
+              :selected="preferred.material === option.value" :busy="option.value === 'liquid' && liquid.loading"
+              @click="update({ material: option.value })">
+              <template #icon><span class="material-preview" :data-kind="option.value" aria-hidden="true" /></template>
+              <template #label>{{ option.label }} <small class="material-badge">{{ option.badge }}</small></template>
+            </AppOption>
           </div>
         </fieldset>
         <fieldset class="section-stack">
@@ -143,23 +139,19 @@ async function saveAvatar() {
               <template #icon><component :is="mode.icon" :size="21" aria-hidden="true" /></template>
             </AppOption>
           </div>
-          <div v-else class="appearance-options">
-            <button v-for="mode in modes" :key="mode.value" type="button"
-              :aria-pressed="preferred.colorMode === mode.value" @click="update({ colorMode: mode.value as ColorMode })">
-              <component :is="mode.icon" :size="21" aria-hidden="true" />{{ mode.label }}
-            </button>
-          </div>
+          <AppSegmented v-else :model-value="preferred.colorMode" :options="modes" label="颜色模式"
+            @update:model-value="update({ colorMode: $event })" />
         </fieldset>
         <fieldset v-if="preferred.uiEngine !== 'miuix'" class="section-stack">
           <legend class="app-field-label">主题色</legend>
           <div class="appearance-options">
-            <button v-for="option in accents" :key="option.value" type="button"
-              :aria-pressed="preferred.accent === option.value" @click="update({ accent: option.value as Accent })">
+            <AppButton v-for="option in accents" :key="option.value" :variant="preferred.accent === option.value ? 'tonal' : 'outlined'"
+              :aria-pressed="preferred.accent === option.value" @click="update({ accent: option.value })">
               <span class="color-swatch" :style="{ background: option.swatch }">
                 <Check v-if="preferred.accent === option.value" :size="15" aria-hidden="true" />
               </span>
               {{ option.label }}
-            </button>
+            </AppButton>
           </div>
         </fieldset>
         <AppSwitch v-model="animations" label="显示界面动画" />
@@ -195,22 +187,12 @@ async function saveAvatar() {
 .profile-summary :deep(.user-avatar) { width: 58px; height: 58px; font-size: 1.25rem; }
 .theme-label { font-size: .84rem; font-weight: 650; color: var(--app-primary); }
 .appearance-options { display: flex; flex-wrap: wrap; gap: .45rem; padding-top: .4rem; }
-.appearance-options button {
-  display: inline-flex; align-items: center; gap: .4rem; padding: .42rem .64rem; min-height: 42px;
-  border: 1px solid var(--app-border); border-radius: 13px; color: var(--app-muted); font-size: .9rem; font-weight: 650;
-}
-.appearance-options button[aria-pressed="true"] { border-color: var(--app-primary); background: var(--app-primary-container); color: var(--app-on-primary-container); }
 .engine-options { display: grid; gap: .5rem; padding-top: .4rem; }
 .engine-option {
   display: flex; align-items: center; gap: .8rem; width: 100%; padding: .6rem .8rem; min-height: 60px; text-align: left;
   border: 1px solid var(--app-border); border-radius: 16px; color: var(--app-on-surface);
 }
 .engine-option[aria-pressed="true"] { border-color: var(--app-primary); background: var(--app-primary-container); color: var(--app-on-primary-container); }
-.engine-copy { display: grid; min-width: 0; flex: 1; }
-.engine-copy strong { font-size: .95rem; }
-.engine-copy small { font-size: .8rem; opacity: .78; }
-.engine-state { flex: none; color: var(--app-primary); }
-.spin { animation: banira-spin .8s linear infinite; }
 /* A thumbnail of each engine's shapes: card, control and navigation. */
 .engine-preview {
   position: relative; flex: none; width: 46px; height: 40px; border-radius: 11px; overflow: hidden;

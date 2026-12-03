@@ -1,7 +1,4 @@
-/* Motion that CSS owns. Routes, dialogs, questions, indicators and segmented
-   panes are moved by the spring animator (spring.ts); what is left here are
-   the theme cross-fade, the dialog backdrop, list reflow and the loading
-   state, all on the generated spring tokens (tokens.ts). */
+/* Theme cross-fade, dialog backdrop, list reflow and loading state. */
 
 /* A theme or engine change cross-fades the whole window. */
 :root { view-transition-name: none; }
@@ -55,20 +52,10 @@ html[data-theme-crossfade] { view-transition-name: root; }
 /* A question leaving its card is lifted out of flow, under the one arriving. */
 .banira .question-body[aria-hidden="true"] { position: absolute; inset: 0 0 auto; pointer-events: none; }
 
-/* Lists: rows that stay glide to their new place; rows that come or go fade.
-   Only a page's first visit staggers its first six rows in. */
-.assignments-list, .app-table tbody { position: relative; }
+/* Vue's TransitionGroup moves remaining assignments as departing rows fade. */
+.assignments-list { position: relative; }
+.banira[data-motion="full"] .motion-list-leave-active { position: absolute; inset-inline: 0; }
 .banira[data-motion="full"] :is(.motion-list-move, .motion-list-enter-active, .motion-list-leave-active) {
   transition: transform var(--spatial-default-component) var(--spatial-default), opacity var(--effects-fast-micro) var(--effects-fast);
 }
 .motion-list-enter-from, .motion-list-leave-to { opacity: 0; }
-.banira[data-motion="full"] .motion-list-first:nth-child(-n + 6) {
-  transition: opacity var(--effects-default-component) var(--effects-default) var(--stagger, 0ms),
-    transform var(--spatial-default-component) var(--spatial-default) var(--stagger, 0ms);
-}
-.motion-list-first:nth-child(2) { --stagger: 30ms; }
-.motion-list-first:nth-child(3) { --stagger: 60ms; }
-.motion-list-first:nth-child(4) { --stagger: 90ms; }
-.motion-list-first:nth-child(5) { --stagger: 120ms; }
-.motion-list-first:nth-child(6) { --stagger: 150ms; }
-.motion-list-initial:nth-child(-n + 6) { opacity: 0; transform: translateY(8px); }

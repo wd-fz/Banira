@@ -1,10 +1,23 @@
 @layer theme, base, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/components/MButton.vue";
-@source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/components/MChip.vue";
-@source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/components/MSpinner.vue";
-@source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/components/MSwitch.vue";
+@source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/components/M{Alert,Button,Chip,Icon,ProgressBar,SegmentedButton,Spinner,Switch}.vue";
+
+/* Google Material Symbols subset for check, check_circle, error and info. */
+@font-face {
+  font-family: "Material Symbols Outlined";
+  src: url("./fonts/material-symbols-outlined.woff2?no-inline") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+.material-symbols-outlined {
+  font-family: "Material Symbols Outlined";
+  font-weight: 400;
+  font-feature-settings: "liga";
+  line-height: 1;
+  white-space: nowrap;
+}
 
 @theme inline {
   --color-primary: var(--app-primary);
@@ -17,6 +30,7 @@
   --color-on-tertiary-container: var(--app-on-gold);
   --color-success-container: var(--app-mint);
   --color-on-success-container: var(--app-on-mint);
+  --color-success: var(--app-on-mint);
   --color-error: var(--app-error);
   --color-on-error: var(--app-on-error);
   --color-error-container: var(--app-error-container);
@@ -28,6 +42,8 @@
   --color-on-surface-variant: var(--app-muted);
   --color-outline: var(--app-outline);
   --color-outline-variant: var(--app-border);
+  --text-body-medium: .875rem;
+  --text-body-small: .75rem;
   --text-label-large: .875rem;
   --text-title-medium: 1rem;
   --shadow-elevation-1: 0 1px 3px #20172c26;
@@ -153,7 +169,6 @@
   .m3-ripple { position: absolute; border-radius: 50%; animation: banira-ripple var(--effects-default-component) var(--effects-default) forwards; }
 }
 @keyframes banira-ripple { from { transform: scale(0); opacity: .15; } to { transform: scale(1); opacity: 0; } }
-@keyframes m3-wavy-spin { to { transform: rotate(360deg); } }
 
 /* Keep the library's drag offset and pointer logic; the release uses Banira's spring. */
 .banira[data-ui-engine="md3e"] .app-switch .will-change-transform { will-change: auto; }

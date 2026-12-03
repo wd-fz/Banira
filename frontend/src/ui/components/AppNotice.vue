@@ -1,23 +1,33 @@
 <script setup lang="ts">
+import { MAlert } from '@m3ui-vue/m3ui-vue'
 import { CircleAlert, CircleCheck, Info } from '@lucide/vue'
+import { useUiEngine } from '../engines'
 import type { FieldIssue } from '../../app/controller'
 
 defineProps<{ error?: string; notice?: string; issues?: FieldIssue[] }>()
+const engine = useUiEngine()
 </script>
 
 <template>
-  <div v-if="error || notice" class="app-notice" :data-tone="error ? 'error' : 'success'" :role="error ? 'alert' : 'status'">
-    <CircleAlert v-if="error" :size="20" aria-hidden="true" />
-    <CircleCheck v-else :size="20" aria-hidden="true" />
+  <component
+    :is="engine.applied === 'md3e' ? MAlert : 'div'"
+    v-if="error || notice || $slots.default"
+    :class="engine.applied === 'md3e' ? 'md3-notice' : 'app-notice'"
+    v-bind="engine.applied === 'md3e' ? { type: error ? 'error' : notice ? 'success' : 'info' }
+      : { 'data-tone': error ? 'error' : notice ? 'success' : undefined }"
+    :role="error ? 'alert' : 'status'"
+  >
+    <component v-if="engine.applied !== 'md3e'" :is="error ? CircleAlert : notice ? CircleCheck : Info" :size="20" aria-hidden="true" />
     <div>
-      {{ error || notice }}
-      <ul v-if="issues?.length" class="notice-issues">
+      <template v-if="error || notice">{{ error || notice }}</template>
+      <slot v-else />
+      <ul v-if="(error || notice) && issues?.length" class="notice-issues">
         <li v-for="(issue, index) in issues" :key="index"><code>{{ issue.path }}</code> {{ issue.message }}</li>
       </ul>
     </div>
-  </div>
-  <div v-else-if="$slots.default" class="app-notice" role="status">
-    <Info :size="20" aria-hidden="true" />
-    <div><slot /></div>
-  </div>
+  </component>
 </template>
+
+<style scoped>
+.md3-notice { overflow-wrap: anywhere; }
+</style>

@@ -55,7 +55,9 @@ for (const engine of ['md3e', 'miuix', 'konsta']) {
   test(engine + ' push, back and sheet preserve interactive ownership', async ({ page }) => {
     await setup(page, engine)
     const log = await observe(page)
-    await page.locator('.assignment-action').first().click()
+    const link = page.locator('.assignment-action').first()
+    await expect(link).toHaveRole('link')
+    await link.click()
     await expect(page.locator('#page-title')).toBeFocused()
     await expect.poll(() => log.evaluate(l => l.kinds)).toContain('push')
     await expect(page.locator('.route-outgoing')).toHaveCount(0)
@@ -98,7 +100,16 @@ test('Miuix draws native-style groups and retains other engines’ accent settin
   await expect(page.locator('.assignments-list')).toHaveCSS('row-gap', '0px')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
 
+  const todo = page.getByRole('tablist', { name: '按作业状态筛选' }).getByRole('tab', { name: '待完成' })
+  await todo.press('Space')
+  await expect(todo).toHaveAttribute('aria-selected', 'true')
+  await expect(page).toHaveURL(/status=todo/)
+
   await page.locator('.bottom-nav').getByRole('link', { name: '个人与外观' }).click()
+  const animations = page.getByRole('switch', { name: '显示界面动画' })
+  await expect(animations).toBeChecked()
+  await animations.press('Space')
+  await expect(animations).not.toBeChecked()
   const darkOption = page.getByRole('button', { name: '深色', exact: true })
   await expect(darkOption).toHaveClass(/m-basic-component/)
   await darkOption.press('Space')
@@ -109,6 +120,26 @@ test('Miuix draws native-style groups and retains other engines’ accent settin
   await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', 'md3e')
   await expect(page.locator('.banira')).toHaveAttribute('data-accent', 'violet')
   await expect(page.locator('.m-basic-component')).toHaveCount(0)
+})
+
+test('Konsta selects keep their labels, form constraints and filter state', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await setup(page, 'konsta')
+  await page.goto(demo + '/teacher/publish')
+  const version = page.getByLabel('作业版本', { exact: true })
+  await expect(version).toHaveValue('')
+  expect(await version.evaluate((select: HTMLSelectElement) => select.validity.valueMissing)).toBe(true)
+  const [chosen] = await version.selectOption({ index: 1 })
+  await expect(version).toHaveValue(chosen!)
+  expect(await version.evaluate((select: HTMLSelectElement) => select.validity.valid)).toBe(true)
+
+  await page.goto(demo + '/teacher/submissions')
+  const status = page.getByLabel('状态', { exact: true })
+  await status.selectOption('GRADED')
+  await expect(page).toHaveURL(/status=GRADED/)
+  await expect(status).toHaveValue('GRADED')
+  await page.reload()
+  await expect(status).toHaveValue('GRADED')
 })
 
 test('switching section from far down the page fades through without two pages showing', async ({ page }) => {

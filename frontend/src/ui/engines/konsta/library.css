@@ -6,13 +6,11 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "konsta/theme.css";
 
-@source "../../../../node_modules/konsta/vue/components/{Button,Chip,ListItem,Navbar,Toggle}.vue";
-@source "../../../../node_modules/konsta/shared/classes/{Button,Chip,ListItem,Navbar,Toggle}Classes.js";
-@source "../../../../node_modules/konsta/shared/colors/{Button,Chip,ListItem,Navbar,Toggle}Colors.js";
-@source "../../../../node_modules/konsta/vue/components/Glass.vue";
-@source "../../../../node_modules/konsta/shared/classes/GlassClasses.js";
+@source "../../../../node_modules/konsta/vue/components/{Button,Chip,Glass,ListInput,ListItem,Navbar,Progressbar,Segmented,SegmentedButton,Toggle}.vue";
+@source "../../../../node_modules/konsta/shared/classes/{Button,Chip,Glass,ListInput,ListItem,Navbar,Progressbar,Segmented,Toggle}Classes.js";
+@source "../../../../node_modules/konsta/shared/colors/{Button,Chip,ListInput,ListItem,Navbar,Progressbar,Segmented,Toggle}Colors.js";
 @source "../../../../node_modules/konsta/vue/components/icons";
-@source "../../components/App{Button,Chip,Option,Switch,TopbarTitle}.vue";
+@source "../../components/App{Button,Chip,Option,Progress,Segmented,Select,Switch,TopbarTitle}.vue";
 
 /* Banira's accents as Konsta brand colours: the plugin derives each one's iOS tints (k-color-brand-*). */
 @theme {
@@ -39,7 +37,11 @@
   .konsta-button { gap: .4rem; padding-inline: 1rem; }
   .konsta-button[data-size="sm"] { height: 2.5rem; }
   .konsta-button[data-size="xs"] { padding-inline: .75rem; }
-  .konsta-switch { display: flex; align-items: center; justify-content: space-between; gap: 1rem; cursor: pointer; }
+  .switch-row:has(input:focus-visible) { outline: 2px solid var(--app-focus-ring); outline-offset: 3px; }
+  .konsta-select { border-radius: 13px; background: var(--vibrant-fill); }
+  .konsta-select:focus-within { outline: 2px solid var(--app-focus-ring); }
+  .konsta-select select { padding-inline-end: 1.4rem; color: inherit; }
+  .konsta-select .hairline-b::after { display: none; }
   /* The title row of the top bar, without a second bar's height or backdrop. */
   /* Konsta's Navbar supplies the title row; the top bar around it keeps Banira's own glass. */
   .konsta-topbar-title { position: static; flex: 1; min-width: 0; width: auto; padding-top: 0; }

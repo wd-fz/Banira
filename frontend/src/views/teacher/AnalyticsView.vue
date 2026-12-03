@@ -6,10 +6,10 @@ import { formatDate } from '../../app/format'
 import type { Analytics } from '../../app/models'
 import { useQuery } from '../../app/useQuery'
 import AppEmpty from '../../ui/components/AppEmpty.vue'
+import AppSegmented from '../../ui/components/AppSegmented.vue'
 import AppSelect from '../../ui/components/AppSelect.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
-import { vSegmented } from '../../ui/segmented'
 import './analytics/analytics.css'
 import { buildCsv, buildReport, csvNames, download } from './analytics/report'
 import type { CsvKind } from './analytics/report'
@@ -34,7 +34,8 @@ const knowledge = field('knowledge')
 const assignment = field('assignment')
 const student = field('student')
 const tabs = [
-  { id: 'overview', label: '总览' }, { id: 'knowledge', label: '知识点' }, { id: 'assignments', label: '作业' }, { id: 'students', label: '学生' },
+  { value: 'overview', label: '总览' }, { value: 'knowledge', label: '知识点' },
+  { value: 'assignments', label: '作业' }, { value: 'students', label: '学生' },
 ] as const
 
 const facts = computed(() => props.model.facts)
@@ -115,9 +116,8 @@ function exportCsv(kind: CsvKind) {
         <div v-else class="surface-card"><AppEmpty title="当前筛选范围内没有这项数据" description="试试清除筛选，或返回总览重新选择。" /></div>
       </template>
       <template v-else>
-        <div v-segmented class="filter-row an-tabs" aria-label="分析视角">
-          <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" @click="update({ tab: item.id === 'overview' ? undefined : item.id })">{{ item.label }}</button>
-        </div>
+        <AppSegmented :model-value="tab" :options="tabs" label="分析视角"
+          @update:model-value="update({ tab: $event === 'overview' ? undefined : $event })" />
         <KnowledgePanel v-if="tab === 'knowledge'" :board="board" @open="open" />
         <AssignmentsPanel v-else-if="tab === 'assignments'" class="an" :board="board" @open="open" />
         <StudentsPanel v-else-if="tab === 'students'" :board="board" @open="open" />

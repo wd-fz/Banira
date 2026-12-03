@@ -1,17 +1,10 @@
-import { advance } from '../liquid/core/spring'
+import { calcGeneratorDuration, spring } from 'motion-v'
 import { beginMotion } from './activity'
 
 /**
- * One spring animator for every moving part of the workbench.
- *
- * Each element keeps a small physical state per channel (position, scale,
- * opacity): where it is, how fast it moves and where it is heading. A motion
- * is solved analytically and played as a WAAPI animation of `transform` and
- * `opacity` with linear keyframes, so the compositor runs it off the main
- * thread. Calling `springTo` again while it moves reads the exact position and
- * velocity at that instant from the solution and continues from there: a
- * route, dialog or indicator interrupted halfway turns around without a jump
- * or a stall, as a native spring does.
+ * Compose Motion's spring curves into one compositor animation for routes,
+ * dialogs and indicators. Retarget from the running animation's position and
+ * velocity so an interrupted transition can turn around in place.
  */
 
 export type Channel = 'x' | 'y' | 'scale' | 'sx' | 'sy' | 'opacity'
@@ -25,46 +18,39 @@ const rest: Record<Channel, number> = { x: 0, y: 0, scale: 1, sx: 1, sy: 1, opac
 const precision: Record<Channel, [number, number]> = {
   x: [.25, 6], y: [.25, 6], scale: [.0015, .02], sx: [.0015, .02], sy: [.0015, .02], opacity: [.004, .05],
 }
-const FRAME = 1 / 60
+const FRAME = 1000 / 60
 
-interface Track { from: number; to: number; velocity: number; spring: SpringParams; start: number; settle: number }
+interface Track {
+  from: number
+  to: number
+  duration: number
+  generator?: ReturnType<typeof spring>
+}
 interface State {
   tracks: Partial<Record<Channel, Track>>
+  delay: number
   animation?: Animation
   release?: () => void
   resolve?: (finished: boolean) => void
 }
 const states = new WeakMap<Element, State>()
 
-function solve(track: Track, seconds: number) {
-  const state = { value: track.from, target: track.to, velocity: track.velocity, stiffness: track.spring.stiffness, damping: track.spring.damping }
-  if (seconds > 0) advance(state, seconds)
-  return state
-}
-
-function settleTime(track: Track, channel: Channel) {
-  const [distance, speed] = precision[channel]
-  if (Math.abs(track.from - track.to) < distance && Math.abs(track.velocity) < speed) return 0
-  for (let t = FRAME; t < 4; t += FRAME) {
-    const s = solve(track, t)
-    if (Math.abs(s.value - track.to) < distance && Math.abs(s.velocity) < speed) return t
-  }
-  return 4
+function valueAt(track: Track, elapsed: number) {
+  if (elapsed >= track.duration || !track.generator) return track.to
+  return elapsed <= 0 ? track.from : track.generator.next(elapsed).value
 }
 
 /** Where each channel is now, and how fast it is moving, including any spring in flight. */
-export function sample(element: Element, now = performance.now()) {
+export function sample(element: Element) {
   const state = states.get(element)
-  const value = { ...rest }, velocity: Record<Channel, number> = { x: 0, y: 0, scale: 0, sx: 0, sy: 0, opacity: 0 }
+  const elapsed = state?.animation ? Number(state.animation.currentTime ?? 0) - state.delay : Infinity
+  const value = { ...rest }
+  const velocity: Record<Channel, number> = { x: 0, y: 0, scale: 0, sx: 0, sy: 0, opacity: 0 }
   for (const channel of channels) {
     const track = state?.tracks[channel]
     if (!track) continue
-    const elapsed = (now - track.start) / 1000
-    if (elapsed <= 0) { value[channel] = track.from; velocity[channel] = 0; continue }
-    if (elapsed >= track.settle) { value[channel] = track.to; continue }
-    const s = solve(track, elapsed)
-    value[channel] = s.value
-    velocity[channel] = s.velocity
+    value[channel] = valueAt(track, elapsed)
+    if (elapsed > 0 && elapsed < track.duration) velocity[channel] = track.generator?.velocity?.(elapsed) ?? 0
   }
   return { value, velocity }
 }
@@ -118,28 +104,28 @@ export interface SpringOptions {
  * or it was stopped.
  */
 export function springTo(element: HTMLElement, target: Values, options: SpringOptions): Promise<boolean> {
-  const now = performance.now()
   const delay = Math.max(0, options.delay ?? 0)
   const previous = states.get(element)
-  const { value, velocity } = sample(element, now)
-  const state: State = { tracks: {} }
+  const { value, velocity } = sample(element)
+  const state: State = { tracks: {}, delay }
   let duration = 0
   for (const channel of channels) {
-    const before = previous?.tracks[channel]
-    const to = target[channel] ?? before?.to
-    const from = options.from?.[channel]
-    if (to === undefined && from === undefined) continue
-    const track: Track = {
-      from: from ?? value[channel],
-      to: to ?? rest[channel],
-      velocity: options.velocity?.[channel] ?? (from === undefined ? velocity[channel] : 0),
-      spring: channel === 'opacity' ? options.effects ?? options.spatial : options.spatial,
-      start: now + delay,
-      settle: 0,
-    }
-    track.settle = settleTime(track, channel)
-    state.tracks[channel] = track
-    duration = Math.max(duration, track.settle)
+    const destination = target[channel] ?? previous?.tracks[channel]?.to
+    const override = options.from?.[channel]
+    if (destination === undefined && override === undefined) continue
+    const from = override ?? value[channel]
+    const to = destination ?? rest[channel]
+    const [restDelta, restSpeed] = precision[channel]
+    const generator = spring({
+      ...(channel === 'opacity' ? options.effects ?? options.spatial : options.spatial),
+      keyframes: [from, to],
+      velocity: options.velocity?.[channel] ?? (override === undefined ? velocity[channel] : 0),
+      restDelta,
+      restSpeed,
+    })
+    const settle = Math.min(4000, calcGeneratorDuration(generator))
+    state.tracks[channel] = { from, to, duration: settle, generator }
+    duration = Math.max(duration, settle)
   }
 
   // The new motion starts before the old one is cancelled, so no frame shows neither.
@@ -150,7 +136,7 @@ export function springTo(element: HTMLElement, target: Values, options: SpringOp
     const v = { ...rest }
     for (const channel of channels) {
       const track = state.tracks[channel]
-      if (track) v[channel] = t >= track.settle ? track.to : solve(track, t).value
+      if (track) v[channel] = valueAt(track, t)
     }
     frames.push({ transform: compose(v), opacity: round(v.opacity, 3), offset: duration ? t / duration : 1 })
   }
@@ -159,11 +145,7 @@ export function springTo(element: HTMLElement, target: Values, options: SpringOp
 
   if (previous?.animation) {
     const old = previous.animation
-    previous.animation = undefined
-    previous.release?.()
-    previous.release = undefined
-    previous.resolve?.(false)
-    previous.resolve = undefined
+    settleState(element, previous, false)
     queueMicrotask(() => old.cancel())
   }
   states.set(element, state)
@@ -174,7 +156,7 @@ export function springTo(element: HTMLElement, target: Values, options: SpringOp
 
   element.style.willChange = 'transform, opacity'
   if (options.track !== false) state.release = beginMotion(element)
-  const animation = element.animate(frames, { duration: duration * 1000, delay, easing: 'linear', fill: 'both' })
+  const animation = element.animate(frames, { duration, delay, easing: 'linear', fill: 'both' })
   if (options.id) animation.id = options.id
   state.animation = animation
   return new Promise(resolve => {
@@ -192,10 +174,9 @@ export function springTo(element: HTMLElement, target: Values, options: SpringOp
 export function place(element: HTMLElement, values: Values) {
   stop(element)
   const v = { ...rest, ...values }
-  const state: State = { tracks: {} }
-  const now = performance.now()
+  const state: State = { tracks: {}, delay: 0 }
   for (const channel of channels) if (values[channel] !== undefined) {
-    state.tracks[channel] = { from: v[channel], to: v[channel], velocity: 0, spring: { stiffness: 1, damping: 1 }, start: now, settle: 0 }
+    state.tracks[channel] = { from: v[channel], to: v[channel], duration: 0 }
   }
   states.set(element, state)
   paint(element, v)
@@ -213,7 +194,7 @@ export function stop(element: HTMLElement) {
   settleState(element, state, false)
   for (const channel of channels) {
     const track = state.tracks[channel]
-    if (track) Object.assign(track, { from: value[channel], to: value[channel], velocity: 0, settle: 0 })
+    if (track) state.tracks[channel] = { from: value[channel], to: value[channel], duration: 0 }
   }
 }
 

@@ -50,7 +50,6 @@
   --app-hero-mark: #ffffff80;
   --app-shadow: none;
   --app-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif;
-  --ios-green: #34c759;
   --ios-fill: #7676801f;
   --ios-fill-strong: #78788033;
   --ios-separator: #3c3c4326;
@@ -153,7 +152,6 @@
   --app-hero-ink: #fff;
   --app-hero-muted: #d6d5ff;
   --app-hero-mark: #ffffff1a;
-  --ios-green: #30d158;
   --ios-fill: #7676803d;
   --ios-fill-strong: #7878805c;
   --ios-separator: #5454588c;
@@ -208,7 +206,7 @@
 
   /* Thick frost: the functional layer (Liquid Glass replaces it when chosen). */
   :is(.sidebar, .bottom-nav, .app-dialog, .engine-toast, .topbar-appearance, .topbar-avatar, .topbar .app-icon-button,
-    .ui-button[data-variant="outlined"], .back-link):not(.lg-glass) {
+    .konsta-button[data-variant="outlined"], .back-link):not(.lg-glass) {
     background: rgba(var(--mat-rgb), var(--bar-a));
     -webkit-backdrop-filter: blur(var(--bar-blur)) saturate(var(--frost-sat));
     backdrop-filter: blur(var(--bar-blur)) saturate(var(--frost-sat));
@@ -304,7 +302,7 @@
   .count { background: var(--vibrant-fill); }
 
   /* Fields: vibrant fills inside cards, frosted where they stand alone. */
-  .app-field :is(input, textarea, select) {
+  .app-field:not(.konsta-field) :is(input, textarea, select) {
     min-height: 44px;
     padding: .6rem .9rem;
     border: 0;
@@ -313,12 +311,12 @@
     box-shadow: none;
 
   }
-  .app-field :is(input, textarea, select):hover { background: var(--vibrant-fill-strong); }
-  .app-field :is(input, textarea, select):focus { outline: 0; background: rgba(var(--mat-rgb), .7); box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary) 45%, transparent); }
+  .app-field:not(.konsta-field) :is(input, textarea, select):hover { background: var(--vibrant-fill-strong); }
+  .app-field:not(.konsta-field) :is(input, textarea, select):focus { outline: 0; background: rgba(var(--mat-rgb), .7); box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary) 45%, transparent); }
   .app-field[data-invalid="true"] :is(input, textarea) { box-shadow: 0 0 0 2px var(--app-error); }
   .app-field input[type="file"] { border: 0; }
   .app-field input::file-selector-button { border-radius: 999px; background: color-mix(in srgb, var(--app-primary) 15%, transparent); color: var(--app-primary); font-weight: 590; }
-  .controls > .app-field :is(input, select), .auth-main .app-field input { background: rgba(var(--mat-rgb), .55); box-shadow: inset 0 0 0 .5px var(--mat-edge-2); }
+  .controls > .app-field:not(.konsta-field) :is(input, select), .auth-main .app-field input { background: rgba(var(--mat-rgb), .55); box-shadow: inset 0 0 0 .5px var(--mat-edge-2); }
 
   /* iOS selection marks: circles with a check (multiple) or a dot (single). */
   input:is([type="checkbox"], [type="radio"]):not([role="switch"]) {
@@ -390,62 +388,13 @@
   .table-card { border-radius: var(--app-radius-card); }
   .app-table th { background: transparent; color: var(--app-muted); font-size: .8125rem; font-weight: 500; text-transform: uppercase; letter-spacing: .02em; }
   .app-table :is(th, td) { border-bottom: .5px solid var(--ios-separator); }
-  .app-table tbody tr { }
   .app-table tbody tr:hover { background: rgba(var(--mat-rgb), .35); }
   .app-table td a:not(.app-button) { font-weight: 500; }
   .app-pagination { border-top: .5px solid var(--ios-separator); }
-  .app-progress { height: 6px; background: var(--vibrant-fill-strong); }
-  .app-progress::-webkit-progress-bar { background: var(--vibrant-fill-strong); }
 
   /* ================= Controls ================= */
-  .ui-button { font-size: 1.0625rem; font-weight: 590; letter-spacing: -.01em; }
-  .ui-button[data-size="sm"] { --app-button-height: 40px; font-size: .97rem; }
-  .ui-button[data-variant="filled"] { box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--btn-bg) 85%, transparent); }
-  .ui-button[data-variant="tonal"] { --btn-bg: color-mix(in srgb, var(--app-primary) 15%, transparent); --btn-ink: var(--app-primary); }
-  .ui-button[data-variant="outlined"] { --btn-ink: var(--app-on-surface); }
-  .ui-button[data-variant="text"] { font-weight: 400; }
-  .ui-button[data-color="error"][data-variant="filled"] { --btn-bg: #ff3b30; --btn-ink: #fff; }
-  .ui-button:hover:not(:disabled) { filter: brightness(1.05) saturate(1.05); }
   .app-icon-button { width: 44px; height: 44px; color: var(--app-primary); }
   .app-icon-button:hover:not(:disabled) { background: var(--vibrant-fill); color: var(--app-primary); }
-
-  .ui-switch { --switch-width: 51px; --switch-height: 31px; --switch-thumb: 27px; --switch-on: var(--ios-green); --switch-off: var(--ios-fill-strong); }
-  .ui-switch-label { font-size: 1.0625rem; }
-  /* Held, the thumb stretches, as on iOS. */
-  .ui-switch:active .ui-switch-thumb { scale: 1.16 1; transform-origin: left; }
-  .ui-switch:active input:checked + .ui-switch-track .ui-switch-thumb { transform-origin: right; }
-  .ui-chip { min-height: 24px; padding: 0 .6rem; font-size: .8125rem; font-weight: 590; }
-
-  /* Segmented control: a track of fill with a pane of glass sliding under the choice. */
-  .filter-row {
-    --seg-bg: linear-gradient(180deg, rgba(var(--mat-rgb), .95), rgba(var(--mat-rgb), .78));
-    --seg-shadow: inset 1px 1px 0 -.5px #fff, inset 0 0 0 .5px var(--mat-edge-2), 0 3px 10px -2px #00000026;
-    display: inline-flex;
-    flex-wrap: nowrap;
-    gap: 2px;
-    width: fit-content;
-    max-width: 100%;
-    padding: 3px;
-    border-radius: 999px;
-    background: var(--vibrant-fill);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  &[data-color-mode="dark"] .filter-row { --seg-bg: linear-gradient(180deg, #6b6b73, #5a5a62); }
-  .filter-row button {
-    flex: none;
-    min-height: 34px;
-    padding: .3rem .95rem;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: var(--app-on-surface);
-    font-size: .875rem;
-    font-weight: 500;
-  }
-  .filter-row button[aria-pressed="true"] { font-weight: 620; }
-  .filter-row:not([data-segmented]) button[aria-pressed="true"] { background: var(--seg-bg); box-shadow: var(--seg-shadow); }
-  .filter-row button:hover:not([aria-pressed="true"]) { background: var(--vibrant-fill); }
 
   /* Sheets and alerts. */
   .app-dialog {
@@ -459,7 +408,7 @@
   .dialog-content { position: relative; z-index: 1; padding: 22px 24px 24px; }
   .dialog-heading h2 { font-size: 1.25rem; font-weight: 650; }
   .dialog-heading .app-icon-button { width: 34px; height: 34px; background: var(--vibrant-fill); color: var(--app-muted); }
-  .app-dialog .choice, .app-dialog .app-field :is(input, textarea, select) { background: var(--vibrant-fill); }
+  .app-dialog .choice, .app-dialog .app-field:not(.konsta-field) :is(input, textarea, select) { background: var(--vibrant-fill); }
 
   .engine-toast { --bar-a: .8; color: var(--app-on-surface); border-radius: 999px; }
   .engine-toast .app-button { color: var(--app-primary); }
@@ -467,7 +416,7 @@
 
 /* ================= Motion ================= */
 .banira[data-ui-engine="konsta"][data-motion="full"] {
-  :is(.ui-button[data-variant="outlined"], .topbar-appearance, .topbar-avatar, .back-link):not(.lg-glass):active { transform: scale(.95); transition-duration: .1s; }
+  :is(.konsta-button[data-variant="outlined"], .topbar-appearance, .topbar-avatar, .back-link):not(.lg-glass):active { transform: scale(.95); transition-duration: .1s; }
   :is(.topbar-appearance, .topbar-avatar, .back-link):not(.lg-glass) { transition: transform var(--spatial-fast-micro) var(--spatial-fast); }
   .assignment-row { transition: transform var(--spatial-fast-micro) var(--spatial-fast); }
   .assignment-row:active { transform: scale(.985); transition-duration: .1s; }
@@ -533,14 +482,14 @@
   .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-card, .assignment-row, .auth-main, .sidebar, .bottom-nav, .app-dialog, .engine-toast) { background: rgba(var(--mat-rgb), .94); }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-card, .assignment-row, .auth-main, .hero, .sidebar, .topbar-appearance, .topbar-avatar, .bottom-nav, .app-dialog, .engine-toast, .topbar .app-icon-button, .ui-button[data-variant="outlined"], .back-link, .topbar::before, .app-notice) {
+  .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-card, .assignment-row, .auth-main, .hero, .sidebar, .topbar-appearance, .topbar-avatar, .bottom-nav, .app-dialog, .engine-toast, .topbar .app-icon-button, .konsta-button[data-variant="outlined"], .back-link, .topbar::before, .app-notice) {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
     background: rgb(var(--mat-rgb)) !important;
   }
 }
 @media (prefers-contrast: more) {
-  .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-card, .assignment-row, .sidebar, .bottom-nav, .app-dialog, .ui-button[data-variant="outlined"]) {
+  .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-card, .assignment-row, .sidebar, .bottom-nav, .app-dialog, .konsta-button[data-variant="outlined"]) {
     background: rgba(var(--mat-rgb), .96) !important;
     box-shadow: inset 0 0 0 1.5px currentColor !important;
   }
@@ -576,13 +525,6 @@
   .sidebar.lg-glass { --lg-blur: 20px; }
   .bottom-nav.lg-glass { --lg-blur: 8px; }
   .bottom-nav .nav-indicator { background: var(--lg-selection); box-shadow: none; }
-  /* Held, the switch's thumb becomes a lens of glass over its track. */
-  .ui-switch:active .ui-switch-thumb {
-    background: rgb(255 255 255 / .55);
-    -webkit-backdrop-filter: blur(3px) saturate(1.8);
-    backdrop-filter: blur(3px) saturate(1.8);
-    box-shadow: inset 1px 1px 0 #fff, inset 0 0 0 .5px rgb(255 255 255 / .8), 0 4px 14px rgb(0 0 0 / .18);
-  }
 }
 .banira[data-ui-engine="konsta"][data-material="liquid"][data-color-mode="dark"] {
   --lg-glass: rgb(40 40 44 / .5);

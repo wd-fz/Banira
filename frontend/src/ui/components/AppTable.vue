@@ -1,7 +1,4 @@
 <script setup lang="ts" generic="T extends { id: string | null }">
-import { FlexRender, getCoreRowModel, useVueTable } from '@tanstack/vue-table'
-import type { ColumnDef } from '@tanstack/vue-table'
-import MotionList from '../motion/MotionList.vue'
 import { computed } from 'vue'
 import AppEmpty from './AppEmpty.vue'
 import AppPagination from './AppPagination.vue'
@@ -15,7 +12,6 @@ const props = defineProps<{
   rowKey?: (row: T) => string
 }>()
 const emit = defineEmits<{ page: [number] }>()
-const columns = computed<ColumnDef<T>[]>(() => props.headers.map(header => ({ id: header.id, header: header.label })))
 // Unsubmitted records have no submission ID. Preserve distinct same-name
 // records across a refresh with their occurrence within this result page.
 const rowKeys = computed(() => {
@@ -28,13 +24,6 @@ const rowKeys = computed(() => {
     return JSON.stringify([props.rows.page, key, occurrence])
   })
 })
-const table = useVueTable({
-  getRowId: (_row, index) => rowKeys.value[index]!,
-  get data() { return props.rows.items },
-  get columns() { return columns.value },
-  getCoreRowModel: getCoreRowModel(),
-  manualPagination: true,
-})
 </script>
 
 <template>
@@ -42,17 +31,15 @@ const table = useVueTable({
     <div class="table-scroll" tabindex="0" role="region" :aria-label="label">
       <table class="app-table" :aria-label="label">
         <thead v-if="rows.items.length">
-          <tr v-for="group in table.getHeaderGroups()" :key="group.id">
-            <th v-for="header in group.headers" :key="header.id" scope="col">
-              <FlexRender :render="header.column.columnDef.header" :props="header.getContext()" />
-            </th>
+          <tr>
+            <th v-for="header in headers" :key="header.id" scope="col">{{ header.label }}</th>
           </tr>
         </thead>
-        <MotionList tag="tbody" :name="label" :keys="rowKeys">
-          <tr v-for="row in table.getRowModel().rows" :key="row.id">
-            <slot :row="row.original" />
+        <tbody>
+          <tr v-for="(row, index) in rows.items" :key="rowKeys[index]">
+            <slot :row="row" />
           </tr>
-        </MotionList>
+        </tbody>
       </table>
     </div>
     <AppEmpty v-if="!rows.items.length" :title="empty ?? '暂无记录'" />

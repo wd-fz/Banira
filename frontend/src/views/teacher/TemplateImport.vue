@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { vSegmented } from '../../ui/segmented'
 import { FolderOpen, Upload } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import type { SourceFiles, StorageSource } from '../../app/models'
@@ -9,11 +8,13 @@ import AppDialog from '../../ui/components/AppDialog.vue'
 import AppEmpty from '../../ui/components/AppEmpty.vue'
 import AppFile from '../../ui/components/AppFile.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
+import AppSegmented from '../../ui/components/AppSegmented.vue'
 import AppSelect from '../../ui/components/AppSelect.vue'
 
 const props = defineProps<{ open: boolean; sources: StorageSource[]; sourceFiles?: SourceFiles; templateId?: string }>()
 const emit = defineEmits<{ close: []; imported: [message: string] }>()
 const mode = ref<'local' | 'cloud'>('local')
+const modes = [{ value: 'local', label: '本地上传' }, { value: 'cloud', label: '云端导入' }] as const
 const format = ref('json')
 const file = ref<File | null>(null)
 const questions = ref<File | null>(null)
@@ -54,10 +55,9 @@ function browse(path = '', cursor?: string) {
 
 <template>
   <AppDialog :open="open" :title="templateId ? '导入新版本' : '导入作业'" presentation="sheet" :busy="pending" @close="emit('close')">
-    <div v-segmented class="filter-row" aria-label="导入来源">
-      <button type="button" :aria-pressed="mode === 'local'" :disabled="pending" @click="mode = 'local'; clear()">本地上传</button>
-      <button type="button" :aria-pressed="mode === 'cloud'" :disabled="pending" @click="mode = 'cloud'; clear()">云端导入</button>
-    </div>
+    <fieldset :disabled="pending">
+      <AppSegmented :model-value="mode" :options="modes" label="导入来源" @update:model-value="mode = $event; clear()" />
+    </fieldset>
     <form v-if="mode === 'local'" class="stack" @submit.prevent="upload">
       <AppSelect v-model="format" label="作业格式" :options="formats" :disabled="pending" />
       <AppFile :key="format" v-model="file" :label="format === 'html' ? 'HTML 文件' : '作业文件'" :accept="accept" :disabled="pending" required

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Provider as KonstaProvider } from 'konsta/vue'
+import { provideMotionConfig } from 'motion-v'
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch, watchEffect, watchPostEffect } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppLayout from '../layouts/AppLayout.vue'
@@ -7,7 +9,7 @@ import AppEmpty from '../ui/components/AppEmpty.vue'
 import AppNotice from '../ui/components/AppNotice.vue'
 import AttemptLoader from '../ui/components/AttemptLoader.vue'
 import { useAppearance } from '../stores/appearance'
-import { colorModeKey, engineInfo, useUiEngine } from '../ui/engines'
+import { engineInfo, useUiEngine } from '../ui/engines'
 import { liquid, useLiquidGlass } from '../ui/liquid'
 import { uiControllerKey } from './controller'
 import type { Pages, UiController } from './controller'
@@ -22,6 +24,7 @@ provide(uiControllerKey, props.controller)
 
 const { viewer, pages } = props.controller
 const appearance = useAppearance()
+provideMotionConfig(computed(() => ({ reducedMotion: appearance.motionEnabled ? 'never' : 'always' })))
 const engine = useUiEngine()
 const route = useRoute()
 const root = ref<HTMLElement>()
@@ -37,7 +40,6 @@ const stage = ref<HTMLElement>()
 const pageMotion = usePageMotion(stage, () => viewer.value?.role, finishTheme)
 
 const paintedMode = ref(mode.value)
-provide(colorModeKey, paintedMode)
 const paintedAccent = computed(() => engine.applied === 'miuix' ? 'blue' : appearance.active.accent)
 let themeTransition: ViewTransition | undefined
 function finishTheme() {
@@ -127,71 +129,73 @@ function retry() {
 </script>
 
 <template>
-  <div
-    ref="root"
-    class="banira"
-    :class="engine.applied === 'miuix' ? `m-theme-${paintedMode}`
-      : engine.applied === 'konsta' ? ['k-ios', `k-color-brand-${paintedAccent}`, { dark: paintedMode === 'dark' }] : undefined"
-    @click.capture="pageMotion.capture"
-    :data-ui-engine="engine.applied"
-    :data-engine-loading="engine.loading ?? undefined"
-    :data-material="liquid.ready ? 'liquid' : 'frost'"
-    :data-theme="paintedMode"
-    :data-color-mode="paintedMode"
-    :data-accent="paintedAccent"
-    :data-motion="appearance.motionEnabled ? 'full' : 'reduced'"
-  >
-    <AppLayout :viewer="route.meta.bare || !access ? null : viewer" :destination="destination">
-      <template v-if="$slots.toolbar" #toolbar><slot name="toolbar" /></template>
-      <RouterView v-slot="{ Component, route: current }">
-        <div ref="stage" class="route-stage">
-          <Transition name="loading">
-            <div v-if="page?.status === 'loading'" class="page-loading" role="status" aria-busy="true">
-              <span class="skeleton" /><span class="skeleton" /><span class="sr-only">正在加载页面</span>
-            </div>
-          </Transition>
-          <Transition :css="false" @enter="pageMotion.enter" @leave="pageMotion.leave">
-            <div v-if="page?.status !== 'loading'" :key="current.path" class="route-surface">
-              <AppEmpty v-if="!access" :title="viewer ? '此页面需要相应的角色' : '请先登录'">
-                <AppButton :to="{ name: viewer?.role === 'teacher' ? 'teacher-home' : viewer ? 'student-assignments' : 'login' }">
-                  {{ viewer ? '返回工作台' : '去登录' }}
-                </AppButton>
-              </AppEmpty>
-              <div v-else-if="page?.status === 'error'" class="stack">
-                <h1 id="page-title" tabindex="-1">{{ current.meta.title }}</h1>
-                <AppNotice :error="error || page.message" />
-                <div><AppButton :loading="pending" @click="retry">重新加载</AppButton></div>
+  <KonstaProvider theme="ios" :dark="paintedMode === 'dark'" :auto-theme-detection="false">
+    <div
+      ref="root"
+      class="banira"
+      :class="engine.applied === 'miuix' ? `m-theme-${paintedMode}`
+        : engine.applied === 'konsta' ? ['k-ios', `k-color-brand-${paintedAccent}`, { dark: paintedMode === 'dark' }] : undefined"
+      @click.capture="pageMotion.capture"
+      :data-ui-engine="engine.applied"
+      :data-engine-loading="engine.loading ?? undefined"
+      :data-material="liquid.ready ? 'liquid' : 'frost'"
+      :data-theme="paintedMode"
+      :data-color-mode="paintedMode"
+      :data-accent="paintedAccent"
+      :data-motion="appearance.motionEnabled ? 'full' : 'reduced'"
+    >
+      <AppLayout :viewer="route.meta.bare || !access ? null : viewer" :destination="destination">
+        <template v-if="$slots.toolbar" #toolbar><slot name="toolbar" /></template>
+        <RouterView v-slot="{ Component, route: current }">
+          <div ref="stage" class="route-stage">
+            <Transition name="loading">
+              <div v-if="page?.status === 'loading'" class="page-loading" role="status" aria-busy="true">
+                <span class="skeleton" /><span class="skeleton" /><span class="sr-only">正在加载页面</span>
               </div>
-              <AppEmpty
-                v-else-if="route.meta.role && !page"
-                title="数据服务尚未接入"
-                description="连接账号和作业服务后，此处会显示当前账号的数据。"
-              />
-              <component :is="Component" v-else :model="page?.data" />
-            </div>
-          </Transition>
+            </Transition>
+            <Transition :css="false" @enter="pageMotion.enter" @leave="pageMotion.leave">
+              <div v-if="page?.status !== 'loading'" :key="current.path" class="route-surface">
+                <AppEmpty v-if="!access" :title="viewer ? '此页面需要相应的角色' : '请先登录'">
+                  <AppButton :to="{ name: viewer?.role === 'teacher' ? 'teacher-home' : viewer ? 'student-assignments' : 'login' }">
+                    {{ viewer ? '返回工作台' : '去登录' }}
+                  </AppButton>
+                </AppEmpty>
+                <div v-else-if="page?.status === 'error'" class="stack">
+                  <h1 id="page-title" tabindex="-1">{{ current.meta.title }}</h1>
+                  <AppNotice :error="error || page.message" />
+                  <div><AppButton :loading="pending" @click="retry">重新加载</AppButton></div>
+                </div>
+                <AppEmpty
+                  v-else-if="route.meta.role && !page"
+                  title="数据服务尚未接入"
+                  description="连接账号和作业服务后，此处会显示当前账号的数据。"
+                />
+                <component :is="Component" v-else :model="page?.data" />
+              </div>
+            </Transition>
+          </div>
+        </RouterView>
+      </AppLayout>
+      <Transition name="attempt-loader">
+        <AttemptLoader v-if="preparing" :title="preparing.title" />
+      </Transition>
+      <div v-if="showProgress && !preparing" class="route-progress" role="status">
+        <span class="sr-only">正在打开{{ destination?.meta.title }}…</span>
+      </div>
+      <div v-if="engine.error" class="engine-toast" role="alert">
+        <span>{{ engine.error }}</span>
+        <div class="button-row">
+          <AppButton v-if="engine.failed" variant="text" @click="engine.use(engine.failed)">重试</AppButton>
+          <AppButton variant="text" @click="engine.dismiss()">知道了</AppButton>
         </div>
-      </RouterView>
-    </AppLayout>
-    <Transition name="attempt-loader">
-      <AttemptLoader v-if="preparing" :title="preparing.title" />
-    </Transition>
-    <div v-if="showProgress && !preparing" class="route-progress" role="status">
-      <span class="sr-only">正在打开{{ destination?.meta.title }}…</span>
-    </div>
-    <div v-if="engine.error" class="engine-toast" role="alert">
-      <span>{{ engine.error }}</span>
-      <div class="button-row">
-        <AppButton v-if="engine.failed" variant="text" @click="engine.use(engine.failed)">重试</AppButton>
-        <AppButton variant="text" @click="engine.dismiss()">知道了</AppButton>
+      </div>
+      <div v-else-if="liquid.error && liquid.wanted" class="engine-toast" role="alert">
+        <span>{{ liquid.error }}</span>
+        <div class="button-row"><AppButton variant="text" @click="useLiquidGlass(true)">重试</AppButton></div>
+      </div>
+      <div v-else-if="engine.loading" class="engine-toast" role="status">
+        正在载入 {{ engineInfo(engine.loading).label }}…
       </div>
     </div>
-    <div v-else-if="liquid.error && liquid.wanted" class="engine-toast" role="alert">
-      <span>{{ liquid.error }}</span>
-      <div class="button-row"><AppButton variant="text" @click="useLiquidGlass(true)">重试</AppButton></div>
-    </div>
-    <div v-else-if="engine.loading" class="engine-toast" role="status">
-      正在载入 {{ engineInfo(engine.loading).label }}…
-    </div>
-  </div>
+  </KonstaProvider>
 </template>

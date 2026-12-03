@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { vSegmented } from '../../ui/segmented'
 import { BookOpenText, CalendarClock, ChevronRight, CircleCheck, Clock3, CodeXml, ListTodo, PencilLine } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import { useUiController } from '../../app/controller'
 import { formatDate } from '../../app/format'
 import type { Assignment, StudentAssignments } from '../../app/models'
 import { useQuery } from '../../app/useQuery'
-import MotionList from '../../ui/motion/MotionList.vue'
+import { useAppearance } from '../../stores/appearance'
+import { retireLayer } from '../../ui/motion/activity'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppEmpty from '../../ui/components/AppEmpty.vue'
 import AppPagination from '../../ui/components/AppPagination.vue'
 import AppProgress from '../../ui/components/AppProgress.vue'
+import AppSegmented from '../../ui/components/AppSegmented.vue'
 import AssignmentChip from '../../ui/components/AssignmentChip.vue'
 import HeroBanner from '../../ui/components/HeroBanner.vue'
 import StatCard from '../../ui/components/StatCard.vue'
@@ -18,15 +19,16 @@ import AssignmentSearch from './AssignmentSearch.vue'
 
 defineProps<{ model: StudentAssignments }>()
 const { viewer } = useUiController()
+const appearance = useAppearance()
 const { field, update, page } = useQuery()
 const filter = field('status')
 const search = field('q')
 const filters = [
-  { id: '', text: '全部' },
-  { id: 'todo', text: '待完成' },
-  { id: 'PENDING_REVIEW', text: '待批改' },
-  { id: 'GRADED', text: '已批改' },
-  { id: 'EXPIRED', text: '已截止' },
+  { value: '', label: '全部' },
+  { value: 'todo', label: '待完成' },
+  { value: 'PENDING_REVIEW', label: '待批改' },
+  { value: 'GRADED', label: '已批改' },
+  { value: 'EXPIRED', label: '已截止' },
 ]
 
 function destination(item: Assignment) {
@@ -71,12 +73,11 @@ function actionText(item: Assignment) {
           <h2 id="assignments-title">我的作业 <span class="count">{{ model.assignments.total }}</span></h2>
           <AssignmentSearch :value="search" @search="q => update({ q: q || undefined })" />
         </div>
-        <div v-segmented class="filter-row" aria-label="按作业状态筛选">
-          <button v-for="item in filters" :key="item.id" type="button" :aria-pressed="filter === item.id"
-            @click="update({ status: item.id || undefined })">{{ item.text }}</button>
-        </div>
+        <AppSegmented :model-value="filter" :options="filters" label="按作业状态筛选"
+          @update:model-value="update({ status: $event || undefined })" />
       </div>
-      <MotionList tag="div" name="作业列表" :keys="model.assignments.items.map(item => item.id)" class="assignments-list">
+      <TransitionGroup tag="div" name="motion-list" :css="appearance.motionEnabled" class="assignments-list"
+        @before-leave="element => retireLayer(element as HTMLElement)">
         <article v-for="item in model.assignments.items" :key="item.id" class="assignment-row">
           <RouterLink :to="destination(item)" class="assignment-icon" data-page-motion="expand" :data-assignment="item.id" data-share="icon"
             :aria-label="`打开${item.title}`" :class="{ 'code-icon': item.renderer === 'html' }">
@@ -100,7 +101,7 @@ function actionText(item: Assignment) {
             {{ actionText(item) }} <ChevronRight class="assignment-chevron" :size="16" aria-hidden="true" />
           </AppButton>
         </article>
-      </MotionList>
+      </TransitionGroup>
       <div v-if="!model.assignments.items.length" class="surface-card"><AppEmpty :title="search ? '没有找到匹配的作业' : '当前筛选下没有作业'" /></div>
       <AppPagination :page="model.assignments.page" :page-size="model.assignments.pageSize" :total="model.assignments.total" @page="page" />
     </section>
@@ -109,7 +110,6 @@ function actionText(item: Assignment) {
 
 <style scoped>
 .assignment-heading { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; min-width: 0; }
-.filter-row button { padding-inline: .62rem; }
 .count { display: inline-flex; vertical-align: middle; font-size: .85rem; color: var(--app-muted); background: var(--app-surface-container); border-radius: 999px; padding: .1rem .52rem; margin-left: .34rem; }
 .assignments-list { display: grid; gap: .65rem; }
 .assignment-row {

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { MButton } from '@m3ui-vue/m3ui-vue'
 import { LoaderCircle } from '@lucide/vue'
-import { RouterLink } from 'vue-router'
+import { computed } from 'vue'
+import { RouterLink, useLink } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
 import { useUiEngine } from '../engines'
-import KonstaScope from '../engines/konsta/KonstaScope.vue'
 import { vGlass } from '../liquid'
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   variant?: 'filled' | 'tonal' | 'outlined' | 'text'
   size?: 'xs' | 'sm' | 'md'
   shape?: 'rounded' | 'squared'
@@ -18,6 +18,8 @@ withDefaults(defineProps<{
   to?: RouteLocationRaw
 }>(), { variant: 'filled', size: 'sm', type: 'button' })
 const engine = useUiEngine()
+const linked = computed(() => Boolean(props.to && !props.disabled && !props.loading))
+const { href, navigate } = useLink({ to: computed(() => props.to ?? '/') })
 </script>
 
 <template>
@@ -48,12 +50,16 @@ const engine = useUiEngine()
   >
     <LoaderCircle v-if="loading" class="ui-button-spinner" :size="17" aria-hidden="true" /><slot />
   </component>
-  <KonstaScope
+  <component
     :is="engine.konsta.KonstaButton"
-    v-else-if="engine.applied === 'konsta' && engine.konsta && !to"
+    v-else-if="engine.applied === 'konsta' && engine.konsta"
+    v-glass="linked && variant === 'outlined' && { interactive: true }"
     class="app-button konsta-button"
     :class="color === 'error' && 'k-color-brand-red'"
-    :type="type"
+    :component="linked ? 'a' : 'button'"
+    :role="linked ? 'link' : 'button'"
+    :href="linked ? href : undefined"
+    :type="linked ? undefined : type"
     :tonal="variant === 'tonal'"
     :outline="variant === 'outlined'"
     :clear="variant === 'text'"
@@ -65,12 +71,12 @@ const engine = useUiEngine()
     :data-variant="variant"
     :data-size="size"
     :aria-busy="loading || undefined"
+    @click="linked && navigate($event)"
   >
     <LoaderCircle v-if="loading" class="ui-button-spinner" :size="17" aria-hidden="true" /><slot />
-  </KonstaScope>
+  </component>
   <RouterLink
-    v-else-if="to && !disabled"
-    v-glass="variant === 'outlined' && { interactive: true }"
+    v-else-if="to && linked"
     :to="to"
     class="app-button ui-button"
     :data-variant="variant"
@@ -79,7 +85,6 @@ const engine = useUiEngine()
   ><slot /></RouterLink>
   <button
     v-else
-    v-glass="variant === 'outlined' && { interactive: true }"
     class="app-button ui-button"
     :type="type"
     :disabled="disabled || loading"

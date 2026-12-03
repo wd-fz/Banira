@@ -1,0 +1,42 @@
+<script setup lang="ts" generic="T extends string">
+import { MSegmentedButton } from '@m3ui-vue/m3ui-vue'
+import { computed } from 'vue'
+import { useUiEngine } from '../engines'
+
+const props = defineProps<{ label: string; options: readonly { value: T; label: string }[] }>()
+const model = defineModel<T>({ required: true })
+const engine = useUiEngine()
+const tabs = computed(() => props.options.map(option => option.label))
+const selected = computed(() => props.options.findIndex(option => option.value === model.value))
+
+function selectTab(index: number) {
+  const option = props.options[index]
+  if (option) model.value = option.value
+}
+</script>
+
+<template>
+  <div class="segmented-control">
+    <MSegmentedButton v-if="engine.applied === 'md3e'" v-model="model" class="md3-segments"
+      :options="[...options]" density="compact" :aria-label="label" />
+    <component :is="engine.miuix.MiuixTabRow" v-else-if="engine.applied === 'miuix' && engine.miuix"
+      :tabs="tabs" :model-value="selected" contour role="tablist" :aria-label="label" @update:model-value="selectTab" />
+    <component :is="engine.konsta.KonstaSegmented" v-else-if="engine.konsta"
+      strong rounded role="group" :aria-label="label">
+      <component :is="engine.konsta.KonstaSegmentedButton" v-for="option in options" :key="option.value"
+        type="button" :active="model === option.value" :aria-pressed="model === option.value" @click="model = option.value">
+        {{ option.label }}
+      </component>
+    </component>
+  </div>
+</template>
+
+<style scoped>
+.segmented-control { min-width: 0; max-width: 100%; overflow-x: auto; }
+.segmented-control :deep(.md3-segments) { width: max-content; }
+.segmented-control :deep(.md3-segments button) {
+  min-height: 40px;
+  white-space: nowrap;
+  padding-inline: clamp(.35rem, 1.75vw, .9rem);
+}
+</style>

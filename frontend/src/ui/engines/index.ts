@@ -1,6 +1,5 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
-import type { InjectionKey, Ref } from 'vue'
 import { engines } from '../../app/interfaceMode'
 import type { UiEngine } from '../../app/models'
 import konstaStyles from './konsta/konsta.css?url'
@@ -10,9 +9,6 @@ import miuixLibraryStyles from 'miuix-vue/style.css?url'
 
 type StyledEngine = Exclude<UiEngine, 'html'>
 export { engines }
-
-/** The light or dark mode the page is painted in, for libraries that need it passed in (Konsta). */
-export const colorModeKey: InjectionKey<Readonly<Ref<'light' | 'dark'>>> = Symbol('Banira color mode')
 
 export const engineInfo = (engine: UiEngine) => engines.find(item => item.value === engine) ?? engines[0]!
 

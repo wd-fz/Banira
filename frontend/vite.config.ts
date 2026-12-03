@@ -30,15 +30,17 @@ function pyodideAssets(): VitePlugin {
   }
 }
 
-const scopeMd3eUtilities: Plugin = {
-  postcssPlugin: 'banira-md3e-utilities',
+const scopeEngineUtilities: Plugin = {
+  postcssPlugin: 'banira-engine-utilities',
   Once(root, { result }) {
-    if (!result.opts.from?.replaceAll('\\', '/').endsWith('/ui/engines/md3e/styles.css')) return
+    const engine = result.opts.from?.replaceAll('\\', '/')
+      .match(/\/ui\/engines\/(md3e|konsta)\/(?:styles|library)\.css(?:\?.*)?$/)?.[1]
+    if (!engine) return
     root.walkAtRules('layer', layer => {
       if (layer.params !== 'utilities') return
       layer.walkRules(rule => {
         if (rule.parent !== layer) return
-        rule.selectors = rule.selectors.map(selector => `:where([data-ui-engine="md3e"]) ${selector}`)
+        rule.selectors = rule.selectors.map(selector => `:where([data-ui-engine="${engine}"]) ${selector}`)
       })
     })
   },
@@ -55,7 +57,7 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: pages ? [{ find: /^\/src\/main\.ts$/, replacement: fileURLToPath(new URL('./src/demo/main.ts', import.meta.url)) }] : [],
     },
-    css: { postcss: { plugins: [scopeMd3eUtilities] } },
+    css: { postcss: { plugins: [scopeEngineUtilities] } },
     server: {
       fs: { allow: [
         fileURLToPath(new URL('.', import.meta.url)),
