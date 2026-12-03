@@ -193,7 +193,9 @@
     margin: auto;
     padding: 32px clamp(22px, 3.15vw, 50px) 52px;
   }
-  .main-content:focus, .bare-main:focus, .page-heading h1:focus { outline: none; }
+  /* Focus moved by the app (a new page's title, the next question) is for
+     screen readers; keyboard users can't tab to these, so no ring is drawn. */
+  .main-content:focus, .bare-main:focus, [tabindex="-1"]:focus { outline: none; }
   .bare-main { min-height: 100dvh; }
   .stack { display: grid; gap: 1rem; }
   .page-stack { display: grid; gap: 1.55rem; min-width: 0; }
