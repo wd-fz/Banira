@@ -11,26 +11,26 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: |
             frontend/package-lock.json
             sdk/package-lock.json
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - run: uv python install 3.12
       - run: uv sync --project backend --locked --python 3.12
       # Programs' test cases run in a pinned CPython compiled to WebAssembly (backend/banira/sandbox.py).
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: runtime/python-3.12.0.wasm
           key: python-wasm-e5dc5a398b07
@@ -59,7 +59,7 @@ jobs:
             npm exec -- playwright install --with-deps chromium
           fi
       - run: npm --prefix frontend test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-results
@@ -81,18 +81,18 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U banira" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - run: uv python install 3.12
       - run: uv sync --project backend --locked --python 3.12
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: runtime/python-3.12.0.wasm
           key: python-wasm-e5dc5a398b07
