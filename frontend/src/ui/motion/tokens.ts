@@ -37,10 +37,15 @@ export function springCurve([stiffness, ratio]: Pair) {
     duration(band: Band) { const [min, max] = bands[band]; return Math.max(min, Math.min(max, natural)) } }
 }
 
+const supportsLinear = typeof CSS === 'undefined' || CSS.supports('animation-timing-function', 'linear(0, 1)')
 const generated = new Map<string, ReturnType<typeof springCurve>>()
 export function token(engine: UiEngine, family: Family, speed: Speed) {
   const key = [engine, family, speed].join('-')
-  if (!generated.has(key)) generated.set(key, springCurve(schemes[engine][family][speed]))
+  if (!generated.has(key)) {
+    const curve = springCurve(schemes[engine][family][speed])
+    if (!supportsLinear) curve.easing = 'cubic-bezier(.2,.8,.2,1)'
+    generated.set(key, curve)
+  }
   return generated.get(key)!
 }
 

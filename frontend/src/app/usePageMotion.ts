@@ -194,8 +194,11 @@ export function usePageMotion(stageRef: Ref<HTMLElement | undefined>, viewerRole
     }
     function handoff() {
       // Keep both visible layers when a running snapshot gives way to live DOM.
-      const next = incoming && (ready ? pose(scope, '::view-transition-new(banira-page)') : pose(incoming))
-      const prev = outgoing && (ready ? pose(scope, '::view-transition-old(banira-page)') : pose(outgoing))
+      // Before ready, the browser is still presenting the old capture.
+      const next = incoming && (native && !ready ? { ...rest, opacity: '0' }
+        : ready ? pose(scope, '::view-transition-new(banira-page)') : pose(incoming))
+      const prev = outgoing && (native && !ready ? rest
+        : ready ? pose(scope, '::view-transition-old(banira-page)') : pose(outgoing))
       if (outgoing && prev && Number(prev.opacity) > .01) {
         const el = outgoing, done = left
         const tail = el.animate([prev, { ...prev, opacity: '0' }], { duration: effects.duration('micro'), easing: effects.easing, fill: 'both' })
