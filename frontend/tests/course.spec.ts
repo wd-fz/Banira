@@ -171,6 +171,11 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
     })
     observer.observe(document.querySelector('.route-stage')!, { childList: true })
     document.addEventListener('animationstart', event => {
+      const kind = document.querySelector<HTMLElement>('[data-route-motion]')?.dataset.routeMotion
+      if (kind && event.pseudoElement.endsWith('(banira-page)')) {
+        if (event.animationName === 'page-enter') log.routes.push('banira-route-' + (kind === 'fade' ? 'fade-in' : kind))
+        if (event.animationName === 'page-leave' && kind === 'fade') log.routes.push('banira-route-fade-out')
+      }
       if (event.animationName !== 'banira-step-in' || !(event.target instanceof HTMLElement)) return
       const animation = event.target.getAnimations().find(item => item instanceof CSSAnimation && item.animationName === event.animationName)
       const first = (animation?.effect as KeyframeEffect)?.getKeyframes()[0]?.transform
@@ -180,7 +185,7 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
     return log
   })
   const directions = () => entries.evaluate(log => log.directions)
-  await desktop.getByRole('link', { name: 'Python 基础练习', exact: true }).click()
+  await desktop.locator('.assignment-row').filter({ hasText: 'Python 基础练习' }).locator('.assignment-action').click()
   await expect(desktop.getByRole('radio', { name: 'input()', exact: true })).toBeVisible()
   await expect.poll(() => entries.evaluate(log => log.routes)).toContain('banira-route-push')
   expect(await directions()).toEqual([])

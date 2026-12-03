@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { X } from '@lucide/vue'
-import { nextTick, ref, useId, watch } from 'vue'
+import { nextTick, onScopeDispose, ref, useId, watch } from 'vue'
+import { beginMotion } from '../motion/activity'
 import { vGlass } from '../liquid'
 
 const props = defineProps<{ open: boolean; title: string; busy?: boolean; presentation?: 'sheet' | 'confirm' }>()
@@ -19,18 +20,21 @@ watch(() => [props.open, props.presentation] as const, ([open, kind]) => {
   if (kind === 'confirm' && dialog.value?.open) dialog.value.querySelector<HTMLElement>('[autofocus]')?.focus()
 }, { flush: 'post' })
 
-// With animations on, the dialog plays its exit (the engine's `data-closing`
-// animation) before it leaves the top layer; otherwise it closes at once.
-const animated = (element: HTMLDialogElement) => element.closest('[data-motion]')?.getAttribute('data-motion') === 'full'
+let release: (() => void) | undefined
+onScopeDispose(() => release?.())
 
-function animateOut(element: HTMLDialogElement) {
-  closing.value = true
-  return new Promise<void>(resolve => {
-    const done = () => { clearTimeout(timer); element.removeEventListener('animationend', finished); resolve() }
-    const finished = (event: AnimationEvent) => { if (event.target === element) done() }
-    const timer = setTimeout(done, 320)
-    element.addEventListener('animationend', finished)
-  })
+function moving(element: HTMLDialogElement) {
+  const previous = release
+  const finish = beginMotion(element)
+  release = finish
+  previous?.()
+  return finish
+}
+async function settle(element: HTMLDialogElement, finish = moving(element)) {
+  await nextTick()
+  await Promise.allSettled(element.getAnimations().map(animation => animation.finished))
+  finish()
+  if (release === finish) release = undefined
 }
 
 watch([() => props.open, dialog], async ([open, element]) => {
@@ -39,15 +43,19 @@ watch([() => props.open, dialog], async ([open, element]) => {
   if (open && !element.open) {
     closing.value = false
     trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const finish = element.closest('[data-motion="full"]') ? moving(element) : undefined
     element.showModal()
     presented.value = true
+    if (finish) await settle(element, finish)
   } else if (open && closing.value) {
     closing.value = false
+    await settle(element)
   } else if (!open && element.open) {
     // Without animation the dialog leaves the top layer in this same flush,
     // so the page behind it is interactive again at once.
-    if (animated(element)) {
-      await animateOut(element)
+    if (element.closest('[data-motion="full"]')) {
+      closing.value = true
+      await settle(element)
       if (ticket !== closeTicket) return
     }
     closing.value = false
@@ -66,7 +74,7 @@ function cancel() {
 </script>
 
 <template>
-  <dialog v-if="open || presented" ref="dialog" v-glass class="app-dialog" :aria-labelledby="id"
+  <dialog v-if="open || presented" ref="dialog" v-glass="presented ? {} : false" class="app-dialog" :aria-labelledby="id"
     :data-presentation="presentation" :data-closing="closing || undefined" @cancel.prevent="cancel">
     <div class="dialog-content">
       <div class="dialog-heading">

@@ -1,4 +1,5 @@
-import { reactive, watch } from 'vue'
+import { reactive, shallowRef, watch, type ShallowRef } from 'vue'
+import { afterMotion } from '../motion/activity'
 import type { Directive } from 'vue'
 import { useAppearance } from '../../stores/appearance'
 
@@ -42,7 +43,7 @@ export interface GlassOptions {
 }
 
 interface Glassy extends HTMLElement {
-  _glass?: { stopWatch: () => void; stop?: () => void; refit?: () => void; options?: GlassOptions | false }
+  _glass?: { stop: () => void; options: ShallowRef<GlassOptions | false | undefined> }
 }
 
 function attach(element: Glassy, runtime: Runtime, options: GlassOptions) {
@@ -55,7 +56,6 @@ function attach(element: Glassy, runtime: Runtime, options: GlassOptions) {
     if (enabled) onCleanup(runtime.attachPress(element))
   }, { immediate: true }) : undefined
   return {
-    refit: refraction.refit,
     stop() {
       release?.()
       refraction.stop()
@@ -71,32 +71,26 @@ function attach(element: Glassy, runtime: Runtime, options: GlassOptions) {
 /** `v-glass` (or `v-glass="{ interactive: true }"`): Liquid Glass on this element while the upgrade is on. */
 export const vGlass: Directive<Glassy, GlassOptions | false | undefined> = {
   mounted(element, binding) {
-    const state: NonNullable<Glassy['_glass']> = { stopWatch: () => {}, options: binding.value }
-    element._glass = state
-    state.stopWatch = watch(() => liquid.ready, ready => {
-      state.stop?.()
-      state.stop = state.refit = undefined
-      if (!ready || !runtime || state.options === false || !element.isConnected) return
-      const glass = attach(element, runtime, state.options ?? {})
-      state.stop = glass.stop
-      state.refit = glass.refit
+    const options = shallowRef(binding.value)
+    const stop = watch([() => liquid.ready, options], ([ready, value], _, onCleanup) => {
+      if (!ready || value === false) return
+      let detach: (() => void) | undefined
+      const cancel = afterMotion(() => {
+        if (runtime && element.isConnected) detach = attach(element, runtime, value ?? {}).stop
+      })
+      onCleanup(() => { cancel(); detach?.() })
     }, { immediate: true, flush: 'post' })
+    element._glass = { options, stop }
   },
-  updated(element, binding) {
+  updated(element, { value }) {
     const state = element._glass
     if (!state) return
-    const before = JSON.stringify(state.options ?? {})
-    state.options = binding.value
-    if (JSON.stringify(binding.value ?? {}) !== before && liquid.ready && runtime) {
-      state.stop?.()
-      state.stop = state.refit = undefined
-      if (binding.value !== false) Object.assign(state, attach(element, runtime, binding.value ?? {}))
-    } else state.refit?.()
+    const before = state.options.value
+    if ((before === false) !== (value === false) || (before || {}).interactive !== (value || {}).interactive
+      || (before || {}).variant !== (value || {}).variant) state.options.value = value
   },
   beforeUnmount(element) {
-    const state = element._glass
-    state?.stopWatch()
-    state?.stop?.()
+    element._glass?.stop()
     delete element._glass
   },
 }

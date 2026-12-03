@@ -1,0 +1,118 @@
+/* Page captures exclude the shell so its links can receive another navigation. */
+:root { view-transition-name: none; }
+html[data-theme-crossfade] { view-transition-name: root; }
+.route-stage { view-transition-name: banira-page; }
+html[data-theme-crossfade] .route-stage { view-transition-name: none; }
+::view-transition, .main-content::view-transition { pointer-events: none; }
+.main-content { contain: layout; }
+[data-route-motion]::view-transition-group(*) { animation: none; pointer-events: none; }
+[data-route-motion]::view-transition-old(banira-page),
+[data-route-motion]::view-transition-new(banira-page) {
+  height: auto; object-position: top left; mix-blend-mode: normal;
+  animation-duration: var(--spatial-slow-page); animation-fill-mode: both;
+  animation-timing-function: var(--spatial-slow), var(--effects-default);
+}
+[data-route-motion]::view-transition-group(banira-page) {
+  --route-from: translateX(40px); --route-to: translateX(-10.8px); --route-alpha: 0; --route-dim: 0;
+}
+[data-route-motion="back"]::view-transition-group(banira-page) { --route-from: translateX(-40px); --route-to: translateX(10.8px); }
+@media (max-width: 720px) {
+  :is([data-route-motion="push"], [data-route-motion="back"])::view-transition-group(banira-page) { --route-alpha: 1; --route-dim: .82; }
+  [data-route-motion="push"]::view-transition-group(banira-page) { --route-from: translateX(100vw); --route-to: translateX(-27vw); }
+  [data-route-motion="back"]::view-transition-group(banira-page) { --route-from: translateX(-100vw); --route-to: translateX(27vw); }
+}
+:is([data-route-motion="fade"], [data-route-motion="expand"])::view-transition-group(banira-page) { --route-from: none; --route-to: none; --route-dim: 0; --route-alpha: 0; }
+[data-route-motion="sheet"]::view-transition-group(banira-page) { --route-from: translateY(100dvh); --route-to: none; }
+[data-route-motion]::view-transition-new(banira-page) { animation-name: page-enter, page-appear; }
+[data-route-motion]::view-transition-old(banira-page) {
+  animation-name: page-leave, page-disappear; animation-duration: calc(var(--spatial-slow-page) * .7);
+}
+@keyframes page-enter { from { transform: var(--route-from); } }
+@keyframes page-leave { to { transform: var(--route-to); } }
+@keyframes page-appear { from { opacity: var(--route-alpha); } }
+@keyframes page-disappear { to { opacity: var(--route-dim); } }
+:is([data-route-motion="fade"], [data-route-motion="expand"])::view-transition-new(banira-page),
+:is([data-route-motion="fade"], [data-route-motion="expand"])::view-transition-old(banira-page) {
+  animation-duration: var(--effects-slow-page); animation-timing-function: var(--effects-slow); mix-blend-mode: plus-lighter;
+}
+:is([data-route-motion="fade"], [data-route-motion="expand"])::view-transition-old(banira-page) { animation-duration: calc(var(--effects-slow-page) * .7); }
+[data-route-motion]::view-transition-group(.assignment-icon),
+[data-route-motion]::view-transition-group(.assignment-title) {
+  animation: shared-travel var(--spatial-slow-page) var(--spatial-slow) both;
+}
+@keyframes shared-travel { from { translate: var(--shared-from); } }
+[data-route-motion]::view-transition-old(.assignment-title), [data-route-motion]::view-transition-new(.assignment-title),
+[data-route-motion]::view-transition-old(.assignment-icon), [data-route-motion]::view-transition-new(.assignment-icon) {
+  width: auto; height: auto; max-width: none; object-position: left top;
+  animation-duration: var(--spatial-slow-page); animation-timing-function: var(--effects-default);
+}
+::view-transition-old(root), ::view-transition-new(root) {
+  animation-duration: var(--effects-slow-page); animation-timing-function: var(--effects-slow);
+}
+.banira .route-stage { overflow-anchor: none; min-height: calc(100svh - 12rem); }
+.banira .main-content { overflow-x: clip; }
+.banira .route-outgoing { user-select: none; }
+.banira .heading-title { display: flex; align-items: center; gap: .65rem; }
+.banira [data-share="title"] { display: inline-block; }
+.banira .heading-symbol {
+  display: grid; place-items: center; flex: 0 0 44px; height: 44px; border-radius: 14px;
+  background: var(--app-primary-container); color: var(--app-on-primary-container);
+}
+.banira .loading-leave-active { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.banira[data-motion="full"] .loading-leave-active { transition: opacity var(--effects-default-component) var(--effects-default); }
+.banira .loading-leave-to { opacity: 0; }
+.banira[data-motion="full"] .loading-leave-active + .route-surface { animation: banira-fade var(--effects-default-component) var(--effects-default); }
+
+/* One presentation owns the panel and its native top-layer backdrop. CSS
+   transitions reverse from their interpolated values on close or reopen. */
+.banira[data-ui-engine] .app-dialog:not([data-presentation]) { inset: 0; margin: auto; }
+.banira[data-motion="full"] .app-dialog {
+  --dialog-from: scale(.96);
+  --dialog-time: var(--spatial-default-component);
+  --dialog-curve: var(--spatial-default);
+}
+.banira[data-motion="full"] .app-dialog[data-presentation="sheet"] {
+  --dialog-from: translateY(100%);
+  --dialog-time: var(--spatial-slow-page);
+  --dialog-curve: var(--spatial-slow);
+}
+.banira[data-motion="full"] .app-dialog[open] {
+  opacity: 1; transform: none;
+  transition: transform var(--dialog-time) var(--dialog-curve), opacity var(--dialog-time) var(--effects-default);
+}
+.banira[data-motion="full"] .app-dialog[open]::backdrop {
+  opacity: 1; transition: opacity var(--dialog-time) var(--effects-default);
+}
+.banira[data-motion="full"] .app-dialog[data-closing] {
+  transform: var(--dialog-from); opacity: 0; transition-duration: calc(var(--dialog-time) * .7);
+}
+.banira[data-motion="full"] .app-dialog[data-closing]::backdrop { opacity: 0; transition-duration: calc(var(--dialog-time) * .7); }
+@starting-style {
+  .banira[data-motion="full"] .app-dialog[open] { transform: var(--dialog-from); opacity: 0; }
+  .banira[data-motion="full"] .app-dialog[open]::backdrop { opacity: 0; }
+}
+.banira[data-motion="full"] .question-body:is(.move-forward-enter-active,.move-back-enter-active) {
+  animation: banira-step-in var(--spatial-default-component) var(--spatial-default), banira-fade var(--effects-default-component) var(--effects-default);
+}
+.banira .question-body[aria-hidden="true"] { position: absolute; inset: 0 0 auto; pointer-events: none; }
+.banira[data-motion="full"] .question-body:is(.move-forward-leave-active,.move-back-leave-active) {
+  animation: banira-step-out calc(var(--spatial-default-component) * .7) var(--spatial-default) forwards,
+             banira-fade-out calc(var(--effects-default-component) * .7) var(--effects-default) forwards;
+}
+@keyframes banira-step-in { from { transform: translateX(var(--question-offset)); } }
+@keyframes banira-step-out { to { transform: translateX(calc(-.6 * var(--question-offset))); } }
+
+.assignments-list, .app-table tbody { position: relative; }
+.banira[data-motion="full"] :is(.motion-list-move, .motion-list-enter-active, .motion-list-leave-active) {
+  transition: transform var(--spatial-default-component) var(--spatial-default), opacity var(--effects-fast-micro) var(--effects-fast);
+}
+.motion-list-enter-from, .motion-list-leave-to { opacity: 0; }
+.banira[data-motion="full"] .motion-list-first:nth-child(-n + 6) {
+  transition: opacity var(--effects-fast-micro) var(--effects-fast) var(--stagger, 0ms);
+}
+.motion-list-first:nth-child(2) { --stagger: 24ms; }
+.motion-list-first:nth-child(3) { --stagger: 48ms; }
+.motion-list-first:nth-child(4) { --stagger: 72ms; }
+.motion-list-first:nth-child(5) { --stagger: 96ms; }
+.motion-list-first:nth-child(6) { --stagger: 120ms; }
+.motion-list-initial:nth-child(-n + 6) { opacity: 0; }

@@ -43,8 +43,6 @@
   --app-shadow: none;
   --app-font: "MiSans", "MiSans VF", "HarmonyOS Sans SC", "DM Sans Variable", "Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif;
   /* HyperOS moves on a soft, barely overshooting spring. */
-  --app-spring: var(--app-spring-soft);
-  --app-duration-spring: .5s;
   color-scheme: light;
   letter-spacing: 0;
 }
@@ -169,7 +167,7 @@
     border: 2px solid transparent;
     border-radius: 16px;
     background: var(--app-surface-container);
-    transition: border-color .2s var(--app-ease), background .2s var(--app-ease);
+
   }
   .app-field :is(input, textarea, select):focus { outline: 0; border-color: var(--app-primary); background: var(--app-paper); }
   .app-field[data-invalid="true"] :is(input, textarea) { border-color: var(--app-error); }
@@ -213,10 +211,7 @@
 
 .banira[data-ui-engine="miuix"][data-motion="full"] {
   .ui-button:active:not(:disabled) { transform: scale(.97); filter: brightness(.94); }
-  .app-dialog[open] { animation: miuix-dialog .45s var(--app-ease-ios); }
 }
-@keyframes miuix-dialog { from { opacity: 0; transform: translateY(40px); } }
-@keyframes miuix-sheet { from { transform: translateY(100%); } }
 
 @media (max-width: 720px) {
   .banira[data-ui-engine="miuix"] {
@@ -238,7 +233,6 @@
       margin: auto auto max(12px, env(safe-area-inset-bottom));
     }
   }
-  .banira[data-ui-engine="miuix"][data-motion="full"] .app-dialog[open] { animation: miuix-sheet .45s var(--app-ease-ios); }
 }
 
 /* Inner pages: grey grouped fills inside white cards, accent for selection. */
@@ -254,7 +248,7 @@
     border: 0;
     border-radius: 50%;
     background: var(--app-surface-high);
-    transition: background-color .2s var(--app-ease), transform .4s var(--app-spring);
+    transition: transform var(--spatial-fast-micro) var(--spatial-fast);
   }
   input[type="checkbox"]:not([role="switch"]) { border-radius: 7px; }
   input:is([type="checkbox"], [type="radio"]):not([role="switch"]):checked { background: var(--app-primary); }
@@ -273,7 +267,7 @@
   .assignment-icon { border-radius: 14px; }
   .count { background: var(--app-surface-container); }
   .choice-list { gap: .55rem; }
-  .choice { min-height: 54px; border: 2px solid transparent; border-radius: 16px; background: var(--app-surface-container); transition: background-color .2s var(--app-ease), border-color .2s var(--app-ease), transform .4s var(--app-spring); }
+  .choice { min-height: 54px; border: 2px solid transparent; border-radius: 16px; background: var(--app-surface-container); transition: transform var(--spatial-fast-micro) var(--spatial-fast); }
   .choice:has(input:checked) { border-color: var(--app-primary); background: var(--app-primary-container); color: var(--app-on-surface); }
   .question-nav button { border: 0; border-radius: 12px; background: var(--app-surface-container); color: var(--app-on-surface); font-weight: 600; }
   .question-nav button[data-answered="true"] { background: var(--app-primary-container); color: var(--app-primary); }
@@ -291,13 +285,8 @@
   .filter-row[data-segmented] button[aria-pressed="true"] { color: var(--app-on-primary); background: transparent; }
 }
 .banira[data-ui-engine="miuix"][data-motion="full"] {
-  .assignment-row { transition: transform .45s var(--app-spring); }
+  .assignment-row { transition: transform var(--spatial-fast-micro) var(--spatial-fast); }
   .assignment-row:active, .choice:active { transform: scale(.98); transition-duration: .1s; }
-  input:is([type="checkbox"], [type="radio"]):not([role="switch"]):checked { animation: miuix-mark .4s var(--app-spring); }
-  .app-dialog[data-closing] { animation: banira-dialog-out .22s var(--app-ease) forwards; }
+  input:is([type="checkbox"], [type="radio"]):not([role="switch"]):checked { animation: miuix-mark var(--spatial-fast-micro) var(--spatial-fast); }
 }
 @keyframes miuix-mark { from { transform: scale(.7); } }
-@media (max-width: 720px) {
-  .banira[data-ui-engine="miuix"][data-motion="full"] .app-dialog[data-closing] { animation: miuix-sheet-out .28s var(--app-ease-ios) forwards; }
-}
-@keyframes miuix-sheet-out { to { transform: translateY(100%); } }

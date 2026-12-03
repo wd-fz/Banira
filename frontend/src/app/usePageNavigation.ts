@@ -33,8 +33,13 @@ export function usePageNavigation(controller: UiController) {
       timer = window.setTimeout(() => { showProgress.value = true }, 150)
     })
   })
-  const removeResolve = router.beforeResolve(to => {
-    if (pending?.to === to) return pending.ready
+  const removeResolve = router.beforeResolve(async to => {
+    const task = pending
+    if (task?.to !== to) return
+    await task.ready
+    // A snapshot may take a frame after data is ready. Do not make a cached
+    // page inert and render the entire pending shell just for that frame.
+    if (pending === task) cancelAnimationFrame(frame)
   })
   const removeFinish = router.afterEach((to, _from, failure) => {
     if (pending?.to === to || isNavigationFailure(failure, NavigationFailureType.duplicated)) clear()

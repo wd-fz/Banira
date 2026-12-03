@@ -12,7 +12,7 @@ defineProps<{ model: StudentResult }>()
 
 <template>
   <div class="page-stack">
-    <PageHeading :title="model.assignment.title" :description="`提交于 ${formatDate(model.submittedAt)}`"
+    <PageHeading :assignment="model.assignment" :title="model.assignment.title" :description="`提交于 ${formatDate(model.submittedAt)}`"
       :back="{ to: { name: 'student-grades' }, label: '成绩记录' }">
       <template #actions><AssignmentChip :status="model.assignment.status" /></template>
     </PageHeading>

@@ -18,8 +18,8 @@ function measure(row: Tracked) {
   const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = pressed
   row.style.setProperty('--seg-x', `${offsetLeft}px`)
   row.style.setProperty('--seg-y', `${offsetTop}px`)
-  row.style.setProperty('--seg-w', `${offsetWidth}px`)
-  row.style.setProperty('--seg-h', `${offsetHeight}px`)
+  row.style.setProperty('--seg-w', `${offsetWidth / 64}`)
+  row.style.setProperty('--seg-h', `${offsetHeight / 36}`)
   // The first placement doesn't animate in from the corner.
   if (row.dataset.segmented === undefined) {
     row.dataset.segmented = 'placing'

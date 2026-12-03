@@ -5,9 +5,9 @@ defineProps<{ title: string; description?: string }>()
 </script>
 
 <template>
-  <section class="hero" aria-labelledby="hero-title">
+  <section class="hero" aria-labelledby="page-title">
     <div class="hero-copy">
-      <h1 id="hero-title">{{ title }}</h1>
+      <h1 id="page-title" tabindex="-1">{{ title }}</h1>
       <p v-if="description">{{ description }}</p>
       <slot />
     </div>

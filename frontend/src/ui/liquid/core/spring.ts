@@ -32,7 +32,7 @@ export function within(since: number, span: number): boolean {
 let frame = 0;
 let last = 0;
 
-function advance(s: State, dt: number): void {
+export function advance(s: Omit<State, "paint">, dt: number): void {
   const x = s.value - s.target;
   const v = s.velocity;
   const half = s.damping / 2;

@@ -35,5 +35,7 @@ const flipped = ref(false)
 .stat-flip[aria-pressed="true"] .stat-back { transform: rotateY(0); }
 .stat-back .stat-card { align-content: center; gap: .25rem; font-size: .84rem; line-height: 1.38; }
 .stat-back strong { color: var(--app-primary); }
-.banira[data-motion="full"] .stat-flip .stat-face { transition: transform .26s var(--app-ease-ios); }
+.banira[data-motion="full"] .stat-flip .stat-face { transition: transform var(--spatial-default-component) var(--spatial-default); }
+.banira[data-motion="reduced"] .stat-flip .stat-face { transform: none; transition: opacity 100ms ease-out !important; }
+.banira[data-motion="reduced"] .stat-face[aria-hidden="true"] { opacity: 0; }
 </style>

@@ -1,3 +1,4 @@
+import { afterMotion } from "../../motion/activity";
 import { springing, within } from "./spring";
 import { container, svg } from "./svg";
 
@@ -1010,12 +1011,14 @@ function render(surface: Surface): void {
 
 /** Calls back once the page has a moment to spare; the function returned calls that off. */
 export function whenIdle(callback: () => void): () => void {
+  let cancelWaiting: (() => void) | undefined;
+  const run = () => { cancelWaiting = afterMotion(callback); };
   if ("requestIdleCallback" in window) {
-    const handle = requestIdleCallback(callback, { timeout: 500 });
-    return () => cancelIdleCallback(handle);
+    const handle = requestIdleCallback(run, { timeout: 500 });
+    return () => { cancelIdleCallback(handle); cancelWaiting?.(); };
   }
-  const handle = setTimeout(callback, 50);
-  return () => clearTimeout(handle);
+  const handle = setTimeout(run, 50);
+  return () => { clearTimeout(handle); cancelWaiting?.(); };
 }
 
 // When the page was last pressed, dragged or typed at, and whether a press is still down.
