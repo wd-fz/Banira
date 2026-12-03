@@ -161,27 +161,21 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   const entries = await desktop.evaluateHandle(() => {
     const log = { directions: [] as number[], routes: [] as string[], overflow: 0 }
     const seen = new WeakSet<Animation>()
-    const observer = new MutationObserver(() => {
+    // Every motion is a named WAAPI animation from the spring animator.
+    function sample() {
       for (const animation of document.getAnimations()) {
-        if (animation.id.startsWith('banira-route-') && !seen.has(animation)) {
-          seen.add(animation)
-          log.routes.push(animation.id)
+        if (seen.has(animation)) continue
+        seen.add(animation)
+        if (animation.id.startsWith('banira-route-')) log.routes.push(animation.id)
+        if (animation.id === 'banira-step-in') {
+          const first = (animation.effect as KeyframeEffect).getKeyframes()[0]?.transform
+          if (typeof first === 'string') log.directions.push(Math.sign(new DOMMatrix(first).m41))
+          log.overflow = Math.max(log.overflow, document.documentElement.scrollWidth - innerWidth)
         }
       }
-    })
-    observer.observe(document.querySelector('.route-stage')!, { childList: true })
-    document.addEventListener('animationstart', event => {
-      const kind = document.querySelector<HTMLElement>('[data-route-motion]')?.dataset.routeMotion
-      if (kind && event.pseudoElement.endsWith('(banira-page)')) {
-        if (event.animationName === 'page-enter') log.routes.push('banira-route-' + (kind === 'fade' ? 'fade-in' : kind))
-        if (event.animationName === 'page-leave' && kind === 'fade') log.routes.push('banira-route-fade-out')
-      }
-      if (event.animationName !== 'banira-step-in' || !(event.target instanceof HTMLElement)) return
-      const animation = event.target.getAnimations().find(item => item instanceof CSSAnimation && item.animationName === event.animationName)
-      const first = (animation?.effect as KeyframeEffect)?.getKeyframes()[0]?.transform
-      if (typeof first === 'string') log.directions.push(Math.sign(new DOMMatrix(first).m41))
-      log.overflow = Math.max(log.overflow, document.documentElement.scrollWidth - innerWidth)
-    })
+      requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
     return log
   })
   const directions = () => entries.evaluate(log => log.directions)

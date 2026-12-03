@@ -67,11 +67,3 @@ export function retireLayer(element: HTMLElement) {
   element.removeAttribute('id')
   for (const child of element.querySelectorAll('[id]')) child.removeAttribute('id')
 }
-
-// A snapshot that misses the long-frame budget is expensive on this renderer.
-// Keep ordinary navigation on live compositor layers until a later native trial.
-let retrySnapshotsAt = 0
-export function recordCapture(since: number) {
-  if (performance.now() - since > 50) retrySnapshotsAt = performance.now() + 30_000
-}
-export const snapshotsWithinBudget = () => performance.now() >= retrySnapshotsAt

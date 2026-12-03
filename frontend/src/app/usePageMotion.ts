@@ -1,44 +1,129 @@
 import { nextTick, onScopeDispose, watch, type Ref } from 'vue'
 import { useRouter, type RouteLocationNormalized } from 'vue-router'
+import type { UiEngine } from './models'
 import { useAppearance } from '../stores/appearance'
-import { beginMotion, recordCapture, retireLayer, snapshotsWithinBudget } from '../ui/motion/activity'
+import { retireLayer } from '../ui/motion/activity'
+import { place, reset, sample, springTo } from '../ui/motion/spring'
 import { token } from '../ui/motion/tokens'
 
-type Motion = 'push' | 'back' | 'fade' | 'sheet' | 'expand'
-type Pose = { transform: string; opacity: string }
-const rest: Pose = { transform: 'none', opacity: '1' }
-const root = document.documentElement
-const pose = (el: Element, pseudo?: string): Pose => {
-  const css = getComputedStyle(el, pseudo)
-  return { transform: css.transform, opacity: css.opacity }
-}
-function latch() {
-  let open!: () => void
-  const promise = new Promise<void>(resolve => { open = resolve })
-  return { promise, open }
-}
-function sharedNodes(layer: Element, id?: string) {
-  if (!id) return []
-  return Array.from(layer.querySelectorAll<HTMLElement>('[data-assignment="' + CSS.escape(id) + '"][data-share]'))
-}
-function nameShared(nodes: HTMLElement[], id: string) {
-  for (const el of nodes) {
-    el.style.viewTransitionName = 'assignment-' + CSS.escape(id) + '-' + el.dataset.share
-    el.style.setProperty('view-transition-class', 'assignment-' + el.dataset.share)
-  }
-}
-function clearShared(nodes: HTMLElement[]) {
-  for (const el of nodes) {
-    el.style.removeProperty('view-transition-name')
-    el.style.removeProperty('view-transition-class')
-  }
-}
+/*
+ * Route transitions on two live layers, driven by one spring per layer.
+ *
+ * The outgoing page is pinned where it is painted (position: fixed, so the
+ * router may reset or restore scroll under it) and the incoming page is laid
+ * out in place at its starting pose. Motion begins only after the new page
+ * has been rendered and painted once, so the costly first layout never lands
+ * inside an animated frame. A navigation that interrupts another takes each
+ * layer over from its current position and velocity.
+ */
 
-function routeKind(to: RouteLocationNormalized, from: RouteLocationNormalized, link?: HTMLAnchorElement): Motion {
+type Kind = 'push' | 'back' | 'fade' | 'sheet' | 'expand'
+interface Plan { kind: Kind; shared?: { id: string; rects: Map<string, DOMRect>; nodes: HTMLElement[] } }
+
+const mobile = () => matchMedia('(max-width: 720px)').matches
+const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+
+function routeKind(to: RouteLocationNormalized, from: RouteLocationNormalized, link?: HTMLAnchorElement): Kind {
   if (link?.dataset.pageMotion === 'expand' && link.dataset.assignment) return 'expand'
   if (link?.dataset.pageMotion === 'sheet') return 'sheet'
   if (link?.classList.contains('back-link') || (from.params.id && !to.params.id && from.meta.section === to.meta.section)) return 'back'
   return to.params.id ? 'push' : 'fade'
+}
+
+function sharedNodes(layer: ParentNode, id: string) {
+  return Array.from(layer.querySelectorAll<HTMLElement>('[data-assignment="' + CSS.escape(id) + '"][data-share]'))
+}
+
+/*
+ * Poses for each layer. Pages never cross-fade on top of one another: they
+ * fade through. The old page drops out quickly while it starts along the
+ * motion's axis, and the new page comes in from the other side only once the
+ * old one is nearly gone. So a page scrolled far down, or a card of frosted
+ * glass, never shows two screens through each other, whatever their scroll
+ * positions or materials.
+ */
+function poses(kind: Kind, engine: UiEngine) {
+  const axis = mobile() ? 56 : 40
+  const slow = token(engine, 'spatial', 'slow'), soft = token(engine, 'spatial', 'default')
+  const fade = token(engine, 'effects', 'default'), quick = token(engine, 'effects', 'fast')
+  // The incoming page waits for about half the outgoing fade.
+  const handoff = Math.round(quick.natural * .45)
+  const out = { spatial: soft, effects: quick }
+  switch (kind) {
+    case 'push':
+    case 'back': {
+      const dir = kind === 'push' ? 1 : -1
+      return {
+        in: { from: { x: dir * axis, opacity: 0 }, spatial: slow, effects: fade, delay: handoff },
+        out: { ...out, to: { x: -dir * axis * .5, opacity: 0 } },
+      }
+    }
+    case 'sheet':
+      return {
+        in: { from: { y: mobile() ? 96 : 72, opacity: 0 }, spatial: slow, effects: fade, delay: handoff },
+        out: { ...out, to: { scale: .97, opacity: 0 } },
+      }
+    case 'expand':
+      return {
+        in: { from: { scale: .985, opacity: 0 }, spatial: soft, effects: fade, delay: handoff },
+        out: { ...out, to: { opacity: 0 } },
+      }
+    default:
+      return {
+        in: { from: { y: 12, opacity: 0 }, spatial: soft, effects: fade, delay: handoff },
+        out: { ...out, to: { opacity: 0 } },
+      }
+  }
+}
+
+/** Takes a layer out of flow at the spot it is painted, minus any spring offset it is carrying. */
+function pin(layer: HTMLElement) {
+  if (layer.classList.contains('route-outgoing')) return
+  const { value } = sample(layer)
+  const rect = layer.getBoundingClientRect()
+  const left = rect.left - value.x, top = rect.top - value.y
+  const width = rect.width / (value.scale * value.sx || 1)
+  Object.assign(layer.style, {
+    position: 'fixed', left: left + 'px', top: top + 'px', width: width + 'px',
+    // Only what the viewport shows is kept for the exit, so the layer stays cheap.
+    height: Math.max(0, innerHeight - top) + 'px', overflow: 'hidden', margin: '0',
+  })
+  layer.classList.add('route-outgoing')
+}
+
+/** Moves a copy of each shared node from where it was in the list to its place in the new heading. */
+function travel(plan: NonNullable<Plan['shared']>, incoming: HTMLElement, engine: UiEngine) {
+  const root = incoming.closest('.banira')
+  const spring = token(engine, 'spatial', 'slow'), effects = token(engine, 'effects', 'default')
+  const jobs: Promise<unknown>[] = []
+  for (const target of sharedNodes(incoming, plan.id)) {
+    const key = target.dataset.share!
+    const source = plan.rects.get(key)
+    const origin = plan.nodes.find(node => node.dataset.share === key)
+    const dest = target.getBoundingClientRect()
+    if (!source || !origin || !root || !dest.width) continue
+    const ghost = origin.cloneNode(true) as HTMLElement
+    ghost.removeAttribute('id')
+    // The source is hidden while its copy flies; the copy itself must show.
+    ghost.style.removeProperty('visibility')
+    ghost.setAttribute('aria-hidden', 'true')
+    ghost.classList.add('motion-ghost')
+    Object.assign(ghost.style, { left: source.left + 'px', top: source.top + 'px', width: source.width + 'px', height: source.height + 'px' })
+    root.append(ghost)
+    const dx = dest.left - source.left, dy = dest.top - source.top
+    if (key === 'icon') {
+      // The icon itself flies: the copy grows into the heading's symbol, which then takes its place.
+      target.style.visibility = 'hidden'
+      ghost.style.transformOrigin = '0 0'
+      jobs.push(springTo(ghost, { x: dx, y: dy, sx: dest.width / source.width, sy: dest.height / source.height }, { spatial: spring, track: false })
+        .then(() => { target.style.removeProperty('visibility'); ghost.remove() }))
+    } else {
+      // Text keeps its own size: the list title travels and fades as the heading arrives from the same spot.
+      jobs.push(springTo(ghost, { x: dx, y: dy, opacity: 0 }, { spatial: spring, effects, track: false }).then(() => ghost.remove()))
+      jobs.push(springTo(target, { x: 0, y: 0, opacity: 1 }, { from: { x: -dx, y: -dy, opacity: 0 }, spatial: spring, effects, track: false }))
+    }
+  }
+  return Promise.all(jobs)
 }
 
 export function usePageMotion(stageRef: Ref<HTMLElement | undefined>, viewerRole: () => string | undefined, finishTheme: () => void) {
@@ -46,22 +131,9 @@ export function usePageMotion(stageRef: Ref<HTMLElement | undefined>, viewerRole
   const appearance = useAppearance()
   let trigger: HTMLAnchorElement | undefined
   let popBack: string | undefined
-  const tails = new Set<Animation>()
+  let plan: Plan | undefined
   const unlisten = router.options.history.listen((to, _from, info) => { popBack = info.direction === 'back' ? to : undefined })
-  let current: ReturnType<typeof transition> | undefined
-  const pageHeights = new Map<string, number>()
-  let height = 0
-  watch(stageRef, (stage, _, cleanup) => {
-    height = 0
-    if (!stage) return
-    const sizes = new ResizeObserver(([size]) => { if (size) height = size.borderBoxSize[0]?.blockSize ?? size.contentRect.height })
-    sizes.observe(stage)
-    cleanup(() => sizes.disconnect())
-  }, { flush: 'post' })
-
-  function focusTitle() {
-    document.querySelector<HTMLElement>('main .route-surface:not([inert]) h1#page-title')?.focus({ preventScroll: true })
-  }
+  const layers = new Set<HTMLElement>()
 
   function capture(event: MouseEvent) {
     trigger = undefined
@@ -69,204 +141,87 @@ export function usePageMotion(stageRef: Ref<HTMLElement | undefined>, viewerRole
     if (event.target instanceof Element) trigger = event.target.closest<HTMLAnchorElement>('a[href]') ?? undefined
   }
 
-  function transition(stage: HTMLElement, kind: Motion, reserved: number, id?: string) {
-    const old = stage.querySelector<HTMLElement>('.route-surface:not([inert])')
-    const host = kind === 'expand' ? null : stage.closest<HTMLElement>('main')
-    const scoped = host as (HTMLElement & { startViewTransition?: Document['startViewTransition'] }) | null
-    const scope = scoped?.startViewTransition ? scoped : root
-    const previousScroll = scrollY
-    const source = old ? sharedNodes(old, id) : []
-    const positions = new Map(source.map(el => [el.dataset.share, el.getBoundingClientRect()]))
-    const interrupted = Boolean(current)
-    const initial = current?.handoff()
-    const engine = appearance.active.uiEngine
-    const spatial = token(engine, 'spatial', 'slow')
-    const effects = token(engine, 'effects', kind === 'fade' || kind === 'expand' ? 'slow' : 'default')
-    const slides = kind === 'push' || kind === 'back' || kind === 'sheet'
-    const time = (slides ? spatial : effects).duration('page')
-    const mobile = matchMedia('(max-width: 720px)').matches
-    const length = mobile ? innerWidth : 40
-    const dx = kind === 'back' ? -length : kind === 'push' ? length : 0
-    const dy = kind === 'sheet' ? innerHeight : 0
-    const dim = slides && mobile ? '.82' : '0'
-    const first = { transform: 'translate(' + dx + 'px,' + dy + 'px)', opacity: slides && mobile ? '1' : '0' }
-    const last = { transform: 'translateX(' + (-dx * .27) + 'px)', opacity: dim }
-    const captured = latch(), committed = latch()
-    const release = beginMotion(stage)
-    let snapshotStyle: HTMLStyleElement | undefined
-    const active: Animation[] = []
-    let native: ViewTransition | undefined
-    let ready = false, ended = false
-    let incoming: HTMLElement | undefined, outgoing: HTMLElement | undefined
-    let newShared: HTMLElement[] = []
-    let entered: (() => void) | undefined, left: (() => void) | undefined
-
-    if (reserved) stage.style.minHeight = Math.ceil(reserved) + 'px'
-    function finish() {
-      if (ended) return
-      ended = true
-      captured.open()
-      committed.open()
-      for (const a of active) a.cancel()
-      if (incoming) {
-        incoming.style.removeProperty('transform')
-        incoming.style.removeProperty('opacity')
-      }
-      entered?.()
-      left?.()
-      clearShared([...source, ...newShared])
-      snapshotStyle?.remove()
-      if (current === api) {
-        stage.style.removeProperty('min-height')
-        delete scope.dataset.routeMotion
-        current = undefined
-      }
-      release()
-    }
-    function play(el: HTMLElement, start: Pose, end: Pose, entering: boolean) {
-      const duration = entering ? time : Math.round(time * .7)
-      const animations: Animation[] = []
-      if (slides || start.transform !== 'none' && start.transform !== end.transform) {
-        animations.push(el.animate([{ transform: start.transform }, { transform: end.transform }], { duration, easing: spatial.easing, fill: 'both' }))
-      }
-      animations.push(el.animate([{ opacity: start.opacity }, { opacity: end.opacity }], { duration, easing: effects.easing, fill: 'both' }))
-      for (const a of animations) a.id = 'banira-route-' + (kind === 'fade' ? entering ? 'fade-in' : 'fade-out' : kind)
-      active.push(...animations)
-      return Promise.allSettled(animations.map(a => a.finished))
-    }
-    function enter(el: HTMLElement, done: () => void) {
-      incoming = el
-      entered = done
-      newShared = sharedNodes(el, id)
-      if (native) {
-        if (id) nameShared(newShared, id)
-      } else void play(el, first, rest, true).then(finish)
-    }
-    function leave(el: HTMLElement, done: () => void) {
-      outgoing = el
-      left = done
-      retireLayer(el)
-      clearShared(source)
-      el.classList.add('route-outgoing')
-      if (native) el.style.display = 'none'
-      else void play(el, initial ?? rest, last, false).then(() => { if (!ended) { done(); left = undefined } })
-    }
-    function start() {
-      if (!document.startViewTransition || interrupted || (kind !== 'expand' && !snapshotsWithinBudget())) { captured.open(); return }
-      scope.dataset.routeMotion = kind
-      if (id) nameShared(source, id)
-      const startTransition = scoped?.startViewTransition?.bind(scoped) ?? document.startViewTransition.bind(document)
-      const captureStarted = performance.now()
-      const update = async () => {
-        recordCapture(captureStarted)
-        captured.open()
-        await committed.promise
-        if (ended) return
-        const pairs = newShared.map(el => ({ key: el.dataset.share!, dest: el.getBoundingClientRect(), src: positions.get(el.dataset.share) }))
-        const dy = scrollY - previousScroll
-        if (pairs.length || dy) {
-          // These offsets belong only to the snapshot groups. Inheriting them
-          // from html would invalidate every glyph and SVG node in the workbench.
-          snapshotStyle = document.createElement('style')
-          const rules = pairs.flatMap(({ key, dest, src }) => src
-            ? ['[data-route-motion]::view-transition-group(.assignment-' + key + '){--shared-from:' + (src.left - dest.left) + 'px ' + (src.top - dest.top) + 'px}'] : [])
-          if (dy) rules.push('[data-route-motion]::view-transition-old(banira-page){translate:0 ' + dy + 'px}')
-          snapshotStyle.textContent = rules.join('')
-          document.head.append(snapshotStyle)
-        }
-      }
-      function live() {
-        if (ended) return
-        native = undefined
-        delete scope.dataset.routeMotion
-        clearShared([...source, ...newShared])
-        if (outgoing && left) {
-          outgoing.style.removeProperty('display')
-          void play(outgoing, initial ?? rest, last, false).then(() => { if (!ended) { left?.(); left = undefined } })
-        }
-        if (incoming) void play(incoming, first, rest, true).then(finish)
-        captured.open()
-      }
-      try { native = startTransition(update) } catch { live(); return }
-      const view = native
-      void view.ready.then(() => { ready = true }, live)
-      const complete = () => { if (native === view) finish() }
-      void view.finished.then(complete, complete)
-    }
-    function handoff() {
-      // Keep both visible layers when a running snapshot gives way to live DOM.
-      // Before ready, the browser is still presenting the old capture.
-      const next = incoming && (native && !ready ? { ...rest, opacity: '0' }
-        : ready ? pose(scope, '::view-transition-new(banira-page)') : pose(incoming))
-      const prev = outgoing && (native && !ready ? rest
-        : ready ? pose(scope, '::view-transition-old(banira-page)') : pose(outgoing))
-      if (outgoing && prev && Number(prev.opacity) > .01) {
-        const el = outgoing, done = left
-        const tail = el.animate([prev, { ...prev, opacity: '0' }], { duration: effects.duration('micro'), easing: effects.easing, fill: 'both' })
-        el.style.removeProperty('display')
-        left = undefined
-        tails.add(tail)
-        const remove = () => { tails.delete(tail); done?.(); tail.cancel() }
-        void tail.finished.then(remove, remove)
-      }
-      native?.skipTransition()
-      finish()
-      if (incoming && next) Object.assign(incoming.style, next)
-      return next
-    }
-    function commit() {
-      committed.open()
-      if (!native && outgoing) requestAnimationFrame(() => {
-        // Both live DOM layers share the document scroll. Anchor the visual
-        // exit at the position it occupied before the router restored scroll.
-        if (!ended && outgoing) outgoing.style.translate = '0 ' + (scrollY - previousScroll) + 'px'
-      })
-    }
-    const api = { start, enter, leave, handoff, captured, commit, stop() {
-      native?.skipTransition()
-      if (!outgoing && initial && old) { old.style.removeProperty('transform'); old.style.removeProperty('opacity') }
-      finish()
-    } }
-    return api
-  }
-
-  let target: RouteLocationNormalized | undefined
-  const removeGuard = router.beforeResolve(async (to, from) => {
+  const removeGuard = router.beforeResolve((to, from) => {
     const link = trigger
     trigger = undefined
+    plan = undefined
     if (to.path === from.path) return
-    const stage = stageRef.value
-    if (!stage || !from.name || from.meta.bare || to.meta.bare || !appearance.motionEnabled
-      || (to.meta.role && to.meta.role !== (from.meta.role ?? viewerRole()))) { stop(); return }
-    const matching = link?.href === new URL(router.resolve(to.fullPath).href, location.href).href ? link : undefined
-    const kind = popBack === to.fullPath ? 'back' : routeKind(to, from, matching)
+    const kindBack = popBack === to.fullPath
     popBack = undefined
+    if (!stageRef.value || !from.name || from.meta.bare || to.meta.bare || !appearance.motionEnabled
+      || (to.meta.role && to.meta.role !== (from.meta.role ?? viewerRole()))) return
+    const matching = link?.href === new URL(router.resolve(to.fullPath).href, location.href).href ? link : undefined
+    const kind = kindBack ? 'back' : routeKind(to, from, matching)
     finishTheme()
-    if (height) pageHeights.set(from.fullPath, height)
-    const reserved = Math.max(height, pageHeights.get(to.fullPath) ?? 0)
-    const change = transition(stage, kind, reserved, kind === 'expand' ? matching?.dataset.assignment : undefined)
-    current = change
-    target = to
-    change.start()
-    await change.captured.promise
+    plan = { kind }
+    const id = kind === 'expand' ? matching?.dataset.assignment : undefined
+    const current = stageRef.value.querySelector('.route-surface:not(.route-outgoing)')
+    if (id && current) {
+      const nodes = sharedNodes(current, id)
+      plan.shared = { id, nodes, rects: new Map(nodes.map(node => [node.dataset.share!, node.getBoundingClientRect()])) }
+    }
   })
+
+  function enter(element: Element, done: () => void) {
+    const layer = element as HTMLElement
+    const motion = plan
+    if (!motion) { done(); return }
+    const engine = appearance.active.uiEngine
+    const pose = poses(motion.kind, engine)
+    layers.add(layer)
+    layer.dataset.routeMotion = motion.kind
+    layer.style.zIndex = '1'
+    place(layer, pose.in.from)
+    const id = 'banira-route-' + (motion.kind === 'fade' ? 'fade-in' : motion.kind)
+    // Render first, move second: the new page's first layout and paint happen
+    // while it waits at its starting pose, outside the animated frames.
+    void frame().then(frame).then(() => {
+      if (!layer.isConnected || layer.classList.contains('route-outgoing')) { done(); return }
+      const jobs: Promise<unknown>[] = [springTo(layer, { x: 0, y: 0, scale: 1, opacity: 1 }, { spatial: pose.in.spatial, effects: pose.in.effects, delay: pose.in.delay, id })]
+      if (motion.shared) {
+        for (const node of motion.shared.nodes) node.style.visibility = 'hidden'
+        jobs.push(travel(motion.shared, layer, engine))
+      }
+      return Promise.all(jobs)
+    }).finally(() => {
+      if (layer.classList.contains('route-outgoing')) return
+      layers.delete(layer)
+      layer.style.removeProperty('z-index')
+      delete layer.dataset.routeMotion
+      reset(layer)
+      done()
+    })
+  }
+
+  function leave(element: Element, done: () => void) {
+    const layer = element as HTMLElement
+    const motion = plan
+    if (!motion) { reset(layer); done(); return }
+    const pose = poses(motion.kind, appearance.active.uiEngine)
+    pin(layer)
+    retireLayer(layer)
+    layers.add(layer)
+    layer.style.zIndex = '0'
+    layer.style.transformOrigin = '50% ' + Math.min(innerHeight / 2, layer.offsetHeight / 2) + 'px'
+    const id = 'banira-route-' + (motion.kind === 'fade' ? 'fade-out' : motion.kind + '-out')
+    void springTo(layer, pose.out.to, { spatial: pose.out.spatial, effects: pose.out.effects, id }).finally(() => {
+      layers.delete(layer)
+      done()
+    })
+  }
+
+  /** Lands every moving layer where it is heading, at once. */
+  function settle() {
+    for (const layer of layers) reset(layer)
+  }
+
   const removeFinish = router.afterEach(async (to, from, failure) => {
-    const change = target === to ? current : undefined
-    if (failure) { change?.stop(); return }
-    if (to.path === from.path) return
+    if (failure || to.path === from.path) return
     await nextTick()
     if (router.currentRoute.value !== to) return
-    focusTitle()
-    // Router scroll restoration also runs after Vue commits.
-    await nextTick()
-    change?.commit()
+    document.querySelector<HTMLElement>('main .route-surface:not(.route-outgoing) h1#page-title')?.focus({ preventScroll: true })
   })
-  const removeError = router.onError((_err, to) => { if (to === target) current?.stop() })
-  function stop() { current?.stop(); for (const tail of tails) tail.cancel() }
-  watch(() => appearance.motionEnabled, enabled => { if (!enabled) stop() }, { flush: 'sync' })
-  onScopeDispose(() => { unlisten(); removeGuard(); removeFinish(); removeError(); stop() })
-  return { capture,
-    enter(el: Element, done: () => void) { if (current) current.enter(el as HTMLElement, done); else done() },
-    leave(el: Element, done: () => void) { if (current) current.leave(el as HTMLElement, done); else done() },
-  }
+  watch(() => appearance.motionEnabled, enabled => { if (!enabled) settle() }, { flush: 'sync' })
+  onScopeDispose(() => { unlisten(); removeGuard(); removeFinish(); settle() })
+  return { capture, enter, leave }
 }

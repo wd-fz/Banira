@@ -120,8 +120,8 @@
     border-radius: var(--app-radius-nav, 99px);
     background: var(--app-primary-container);
     opacity: 0;
-    transform: translateY(calc(var(--nav-index) * (var(--nav-item) + var(--nav-gap))));
-    transition: transform var(--spatial-fast-component) var(--spatial-fast), opacity var(--effects-fast-micro) var(--effects-fast);
+    /* Placed and moved by SideNav.vue's spring. */
+    transition: opacity var(--effects-fast-micro) var(--effects-fast);
     pointer-events: none;
   }
   .side-nav[data-has-current] .nav-indicator { opacity: 1; }
@@ -470,28 +470,24 @@
     background: linear-gradient(100deg, var(--app-surface-container) 30%, var(--app-surface-high) 50%, var(--app-surface-container) 70%) 0 0 / 300% 100%;
     animation: banira-fade 1.1s var(--effects-default) infinite alternate;
   }
-  .filter-row[data-segmented]::before {
-    transition: transform var(--spatial-fast-component) var(--spatial-fast);
-  }
 }
-/* Segmented rows (v-segmented): one selection pane slides under the pressed button. */
+/* Segmented rows (v-segmented): one selection pane slides under the pressed
+   button. Its place springs (segmented.ts); its size follows on the same curve. */
 .banira .filter-row[data-segmented] { isolation: isolate; }
-.banira .filter-row[data-segmented]::before {
-  content: '';
+.banira .seg-pane {
   position: absolute;
   z-index: -1;
   top: 0;
   left: 0;
-  width: 64px;
-  height: 36px;
   border-radius: var(--seg-radius, 999px);
   background: var(--seg-bg, var(--app-primary-container));
   box-shadow: var(--seg-shadow, none);
-  transform-origin: top left;
-  transform: translate(var(--seg-x), var(--seg-y)) scale(var(--seg-w), var(--seg-h));
   pointer-events: none;
 }
-.banira .filter-row[data-segmented="placing"]::before { transition: none !important; }
+.banira .filter-row:not([data-segmented]) > .seg-pane { display: none; }
+.banira[data-motion="full"] .filter-row[data-segmented=""] > .seg-pane {
+  transition: width var(--spatial-fast-component) var(--spatial-fast), height var(--spatial-fast-component) var(--spatial-fast);
+}
 .banira .filter-row[data-segmented] button[aria-pressed="true"] { background: transparent; border-color: transparent; }
 .banira .engine-toast {
   position: fixed;
@@ -567,7 +563,6 @@
       inset: 0 auto 0 0;
       height: auto;
       width: calc((100% - (var(--nav-count) - 1) * var(--nav-gap)) / var(--nav-count));
-      transform: translateX(calc(var(--nav-index) * (100% + var(--nav-gap))));
     }
     .page-stack { gap: 1.15rem; }
     .hero { min-height: 206px; border-radius: 27px; }

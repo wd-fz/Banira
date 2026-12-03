@@ -14,7 +14,7 @@
 
 Material 3 的 Expressive motion scheme 允许空间弹簧越过终点，效果弹簧采用临界阻尼。官网也给出了 Web 三次贝塞尔近似值。Banira 根据官方弹簧参数采样，保留不同引擎的回弹形状。Konsta 的默认响应接近 SwiftUI smooth，按压释放和选中使用较活泼的 fast。Miuix 的响应更短、回弹更小。后两套参数是本项目的设计取值。[Material 3 动效规格](https://m3.material.io/styles/motion/overview/specs) · [AndroidX 官方 Expressive 令牌](https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ExpressiveMotionTokens.kt)
 
-从静止位置 0 向目标 1 求解阻尼振子，按位置误差和剩余速度确定自然停稳时间。工具将曲线等距采样成 CSS `linear()`，并生成时长。微交互采用 120–200 ms，组件 250–400 ms，页面和 sheet 350–550 ms。把自然时长限制到场景区间时，整条曲线一起重定时。退出取进入时长的 70%。按钮按下单独限为 100 ms。持续手势使用同一求解器的 `createSpring`，重新设置目标时保留当前位置和速度。
+从静止位置 0 向目标 1 求解阻尼振子，按位置误差和剩余速度确定自然停稳时间。工具将曲线等距采样成 CSS `linear()`，并生成时长。微交互采用 120–200 ms，组件 250–400 ms，页面和 sheet 350–550 ms。CSS 中的过渡把自然时长限制到场景区间时，整条曲线一起重定时；按钮按下单独限为 100 ms。由执行器驱动的运动不截断时长，弹簧自然停稳即结束（见下节）。
 
 以下是生成器对常用场景给出的进入时长，单位为 ms。快速空间令牌可用于微交互或组件，二者使用不同的时长区间。
 
@@ -24,36 +24,51 @@ Material 3 的 Expressive motion scheme 允许空间弹簧越过终点，效果�
 | Konsta | 200 | 158 | 383 | 400 | 550 | 250 | 350 |
 | Miuix | 200 | 150 | 325 | 400 | 533 | 250 | 350 |
 
+## 执行器
+
+所有空间运动由同一个弹簧执行器驱动（`frontend/src/ui/motion/spring.ts`）。执行器为每个元素按通道记录弹簧状态，通道包括 x、y、缩放和不透明度，状态包括当前位置、速度和目标。一次运动按阻尼振子的解析解采样成线性关键帧，交给 WAAPI 在合成线程播放，只写 `transform` 和 `opacity`。
+
+运动进行中再次调用 `springTo` 时，执行器从解析解读出此刻的精确位置和速度，从那里继续。被打断的路由、弹窗、指示器和题目都会就地转向，不跳变也不停顿。拖动时用 `place` 跟手。松手后把手指速度作为弹簧初速度，交给 `springTo`。
+
+运动期间，元素通过 `beginMotion` 标记为运动中（`data-moving`）。毛玻璃会换成稳定底色，Liquid Glass 的折射适配延后到停稳之后。
+
+CSS 只负责主题与引擎的交叉淡化、弹窗遮罩、列表重排、加载态和按压类微交互，并使用同一组生成的令牌。
+
 ## 场景
 
-| 场景 | 起止状态、方向 | 令牌及节奏 | 中断及减弱动效 |
+| 场景 | 运动 | 令牌 | 打断与减弱动效 |
 | --- | --- | --- | --- |
-| push / back | 手机新页从右 / 左一屏进入，旧页向反向移动 27% 并淡出。桌面新页位移 40 px，保持同样视差 | spatial slow，透明度 effects default，页面档 | 新导航从可见层当前位置接手。减弱时直接切换 |
-| 同级页面、引擎、明暗 | 同一位置交叉淡化，导航框架保持可操作 | effects slow，页面档 | 允许重选，减弱时直接更新 |
-| 共享作业 | 点击图标或标题时，将该作业的图标、标题分别移至详情标题区，页面其余部分淡化。操作按钮保留 push | spatial slow + effects default，页面档 | 只配对相同作业 ID。缺少快照时使用双层淡化。减弱时直接切换 |
-| 创建、编辑、sheet | 从底部进入，沿原路退出。遮罩同步淡入淡出 | spatial slow + effects default，页面档，退出 × .7 | 关闭与重新打开从当前状态反向。减弱时直接完成 |
-| 确认、普通对话框 | 居中从 .96 放大至 1，背景遮罩同步 | spatial default + effects default，组件档 | Esc 尊重 busy，关闭后归还焦点。减弱时直接完成 |
-| 指示器、分段、悬浮标签栏 | 选中块移动并适应目标尺寸。液态标签按下轻微放大 | spatial fast，组件档。按下 100 ms | 快速再选从现值续动。减弱时直接定位 |
-| 列表、表格、排序 | 首次出现只错开前六项，每项相隔 24 ms。增删淡化，保留项从旧位置移到新位置 | effects fast、spatial default，组件档 | 筛选、翻页和搜索不重播入场。减弱时直接排布 |
-| 骨架与内容 | 保留内容区域占位，到达后淡化骨架、显现内容 | effects default，组件档 | 仅当前请求生效。减弱时直接替换 |
-| 题目与卡片高度 | 新旧题沿前进 / 后退方向相向移动并交叉淡化，控制区从旧位置平移到新位置 | spatial default + effects default，组件档 | 只允许操作当前题。减弱时直接换题，焦点到题干 |
-| 统计卡、搜索 | 卡片绕 Y 轴翻面。搜索输入从放大镜旁裁剪展开 | spatial default，组件档 | 点击反向，Esc 收起搜索。减弱时两面用 100 ms 透明度过渡 |
-| 按钮、开关、复选框、通知 | 按下压缩，松开回弹。选中块滑动，通知淡入并轻移 | spatial fast、effects fast，微交互。通知用组件档 | 可再次操作。减弱时即刻呈现 |
-| 折叠页头 | 文档滚动带走大标题，紧凑导航停在视口边缘 | 随滚动位置，无定时器 | 停手即停。减弱时沿用普通文档滚动 |
+| push / back | 淡出再淡入，沿共享轴移动。旧页沿反方向移 20–28 px，用 effects fast 快速淡出。新页在旧页淡出约一半后，从运动方向一侧移入 40 px（手机 56 px）并淡入 | 旧页 spatial default + effects fast，新页 spatial slow + effects default | 再次导航时，各层从当前位置和速度接手。减弱时直接切换 |
+| 同级页面 | 旧页快速淡出，新页在交接后上移 12 px 并淡入 | spatial default + effects default | 同上 |
+| 创建、编辑（sheet 路由） | 旧页缩到 .97 并淡出，新页在交接后上移 72–96 px 并淡入 | spatial slow + effects default | 同上 |
+| 共享作业 | 列表图标的副本飞入并放大到详情页的标题符号；列表标题的副本移到标题位置并淡出，详情标题从同一位置淡入。页面其余部分淡出再淡入 | spatial slow + effects default | 只配对相同作业 ID。副本在落位后移除 |
+| sheet、窄屏底部弹窗 | 从屏幕下方升起，原路沉下。可从标题栏向下拖动：拖过高度的三分之一，或以每秒 900 px 以上的速度松手即关闭，关闭沿用松手时的速度；否则弹回 | spatial slow + effects default | 关闭途中重新打开会反向。Esc 遵守 busy。减弱时直接完成 |
+| 普通弹窗 | 从 96% 放大并淡入，反向退出。遮罩同步淡入淡出 | spatial default + effects default | 同上 |
+| 导航指示器、悬浮标签栏 | 选中块弹簧移动到目标项。Liquid Glass 标签栏按住时放大到 1.06 | spatial fast | 快速再选时从当前速度续动。布局变化时直接定位 |
+| 分段控件 | 选中块位置走弹簧，尺寸用同一条曲线过渡 | spatial fast | 同上 |
+| 换题 | 旧题快速淡出并沿反方向移 14 px；新题在交接后从前进方向移入 24 px。卡片背景层随新高度伸缩，按钮区跟随其下沿 | spatial default + effects default，旧题 effects fast | 换题途中再换，各部分从当前位置继续 |
+| 列表 | 首次进入页面时，前六项依次上移 8 px 并淡入，相隔 30 ms。筛选、翻页和搜索只做增删淡化与重排 | effects default、spatial default | 减弱时直接排布 |
 
-## 合成、滚动与可访问性
+## 页面渲染与重叠
 
-- 页面优先使用同文档 View Transitions。支持局部快照时把普通路由限定在 main。共享作业在 document 上配对。一次原生快照采集超过 50 ms 后，普通路由在接下来的 30 秒内使用双层 WAAPI，再试原生快照。仅给正在配对的元素命名。标题保持原字号，分别绘制两份文本。浏览器缺少此 API 时，WAAPI 合成两个真实页面层。缺少 CSS linear() 的旧版浏览器使用同一时长和单调贝塞尔曲线。旧层立即设为 inert 和 aria-hidden，移除 ID。焦点进入新页的 h1。角色变化、bare 页面和同一路径的查询更新直接提交。
-- 切换前集中读取旧位置、可见范围和高度，提交后批量读取目标布局。用容器占位稳定短页与长页切换。push 回到顶部，back 恢复列表滚动位置。动画过程中只写 transform、opacity 或 clip-path。避免在每次 pointermove 或动画帧里读写交错。
-- 阅读卡片和列表行使用预混合的薄材质底色。悬浮栏和对话框保留真实毛玻璃。运动中的玻璃暂用稳定底色，快照负责层间运动。Liquid Glass 在路由、弹窗、换题和滚动期间合并延后的折射适配，停稳后再适配当前尺寸。`will-change` 的生命周期限于正在播放的动画。
-- 以 4 倍 CPU 降速分别录制路由、sheet 和换题，检查 long-animation-frame、逐帧间隔与 layout-shift。CLS 采用排除最近输入的标准定义。报告同时列出超过 50 ms 的帧。60 Hz 的一帧预算是 16.7 ms，120 Hz 是 8.3 ms。
+路由切换时，旧页按当前的绘制位置固定在视口（`position: fixed`，只保留可见高度）。新页在文档流中就位，路由器可以立即重置或恢复滚动，不受旧页影响。
+
+新页先以起始姿态渲染并绘制一帧，再开始运动。新页首次布局和绘制的开销因此落在运动开始之前，而不在动画帧里。
+
+页面之间一律采用「淡出再淡入」，不做交叉淡化。旧页滚动到很远的位置，或卡片是半透明毛玻璃时，也不会出现两页内容叠在一起。自动化测试会在每一帧检查，新旧两层的不透明度不会同时超过 0.5。
+
+## 可访问性
+
+- 动效关闭时，路由、弹窗、指示器和换题都直接到位，`document.getAnimations()` 为空。
+- 旧层立即设为 inert 和 aria-hidden，并移除其中的 ID。焦点进入新页的 h1。
+- 弹窗关闭后焦点回到触发它的元素。拖动关闭与 Esc 关闭遵守同样的 busy 规则。
 
 ## 复测
 
-从仓库根目录运行 `npm --prefix frontend run build:pages`，用 `npm --prefix frontend run preview:pages` 启动演示。以下命令在 4 倍 CPU 降速下逐个运行 24 个场景，把每次的 Chrome trace 和一份 results.json 写到指定目录。传入 `--check` 时，长帧、非零 CLS 或超时会令命令失败。设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 可选择系统 Chromium。
+从仓库根目录运行 `npm --prefix frontend run build:pages`，再用 `npm --prefix frontend run preview:pages` 启动演示。下面的命令在 4 倍 CPU 降速下逐个运行 24 个场景（iOS 引擎，毛玻璃和 Liquid Glass，浅色和深色，390 px 和 1440 px；每组分别测 push、换题、sheet）。每个场景的 Chrome trace 和汇总的 results.json 写到指定目录。传入 `--check` 时，出现长帧、非零 CLS 或超时会让命令失败。
 
 ```sh
 node frontend/scripts/profile-motion.mjs http://localhost:4173/Banira/ /tmp/banira-motion --check
 ```
 
-每组使用独立浏览器上下文，预热路由和字体，再从真实指针按下开始，采集至少 900 ms 并等到过渡完成。对照版本使用同一个脚本、相同的构建模式和视口。用 Chrome DevTools Performance 面板打开生成的 trace，可以定位输入处理、布局、绘制或快照耗时。
+主线程的长帧指标会把新页面的 Vue 渲染算进去，即使这段时间没有任何动画在跑。要判断可见的流畅度，请用 Chrome DevTools 打开 trace，查看合成器帧（PipelineReporter）中的丢帧。
