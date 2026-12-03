@@ -211,7 +211,7 @@
     transparent
   );
   opacity: 0;
-  transition: opacity 220ms ease-in-out;
+  transition: opacity var(--effects-fast-micro) var(--effects-fast);
 }
 
 .lg-glass[data-pressed]::after {
@@ -251,7 +251,6 @@
   -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
-  transition: background-color 200ms ease;
 }
 
 .lg-glass[data-interactive]::after {

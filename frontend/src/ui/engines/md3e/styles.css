@@ -150,7 +150,18 @@
 
 [data-ui-engine="md3e"] {
   .m3-ripple-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
-  .m3-ripple { position: absolute; border-radius: 50%; animation: banira-ripple .48s ease-out forwards; }
+  .m3-ripple { position: absolute; border-radius: 50%; animation: banira-ripple var(--effects-default-component) var(--effects-default) forwards; }
 }
 @keyframes banira-ripple { from { transform: scale(0); opacity: .15; } to { transform: scale(1); opacity: 0; } }
 @keyframes m3-wavy-spin { to { transform: rotate(360deg); } }
+
+/* Keep the library's drag offset and pointer logic; the release uses Banira's spring. */
+.banira[data-ui-engine="md3e"] .app-switch .will-change-transform { will-change: auto; }
+.banira[data-ui-engine="md3e"][data-motion="full"] .app-switch [style*="transition"]:not([style*="transition: none"]) {
+  transition: transform var(--spatial-fast-micro) var(--spatial-fast), opacity var(--effects-fast-micro) var(--effects-fast) !important;
+}
+.banira[data-ui-engine="md3e"] .app-switch :is(.transition-colors, [class*="transition-[box-shadow]"]) { transition: none; }
+.banira[data-ui-engine="md3e"][data-motion="full"] input:is([type="checkbox"], [type="radio"]):not([role="switch"]):checked {
+  animation: banira-mark var(--spatial-fast-micro) var(--spatial-fast);
+}
+@keyframes banira-mark { from { transform: scale(.84); } }

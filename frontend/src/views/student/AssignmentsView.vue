@@ -6,6 +6,7 @@ import { useUiController } from '../../app/controller'
 import { formatDate } from '../../app/format'
 import type { Assignment, StudentAssignments } from '../../app/models'
 import { useQuery } from '../../app/useQuery'
+import MotionList from '../../ui/motion/MotionList.vue'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppEmpty from '../../ui/components/AppEmpty.vue'
 import AppPagination from '../../ui/components/AppPagination.vue'
@@ -75,15 +76,15 @@ function actionText(item: Assignment) {
             @click="update({ status: item.id || undefined })">{{ item.text }}</button>
         </div>
       </div>
-      <div v-if="model.assignments.items.length" class="assignments-list">
+      <MotionList tag="div" name="作业列表" :keys="model.assignments.items.map(item => item.id)" class="assignments-list">
         <article v-for="item in model.assignments.items" :key="item.id" class="assignment-row">
-          <RouterLink :to="destination(item)" class="assignment-icon" data-page-motion="expand"
+          <RouterLink :to="destination(item)" class="assignment-icon" data-page-motion="expand" :data-assignment="item.id" data-share="icon"
             :aria-label="`打开${item.title}`" :class="{ 'code-icon': item.renderer === 'html' }">
             <component :is="item.renderer === 'html' ? CodeXml : BookOpenText" :size="25" aria-hidden="true" />
           </RouterLink>
           <div class="assignment-copy">
             <div class="assignment-title">
-              <h3><RouterLink :to="destination(item)">{{ item.title }}</RouterLink></h3>
+              <h3><RouterLink :to="destination(item)" data-page-motion="expand" :data-assignment="item.id" data-share="title">{{ item.title }}</RouterLink></h3>
               <AssignmentChip :status="item.status" />
             </div>
             <div class="assignment-meta">
@@ -97,8 +98,8 @@ function actionText(item: Assignment) {
           </div>
           <AppButton :to="destination(item)" variant="tonal" class="assignment-action">{{ actionText(item) }}</AppButton>
         </article>
-      </div>
-      <div v-else class="surface-card"><AppEmpty :title="search ? '没有找到匹配的作业' : '当前筛选下没有作业'" /></div>
+      </MotionList>
+      <div v-if="!model.assignments.items.length" class="surface-card"><AppEmpty :title="search ? '没有找到匹配的作业' : '当前筛选下没有作业'" /></div>
       <AppPagination :page="model.assignments.page" :page-size="model.assignments.pageSize" :total="model.assignments.total" @page="page" />
     </section>
   </div>

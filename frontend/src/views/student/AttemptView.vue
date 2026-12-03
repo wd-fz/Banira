@@ -5,6 +5,9 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useUiController } from '../../app/controller'
 import { answerText, formatDate, formatScore, hasAnswer, questionTypes, timeZoneLabel } from '../../app/format'
 import type { Answer, Attempt } from '../../app/models'
+import { useAppearance } from '../../stores/appearance'
+import { token } from '../../ui/motion/tokens'
+import { beginMotion, retireLayer } from '../../ui/motion/activity'
 import { useOperation } from '../../app/useOperation'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppChip from '../../ui/components/AppChip.vue'
@@ -23,6 +26,16 @@ const controller = useUiController()
 const questionIndex = ref(0)
 const questionEntry = ref<'move-forward' | 'move-back'>()
 const questionHeading = ref<HTMLElement>()
+const card = ref<HTMLElement>()
+const paper = ref<HTMLElement>()
+const controls = ref<HTMLElement>()
+const appearance = useAppearance()
+const step = computed(() => token(appearance.active.uiEngine, 'spatial', 'default'))
+let layout: Animation[] = []
+let finishStep: (() => void) | undefined
+watch(() => appearance.motionEnabled, on => {
+  if (!on) { layout.forEach(animation => animation.cancel()); finishStep?.() }
+})
 const dialog = ref<'submit' | 'conflict' | 'leave' | null>(null)
 const submitted = ref(false)
 const { pending, error, notice, run, clear } = useOperation()
@@ -62,6 +75,8 @@ function beforeUnload(event: BeforeUnloadEvent) {
 }
 window.addEventListener('beforeunload', beforeUnload)
 onBeforeUnmount(() => {
+  finishStep?.()
+  layout.forEach(a => a.cancel())
   window.removeEventListener('beforeunload', beforeUnload)
   finishLeave?.(false)
 })
@@ -73,12 +88,28 @@ function close(leave = false) {
 }
 
 async function select(index: number) {
-  if (index !== questionIndex.value) {
-    questionEntry.value = index > questionIndex.value ? 'move-forward' : 'move-back'
-    questionIndex.value = index
-  }
+  if (index === questionIndex.value) { questionHeading.value?.focus(); return }
+  const animate = appearance.motionEnabled && card.value && controls.value && paper.value
+  const previous = animate ? { height: paper.value!.getBoundingClientRect().height, controls: controls.value!.getBoundingClientRect().top } : undefined
+  layout.forEach(a => a.cancel())
+  const release = animate ? beginMotion(card.value!) : undefined
+  finishStep?.()
+  finishStep = release
+  questionEntry.value = index > questionIndex.value ? 'move-forward' : 'move-back'
+  questionIndex.value = index
   await nextTick()
-  questionHeading.value?.focus()
+  if (index !== questionIndex.value) return
+  if (previous && paper.value && controls.value && appearance.motionEnabled) {
+    const height = paper.value.getBoundingClientRect().height
+    const dy = previous.controls - controls.value.getBoundingClientRect().top
+    const timing = { duration: step.value.duration('component'), easing: step.value.easing }
+    layout = [
+      paper.value.animate([{ transform: 'scaleY(' + previous.height / Math.max(1, height) + ')' }, { transform: 'none' }], timing),
+      controls.value.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], timing),
+    ]
+    void Promise.allSettled(layout.map(a => a.finished)).then(release)
+  } else release?.()
+  questionHeading.value?.focus({ preventScroll: true })
 }
 
 function change(answer: Answer) {
@@ -120,7 +151,7 @@ function setFrame(frame: HTMLIFrameElement | null) {
 
 <template>
   <div class="page-stack">
-    <PageHeading :title="assignment.title" :description="assignment.description"
+    <PageHeading :assignment="assignment" :title="assignment.title" :description="assignment.description"
       :back="{ to: { name: 'student-assignments' }, label: '我的作业' }">
       <template #summary>
         <div class="attempt-meta"><AssignmentChip :status="assignment.status" /> <span>{{ formatDate(assignment.deadlineAt) }} 截止 · {{ timeZoneLabel() }}</span></div>
@@ -140,9 +171,13 @@ function setFrame(frame: HTMLIFrameElement | null) {
         <AppNotice v-if="model.submissionRetry && !dialog">提交结果待核对，重试会使用同一份答卷。</AppNotice>
         <HtmlFrame v-if="assignment.renderer === 'html' && editable" :resource="model.html" :title="assignment.title"
           :busy="pending" :inert="model.submissionRetry" can-retry @frame="setFrame" @retry="run({ type: 'html:reload', assignmentId: assignment.id })" />
-        <article v-else-if="question" class="surface-card question-card">
-          <Transition :key="question.id" :name="questionEntry" :appear="Boolean(questionEntry)">
-            <div class="question-body">
+        <article v-else-if="question" ref="card" class="surface-card question-card">
+          <div ref="paper" class="surface-card question-paper" aria-hidden="true" />
+          <div class="question-viewport" :class="questionEntry">
+          <Transition :name="questionEntry" :css="appearance.motionEnabled"
+              :duration="{ enter: step.duration('component'), leave: Math.round(step.duration('component') * .7) }"
+              @before-leave="el => retireLayer(el as HTMLElement)">
+            <div :key="question.id" class="question-body">
               <div class="section-heading">
                 <div class="button-row"><AppChip tone="primary">{{ questionTypes[question.type] }}</AppChip><span class="muted">{{ questionIndex + 1 }} / {{ model.questions.length }}</span></div>
                 <span class="muted">{{ formatScore(question.maxScoreUnits) }} 分</span>
@@ -153,7 +188,8 @@ function setFrame(frame: HTMLIFrameElement | null) {
               <p v-else class="saved-answer">{{ answerText(question, model.answers[question.id]) }}</p>
             </div>
           </Transition>
-          <div class="question-controls">
+          </div>
+          <div ref="controls" class="question-controls">
             <AppButton variant="outlined" :disabled="questionIndex === 0 || pending" @click="select(questionIndex - 1)">上一题</AppButton>
             <AppButton v-if="editable && !model.submissionRetry && model.answers[question.id] != null" variant="text" :disabled="pending" @click="change(null)">清空作答</AppButton>
             <AppButton variant="tonal" :disabled="questionIndex >= model.questions.length - 1 || pending" @click="select(questionIndex + 1)">下一题</AppButton>
@@ -216,8 +252,12 @@ function setFrame(frame: HTMLIFrameElement | null) {
 <style scoped>
 .attempt-meta { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; margin-top: .65rem; color: var(--app-muted); font-size: .9rem; }
 .attempt-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 265px); gap: 1rem; align-items: start; }
-.question-card { display: grid; gap: 1.12rem; }
-.question-body { display: grid; min-width: 0; gap: inherit; }
+.banira[data-ui-engine] .question-card { position: relative; isolation: isolate; display: grid; gap: 1.12rem; background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; }
+.question-paper { position: absolute; inset: 0; z-index: -1; pointer-events: none; transform-origin: top; }
+.question-viewport { position: relative; overflow: clip; overflow-clip-margin: 3px; }
+.question-viewport.move-back { --question-offset: -22px; }
+.question-viewport.move-forward { --question-offset: 22px; }
+.question-body { display: grid; min-width: 0; gap: 1.12rem; }
 .question-card h2 { font-size: 1.3rem; line-height: 1.55; white-space: pre-wrap; }
 .question-controls { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-top: .55rem; }
 .progress-card h2 { display: flex; align-items: center; gap: .45rem; }

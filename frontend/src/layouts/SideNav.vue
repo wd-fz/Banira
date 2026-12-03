@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import type { Viewer } from '../app/models'
+import { createSpring } from '../ui/liquid/core/spring'
+import { token } from '../ui/motion/tokens'
+import { useAppearance } from '../stores/appearance'
 import { useNavigationOrder } from './navigationOrder'
 
 const props = defineProps<{ viewer: Viewer; pendingSection?: string }>()
@@ -10,16 +13,38 @@ const order = useNavigationOrder()
 const items = computed(() => order.items(props.viewer))
 const selection = computed(() => props.pendingSection ?? route.meta.section)
 const current = computed(() => items.value.findIndex(item => selection.value === item.name))
+const indicator = ref<HTMLElement>()
+const appearance = useAppearance()
+const feel = token('konsta', 'spatial', 'fast')
+const press = createSpring(1, feel.stiffness, feel.damping, value => {
+  if (indicator.value) indicator.value.style.scale = value === 1 ? '' : String(value)
+})
+function hold(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0 || !appearance.motionEnabled
+    || !indicator.value?.closest('.bottom-nav.lg-glass') || !(event.target instanceof Element) || !event.target.closest('a')) return
+  press.set(1.055)
+  window.addEventListener('pointerup', release)
+  window.addEventListener('pointercancel', release)
+  window.addEventListener('blur', release)
+}
+function release() {
+  window.removeEventListener('pointerup', release)
+  window.removeEventListener('pointercancel', release)
+  window.removeEventListener('blur', release)
+  press.set(1, !appearance.motionEnabled)
+}
+watch(() => appearance.motionEnabled, on => { if (!on) release() })
+onScopeDispose(() => { release(); press.stop() })
 </script>
 
 <template>
   <nav
-    class="side-nav"
+    class="side-nav" @pointerdown="hold"
     aria-label="主导航"
     :style="{ '--nav-index': Math.max(current, 0), '--nav-count': items.length }"
     :data-has-current="current >= 0 || undefined"
   >
-    <span class="nav-indicator" aria-hidden="true" />
+    <span ref="indicator" class="nav-indicator" aria-hidden="true" />
     <RouterLink
       v-for="item in items"
       :key="item.name"

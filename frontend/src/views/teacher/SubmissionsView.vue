@@ -29,7 +29,7 @@ const options = [
       <AppSelect :model-value="assignment" label="作业" placeholder="全部作业" :options="model.assignments" @update:model-value="update({ assignment: $event || undefined })" />
       <AppSelect :model-value="status" label="状态" placeholder="全部状态" :options="options" @update:model-value="update({ status: $event || undefined })" />
     </div>
-    <AppTable label="提交记录" :rows="model.rows" :headers="headers" empty="当前筛选下没有提交记录" @page="page">
+    <AppTable label="提交记录" :row-key="row => JSON.stringify([row.studentName, row.assignmentTitle])" :rows="model.rows" :headers="headers" empty="当前筛选下没有提交记录" @page="page">
       <template #default="{ row }">
         <td><strong>{{ row.studentName }}</strong></td><td>{{ row.assignmentTitle }}</td>
         <td><AssignmentChip :status="row.status" /></td><td>{{ row.submittedAt ? formatDate(row.submittedAt) : '—' }}</td>

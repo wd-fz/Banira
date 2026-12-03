@@ -1,3 +1,4 @@
+import { afterMotion, motionBusy } from "../../motion/activity";
 import {
   createLens,
   edgeOf,
@@ -334,10 +335,11 @@ let unwatch: (() => void) | undefined;
 export function onThemeChange(repaint: () => void): () => void {
   repaints.add(repaint);
   if (!unwatch) {
-    const run = () => {
+    const repaintAll = () => {
       together();
       repaints.forEach((each) => each());
     };
+    const run = () => afterMotion(repaintAll);
     const observer = new MutationObserver(run);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"], subtree: true });
     const scheme = matchMedia("(prefers-color-scheme: dark)");
@@ -409,7 +411,9 @@ function refitting(element: HTMLElement, fit: () => void, properties: string[], 
     }, STILL);
     cancel = () => clearTimeout(still);
   };
-  const observer = new ResizeObserver(() => {
+  let waiting: (() => void) | undefined;
+  const resize = () => {
+    if (!element.isConnected) return;
     sized?.();
     // Drawn glass already waiting keeps its turn: put off at each new size, a
     // card's wouldn't be drawn until it had opened, where idle time is only a wait.
@@ -425,7 +429,7 @@ function refitting(element: HTMLElement, fit: () => void, properties: string[], 
       spent = 0;
     }
     const opening = !fitted && arriving(element);
-    if (!fitted && (early || (!opening && spent < SPARE)) && onScreen(element)) {
+    if (!motionBusy() && !fitted && (early || (!opening && spent < SPARE)) && onScreen(element)) {
       cancel = undefined;
       fitted = true;
       fit();
@@ -435,13 +439,18 @@ function refitting(element: HTMLElement, fit: () => void, properties: string[], 
     if (!fitted && patient && (seen || opening)) return onceStill(first);
     seen = true;
     cancel = whenIdle(first);
+  };
+  const observer = new ResizeObserver(() => {
+    waiting?.();
+    waiting = afterMotion(resize);
   });
   observer.observe(element);
   return {
     refit: () => {
-      if (fitted) fit();
+      if (fitted) { waiting?.(); waiting = afterMotion(fit); }
     },
     stop: () => {
+      waiting?.();
       cancel?.();
       observer.disconnect();
       for (const name of properties) element.style.removeProperty(name);
@@ -632,6 +641,11 @@ const standing = new Set<() => void>();
 let asking = 0;
 
 function ask(): void {
+  if (motionBusy()) {
+    asking = 0;
+    afterMotion(() => { if (standing.size && !asking) asking = requestAnimationFrame(ask); });
+    return;
+  }
   boxes = new Map();
   for (const still of [...standing]) still();
   boxes = null;
@@ -674,9 +688,8 @@ const sizeOf = (content: HTMLElement) => {
   return `${width} ${height}`;
 };
 
-const tell = () => {
-  for (const find of [...finders]) find();
-};
+const notifyFinders = () => { for (const find of [...finders]) find(); };
+const tell = () => afterMotion(notifyFinders);
 
 function watchSizes(): void {
   for (const content of [...sized.keys()]) {
@@ -965,7 +978,8 @@ export function attachRefraction(element: HTMLElement, selection = false, bendsB
     const laid = element.getBoundingClientRect();
     let placed = false;
     let looking = 0;
-    const grown = new ResizeObserver(() => {
+    let cancelGrowth: (() => void) | undefined;
+    const onGrowth = () => {
       const box = element.getBoundingClientRect();
       const moved = !placed && !source && (box.left !== laid.left || box.top !== laid.top || box.width !== laid.width || box.height !== laid.height);
       // The first size it's told of may be the one it was laid out with, its place not yet given.
@@ -982,9 +996,10 @@ export function attachRefraction(element: HTMLElement, selection = false, bendsB
       // Next frame: its new fitting watches its size too, which can't begin while sizes are being told.
       if (moved || bare) {
         cancelAnimationFrame(looking);
-        looking = requestAnimationFrame(find);
+        looking = requestAnimationFrame(() => { cancelGrowth = afterMotion(find); });
       }
-    });
+    };
+    const grown = new ResizeObserver(() => { cancelGrowth?.(); cancelGrowth = afterMotion(onGrowth); });
     hold(behind());
     fitting = over(source);
     refit.current = () => fitting.refit();
@@ -1000,6 +1015,7 @@ export function attachRefraction(element: HTMLElement, selection = false, bendsB
     });
     return () => {
       refit.current = null;
+      cancelGrowth?.();
       grown.disconnect();
       cancelAnimationFrame(looking);
       stopWatching();

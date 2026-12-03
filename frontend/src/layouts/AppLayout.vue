@@ -74,7 +74,7 @@ async function logout() {
             <button v-glass="{ interactive: true }" type="button" class="topbar-appearance" @click="appearanceOpen = true">
               <Palette :size="19" aria-hidden="true" /><span>外观</span>
             </button>
-            <RouterLink v-glass="{ interactive: true }" :to="{ name: 'settings' }" class="topbar-avatar" data-page-motion="expand" aria-label="个人设置">
+            <RouterLink v-glass="{ interactive: true }" :to="{ name: 'settings' }" class="topbar-avatar" aria-label="个人设置">
               <UserAvatar :name="viewer.displayName" :url="viewer.avatarUrl" />
             </RouterLink>
           </div>

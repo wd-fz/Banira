@@ -50,8 +50,6 @@
   --app-hero-mark: #ffffff80;
   --app-shadow: none;
   --app-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif;
-  --app-duration-spring: .5s;
-  --question-ease: var(--app-ease-ios);
   --ios-green: #34c759;
   --ios-fill: #7676801f;
   --ios-fill-strong: #78788033;
@@ -202,9 +200,9 @@
   /* Thin frost: the content layer. */
   :is(.surface-card, .stat-card, .assignment-row, .auth-main, .hero) {
     border: 0;
-    background: rgba(var(--mat-rgb), var(--frost-a));
-    -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(var(--frost-sat));
-    backdrop-filter: blur(var(--frost-blur)) saturate(var(--frost-sat));
+    /* The reading surface has a known background; bake its thin material
+       once. Overlapping bars and sheets still use real backdrop glass. */
+    background: color-mix(in srgb, rgb(var(--mat-rgb)) 86%, var(--app-surface));
     box-shadow: inset 0 0 0 .5px var(--mat-edge-2), inset 0 1px 0 var(--mat-edge), var(--frost-shadow);
   }
 
@@ -313,7 +311,7 @@
     border-radius: 12px;
     background: var(--vibrant-fill);
     box-shadow: none;
-    transition: box-shadow .2s var(--app-ease), background .2s var(--app-ease);
+
   }
   .app-field :is(input, textarea, select):hover { background: var(--vibrant-fill-strong); }
   .app-field :is(input, textarea, select):focus { outline: 0; background: rgba(var(--mat-rgb), .7); box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary) 45%, transparent); }
@@ -334,7 +332,7 @@
     border: 1.5px solid var(--app-outline);
     border-radius: 50%;
     background: rgba(var(--mat-rgb), .5);
-    transition: background-color .2s var(--app-ease), border-color .2s var(--app-ease), transform .45s var(--app-spring);
+    transition: transform var(--spatial-fast-micro) var(--spatial-fast);
   }
   input:is([type="checkbox"], [type="radio"]):not([role="switch"]):checked { border-color: var(--app-primary); background: var(--app-primary); }
   input[type="checkbox"]:not([role="switch"]):checked::after {
@@ -357,7 +355,7 @@
     border-radius: 16px;
     background: var(--vibrant-fill);
     box-shadow: inset 0 0 0 1.5px transparent;
-    transition: background-color .25s var(--app-ease), box-shadow .25s var(--app-ease), transform .45s var(--app-spring);
+    transition: transform var(--spatial-fast-micro) var(--spatial-fast);
   }
   .choice:hover { background: var(--vibrant-fill-strong); }
   .choice:has(input:checked) { background: color-mix(in srgb, var(--app-primary) 15%, transparent); color: var(--app-on-surface); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-primary) 60%, transparent); }
@@ -371,7 +369,7 @@
   .question-card h2 { font-size: 1.2rem; font-weight: 600; }
 
   /* Teacher pages. */
-  .publish-classes label { border: 0; border-radius: 999px; background: var(--vibrant-fill); padding: .5rem .9rem .5rem .6rem; transition: background-color .25s var(--app-ease); }
+  .publish-classes label { border: 0; border-radius: 999px; background: var(--vibrant-fill); padding: .5rem .9rem .5rem .6rem; }
   .publish-classes label:has(input:checked) { background: color-mix(in srgb, var(--app-primary) 15%, transparent); }
   :is(.review-answer, .answer-review, .chart-values > div) { border-radius: 16px; background: var(--vibrant-fill); }
   .chart-values dd { font-weight: 650; }
@@ -392,7 +390,7 @@
   .table-card { border-radius: var(--app-radius-card); }
   .app-table th { background: transparent; color: var(--app-muted); font-size: .8125rem; font-weight: 500; text-transform: uppercase; letter-spacing: .02em; }
   .app-table :is(th, td) { border-bottom: .5px solid var(--ios-separator); }
-  .app-table tbody tr { transition: background-color .2s var(--app-ease); }
+  .app-table tbody tr { }
   .app-table tbody tr:hover { background: rgba(var(--mat-rgb), .35); }
   .app-table td a:not(.app-button) { font-weight: 500; }
   .app-pagination { border-top: .5px solid var(--ios-separator); }
@@ -414,8 +412,8 @@
   .ui-switch { --switch-width: 51px; --switch-height: 31px; --switch-thumb: 27px; --switch-on: var(--ios-green); --switch-off: var(--ios-fill-strong); }
   .ui-switch-label { font-size: 1.0625rem; }
   /* Held, the thumb stretches, as on iOS. */
-  .ui-switch:active .ui-switch-thumb { width: 36px; }
-  .ui-switch:active input:checked + .ui-switch-track .ui-switch-thumb { left: -7px; }
+  .ui-switch:active .ui-switch-thumb { scale: 1.16 1; transform-origin: left; }
+  .ui-switch:active input:checked + .ui-switch-track .ui-switch-thumb { transform-origin: right; }
   .ui-chip { min-height: 24px; padding: 0 .6rem; font-size: .8125rem; font-weight: 590; }
 
   /* Segmented control: a track of fill with a pane of glass sliding under the choice. */
@@ -470,22 +468,14 @@
 /* ================= Motion ================= */
 .banira[data-ui-engine="konsta"][data-motion="full"] {
   :is(.ui-button[data-variant="outlined"], .topbar-appearance, .topbar-avatar, .back-link):not(.lg-glass):active { transform: scale(.95); transition-duration: .1s; }
-  :is(.topbar-appearance, .topbar-avatar, .back-link):not(.lg-glass) { transition: transform .5s var(--app-spring), box-shadow .3s var(--app-ease); }
-  .assignment-row { transition: transform .5s var(--app-spring), box-shadow .3s var(--app-ease); }
-  .assignment-row:active { transform: scale(.985); transition-duration: .12s; }
+  :is(.topbar-appearance, .topbar-avatar, .back-link):not(.lg-glass) { transition: transform var(--spatial-fast-micro) var(--spatial-fast); }
+  .assignment-row { transition: transform var(--spatial-fast-micro) var(--spatial-fast); }
+  .assignment-row:active { transform: scale(.985); transition-duration: .1s; }
   .choice:active { transform: scale(.985); transition-duration: .1s; }
-  input:is([type="checkbox"], [type="radio"]):not([role="switch"]):checked { animation: ios-mark .45s var(--app-spring); }
-  .side-nav a.nav-current > svg { animation: ios-tap .5s var(--app-spring); }
-  .app-dialog[open] { animation: ios-alert .45s var(--app-ease-ios); }
-  .app-dialog[data-closing] { animation: ios-alert-out .22s var(--app-ease) forwards; }
-  .app-dialog[open]::backdrop { animation: banira-fade .35s var(--app-ease); }
-  .app-dialog[data-closing]::backdrop { animation: banira-fade-out .22s var(--app-ease) forwards; }
+  input:is([type="checkbox"], [type="radio"]):not([role="switch"]):checked { animation: ios-mark var(--spatial-fast-micro) var(--spatial-fast); }
+  .side-nav a.nav-current > svg { animation: ios-tap var(--spatial-fast-micro) var(--spatial-fast); }
 }
 @keyframes ios-scroll-edge { to { opacity: 1; } }
-@keyframes ios-alert { from { opacity: 0; transform: scale(1.1); } }
-@keyframes ios-alert-out { to { opacity: 0; transform: scale(.96); } }
-@keyframes ios-sheet { from { transform: translateY(105%); } }
-@keyframes ios-sheet-out { to { transform: translateY(105%); } }
 @keyframes ios-mark { from { transform: scale(.6); } }
 @keyframes ios-tap { 40% { transform: scale(1.18); } }
 
@@ -531,10 +521,6 @@
     .dialog-actions .app-button { width: 100%; }
     .stat-card { border-radius: 22px; }
     .assignment-row { border-radius: 22px; }
-  }
-  .banira[data-ui-engine="konsta"][data-motion="full"] {
-    .app-dialog[open] { animation: ios-sheet .5s var(--app-ease-ios); }
-    .app-dialog[data-closing] { animation: ios-sheet-out .28s var(--app-ease-ios) forwards; }
   }
 }
 
@@ -602,4 +588,12 @@
   --lg-glass: rgb(40 40 44 / .5);
   --lg-glass-active: rgb(70 70 76 / .6);
   .app-dialog.lg-glass { --lg-glass: rgb(30 30 34 / .74); }
+}
+
+/* Flatten only the moving glass. Stationary shell controls keep their finish. */
+.banira[data-ui-engine="konsta"] :is(.route-stage, .question-card)[data-moving] :is(.back-link, .lg-glass, .app-notice),
+.banira[data-ui-engine="konsta"] :is(.app-dialog[data-moving], .app-dialog[data-moving] .lg-glass),
+.banira[data-ui-engine="konsta"][data-scrolling] .bottom-nav,
+.banira[data-ui-engine="konsta"][data-scrolling] .topbar::before {
+  -webkit-backdrop-filter: none; backdrop-filter: none; background-color: rgb(var(--mat-rgb));
 }

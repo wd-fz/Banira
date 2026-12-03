@@ -12,7 +12,14 @@ const grabbed = ref('')
 const target = ref(-1)
 const message = ref('')
 const grabbedIndex = computed(() => items.value.findIndex(item => item.name === grabbed.value))
-let press: { id: number; x: number; y: number; timer: number } | undefined
+const preview = computed(() => {
+  const from = grabbedIndex.value
+  if (from < 0 || target.value < 0 || target.value === from) return items.value
+  const rows = items.value.slice()
+  rows.splice(target.value, 0, rows.splice(from, 1)[0]!)
+  return rows
+})
+let press: { id: number; x: number; y: number; bounds: number[]; timer: number } | undefined
 
 function reset() {
   const current = press
@@ -28,8 +35,9 @@ function reset() {
 function start(event: PointerEvent, name: string, index: number) {
   if (!event.isPrimary || event.button !== 0 || !list.value) return
   reset()
+  const bounds = [...list.value.querySelectorAll('li')].map(row => row.getBoundingClientRect().bottom + scrollY)
   list.value.setPointerCapture(event.pointerId)
-  press = { id: event.pointerId, x: event.clientX, y: event.clientY, timer: window.setTimeout(() => {
+  press = { id: event.pointerId, x: event.clientX, y: event.clientY, bounds, timer: window.setTimeout(() => {
     grabbed.value = name
     target.value = index
   }, 320) }
@@ -41,9 +49,8 @@ function track(event: PointerEvent) {
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) reset()
     return
   }
-  const rows = [...list.value.querySelectorAll('li')]
-  const index = rows.findIndex(row => event.clientY < row.getBoundingClientRect().bottom)
-  target.value = index < 0 ? rows.length - 1 : index
+  const index = press.bounds.findIndex(bottom => event.clientY + scrollY < bottom)
+  target.value = index < 0 ? press.bounds.length - 1 : index
 }
 
 function move(name: string, index: number) {
@@ -70,7 +77,7 @@ onBeforeUnmount(reset)
     <p class="muted">长按手柄后拖动，或使用上下按钮调整顺序。顺序保存在此设备。</p>
     <div ref="list" @pointermove="track" @pointerup="drop" @pointercancel="reset" @lostpointercapture="lostCapture" @keydown.esc="reset">
       <TransitionGroup name="nav-order" tag="ol" class="order-list" aria-label="导航顺序">
-        <li v-for="(item, index) in items" :key="item.name" :data-grabbed="grabbed === item.name || undefined"
+        <li v-for="(item, index) in preview" :key="item.name" :data-grabbed="grabbed === item.name || undefined"
           :data-target="grabbed && grabbed !== item.name && target === index ? (index < grabbedIndex ? 'before' : 'after') : undefined">
           <button type="button" class="order-grip" :aria-label="'调整' + item.label + '的位置'"
             @pointerdown="start($event, item.name, index)" @contextmenu.prevent
@@ -98,5 +105,5 @@ onBeforeUnmount(reset)
 .order-list [data-target]::after { content: ''; position: absolute; inset-inline: 8px; height: 3px; border-radius: 3px; background: var(--app-primary); }
 [data-target="before"]::after { top: -3px; }
 [data-target="after"]::after { bottom: -3px; }
-.banira[data-motion="full"] .nav-order-move { transition: transform .15s var(--app-ease-out); }
+.banira[data-motion="full"] .nav-order-move { transition: transform var(--spatial-default-component) var(--spatial-default); }
 </style>

@@ -35,12 +35,23 @@ const routes: RouteRecordRaw[] = [
 ]
 
 export function createBaniraRouter(history: RouterHistory = createWebHistory()) {
-  return createRouter({
+  const positions = new Map<string, number>()
+  const entries = new Map<number, number>()
+  let entry = Number(history.state.position)
+  const router = createRouter({
     history,
     routes,
     scrollBehavior(to, from, savedPosition) {
-      if (savedPosition) return savedPosition
-      if (to.path !== from.path) return { top: 0 }
+      if (savedPosition) return { ...savedPosition, top: entries.get(Number(history.state.position)) ?? savedPosition.top, behavior: 'instant' }
+      if (to.path !== from.path) {
+        const back = from.params.id && !to.params.id && (to.meta.section === from.meta.section || to.name === 'student-assignments')
+        return { top: back ? positions.get(to.fullPath) ?? 0 : 0, behavior: 'instant' }
+      }
     },
   })
+  router.beforeEach((to, from) => {
+    if (from.name && to.fullPath !== from.fullPath) { const top = scrollY; positions.set(from.fullPath, top); entries.set(entry, top) }
+  })
+  router.afterEach((_to, _from, failure) => { if (!failure) entry = Number(history.state.position) })
+  return router
 }

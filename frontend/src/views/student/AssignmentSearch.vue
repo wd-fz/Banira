@@ -43,13 +43,13 @@ function close() {
 </template>
 
 <style scoped>
-.assignment-search { display: inline-flex; align-items: center; min-width: 0; border-radius: 24px; background: var(--app-surface-container); }
+.assignment-search { position: relative; display: inline-flex; align-items: center; min-width: 0; border-radius: 24px; background: var(--app-surface-container); }
 .assignment-search button { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--app-primary); }
-.search-field { display: flex; align-items: center; width: 0; opacity: 0; overflow: hidden; }
-.assignment-search[data-open] .search-field { width: min(13rem, 38vw); opacity: 1; }
+.search-field { display: flex; align-items: center; position: absolute; z-index: 2; left: 36px; width: min(13rem, 40vw); min-height: 40px; padding-inline: 6px; border-radius: 0 22px 22px 0; background: var(--app-surface-container); clip-path: inset(0 100% 0 0); opacity: 0; overflow: hidden; }
+.assignment-search[data-open] .search-field { clip-path: inset(0); opacity: 1; }
 .search-field input { min-width: 0; width: 100%; background: transparent; color: var(--app-on-surface); font: inherit; font-size: .9rem; }
 .search-field input::-webkit-search-cancel-button { display: none; }
 .search-field button { width: 32px; color: var(--app-muted); }
 .assignment-search:focus-within { outline: 2px solid var(--app-primary); outline-offset: 2px; }
-.banira[data-motion="full"] .search-field { transition: width .16s var(--app-ease-out), opacity .14s; }
+.banira[data-motion="full"] .search-field { transition: clip-path var(--spatial-default-component) var(--spatial-default), opacity var(--effects-fast-micro) var(--effects-fast); }
 </style>

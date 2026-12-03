@@ -28,7 +28,7 @@ async function submit() {
 </script>
 
 <template>
-  <AppDialog :open="open" :title="classInfo ? '编辑班级' : '新建班级'" :presentation="classInfo ? undefined : 'sheet'" :busy="pending" @close="emit('close')">
+  <AppDialog :open="open" :title="classInfo ? '编辑班级' : '新建班级'" presentation="sheet" :busy="pending" @close="emit('close')">
     <form class="stack" @submit.prevent="submit">
       <AppTextField v-model="name" label="班级名称" required maxlength="100" :disabled="pending" />
       <AppTextField v-model="grade" label="年级（选填）" maxlength="60" :disabled="pending" />

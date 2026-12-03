@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, provide, ref, watch, watchEffect, watchPostEffect } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch, watchEffect, watchPostEffect } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppLayout from '../layouts/AppLayout.vue'
 import AppButton from '../ui/components/AppButton.vue'
@@ -12,6 +12,7 @@ import { uiControllerKey } from './controller'
 import type { Pages, UiController } from './controller'
 import { useOperation } from './useOperation'
 import { usePageNavigation } from './usePageNavigation'
+import { beginMotion, recordCapture, trackScroll } from '../ui/motion/activity'
 import { usePageMotion } from './usePageMotion'
 
 const props = defineProps<{ controller: UiController }>()
@@ -30,15 +31,40 @@ const mode = computed(() => appearance.active.colorMode === 'system'
   : appearance.active.colorMode,
 )
 const { destination, showProgress } = usePageNavigation(props.controller)
-const pageMotion = usePageMotion()
+const stage = ref<HTMLElement>()
+const pageMotion = usePageMotion(stage, () => viewer.value?.role, finishTheme)
 
-// An engine change cross-fades the whole workbench where the browser can, and
-// keeps the route, page instance, session and unsaved drafts as they are.
-engine.transition = apply => {
-  const start = (document as Document & { startViewTransition?: (update: () => void) => unknown }).startViewTransition
-  if (appearance.motionEnabled && start && root.value) start.call(document, apply)
-  else apply()
+const paintedMode = ref(mode.value)
+let themeTransition: ViewTransition | undefined
+function finishTheme() {
+  themeTransition?.skipTransition()
+  themeTransition = undefined
+  delete document.documentElement.dataset.themeCrossfade
 }
+function changeTheme(apply: () => void) {
+  finishTheme()
+  if (!root.value || !appearance.motionEnabled || !document.startViewTransition || document.querySelector('[data-route-motion]')) {
+    apply()
+    return
+  }
+  const release = beginMotion(root.value)
+  document.documentElement.setAttribute('data-theme-crossfade', '')
+  const capturedAt = performance.now()
+  const change = document.startViewTransition(async () => { recordCapture(capturedAt); apply(); await nextTick() })
+  themeTransition = change
+  void change.ready.catch(() => {})
+  void change.finished.finally(() => { release(); if (themeTransition === change) { themeTransition = undefined; delete document.documentElement.dataset.themeCrossfade } })
+}
+engine.transition = changeTheme
+watch(mode, value => changeTheme(() => { paintedMode.value = value }))
+watch(() => engine.applied, value => { document.documentElement.dataset.motionEngine = value }, { immediate: true })
+watch(() => appearance.motionEnabled, on => {
+  if (on) delete document.documentElement.dataset.m3Ripple
+  else { document.documentElement.dataset.m3Ripple = 'off'; themeTransition?.skipTransition() }
+}, { immediate: true, flush: 'sync' })
+let stopScroll: (() => void) | undefined
+onMounted(() => { if (root.value) stopScroll = trackScroll(root.value) })
+onUnmounted(() => { stopScroll?.(); themeTransition?.skipTransition(); delete document.documentElement.dataset.motionEngine })
 watch(() => appearance.active.uiEngine, value => { void engine.use(value) }, { immediate: true })
 // Liquid Glass is the iOS engine's optional material; frost is the default.
 watch(() => engine.applied === 'konsta' && appearance.active.material === 'liquid', on => { void useLiquidGlass(on) }, { immediate: true })
@@ -46,7 +72,7 @@ watch(() => engine.applied === 'konsta' && appearance.active.material === 'liqui
 watchPostEffect(() => {
   if (!root.value) return
   void engine.applied
-  const colorMode = mode.value
+  const colorMode = paintedMode.value
   const accent = appearance.active.accent
   const animations = appearance.motionEnabled
   const colors = getComputedStyle(root.value)
@@ -100,34 +126,39 @@ function retry() {
     :data-ui-engine="engine.applied"
     :data-engine-loading="engine.loading ?? undefined"
     :data-material="liquid.ready ? 'liquid' : 'frost'"
-    :data-theme="mode"
-    :data-color-mode="mode"
+    :data-theme="paintedMode"
+    :data-color-mode="paintedMode"
     :data-accent="appearance.active.accent"
     :data-motion="appearance.motionEnabled ? 'full' : 'reduced'"
   >
     <AppLayout :viewer="route.meta.bare || !access ? null : viewer" :destination="destination">
       <template v-if="$slots.toolbar" #toolbar><slot name="toolbar" /></template>
-      <AppEmpty v-if="!access" :title="viewer ? '此页面需要相应的角色' : '请先登录'">
-        <AppButton :to="{ name: viewer?.role === 'teacher' ? 'teacher-home' : viewer ? 'student-assignments' : 'login' }">
-          {{ viewer ? '返回工作台' : '去登录' }}
-        </AppButton>
-      </AppEmpty>
-      <div v-else-if="page?.status === 'loading'" class="page-loading" role="status" aria-busy="true">
-        <span class="skeleton" /><span class="skeleton" /><span class="sr-only">正在加载页面</span>
-      </div>
-      <div v-else-if="page?.status === 'error'" class="stack">
-        <AppNotice :error="error || page.message" />
-        <div><AppButton :loading="pending" @click="retry">重新加载</AppButton></div>
-      </div>
-      <AppEmpty
-        v-else-if="route.meta.role && !page"
-        title="数据服务尚未接入"
-        description="连接账号和作业服务后，此处会显示当前账号的数据。"
-      />
-      <RouterView v-else v-slot="{ Component, route: current }">
-        <div class="route-stage">
+      <RouterView v-slot="{ Component, route: current }">
+        <div ref="stage" class="route-stage">
+          <Transition name="loading">
+            <div v-if="page?.status === 'loading'" class="page-loading" role="status" aria-busy="true">
+              <span class="skeleton" /><span class="skeleton" /><span class="sr-only">正在加载页面</span>
+            </div>
+          </Transition>
           <Transition :css="false" @enter="pageMotion.enter" @leave="pageMotion.leave">
-            <div :key="current.path" class="route-surface"><component :is="Component" :model="page?.data" /></div>
+            <div v-if="page?.status !== 'loading'" :key="current.path" class="route-surface">
+              <AppEmpty v-if="!access" :title="viewer ? '此页面需要相应的角色' : '请先登录'">
+                <AppButton :to="{ name: viewer?.role === 'teacher' ? 'teacher-home' : viewer ? 'student-assignments' : 'login' }">
+                  {{ viewer ? '返回工作台' : '去登录' }}
+                </AppButton>
+              </AppEmpty>
+              <div v-else-if="page?.status === 'error'" class="stack">
+                <h1 id="page-title" tabindex="-1">{{ current.meta.title }}</h1>
+                <AppNotice :error="error || page.message" />
+                <div><AppButton :loading="pending" @click="retry">重新加载</AppButton></div>
+              </div>
+              <AppEmpty
+                v-else-if="route.meta.role && !page"
+                title="数据服务尚未接入"
+                description="连接账号和作业服务后，此处会显示当前账号的数据。"
+              />
+              <component :is="Component" v-else :model="page?.data" />
+            </div>
           </Transition>
         </div>
       </RouterView>
