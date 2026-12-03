@@ -60,8 +60,9 @@ def specification():
 
     status = {"type": "string", "enum": ["NOT_STARTED", "IN_PROGRESS", "PENDING_REVIEW", "GRADED", "EXPIRED"]}
     score = obj(objectiveScoreUnits=I, objectiveMaxUnits=I, totalScoreUnits=NULL_INT, maxScoreUnits=I)
-    graded = obj(("scoreUnits", "feedback", "tests"), question=ref("PublicQuestion"), answer=ref("AnswerValue"),
-                 scoreUnits=NULL_INT, feedback=S, tests=obj(passed=I, total=I))
+    graded = obj(("scoreUnits", "feedback", "tests", "solution", "explanation"), question=ref("PublicQuestion"),
+                 answer=ref("AnswerValue"), scoreUnits=NULL_INT, feedback=S, tests=obj(passed=I, total=I),
+                 solution=ref("AnswerValue"), explanation=S)
     sample = obj(input=S, output=S)
     check = obj(passed=B, status={"enum": ["ok", "error", "timeout", "skipped"]})
     token = {"type": "string", "format": "uri"}
@@ -94,7 +95,7 @@ def specification():
         "Source": obj(id=S, name=S),
         "SourceFiles": obj(sourceId=S, path=S, files=array(obj(id=S, name=S, directory=B)), nextCursor=nullable(S)),
         "TeacherVersion": obj(id=S, version=I, title=S, renderer=ref("Renderer"), createdAt=D,
-                              questions=array(ref("PublicQuestion")), grading={"type": "object"}, html=nullable(ref("HtmlResource"))),
+                              questions=array(ref("PublicQuestion")), grading={"type": "object"}, explanations={"type": "object", "additionalProperties": S}, html=nullable(ref("HtmlResource"))),
         "Publication": obj(id=S, title=S, publishedAt=D, deadlineAt=D, classLabel=S,
                            audienceCount=I, submittedCount=I, reviewCount=I),
         "Submissions": obj(assignments=array(ref("Option")), rows=page(obj(
@@ -108,10 +109,15 @@ def specification():
                                               tests=array(check), unavailable=B)),
                           tests=array(obj(input=S, output=S, scoreUnits=I))))),
         "Metric": obj(("description",), label=S, value=nullable(S), description=S),
-        "Analytics": obj(("chart", "breakdown", "exportUrl"), assignments=array(ref("Option")),
+        "Analytics": obj(("chart", "breakdown", "exportUrl", "overview"), assignments=array(ref("Option")),
                          classes=array(ref("Option")), students=array(ref("Option")), metrics=array(ref("Metric")),
                          chart=obj(title=S, unit={"enum": ["%", "分"]}, points=array(obj(label=S, value={"type": ["number", "null"]}))),
-                         breakdown=array(ref("Metric")), exportUrl=S),
+                         breakdown=array(ref("Metric")), exportUrl=S,
+                         overview=obj(
+                             classes=array(obj(id=S, name=S, average={"type": ["number", "null"]}, students=array(obj(
+                                 id=S, name=S, assigned=I, submitted=I, pending=I, average={"type": ["number", "null"]})))),
+                             assignments=array(obj(id=S, title=S, deadlineAt=D, audience=I, submitted=I, pending=I,
+                                                   average={"type": ["number", "null"]})))),
     })
 
     paths = {}
@@ -198,7 +204,7 @@ def specification():
     add("GET", "/teacher/submissions", "提交记录", ref("Submissions"), parameters=pg + state + (("assignment", S, "query"),), **teacher)
     add("GET", "/teacher/submissions/{submission_id}", "查阅答卷", ref("Review"), **teacher)
     add("PUT", "/teacher/submissions/{submission_id}/grades", "原子保存主观评分", obj(message=S, status=status, revision=I), body="GradeSet", **teacher)
-    add("GET", "/teacher/analytics", "学情筛选选项", ref("Analytics"), **teacher)
+    add("GET", "/teacher/analytics", "学情总览", ref("Analytics"), **teacher)
     add("GET", "/teacher/analytics/assignments/{assignment_id}", "作业学情", ref("Analytics"), parameters=scope, **teacher)
     add("GET", "/teacher/analytics/students/{student_id}", "学生学情", ref("Analytics"), parameters=scope, **teacher)
     add("GET", assign + "/{assignment_id}/export", "导出成绩", S, mime="text/csv", parameters=scope, **teacher)

@@ -83,6 +83,7 @@ Playwright 启动真实主站、独立 HTML 资源服务与临时 SQLite。可�
 ## 文档
 
 - 师生操作流程见 [使用指南](docs/usage.md)。
+- 部署到 Linux 服务器的一步步教程见 [deploy/README.md](deploy/README.md)，配套的 systemd、Caddy 和配置模板都在 `deploy/` 中。
 - 两个 Origin、存储权限和恢复流程见 [部署与运维](docs/deployment.md)。
 - 作业格式与浏览器桥接见 [HWF v1](specifications/hwf-v1.md) 和 [Homework SDK](sdk/README.md)。
 - HTTP 契约见 [OpenAPI](specifications/openapi.json)，验证结果见 [实现报告](docs/implementation-report.md)。

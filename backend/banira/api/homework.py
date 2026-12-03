@@ -132,6 +132,9 @@ def versions(homework_id):
                 "grading": {
                     question.key: grading[question.id] for question in questions if question.id in grading
                 },
+                "explanations": {
+                    question.key: question.explanation for question in questions if question.explanation
+                },
                 "html": resource_link(item, "ready"),
             }
         )
@@ -191,6 +194,7 @@ def persist(package, stage, homework_id):
                     if key in definition
                 },
                 max_units=definition["maxScoreUnits"],
+                explanation=(definition.get("explanation") or "").strip() or None,
             )
             db.session.add(question)
             if "grading" in definition:

@@ -55,6 +55,10 @@ watch(() => props.model.versions, versions => {
         <details v-if="version.grading && Object.hasOwn(version.grading, question.id)" class="private-grading">
           <summary>判分规则</summary><pre>{{ JSON.stringify(version.grading[question.id], null, 2) }}</pre>
         </details>
+        <div v-if="version.explanations?.[question.id]" class="template-explanation">
+          <strong>解析</strong><span class="muted">（截止后对已交卷学生可见）</span>
+          <p>{{ version.explanations[question.id] }}</p>
+        </div>
         <ProgramInput v-if="question.type === 'programming'" :code="question.code" :blanks="question.blanks"
           :samples="question.samples" :value="trials[question.id] ?? reference(question.id)"
           @change="trials[question.id] = $event as Record<string, string>" />
@@ -69,6 +73,8 @@ watch(() => props.model.versions, versions => {
 <style scoped>
 .private-grading { color: var(--app-muted); }
 .private-grading pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.template-explanation { padding: .7rem .82rem; border-radius: 14px; background: color-mix(in srgb, var(--app-primary) 8%, var(--app-surface-low)); }
+.template-explanation p { margin-top: .2rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .question-copy { white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 650; }
 .question-options { margin: 0; padding-left: 1.2rem; color: var(--app-muted); }
 </style>

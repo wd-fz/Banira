@@ -2281,7 +2281,7 @@
     },
     "/api/v1/teacher/analytics": {
       "get": {
-        "summary": "学情筛选选项",
+        "summary": "学情总览",
         "tags": [
           "teacher"
         ],
@@ -3921,6 +3921,12 @@
                     "passed",
                     "total"
                   ]
+                },
+                "solution": {
+                  "$ref": "#/components/schemas/AnswerValue"
+                },
+                "explanation": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -4238,6 +4244,12 @@
           "grading": {
             "type": "object"
           },
+          "explanations": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
           "html": {
             "anyOf": [
               {
@@ -4257,6 +4269,7 @@
           "createdAt",
           "questions",
           "grading",
+          "explanations",
           "html"
         ]
       },
@@ -4660,6 +4673,120 @@
           },
           "exportUrl": {
             "type": "string"
+          },
+          "overview": {
+            "type": "object",
+            "properties": {
+              "classes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "average": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "students": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "assigned": {
+                            "type": "integer"
+                          },
+                          "submitted": {
+                            "type": "integer"
+                          },
+                          "pending": {
+                            "type": "integer"
+                          },
+                          "average": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "assigned",
+                          "submitted",
+                          "pending",
+                          "average"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "average",
+                    "students"
+                  ]
+                }
+              },
+              "assignments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "deadlineAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "audience": {
+                      "type": "integer"
+                    },
+                    "submitted": {
+                      "type": "integer"
+                    },
+                    "pending": {
+                      "type": "integer"
+                    },
+                    "average": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "deadlineAt",
+                    "audience",
+                    "submitted",
+                    "pending",
+                    "average"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "classes",
+              "assignments"
+            ]
           }
         },
         "required": [

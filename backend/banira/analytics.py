@@ -66,10 +66,124 @@ def options():
     }
 
 
+def overview():
+    """Every class with its students, and every assignment, each with its numbers: one click to the detail."""
+    teacher = current_user.id
+    stats = version_stats()
+    mine = Assignment.owner_id == teacher
+    graded = Submission.total_units.is_not(None)
+    share = case((graded & (stats.c.max_units > 0), Submission.total_units * 100.0 / stats.c.max_units))
+    pending = func.coalesce(func.sum(case((Submission.status == "PENDING_REVIEW", 1), else_=0)), 0)
+    done = (
+        select(
+            Submission.student_id.label("student_id"),
+            func.count().label("submitted"),
+            func.avg(share).label("average"),
+            pending.label("pending"),
+        )
+        .join(Assignment, Assignment.id == Submission.assignment_id)
+        .join(stats, stats.c.version_id == Assignment.version_id)
+        .where(mine)
+        .group_by(Submission.student_id)
+        .subquery()
+    )
+    given = (
+        select(AssignmentStudent.student_id.label("student_id"), func.count().label("assigned"))
+        .join(Assignment, Assignment.id == AssignmentStudent.assignment_id)
+        .where(mine)
+        .group_by(AssignmentStudent.student_id)
+        .subquery()
+    )
+    members = db.session.execute(
+        select(
+            ClassRoom.id,
+            ClassRoom.name,
+            User.id,
+            User.display_name,
+            func.coalesce(given.c.assigned, 0),
+            func.coalesce(done.c.submitted, 0),
+            done.c.average,
+            func.coalesce(done.c.pending, 0),
+        )
+        .select_from(ClassRoom)
+        .outerjoin(ClassMember, ClassMember.class_id == ClassRoom.id)
+        .outerjoin(User, (User.id == ClassMember.student_id) & (User.role == "student"))
+        .outerjoin(given, given.c.student_id == User.id)
+        .outerjoin(done, done.c.student_id == User.id)
+        .where(ClassRoom.owner_id == teacher, ClassRoom.archived_at.is_(None))
+        .order_by(ClassRoom.name, ClassRoom.id, User.username_key)
+    )
+    classes = {}
+    for class_id, name, student_id, student_name, assigned, submitted, average, waiting in members:
+        group = classes.setdefault(class_id, {"id": class_id, "name": name, "students": []})
+        if student_id:
+            group["students"].append({
+                "id": student_id,
+                "name": student_name,
+                "assigned": assigned,
+                "submitted": submitted,
+                "pending": waiting,
+                "average": round(average, 1) if average is not None else None,
+            })
+    for group in classes.values():
+        scored = [student["average"] for student in group["students"] if student["average"] is not None]
+        group["average"] = round(sum(scored) / len(scored), 1) if scored else None
+
+    audience = (
+        select(AssignmentStudent.assignment_id.label("assignment_id"), func.count().label("audience"))
+        .group_by(AssignmentStudent.assignment_id)
+        .subquery()
+    )
+    handed = (
+        select(
+            Submission.assignment_id.label("assignment_id"),
+            func.count().label("submitted"),
+            func.avg(share).label("average"),
+            pending.label("pending"),
+        )
+        .join(Assignment, Assignment.id == Submission.assignment_id)
+        .join(stats, stats.c.version_id == Assignment.version_id)
+        .where(mine)
+        .group_by(Submission.assignment_id)
+        .subquery()
+    )
+    assignments = db.session.execute(
+        select(
+            Assignment.id,
+            Assignment.title,
+            Assignment.deadline_at,
+            func.coalesce(audience.c.audience, 0),
+            func.coalesce(handed.c.submitted, 0),
+            handed.c.average,
+            func.coalesce(handed.c.pending, 0),
+        )
+        .outerjoin(audience, audience.c.assignment_id == Assignment.id)
+        .outerjoin(handed, handed.c.assignment_id == Assignment.id)
+        .where(mine)
+        .order_by(Assignment.published_at.desc(), Assignment.id)
+        .limit(60)
+    )
+    return {
+        "classes": list(classes.values()),
+        "assignments": [
+            {
+                "id": key,
+                "title": title,
+                "deadlineAt": iso(deadline),
+                "audience": count,
+                "submitted": submitted,
+                "average": round(average, 1) if average is not None else None,
+                "pending": waiting,
+            }
+            for key, title, deadline, count, submitted, average, waiting in assignments
+        ],
+    }
+
+
 @bp.get("/teacher/analytics")
 @role_required("teacher")
 def filters():
-    return {**options(), "metrics": []}
+    return {**options(), "metrics": [], "overview": overview()}
 
 
 @bp.get("/teacher/analytics/assignments/<assignment_id>")

@@ -15,6 +15,8 @@ const props = defineProps<{
   /** Read-only views can mark each blank right or wrong. */
   checks?: Record<string, boolean>
   labelId?: string
+  /** Only the code, as a reference answer: no blank legend, samples or run box. */
+  codeOnly?: boolean
 }>()
 const emit = defineEmits<{ change: [value: Answer] }>()
 
@@ -58,7 +60,7 @@ async function run(engine: PythonEngine = python.preferred) {
 // MicroPython is half a megabyte: fetch it while the student reads the question,
 // once the page is idle, so the first run starts at once. Pyodide waits to be chosen.
 onMounted(() => {
-  if (python.preferred !== 'micropython') return
+  if (props.codeOnly || python.preferred !== 'micropython') return
   const idle = window.requestIdleCallback ?? ((job: () => void) => window.setTimeout(job, 600))
   idle(() => preloadPython('micropython'))
 })
@@ -77,6 +79,7 @@ onMounted(() => {
           v-if="checks?.[part.blank]" class="fill-mark" :size="12" aria-hidden="true" /><X
           v-else-if="checks" class="fill-mark" :size="12" aria-hidden="true" /></span></template></code></pre>
     </div>
+    <template v-if="!codeOnly">
     <ol class="program-blanks" aria-label="需要补全的空">
       <li v-for="blank in blanks" :key="blank.id"><span class="blank-number" aria-hidden="true">{{ numbers[blank.id] }}</span>{{ labels[blank.id] }}</li>
     </ol>
@@ -111,6 +114,7 @@ onMounted(() => {
           variant="text" @click="run('pyodide')">改用完整 Python 运行</AppButton>
       </div>
     </section>
+    </template>
   </div>
 </template>
 

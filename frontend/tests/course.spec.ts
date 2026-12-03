@@ -329,7 +329,14 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
 
   await teacher.getByRole('link', { name: '学情分析' }).click()
   await expect(heading(teacher, '学情分析')).toBeVisible()
-  await teacher.getByLabel('作业', { exact: true }).selectOption({ label: 'Python 基础练习' })
+  // The overview needs no choice first: each class lists its students, and each assignment its numbers.
+  const overviewRow = teacher.getByRole('button', { name: /Python 基础练习/ }).first()
+  await expect(overviewRow).toContainText('待批改')
+  await expect(teacher.locator('.student-tile').first()).toBeVisible()
+  await teacher.locator('.student-tile').first().click()
+  await expect(teacher.getByRole('heading', { name: '历次成绩（百分制）' })).toBeVisible()
+  await action(teacher, '返回总览').click()
+  await overviewRow.click()
   await expect(teacher.getByRole('heading', { name: '客观题错误率' })).toBeVisible()
   const download = teacher.waitForEvent('download')
   await teacher.getByRole('link', { name: '导出成绩 CSV' }).click()

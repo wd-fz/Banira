@@ -1,5 +1,7 @@
 # 部署与运维
 
+按步骤操作的服务器部署教程（Ubuntu/Debian + systemd + Caddy）见 [deploy/README.md](../deploy/README.md)。本文说明其中各项设置的原因。
+
 ## 构建与迁移
 
 安装依赖后运行 `npm --prefix frontend run build` 和 `npm --prefix sdk run build`。部署机器需要 Python 环境、仓库中的后端和规范文件、`frontend/dist` 及 `sdk/dist`。主站直接提供 Vue 构建产物。

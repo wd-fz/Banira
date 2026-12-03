@@ -6,7 +6,7 @@ import type {
   Answers, Assignment, AssignmentStatus, DraftState, Grade, HomeworkVersion, ListPage,
   Metric, Publication, Role, Student, StudentResult, TemplateSummary,
 } from '../app/models'
-import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleGrades, sampleTitle, score, studentId, studentView } from './fixtures'
+import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleTitle, score, studentId, studentView } from './fixtures'
 
 interface DemoAssignment {
   id: string
@@ -85,7 +85,7 @@ export function createDemoController(router: Router) {
   ])
   const version: HomeworkVersion = {
     id: 'python-v1', version: 1, title: sampleTitle, createdAt: day(-14),
-    renderer: 'native', questions, grading: sampleGrades,
+    renderer: 'native', questions, grading: sampleGrades, explanations: sampleExplanations,
   }
   const template: TemplateSummary = { id: 'python', title: sampleTitle, renderer: 'native', versionCount: 1, updatedAt: version.createdAt }
   const versions = [{ id: version.id, text: `${sampleTitle} · 版本 1` }]
@@ -152,7 +152,7 @@ export function createDemoController(router: Router) {
     'student-result': route => {
       const item = visibleById(route.params.id)
       return item?.review ? ready<StudentResult>({
-        assignment: assignment(item), submittedAt: item.review.submittedAt, ...item.review.score, answers: item.review.answers.map(studentView),
+        assignment: assignment(item), submittedAt: item.review.submittedAt, ...item.review.score, answers: item.review.answers.map(entry => studentView(entry, Date.parse(item.deadlineAt) <= Date.now())),
       }) : missing
     },
     'teacher-home': () => ready({
@@ -199,6 +199,37 @@ export function createDemoController(router: Router) {
     'teacher-analytics': route => {
       const data: Pages['teacher-analytics'] = {
         assignments: assignmentOptions(), classes: classOptions.value, students: [studentOption()], metrics: [],
+      }
+      if (!query(route, 'assignment') && !query(route, 'student')) {
+        // Only the demo student hands work in: everyone else shows what an empty record looks like.
+        const percent = (item: DemoAssignment) => {
+          const result = item.review?.score
+          return result?.totalScoreUnits == null || !result.maxScoreUnits ? null : Math.round(result.totalScoreUnits * 1000 / result.maxScoreUnits) / 10
+        }
+        const mean = (values: (number | null)[]) => {
+          const scored = values.filter((value): value is number => value !== null)
+          return scored.length ? Math.round(scored.reduce((sum, value) => sum + value, 0) / scored.length * 10) / 10 : null
+        }
+        const students = classInfo.map(group => ({
+          id: group.id, name: group.name,
+          students: (rosters[group.id] ?? []).map(member => {
+            const given = work.filter(item => Object.values(item.recipients).some(list => list.some(entry => entry.id === member.id)))
+            const handed = member.id === studentId ? given.filter(item => item.review) : []
+            return {
+              id: member.id, name: member.displayName, assigned: given.length, submitted: handed.length,
+              pending: handed.filter(item => assignmentStatus(item) === 'PENDING_REVIEW').length, average: mean(handed.map(percent)),
+            }
+          }),
+        }))
+        data.overview = {
+          classes: students.map(group => ({ ...group, average: mean(group.students.map(student => student.average)) })),
+          assignments: work.map(item => ({
+            id: item.id, title: item.title, deadlineAt: item.deadlineAt,
+            audience: audience(item.recipients).length, submitted: item.review ? 1 : 0,
+            pending: assignmentStatus(item) === 'PENDING_REVIEW' ? 1 : 0, average: percent(item),
+          })),
+        }
+        return ready(data)
       }
       const target = byId(query(route, 'assignment'))
       const group = query(route, 'class')

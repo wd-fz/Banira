@@ -23,7 +23,8 @@ export const rosters: Record<string, Student[]> = {
 
 export const sampleTitle = sample.title
 export const sampleDescription = sample.description
-export const questions = sample.questions.map(({ grading: _grading, ...question }) => question) as Question[]
+export const questions = sample.questions.map(({ grading: _grading, explanation: _explanation, ...question }) => question) as Question[]
+export const sampleExplanations = Object.fromEntries(sample.questions.flatMap(question => 'explanation' in question && question.explanation ? [[question.id, question.explanation]] : []))
 export const sampleGrades = Object.fromEntries(sample.questions.flatMap(question => question.grading ? [[question.id, question.grading]] : []))
 export const exampleAnswers: Answers = {
   output: 'a',
@@ -71,9 +72,29 @@ function gradeQuestion(question: Question, answer: Answer): GradeReview {
   return { question, answer, editable: false, scoreUnits }
 }
 
-/** What a student sees of a graded answer: never the hidden tests, only how many passed. */
-export function studentView({ editable: _editable, detail, tests: _tests, ...entry }: GradeReview): AnswerReview {
-  return detail ? { ...entry, tests: { passed: detail.tests.filter(test => test.passed).length, total: detail.tests.length } } : entry
+/** The standard answer, shaped like a student's answer. */
+function solution(question: Question): Answer | undefined {
+  const rule = sampleGrades[question.id] as { answer?: Answer; answers?: string[]; blanks?: Record<string, BlankRule> } | undefined
+  if (!rule) return undefined
+  if (rule.answer !== undefined) return rule.answer
+  if (rule.answers) return rule.answers
+  if (rule.blanks) return Object.fromEntries(Object.entries(rule.blanks).map(([id, blank]) => [id, blank.accepted[0] ?? '']))
+  return undefined
+}
+
+/**
+ * What a student sees of a graded answer: never the hidden tests, only how many passed.
+ * Standard answers and explanations only once the deadline has passed.
+ */
+export function studentView({ editable: _editable, detail, tests: _tests, ...entry }: GradeReview, closed = false): AnswerReview {
+  const view: AnswerReview = detail ? { ...entry, tests: { passed: detail.tests.filter(test => test.passed).length, total: detail.tests.length } } : { ...entry }
+  if (closed) {
+    const standard = solution(entry.question)
+    const explanation = (sample.questions.find(item => item.id === entry.question.id) as { explanation?: string } | undefined)?.explanation
+    if (standard !== undefined) view.solution = standard
+    if (explanation) view.explanation = explanation
+  }
+  return view
 }
 
 export function score(answers: GradeReview[]): Grade['score'] {

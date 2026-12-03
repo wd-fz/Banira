@@ -1,0 +1,23 @@
+# Banira 资源站：只读地提供 HTML 作业文件和 SDK。复制到 /etc/systemd/system/banira-resource.service
+[Unit]
+Description=Banira homework resources
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=banira-res
+Group=banira-res
+SupplementaryGroups=banira
+WorkingDirectory=/opt/banira/backend
+EnvironmentFile=/etc/banira/resource.env
+ExecStart=/opt/banira/backend/.venv/bin/gunicorn --bind 127.0.0.1:5001 --workers 2 --threads 2 resource_wsgi:app
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+# 资源站什么都不写；数据库目录对它不可见。
+InaccessiblePaths=-/var/lib/banira/private -/etc/banira/banira.env
+
+[Install]
+WantedBy=multi-user.target

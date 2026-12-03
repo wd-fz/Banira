@@ -119,6 +119,8 @@ class Question(db.Model):
     position: Mapped[int]
     public: Mapped[dict[str, Any]] = mapped_column(db.JSON)
     max_units: Mapped[int]
+    # The teacher's explanation: shown to students only once the deadline has passed.
+    explanation: Mapped[str | None]
     __table_args__ = (UniqueConstraint("version_id", "key", name="uq_question_key"),)
 
 

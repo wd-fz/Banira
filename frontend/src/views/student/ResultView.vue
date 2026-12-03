@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { answerText, formatDate, formatScore, questionTypes } from '../../app/format'
 import type { StudentResult } from '../../app/models'
 import AppChip from '../../ui/components/AppChip.vue'
@@ -8,7 +9,9 @@ import PageHeading from '../../ui/components/PageHeading.vue'
 import ScoreSummary from '../../ui/components/ScoreSummary.vue'
 import ProgramInput from './ProgramInput.vue'
 
-defineProps<{ model: StudentResult }>()
+const props = defineProps<{ model: StudentResult }>()
+// Standard answers and explanations open once the deadline has passed, so they cannot reach a classmate still working.
+const waiting = computed(() => Date.parse(props.model.assignment.deadlineAt) > Date.now())
 </script>
 
 <template>
@@ -18,6 +21,7 @@ defineProps<{ model: StudentResult }>()
       <template #actions><AssignmentChip :status="model.assignment.status" /></template>
     </PageHeading>
     <ScoreSummary :score="model" />
+    <p v-if="waiting && model.answers.length" class="answer-note">截止时间（{{ formatDate(model.assignment.deadlineAt) }}）过后，可在这里查看每题的标准答案和解析。</p>
     <section class="section-stack">
       <div class="section-heading"><h2>我的答卷</h2></div>
       <div v-if="!model.answers.length" class="surface-card"><AppEmpty title="暂无可查看的答题内容" /></div>
@@ -33,6 +37,14 @@ defineProps<{ model: StudentResult }>()
           <p v-if="entry.tests" class="answer-review"><strong>测试用例</strong>通过 {{ entry.tests.passed }} / {{ entry.tests.total }} 组</p>
         </template>
         <div v-else class="answer-review"><strong>我的答案</strong><p>{{ answerText(entry.question, entry.answer) }}</p></div>
+        <template v-if="entry.solution != null">
+          <div v-if="entry.question.type === 'programming'" class="answer-review answer-solution section-stack">
+            <strong>标准答案</strong>
+            <ProgramInput :code="entry.question.code" :blanks="entry.question.blanks" :value="entry.solution" disabled code-only />
+          </div>
+          <div v-else class="answer-review answer-solution"><strong>标准答案</strong><p>{{ answerText(entry.question, entry.solution) }}</p></div>
+        </template>
+        <div v-if="entry.explanation" class="answer-review answer-explanation"><strong>解析</strong><p>{{ entry.explanation }}</p></div>
         <div v-if="entry.feedback" class="answer-review"><strong>教师评语</strong><p>{{ entry.feedback }}</p></div>
       </article>
     </section>
@@ -42,4 +54,10 @@ defineProps<{ model: StudentResult }>()
 <style scoped>
 .answer-review { padding: .7rem .82rem; border-radius: 14px; background: var(--app-surface-low); }
 .answer-review p { color: var(--app-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer-review > strong { display: block; margin-bottom: .2rem; }
+.answer-solution { background: color-mix(in srgb, var(--app-mint) 55%, var(--app-surface-low)); }
+.answer-solution p { color: var(--app-on-surface); }
+.answer-explanation { background: color-mix(in srgb, var(--app-primary) 8%, var(--app-surface-low)); }
+.answer-explanation p { color: var(--app-on-surface); }
+.answer-note { padding: .7rem .9rem; border-radius: 14px; background: var(--app-surface-low); color: var(--app-muted); font-size: .92rem; }
 </style>
