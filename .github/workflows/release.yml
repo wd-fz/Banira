@@ -69,33 +69,49 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/release"
           sha256sum -c "banira-$VERSION.tar.gz.sha256"
+          umask 077
           tar -xzf "banira-$VERSION.tar.gz"
           cd "banira-$VERSION/deploy"
           export BANIRA_SECRET_KEY="$(openssl rand -hex 32)"
           export BANIRA_RESOURCE_KEY="$(openssl rand -hex 32)"
-          compose=(docker compose -p banira-release-smoke)
+          sed -i '/^{\$BANIRA_.*HOST} {/a\    tls internal' compose.Caddyfile
+          cat > compose.smoke.yaml <<'YAML'
+          services:
+            caddy:
+              ports: !override
+                - '127.0.0.1::443'
+          YAML
+          compose=(docker compose -p banira-release-smoke -f compose.yaml -f compose.smoke.yaml)
           cleanup() {
             status=$?
             if [[ "$status" != 0 ]]; then "${compose[@]}" logs --no-color; fi
             "${compose[@]}" down --volumes
           }
           trap cleanup EXIT
-          "${compose[@]}" up -d --build --wait --wait-timeout 120 app resources
+          "${compose[@]}" up -d --build --wait --wait-timeout 120
           "${compose[@]}" exec -T app python /opt/banira/scripts/manage.py python install
           "${compose[@]}" exec -T app python /opt/banira/scripts/manage.py check-data
-          "${compose[@]}" exec -T app python - <<'PY'
-          from urllib.request import Request, urlopen
-
-          for path in ("/", "/lite.html"):
-              request = Request("http://127.0.0.1:5000" + path, headers={"Host": "banira.test"})
-              with urlopen(request, timeout=5) as response:
-                  assert b"/assets/" in response.read(), f"Missing frontend build for {path}"
-          PY
           resources=$("${compose[@]}" ps -q resources)
           mount_mode=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/srv/homeworks"}}{{.RW}}{{end}}{{end}}' "$resources")
           [[ "$mount_mode" == false ]]
           "${compose[@]}" exec -T resources sh -ec 'test -r /srv/homeworks && test ! -e /var/lib/banira/private/db.sqlite3 && test -z "${BANIRA_SECRET_KEY:-}"'
-          "${compose[@]}" run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
+
+          endpoint=$("${compose[@]}" port caddy 443)
+          port="${endpoint##*:}"
+          ca="$RUNNER_TEMP/banira-smoke.crt"
+          for attempt in {1..10}; do
+            if "${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$ca"; then break; fi
+            sleep 1
+          done
+          curl_tls=(curl -fsS --max-time 15 --cacert "$ca" --noproxy "$BANIRA_APP_HOST,$BANIRA_RESOURCE_HOST"
+            --resolve "$BANIRA_APP_HOST:$port:127.0.0.1" --resolve "$BANIRA_RESOURCE_HOST:$port:127.0.0.1")
+          "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/api/v1/health"
+          "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/" -o "$RUNNER_TEMP/banira-main.html"
+          "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/lite.html" -o "$RUNNER_TEMP/banira-lite.html"
+          grep -q '/assets/' "$RUNNER_TEMP/banira-main.html"
+          grep -q '/assets/' "$RUNNER_TEMP/banira-lite.html"
+          "${curl_tls[@]}" "https://$BANIRA_RESOURCE_HOST:$port/sdk/banira.js" -o "$RUNNER_TEMP/banira-sdk.js"
+          grep -Fq "BANIRA_PARENT_ORIGIN__=\"https://$BANIRA_APP_HOST\"" "$RUNNER_TEMP/banira-sdk.js"
       - uses: actions/upload-artifact@v7
         with:
           name: banira-server

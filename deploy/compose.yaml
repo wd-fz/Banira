@@ -52,7 +52,8 @@ services:
         - >-
           import os, urllib.request, urllib.parse;
           host = urllib.parse.urlsplit(os.environ['BANIRA_APP_ORIGIN']).hostname;
-          urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:5000/api/v1/health', headers={'Host': host}), timeout=3).close()
+          direct = urllib.request.build_opener(urllib.request.ProxyHandler({}));
+          direct.open(urllib.request.Request('http://127.0.0.1:5000/api/v1/health', headers={'Host': host}), timeout=3).close()
       interval: 5s
       timeout: 4s
       retries: 12
@@ -85,7 +86,8 @@ services:
         - >-
           import os, urllib.request, urllib.parse;
           host = urllib.parse.urlsplit(os.environ['BANIRA_RESOURCE_ORIGIN']).hostname;
-          urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:5001/sdk/banira.js', headers={'Host': host}), timeout=3).close()
+          direct = urllib.request.build_opener(urllib.request.ProxyHandler({}));
+          direct.open(urllib.request.Request('http://127.0.0.1:5001/sdk/banira.js', headers={'Host': host}), timeout=3).close()
       interval: 5s
       timeout: 4s
       retries: 6
@@ -102,6 +104,7 @@ services:
     environment:
       BANIRA_APP_HOST: ${BANIRA_APP_HOST:?Set the main site hostname in .env}
       BANIRA_RESOURCE_HOST: ${BANIRA_RESOURCE_HOST:?Set the resource hostname in .env}
+      NO_PROXY: app,resources,localhost,127.0.0.1,${NO_PROXY:-}
     ports:
       - "80:80"
       - "443:443"
