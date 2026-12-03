@@ -1,8 +1,73 @@
-# 部署到服务器：一步步教程
+# 部署 Banira
 
-这份教程把 Banira 部署到一台 Linux 服务器上，按顺序做完就能让老师和学生通过 HTTPS 访问。命令以 **Ubuntu 24.04 / Debian 12** 为例，其他发行版换成对应的包管理器即可。原理和参数说明见 [docs/deployment.md](../docs/deployment.md)。
+从 GitHub Releases 下载 `banira-vX.Y.Z.tar.gz` 及同名的 `.sha256` 校验文件。发布包包含已构建的正式版网页、HTML SDK 和已校验的判分沙箱，可用于 Docker Compose 或 systemd 部署。 [GitHub Releases](https://github.com/wd-fz/Banira/releases)
 
-本目录里的文件可以直接复制使用：
+## Docker Compose 快速部署
+
+服务器需要 Docker Engine 26 或更新版本，以及支持卷子路径挂载的 Docker Compose v2。准备两个不同的域名并解析到服务器，开放 TCP 80 和 443 供 Caddy 申请证书。首次构建需要访问基础镜像仓库和 Python 软件包仓库。
+
+将示例版本换成已下载的版本。解压后复制环境模板，编辑两个域名，并用 `openssl rand -hex 32` 分别生成两个密钥填写进去。
+
+```sh
+sha256sum -c banira-vX.Y.Z.tar.gz.sha256 && tar -xzf banira-vX.Y.Z.tar.gz
+cd banira-vX.Y.Z/deploy
+umask 077
+cp compose.env.example .env
+${EDITOR:-nano} .env
+docker compose up -d --build --wait
+docker compose exec app python /opt/banira/scripts/manage.py teacher create teacher
+```
+
+启动时会自动执行数据库迁移。默认使用 SQLite，数据和 HTTPS 证书保存在 Docker 命名卷中。主站和独立资源站各有一个容器，资源站只读挂载公开作业目录。创建老师时按提示输入姓名和临时密码，再通过主站域名登录。
+
+```sh
+curl -fsS https://banira.example.edu.cn/api/v1/health
+curl -fsSI https://banira-res.example.net/sdk/banira.js
+```
+
+- 已有 PostgreSQL 时，在 `.env` 填写 `BANIRA_DATABASE_URL`，并设置 `BANIRA_PG_MAJOR` 为服务器的主版本，镜像会安装对应的备份工具。可选 WebDAV 等主站参数放在 `.env.app`。 [数据库和 WebDAV 设置](../docs/deployment.md#存储与-webdav)
+- 仅在校园网内使用时，可在 `compose.Caddyfile` 两个站点块内加入 `tls internal` 并在终端信任 Caddy 的 CA，或配置学校已有的证书。
+
+### Compose 升级与备份
+
+在旧版本的 `deploy/` 中停止写入，再把备份保存到宿主机。备份成功后继续升级。
+
+```sh
+umask 077
+docker compose stop app resources
+docker compose run --rm --no-deps -T app /bin/sh -ec \
+  'python /opt/banira/scripts/manage.py backup /tmp/banira.zip >&2
+   cat /tmp/banira.zip' > "$HOME/banira-before-upgrade-$(date +%Y%m%d-%H%M%S).zip"
+```
+
+校验并解压新版本，把原来的 `.env`、可选的 `.env.app` 和自定义证书配置复制到新版 `deploy/`。进入该目录执行 `docker compose up -d --build --wait`。Compose 项目名为 `banira`，新旧版本共用持久卷。保留升级前的发布包和数据备份。
+
+恢复前先停止 `app` 和 `resources`，在备份对应版本的 `deploy/` 运行以下命令。恢复和启动完成后再开放访问。
+
+```sh
+docker compose stop app resources
+docker compose run --rm --no-deps -T app /bin/sh -ec \
+  'cat > /tmp/banira.zip
+   umask 027
+   python /opt/banira/scripts/manage.py restore /tmp/banira.zip' < /path/to/banira-backup.zip
+docker compose up -d --build --wait
+docker compose exec app python /opt/banira/scripts/manage.py check-data
+```
+
+## 发布新版本
+
+维护者推送版本标签后，Actions 会构建并试运行发布包，再把压缩包与校验文件上传到 GitHub Release。
+
+```sh
+git tag -a v0.1.0 -m "Banira v0.1.0"
+git push origin v0.1.0
+```
+
+`v0.1.0-rc.1` 这样的标签发布为预发行版。手动运行 **Publish Banira release** 可在 Actions 下载试打包产物。 [发布工作流](../.github/workflows/release.yml)
+
+## systemd 部署
+
+以下步骤以 Ubuntu 24.04 和 Debian 12 为例。配置原理和维护命令见 [部署与运维](../docs/deployment.md)。
 
 | 文件 | 放到哪里 | 作用 |
 |---|---|---|
@@ -27,11 +92,7 @@
 
 ```sh
 sudo apt update
-sudo apt install -y git curl ca-certificates debian-keyring debian-archive-keyring apt-transport-https
-
-# Node.js 24 用于构建前端
-curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
-sudo apt install -y nodejs
+sudo apt install -y curl ca-certificates gnupg debian-keyring debian-archive-keyring apt-transport-https
 
 # uv（管理 Python 和后端依赖）
 curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin sh
@@ -42,7 +103,7 @@ curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo 
 sudo apt update && sudo apt install -y caddy
 ```
 
-检查版本：`node -v` 应为 v22.13 或更高，`uv --version` 有输出即可。
+用 `uv --version` 和 `caddy version` 检查工具是否安装成功。
 
 ## 2. 建账号和目录
 
@@ -59,18 +120,14 @@ sudo install -d -o banira -g banira -m 700 /var/backups/banira
 sudo install -d -o root -g root -m 755 /etc/banira
 ```
 
-## 3. 下载代码并构建
+## 3. 安装发布包
 
 ```sh
-sudo git clone https://github.com/wd-fz/Banira.git /opt/banira
+sha256sum -c banira-vX.Y.Z.tar.gz.sha256
+sudo install -d /opt/banira
+sudo tar --strip-components=1 -xzf banira-vX.Y.Z.tar.gz -C /opt/banira
 sudo chown -R banira:banira /opt/banira
-cd /opt/banira
-
-sudo -u banira npm --prefix frontend ci
-sudo -u banira npm --prefix frontend run build
-sudo -u banira npm --prefix sdk ci
-sudo -u banira npm --prefix sdk run build
-sudo -u banira env UV_PYTHON_INSTALL_DIR=/opt/banira/.python uv sync --project backend --locked --python 3.12
+sudo -u banira env UV_PYTHON_INSTALL_DIR=/opt/banira/.python uv sync --project /opt/banira/backend --locked --no-dev --python 3.12
 ```
 
 最后一条会在 `/opt/banira/backend/.venv` 里装好后端和 Python 3.12，服务直接用这里的程序运行。
@@ -143,13 +200,10 @@ banira-manage() {
 }
 
 banira-manage db upgrade                  # 建表（以后升级也用它）
-banira-manage python install              # 下载编程题判分用的 Python 沙箱（约 26 MB，自动校验）
 banira-manage teacher create teacher      # 创建老师账号，按提示输入姓名和临时密码
 ```
 
-服务器不能访问 GitHub 时，在能联网的电脑上下载
-`https://github.com/vmware-labs/webassembly-language-runtimes/releases/download/python%2F3.12.0%2B20231211-040d5a6/python-3.12.0.wasm`，
-上传到 `/opt/banira/runtime/python-3.12.0.wasm`（属主 `banira`），再运行一次 `banira-manage python install` 校验。不装沙箱也能用，只是编程题交卷后要老师手动给分。
+发布包已包含判分沙箱。可运行 `banira-manage python install` 测试沙箱能否执行 Python。
 
 ## 6. 启动服务
 
@@ -189,17 +243,20 @@ banira-manage check-data                                            # 数据完�
 
 ## 日常维护
 
-**升级到新版本**
+**升级到新版本**。下载并校验新发布包。在下载目录执行以下步骤，保留旧应用目录和迁移前备份。
 
 ```sh
-cd /opt/banira
-banira-manage backup /var/backups/banira/before-upgrade.zip
-sudo -u banira git pull
-sudo -u banira npm --prefix frontend ci && sudo -u banira npm --prefix frontend run build
-sudo -u banira npm --prefix sdk ci && sudo -u banira npm --prefix sdk run build
-sudo -u banira env UV_PYTHON_INSTALL_DIR=/opt/banira/.python uv sync --project backend --locked --python 3.12
+sha256sum -c banira-vX.Y.Z.tar.gz.sha256
+sudo systemctl stop banira banira-resource
+stamp=$(date +%Y%m%d-%H%M%S)
+banira-manage backup "/var/backups/banira/before-upgrade-$stamp.zip"
+sudo mv /opt/banira "/opt/banira-before-$stamp"
+sudo install -d /opt/banira
+sudo tar --strip-components=1 -xzf banira-vX.Y.Z.tar.gz -C /opt/banira
+sudo chown -R banira:banira /opt/banira
+sudo -u banira env UV_PYTHON_INSTALL_DIR=/opt/banira/.python uv sync --project /opt/banira/backend --locked --no-dev --python 3.12
 banira-manage db upgrade
-sudo systemctl restart banira banira-resource
+sudo systemctl start banira banira-resource
 ```
 
 **备份**：`banira-backup.timer` 每天 02:30 把数据库和附件打包到 `/var/backups/banira/`，保留 30 天。SQLite 和 PostgreSQL 都用同一条命令：SQLite 打包数据库文件快照，PostgreSQL 打包 `pg_dump` 的导出；备份期间写操作会短暂等待，保证数据库和附件一致。请再把这个目录定期复制到另一台机器或学校的存储上。手动备份：`banira-manage backup /var/backups/banira/手动.zip`。
@@ -231,7 +288,7 @@ banira-manage prune-audit                  # 清理过期日志和会话
 | `systemctl status banira` 显示 `Set BANIRA_SECRET_KEY ...` | 配置文件里没填密钥，或密钥短于 32 个字符。 |
 | `Production origins require HTTPS` | 两个 Origin 必须是 `https://`。 |
 | `... require different hostnames` | 主站和资源站用了同一个主机名，换一个。 |
-| 打开网页显示 `Banira frontend has not been built.` | 第 3 步的前端构建没做或失败，重新运行 `npm --prefix frontend run build`。 |
+| 打开网页显示 `Banira frontend has not been built.` | 请下载 Releases 中的版本安装包，确认 `/opt/banira/frontend/dist/index.html` 已解压。 |
 | 登录后马上掉线、提示来源不正确 | Caddyfile 的域名和配置文件里的 Origin 不一致，或 `BANIRA_PROXY_HOPS` 不是 `1`。 |
 | HTML 互动作业打不开 | 检查资源站域名的解析和证书；两个配置文件中的 `BANIRA_RESOURCE_KEY` 是否相同；`journalctl -u banira-resource`。 |
 | 编程题一直“待批改” | 沙箱没装：运行 `banira-manage python install`。 |

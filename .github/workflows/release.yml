@@ -1,0 +1,144 @@
+name: Publish Banira release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.name }}
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - name: Select version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            version="$GITHUB_REF_NAME"
+          else
+            version="v0.0.0-ci.$GITHUB_RUN_NUMBER"
+          fi
+          printf 'name=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            sdk/package-lock.json
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: npm --prefix sdk ci
+      - run: npm --prefix sdk run build
+      - run: npm --prefix frontend ci
+      - run: npm --prefix frontend run typecheck
+      - run: npm --prefix frontend run build
+      - uses: actions/cache@v6
+        with:
+          path: runtime/python-3.12.0.wasm
+          key: python-wasm-e5dc5a398b07
+      - name: Package the production server
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          uv run --project backend --locked --no-dev --python 3.12 python examples/package_html.py
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py "$VERSION" "$RUNNER_TEMP/release"
+      - name: Start the unpacked release with Docker Compose
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+          BANIRA_APP_HOST: banira.test
+          BANIRA_RESOURCE_HOST: banira-res.test
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c "banira-$VERSION.tar.gz.sha256"
+          tar -xzf "banira-$VERSION.tar.gz"
+          cd "banira-$VERSION/deploy"
+          export BANIRA_SECRET_KEY="$(openssl rand -hex 32)"
+          export BANIRA_RESOURCE_KEY="$(openssl rand -hex 32)"
+          compose=(docker compose -p banira-release-smoke)
+          cleanup() {
+            status=$?
+            if [[ "$status" != 0 ]]; then "${compose[@]}" logs --no-color; fi
+            "${compose[@]}" down --volumes
+          }
+          trap cleanup EXIT
+          "${compose[@]}" up -d --build --wait --wait-timeout 120 app resources
+          "${compose[@]}" exec -T app python /opt/banira/scripts/manage.py python install
+          "${compose[@]}" exec -T app python /opt/banira/scripts/manage.py check-data
+          "${compose[@]}" exec -T app python - <<'PY'
+          from urllib.request import Request, urlopen
+
+          for path in ("/", "/lite.html"):
+              request = Request("http://127.0.0.1:5000" + path, headers={"Host": "banira.test"})
+              with urlopen(request, timeout=5) as response:
+                  assert b"/assets/" in response.read(), f"Missing frontend build for {path}"
+          PY
+          resources=$("${compose[@]}" ps -q resources)
+          mount_mode=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/srv/homeworks"}}{{.RW}}{{end}}{{end}}' "$resources")
+          [[ "$mount_mode" == false ]]
+          "${compose[@]}" exec -T resources sh -ec 'test -r /srv/homeworks && test ! -e /var/lib/banira/private/db.sqlite3 && test -z "${BANIRA_SECRET_KEY:-}"'
+          "${compose[@]}" run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
+      - uses: actions/upload-artifact@v7
+        with:
+          name: banira-server
+          path: ${{ runner.temp }}/release/banira-*.tar.gz*
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: banira-server
+          path: release
+      - name: Publish the release with its server bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
+        working-directory: release
+        run: |
+          bundle="banira-$VERSION.tar.gz"
+          sha256sum -c "$bundle.sha256"
+          flags=()
+          if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+
+          if draft=$(gh release view "$VERSION" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" == true ]]; then
+              gh release upload "$VERSION" "$bundle" "$bundle.sha256" --clobber
+              gh release edit "$VERSION" --draft=false "${flags[@]}"
+            else
+              assets=$(gh release view "$VERSION" --json assets --jq '.assets[].name')
+              grep -Fxq -- "$bundle" <<< "$assets"
+              grep -Fxq -- "$bundle.sha256" <<< "$assets"
+            fi
+          else
+            notes="下载服务器安装包及 SHA-256 校验文件。 [部署步骤](https://github.com/$GH_REPO/blob/$VERSION/deploy/README.md)"
+            gh release create "$VERSION" "$bundle" "$bundle.sha256" --verify-tag --generate-notes \
+              --title "Banira $VERSION" --notes "$notes" "${flags[@]}"
+          fi

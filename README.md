@@ -35,6 +35,12 @@ npm --prefix frontend run preview:pages
 
 推送到 `main` 会由 GitHub Actions 构建并发布 `frontend/dist-pages/`。也可在 Actions 中手动运行 **Deploy Banira demo to Pages**。 [部署工作流](.github/workflows/pages.yml)
 
+## 部署正式服务
+
+从 GitHub Releases 下载版本安装包和 SHA-256 校验文件。安装包包含正式版前端、HTML SDK、后端锁文件和判分沙箱。填好两个域名和密钥后，用 `docker compose up -d --build --wait` 启动。服务器上的首次容器构建会下载基础镜像和 Python 依赖。 [下载发布包](https://github.com/wd-fz/Banira/releases) · [部署与升级步骤](deploy/README.md)
+
+推送 `v0.1.0` 这类版本标签会自动发布 GitHub Release。可在 Actions 手动运行 **Publish Banira release** 试打包并下载产物。 [发布工作流](.github/workflows/release.yml) · [维护者发布步骤](deploy/README.md#发布新版本)
+
 ## 本地运行
 
 需要 Node.js 24 或更新版本、Python 3.11+ 和 uv。首次安装依赖时需要访问软件包仓库。
@@ -85,7 +91,7 @@ npm --prefix frontend test
 ## 文档
 
 - 师生操作流程见 [使用指南](docs/usage.md)。
-- 部署到 Linux 服务器的一步步教程见 [deploy/README.md](deploy/README.md)，配套的 systemd、Caddy 和配置模板都在 `deploy/` 中。
+- Docker Compose 和 systemd 部署教程见 [deploy/README.md](deploy/README.md)。配置模板位于 `deploy/`。
 - 两个 Origin、存储权限和恢复流程见 [部署与运维](docs/deployment.md)。
 - 作业格式与浏览器桥接见 [HWF v1](specifications/hwf-v1.md) 和 [Homework SDK](sdk/README.md)。
 - HTTP 契约见 [OpenAPI](specifications/openapi.json)，验证结果见 [实现报告](docs/implementation-report.md)。

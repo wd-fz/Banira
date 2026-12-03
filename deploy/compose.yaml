@@ -1,0 +1,122 @@
+name: banira
+
+x-server: &server
+  image: banira-server:local
+  pull_policy: never
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+
+x-origins: &origins
+  BANIRA_ENV: production
+  BANIRA_APP_ORIGIN: https://${BANIRA_APP_HOST:?Set the main site hostname in .env}
+  BANIRA_RESOURCE_ORIGIN: https://${BANIRA_RESOURCE_HOST:?Set the resource hostname in .env}
+  BANIRA_RESOURCE_KEY: ${BANIRA_RESOURCE_KEY:?Set BANIRA_RESOURCE_KEY in .env}
+  BANIRA_PROXY_HOPS: "1"
+
+services:
+  app:
+    <<: *server
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        POSTGRES_CLIENT_MAJOR: ${BANIRA_PG_MAJOR:-}
+    environment:
+      <<: *origins
+      BANIRA_SECRET_KEY: ${BANIRA_SECRET_KEY:?Set BANIRA_SECRET_KEY in .env}
+      BANIRA_TIME_ZONE: ${BANIRA_TIME_ZONE:-Asia/Shanghai}
+      BANIRA_DATA_DIR: /var/lib/banira
+      BANIRA_DATABASE: /var/lib/banira/private/db.sqlite3
+      BANIRA_DATABASE_URL: ${BANIRA_DATABASE_URL:-}
+    env_file:
+      - path: ./.env.app
+        required: false
+    volumes:
+      - data:/var/lib/banira
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        umask 027
+        mkdir -p /var/lib/banira/homeworks/public
+        python /opt/banira/scripts/manage.py db upgrade
+        exec gunicorn --bind 0.0.0.0:5000 --workers 2 --threads 3 --timeout 60 wsgi:app
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os, urllib.request, urllib.parse;
+          host = urllib.parse.urlsplit(os.environ['BANIRA_APP_ORIGIN']).hostname;
+          urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:5000/api/v1/health', headers={'Host': host}), timeout=3).close()
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+    networks: [main]
+
+  resources:
+    <<: *server
+    user: "10002:10001"
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      <<: *origins
+      BANIRA_PUBLIC_DIR: /srv/homeworks
+    volumes:
+      - type: volume
+        source: data
+        target: /srv/homeworks
+        read_only: true
+        volume:
+          subpath: homeworks/public
+          nocopy: true
+    command: [gunicorn, --bind, "0.0.0.0:5001", --workers, "2", --threads, "2", "resource_wsgi:app"]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os, urllib.request, urllib.parse;
+          host = urllib.parse.urlsplit(os.environ['BANIRA_RESOURCE_ORIGIN']).hostname;
+          urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:5001/sdk/banira.js', headers={'Host': host}), timeout=3).close()
+      interval: 5s
+      timeout: 4s
+      retries: 6
+    networks: [resources]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+      resources:
+        condition: service_healthy
+    environment:
+      BANIRA_APP_HOST: ${BANIRA_APP_HOST:?Set the main site hostname in .env}
+      BANIRA_RESOURCE_HOST: ${BANIRA_RESOURCE_HOST:?Set the resource hostname in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./compose.Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [main, resources]
+
+volumes:
+  data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  main:
+  resources:
+    internal: true

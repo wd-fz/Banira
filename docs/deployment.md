@@ -1,14 +1,14 @@
 # 部署与运维
 
-按步骤操作的服务器部署教程（Ubuntu/Debian + systemd + Caddy）见 [deploy/README.md](../deploy/README.md)。本文说明其中各项设置的原因。
+按步骤操作的 Docker Compose 和 systemd 部署教程见 [deploy/README.md](../deploy/README.md)。本文说明其中各项设置的原因。
 
 ## 构建与迁移
 
-安装依赖后运行 `npm --prefix frontend run build` 和 `npm --prefix sdk run build`。部署机器需要 Python 环境、仓库中的后端和规范文件、`frontend/dist` 及 `sdk/dist`。主站直接提供 Vue 构建产物。
+正式发布包含 `frontend/dist`、`sdk/dist` 和判分沙箱。从源码部署时，安装依赖后运行 `npm --prefix frontend run build` 和 `npm --prefix sdk run build`。主站直接提供 Vue 构建产物。
 
-将 `BANIRA_ENV` 设为 `production`。分别生成两个随机密钥，配置 HTTPS 的 `BANIRA_APP_ORIGIN` 和 `BANIRA_RESOURCE_ORIGIN`。密钥、账户、上传目录和数据库属于部署环境。运行 `scripts/manage.py db upgrade` 后再启动工作进程。首次迁移和后续迁移均由单个进程执行。
+将 `BANIRA_ENV` 设为 `production`。分别生成两个随机密钥，配置 HTTPS 的 `BANIRA_APP_ORIGIN` 和 `BANIRA_RESOURCE_ORIGIN`。密钥、账户、上传目录和数据库属于部署环境。Compose 在启动 Gunicorn 前运行 `scripts/manage.py db upgrade`。systemd 部署在启动前手动运行迁移。首次迁移和后续迁移均由单个进程执行。
 
-运行 `scripts/manage.py python install` 安装编程题判分用的沙箱（固定版本的 WebAssembly 版 CPython 3.12，下载后校验 SHA-256；离线环境可先在联网机器下载，再放到 `BANIRA_PYTHON_WASM` 指定的路径）。学生程序在沙箱中没有文件系统和网络，单次运行的时间、内存和输出分别受 `BANIRA_PYTHON_TIMEOUT`（默认 2 秒）、`BANIRA_PYTHON_MEMORY_MB`（默认 64）和 64 KB 限制。未安装沙箱时，带测试用例的编程题交卷后等待教师评分。测试用例在交卷请求中、数据库写锁之外运行，一份答卷的判分时间最多约为测试用例组数乘以时限。
+运行 `scripts/manage.py python install` 可验证发布包中的判分沙箱，或在源码部署时下载并校验固定版本的 WebAssembly 版 CPython 3.12。学生程序在沙箱中没有文件系统和网络，单次运行的时间、内存和输出分别受 `BANIRA_PYTHON_TIMEOUT`（默认 2 秒）、`BANIRA_PYTHON_MEMORY_MB`（默认 64）和 64 KB 限制。未安装沙箱时，带测试用例的编程题交卷后等待教师评分。测试用例在交卷请求中、数据库写锁之外运行，一份答卷的判分时间最多约为测试用例组数乘以时限。
 
 ## 启动两个进程
 

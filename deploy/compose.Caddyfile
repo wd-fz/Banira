@@ -1,0 +1,10 @@
+{$BANIRA_APP_HOST} {
+	encode zstd gzip
+	reverse_proxy app:5000
+	log
+}
+
+{$BANIRA_RESOURCE_HOST} {
+	encode zstd gzip
+	reverse_proxy resources:5001
+}
