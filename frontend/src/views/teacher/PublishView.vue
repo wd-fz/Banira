@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { Send } from '@lucide/vue'
-import { ref } from 'vue'
+import { Send, Tags } from '@lucide/vue'
+import { computed, ref } from 'vue'
 import { timeZoneLabel } from '../../app/format'
 import type { Publications } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
@@ -11,9 +11,10 @@ import AppNotice from '../../ui/components/AppNotice.vue'
 import AppSelect from '../../ui/components/AppSelect.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
+import KnowledgeEditor from './KnowledgeEditor.vue'
 import PublicationTable from './PublicationTable.vue'
 
-defineProps<{ model: Publications }>()
+const props = defineProps<{ model: Publications }>()
 const { field, page } = useQuery()
 const versionId = ref(field('version').value)
 const classIds = ref<string[]>([])
@@ -21,6 +22,9 @@ const deadlineLocal = ref('')
 const validation = ref('')
 const question = ref<{ versionId: string; classIds: string[]; deadlineLocal: string; count: number }>()
 const { pending, error, notice, issues, run, clear } = useOperation()
+const taggable = computed(() => props.model.versionQuestions?.[versionId.value] ?? [])
+// Optional: knowledge points only add a breakdown to 学情分析, so the editor stays folded until asked for.
+const tagging = ref(false)
 
 async function preview() {
   validation.value = classIds.value.length ? '' : '请选择至少一个班级。'
@@ -66,6 +70,10 @@ async function publish() {
         <div><AppButton type="submit" :loading="pending && !question" :disabled="!model.versions.length || !model.classes.length"><Send :size="17" aria-hidden="true" /> 预览发布</AppButton></div>
       </form>
     </section>
+    <div v-if="versionId && taggable.length && !tagging">
+      <AppButton variant="text" @click="tagging = true"><Tags :size="17" aria-hidden="true" /> 标注知识点（可选）</AppButton>
+    </div>
+    <KnowledgeEditor v-if="versionId && taggable.length && tagging" :version-id="versionId" :questions="taggable" :suggestions="model.knowledgeSuggestions ?? []" />
     <section class="section-stack">
       <div class="section-heading"><h2>发布记录</h2></div>
       <PublicationTable :rows="model.assignments" @page="page" />

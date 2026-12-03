@@ -12,12 +12,13 @@ from .api.teacher import (
     selected_class,
     snapshot_filter,
 )
-from .common import iso, not_found, role_required, time_range
+from .common import iso, not_found, now, role_required, time_range
 from .hwf import SUBJECTIVE
 from .models import (
     Answer,
     Assignment,
     AssignmentStudent,
+    AssignmentStudentClass,
     ClassMember,
     ClassRoom,
     Grade,
@@ -180,10 +181,127 @@ def overview():
     }
 
 
+def facts():
+    """Everything the analytics dashboard needs, as compact rows the browser aggregates.
+
+    One request feeds every view (overview, knowledge points, assignments, students) and the
+    exported report, so switching between them needs no round trip. Rows refer to one another
+    by index into the lists above them: a recipient is [assignment, student, class], a
+    submission [assignment, student, submittedAt, status, totalUnits], an answer
+    [submission, question, units] where units is null until graded.
+    """
+    teacher = current_user.id
+    assignments = list(
+        db.session.execute(
+            select(Assignment.id, Assignment.title, Assignment.version_id, Assignment.published_at, Assignment.deadline_at)
+            .where(Assignment.owner_id == teacher)
+            .order_by(Assignment.published_at, Assignment.id)
+        )
+    )
+    assignment_index = {row.id: index for index, row in enumerate(assignments)}
+    version_ids = {row.version_id for row in assignments}
+    questions, question_index, by_version = [], {}, {}
+    for question in db.session.scalars(
+        select(Question).where(Question.version_id.in_(version_ids)).order_by(Question.version_id, Question.position)
+    ):
+        question_index[question.id] = len(questions)
+        by_version.setdefault(question.version_id, []).append(len(questions))
+        content = " ".join(str(question.public.get("content", "")).split())
+        questions.append({
+            "key": question.key,
+            "type": question.kind,
+            "maxUnits": question.max_units,
+            "knowledge": question.knowledge or [],
+            "content": content[:120] + ("…" if len(content) > 120 else ""),
+        })
+
+    classes = list(
+        db.session.execute(
+            select(ClassRoom.id, ClassRoom.name, ClassRoom.archived_at)
+            .where(ClassRoom.owner_id == teacher)
+            .order_by(ClassRoom.name, ClassRoom.id)
+        )
+    )
+    class_index = {row.id: index for index, row in enumerate(classes)}
+    recipients = db.session.execute(
+        select(AssignmentStudentClass.assignment_id, AssignmentStudentClass.student_id, AssignmentStudentClass.class_id)
+        .join(Assignment, Assignment.id == AssignmentStudentClass.assignment_id)
+        .where(Assignment.owner_id == teacher)
+    ).all()
+    members = db.session.execute(
+        select(ClassMember.class_id, ClassMember.student_id)
+        .join(ClassRoom, ClassRoom.id == ClassMember.class_id)
+        .where(ClassRoom.owner_id == teacher)
+    ).all()
+    submissions = db.session.execute(
+        select(Submission.id, Submission.assignment_id, Submission.student_id, Submission.submitted_at,
+               Submission.status, Submission.total_units)
+        .join(Assignment, Assignment.id == Submission.assignment_id)
+        .where(Assignment.owner_id == teacher)
+        .order_by(Submission.submitted_at, Submission.id)
+    ).all()
+    student_ids = {row.student_id for row in recipients} | {row.student_id for row in members}
+    students = list(
+        db.session.execute(
+            select(User.id, User.display_name, User.username, User.active)
+            .where(User.id.in_(student_ids))
+            .order_by(User.username_key)
+        )
+    )
+    student_index = {row.id: index for index, row in enumerate(students)}
+    submissions = [row for row in submissions if row.student_id in student_index]
+    submission_index = {row.id: index for index, row in enumerate(submissions)}
+    answers = db.session.execute(
+        select(Answer.submission_id, Answer.question_id, Grade.units)
+        .join(Grade, Grade.answer_id == Answer.id)
+        .join(Submission, Submission.id == Answer.submission_id)
+        .join(Assignment, Assignment.id == Submission.assignment_id)
+        .where(Assignment.owner_id == teacher)
+    ).all()
+    return {
+        "generatedAt": iso(now()),
+        "classes": [{"id": row.id, "name": row.name, "archived": row.archived_at is not None} for row in classes],
+        "students": [
+            {"id": row.id, "name": row.display_name, "username": row.username, "active": row.active}
+            for row in students
+        ],
+        "questions": questions,
+        "assignments": [
+            {
+                "id": row.id,
+                "title": row.title,
+                "publishedAt": iso(row.published_at),
+                "deadlineAt": iso(row.deadline_at),
+                "questions": by_version.get(row.version_id, []),
+            }
+            for row in assignments
+        ],
+        "recipients": [
+            [assignment_index[row.assignment_id], student_index[row.student_id], class_index[row.class_id]]
+            for row in recipients
+            if row.class_id in class_index
+        ],
+        "members": [[class_index[row.class_id], student_index[row.student_id]] for row in members],
+        "submissions": [
+            [assignment_index[row.assignment_id], student_index[row.student_id], iso(row.submitted_at), row.status, row.total_units]
+            for row in submissions
+        ],
+        "answers": [
+            [submission_index[row.submission_id], question_index[row.question_id], row.units]
+            for row in answers
+            if row.submission_id in submission_index and row.question_id in question_index
+        ],
+    }
+
+
 @bp.get("/teacher/analytics")
 @role_required("teacher")
 def filters():
-    return {**options(), "metrics": [], "overview": overview()}
+    return {
+        **options(), "metrics": [], "overview": overview(), "facts": facts(),
+        # Each assignment's grade CSV; the page fills in the id and its class filter.
+        "exportPath": "/api/v1/teacher/assignments/{id}/export",
+    }
 
 
 @bp.get("/teacher/analytics/assignments/<assignment_id>")

@@ -14,7 +14,7 @@
 
 ## 课堂功能
 
-- **教师端**可管理班级和学生、导入并发布 JSON 或 HTML 作业、批改答卷和查看学情。
+- **教师端**可管理班级和学生、导入并发布 JSON 或 HTML 作业、批改答卷、按需为题目标注知识点，并在学情分析仪表盘中按班级、作业、学生和知识点分析成绩，导出完整的分析报告。
 - **学生端**可作答、同步草稿、正式交卷和查看成绩。
 - **界面**可在 Material 3 Expressive（默认）、Miuix（HyperOS）和 Konsta UI · iOS（Liquid Glass）之间切换。
 - 正式服务使用 Flask，数据库默认 SQLite，也可设置 `BANIRA_DATABASE_URL` 改用 PostgreSQL。交互 HTML 作业由独立资源端提供，通过 SDK 接入作答流程。

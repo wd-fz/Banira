@@ -64,6 +64,7 @@ export type UiAction =
   | ({ type: 'publish:preview' } & PublicationInput)
   | ({ type: 'publish:confirm'; expectedAudienceCount: number } & PublicationInput)
   | { type: 'publish:deadline'; assignmentId: string; deadlineLocal: string }
+  | { type: 'knowledge:save'; versionId: string; questions: Record<string, string[]> }
   | { type: 'grade:save'; submissionId: string; revision: number; grades: {
     questionId: string
     scoreUnits: number | null

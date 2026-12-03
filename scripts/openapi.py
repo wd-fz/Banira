@@ -43,13 +43,13 @@ def content(schema, mime="application/json"):
 def specification():
     from banira.api.account import Appearance, Login, PasswordChange, Profile
     from banira.api.classes import ClassInput, ClassUpdate, StudentInput
-    from banira.api.homework import CloudImport, CreateHomework
+    from banira.api.homework import CloudImport, CreateHomework, KnowledgeInput
     from banira.api.student import DraftInput, SubmitInput
     from banira.api.teacher import Deadline, GradeSet, PublishInput
 
     schemas = {}
     for model in (Appearance, Login, PasswordChange, Profile, ClassInput, ClassUpdate, StudentInput, CloudImport,
-                  CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput):
+                  CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput, KnowledgeInput):
         schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
         schemas.update(schema.pop("$defs", {}))
         schemas[model.__name__] = schema
@@ -95,7 +95,8 @@ def specification():
         "Source": obj(id=S, name=S),
         "SourceFiles": obj(sourceId=S, path=S, files=array(obj(id=S, name=S, directory=B)), nextCursor=nullable(S)),
         "TeacherVersion": obj(id=S, version=I, title=S, renderer=ref("Renderer"), createdAt=D,
-                              questions=array(ref("PublicQuestion")), grading={"type": "object"}, explanations={"type": "object", "additionalProperties": S}, html=nullable(ref("HtmlResource"))),
+                              questions=array(ref("PublicQuestion")), grading={"type": "object"}, explanations={"type": "object", "additionalProperties": S},
+                              knowledge={"type": "object", "additionalProperties": array(S)}, html=nullable(ref("HtmlResource"))),
         "Publication": obj(id=S, title=S, publishedAt=D, deadlineAt=D, classLabel=S,
                            audienceCount=I, submittedCount=I, reviewCount=I),
         "Submissions": obj(assignments=array(ref("Option")), rows=page(obj(
@@ -109,15 +110,30 @@ def specification():
                                               tests=array(check), unavailable=B)),
                           tests=array(obj(input=S, output=S, scoreUnits=I))))),
         "Metric": obj(("description",), label=S, value=nullable(S), description=S),
-        "Analytics": obj(("chart", "breakdown", "exportUrl", "overview"), assignments=array(ref("Option")),
+        "AnalyticsFacts": obj(
+            generatedAt=D,
+            classes=array(obj(id=S, name=S, archived=B)),
+            students=array(obj(id=S, name=S, username=S, active=B)),
+            questions=array(obj(key=S, type=S, maxUnits=I, knowledge=array(S), content=S)),
+            assignments=array(obj(id=S, title=S, publishedAt=D, deadlineAt=D, questions=array(I))),
+            recipients={"type": "array", "description": "[assignment, student, class] indexes",
+                        "items": {"type": "array", "items": I, "minItems": 3, "maxItems": 3}},
+            members={"type": "array", "description": "[class, student] indexes",
+                     "items": {"type": "array", "items": I, "minItems": 2, "maxItems": 2}},
+            submissions={"type": "array", "description": "[assignment, student, submittedAt, status, totalUnits|null]",
+                         "items": {"type": "array", "minItems": 5, "maxItems": 5}},
+            answers={"type": "array", "description": "[submission, question, units|null]",
+                     "items": {"type": "array", "minItems": 3, "maxItems": 3}}),
+        "Analytics": obj(("chart", "breakdown", "exportUrl", "exportPath", "overview", "facts"), assignments=array(ref("Option")),
                          classes=array(ref("Option")), students=array(ref("Option")), metrics=array(ref("Metric")),
                          chart=obj(title=S, unit={"enum": ["%", "分"]}, points=array(obj(label=S, value={"type": ["number", "null"]}))),
-                         breakdown=array(ref("Metric")), exportUrl=S,
+                         breakdown=array(ref("Metric")), exportUrl=S, exportPath=S,
                          overview=obj(
                              classes=array(obj(id=S, name=S, average={"type": ["number", "null"]}, students=array(obj(
                                  id=S, name=S, assigned=I, submitted=I, pending=I, average={"type": ["number", "null"]})))),
                              assignments=array(obj(id=S, title=S, deadlineAt=D, audience=I, submitted=I, pending=I,
-                                                   average={"type": ["number", "null"]})))),
+                                                   average={"type": ["number", "null"]}))),
+                         facts=ref("AnalyticsFacts")),
     })
 
     paths = {}
@@ -195,7 +211,12 @@ def specification():
 
     assign = "/teacher/assignments"
     add("GET", "/teacher/dashboard", "教师概况", obj(counts=obj(classes=I, students=I, publications=I, review=I), recent=array(ref("Publication"))), **teacher)
-    add("GET", assign, "发布记录与选项", obj(assignments=page(ref("Publication")), versions=array(ref("Option")), classes=array(ref("Option"))), parameters=pg, **teacher)
+    add("GET", assign, "发布记录与选项", obj(
+        assignments=page(ref("Publication")), versions=array(ref("Option")), classes=array(ref("Option")),
+        versionQuestions={"type": "object", "additionalProperties": array(obj(id=S, type=S, content=S, knowledge=array(S)))},
+        knowledgeSuggestions=array(S)), parameters=pg, **teacher)
+    add("PUT", "/teacher/versions/{version_id}/knowledge", "标注题目知识点",
+        obj(knowledge={"type": "object", "additionalProperties": array(S)}, message=S), body="KnowledgeInput", **teacher)
     add("POST", assign, "发布版本并冻结学生", obj(id=S, audienceCount=I, message=S), body="PublishInput", status=201, **teacher)
     add("POST", assign + "/preview", "核对发布人数", obj(audienceCount=I), body="PublishInput", **teacher)
     add("GET", assign + "/{assignment_id}", "发布详情", ref("Publication"), **teacher)

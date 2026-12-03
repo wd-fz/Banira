@@ -1740,12 +1740,52 @@
                       "items": {
                         "$ref": "#/components/schemas/Option"
                       }
+                    },
+                    "versionQuestions": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "type": {
+                              "type": "string"
+                            },
+                            "content": {
+                              "type": "string"
+                            },
+                            "knowledge": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "type",
+                            "content",
+                            "knowledge"
+                          ]
+                        }
+                      }
+                    },
+                    "knowledgeSuggestions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
                     "assignments",
                     "versions",
-                    "classes"
+                    "classes",
+                    "versionQuestions",
+                    "knowledgeSuggestions"
                   ]
                 }
               }
@@ -1838,6 +1878,81 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PublishInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/versions/{version_id}/knowledge": {
+      "put": {
+        "summary": "标注题目知识点",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "knowledge": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "knowledge",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "version_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeInput"
               }
             }
           }
@@ -3486,6 +3601,32 @@
         "title": "PublishInput",
         "type": "object"
       },
+      "KnowledgeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "questions": {
+            "additionalProperties": {
+              "items": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "maxProperties": 200,
+            "propertyNames": {
+              "maxLength": 100,
+              "minLength": 1
+            },
+            "title": "Questions",
+            "type": "object"
+          }
+        },
+        "required": [
+          "questions"
+        ],
+        "title": "KnowledgeInput",
+        "type": "object"
+      },
       "Error": {
         "type": "object",
         "properties": {
@@ -4250,6 +4391,15 @@
               "type": "string"
             }
           },
+          "knowledge": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
           "html": {
             "anyOf": [
               {
@@ -4270,6 +4420,7 @@
           "questions",
           "grading",
           "explanations",
+          "knowledge",
           "html"
         ]
       },
@@ -4598,6 +4749,184 @@
           "value"
         ]
       },
+      "AnalyticsFacts": {
+        "type": "object",
+        "properties": {
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "archived": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "archived"
+              ]
+            }
+          },
+          "students": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "username": {
+                  "type": "string"
+                },
+                "active": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "username",
+                "active"
+              ]
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "maxUnits": {
+                  "type": "integer"
+                },
+                "knowledge": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "type",
+                "maxUnits",
+                "knowledge",
+                "content"
+              ]
+            }
+          },
+          "assignments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "publishedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "deadlineAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "questions": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "publishedAt",
+                "deadlineAt",
+                "questions"
+              ]
+            }
+          },
+          "recipients": {
+            "type": "array",
+            "description": "[assignment, student, class] indexes",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          },
+          "members": {
+            "type": "array",
+            "description": "[class, student] indexes",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "submissions": {
+            "type": "array",
+            "description": "[assignment, student, submittedAt, status, totalUnits|null]",
+            "items": {
+              "type": "array",
+              "minItems": 5,
+              "maxItems": 5
+            }
+          },
+          "answers": {
+            "type": "array",
+            "description": "[submission, question, units|null]",
+            "items": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        },
+        "required": [
+          "generatedAt",
+          "classes",
+          "students",
+          "questions",
+          "assignments",
+          "recipients",
+          "members",
+          "submissions",
+          "answers"
+        ]
+      },
       "Analytics": {
         "type": "object",
         "properties": {
@@ -4672,6 +5001,9 @@
             }
           },
           "exportUrl": {
+            "type": "string"
+          },
+          "exportPath": {
             "type": "string"
           },
           "overview": {
@@ -4787,6 +5119,9 @@
               "classes",
               "assignments"
             ]
+          },
+          "facts": {
+            "$ref": "#/components/schemas/AnalyticsFacts"
           }
         },
         "required": [

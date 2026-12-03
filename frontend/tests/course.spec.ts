@@ -37,6 +37,15 @@ async function importAndPublish(teacher: Page, format: 'json' | 'zip', file: str
     await expect(preview.getByRole('button', { name: '打开交卷确认' })).toBeDisabled()
   }
   await teacher.getByRole('link', { name: '发布此版本' }).click()
+  if (format === 'json') {
+    // Optional: points from the file are already on the questions; teachers can add their own before publishing.
+    await action(teacher, '标注知识点（可选）').click()
+    const first = teacher.getByLabel('第 1 题的知识点')
+    await first.fill('格式化输出')
+    await first.press('Enter')
+    await action(teacher, '保存知识点').click()
+    await expect(teacher.getByRole('status').filter({ hasText: '知识点已保存' })).toBeVisible()
+  }
   await teacher.getByLabel('高一 1 班', { exact: true }).check()
   const deadline = new Date(Date.now() + 2 * 86_400_000 + 8 * 3_600_000).toISOString().slice(0, 16)
   await teacher.getByLabel('截止时间', { exact: true }).fill(deadline)
@@ -329,15 +338,26 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
 
   await teacher.getByRole('link', { name: '学情分析' }).click()
   await expect(heading(teacher, '学情分析')).toBeVisible()
-  // The overview needs no choice first: each class lists its students, and each assignment its numbers.
-  const overviewRow = teacher.getByRole('button', { name: /Python 基础练习/ }).first()
-  await expect(overviewRow).toContainText('待批改')
-  await expect(teacher.locator('.student-tile').first()).toBeVisible()
+  // The dashboard needs no choice first: key figures, trends and knowledge points are all on the overview.
+  await expect(teacher.getByRole('heading', { name: '成绩走势' })).toBeVisible()
+  await expect(teacher.getByRole('heading', { name: '知识点掌握排行' })).toBeVisible()
+  await teacher.getByLabel('分析视角').getByRole('button', { name: '知识点' }).click()
+  await expect(teacher.locator('.an-kcard', { hasText: '格式化输出' })).toBeVisible()
+  await teacher.locator('.an-kcard', { hasText: '输入输出' }).click()
+  await expect(teacher.getByRole('heading', { name: '同知识点题目对比' })).toBeVisible()
+  await expect(teacher.locator('.an-question').first()).toContainText('Python 基础练习')
+  await action(teacher, '返回总览').click()
+  await teacher.getByLabel('分析视角').getByRole('button', { name: '学生' }).click()
   await teacher.locator('.student-tile').first().click()
   await expect(teacher.getByRole('heading', { name: '历次成绩（百分制）' })).toBeVisible()
   await action(teacher, '返回总览').click()
-  await overviewRow.click()
-  await expect(teacher.getByRole('heading', { name: '客观题错误率' })).toBeVisible()
+  await teacher.getByLabel('分析视角').getByRole('button', { name: '作业' }).click()
+  await teacher.getByRole('button', { name: 'Python 基础练习', exact: true }).click()
+  await expect(teacher.getByRole('heading', { name: '逐题得分率' })).toBeVisible()
+  const report = teacher.waitForEvent('download')
+  await action(teacher, '导出分析报告').click()
+  expect((await report).suggestedFilename()).toMatch(/banira-analytics-report-.*\.html/)
+  await teacher.locator('summary', { hasText: '导出数据' }).click()
   const download = teacher.waitForEvent('download')
   await teacher.getByRole('link', { name: '导出成绩 CSV' }).click()
   expect((await download).suggestedFilename()).toMatch(/banira-.*\.csv/)

@@ -5,7 +5,7 @@ from typing import Annotated
 
 from flask import Blueprint, current_app, request
 from flask_login import current_user
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 from sqlalchemy import func, select
 
 from ..auth import load_user
@@ -22,7 +22,7 @@ from ..common import (
     role_required,
     write,
 )
-from ..hwf import read_package, read_upload
+from ..hwf import knowledge_points, read_package, read_upload
 from ..models import AnswerKey, Asset, Homework, Question, Version, db, identifier
 from ..resources import resource_link
 from ..scoring import public_question, questions_for
@@ -33,6 +33,15 @@ bp = Blueprint("homework", __name__)
 
 class CreateHomework(Input):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+
+
+Point = Annotated[str, StringConstraints(max_length=200)]
+
+
+class KnowledgeInput(Input):
+    questions: dict[Annotated[str, StringConstraints(min_length=1, max_length=100)], list[Point]] = Field(
+        max_length=200
+    )
 
 
 class CloudImport(Input):
@@ -135,6 +144,7 @@ def versions(homework_id):
                 "explanations": {
                     question.key: question.explanation for question in questions if question.explanation
                 },
+                "knowledge": {question.key: question.knowledge for question in questions if question.knowledge},
                 "html": resource_link(item, "ready"),
             }
         )
@@ -195,6 +205,7 @@ def persist(package, stage, homework_id):
                 },
                 max_units=definition["maxScoreUnits"],
                 explanation=(definition.get("explanation") or "").strip() or None,
+                knowledge=knowledge_points(definition.get("knowledgePoints")) or None,
             )
             db.session.add(question)
             if "grading" in definition:
@@ -292,3 +303,36 @@ def storage_import(source_id):
     with source.open_stream(body.fileId) as stream:
         content = source.read(stream, limit)
     return persist_import(suffix, content, body.templateId)
+
+
+def owned_version(version_id):
+    version = db.session.scalar(
+        select(Version)
+        .join(Homework, Homework.id == Version.homework_id)
+        .where(Version.id == version_id, Homework.owner_id == current_user.id)
+    )
+    if not version:
+        not_found()
+    return version
+
+
+@bp.put("/teacher/versions/<version_id>/knowledge")
+@write
+@role_required("teacher")
+def tag_knowledge(version_id):
+    """Tags questions of a version with knowledge points; they only feed analytics, never grading."""
+    body = payload(KnowledgeInput)
+    version = owned_version(version_id)
+    questions = {question.key: question for question in questions_for(version.id)}
+    if set(body.questions) - set(questions):
+        raise ApiError(422, "UNKNOWN_QUESTION", "包含不属于该版本的题目。")
+    for key, values in body.questions.items():
+        try:
+            questions[key].knowledge = knowledge_points(values) or None
+        except ValueError as exc:
+            raise ApiError(422, "INVALID_KNOWLEDGE", str(exc), {"issues": [{"path": f"questions.{key}", "message": str(exc)}]}) from None
+    audit("tag_knowledge", "version", version.id)
+    return {
+        "knowledge": {key: question.knowledge or [] for key, question in questions.items()},
+        "message": "知识点已保存。",
+    }

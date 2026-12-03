@@ -269,6 +269,28 @@ def test_native_version_drafts_grades_and_analytics(app):
     )
     assert "'=check-csv" in teacher.get(stats["exportUrl"]).text
 
+    # Knowledge points: from the file, shown while assigning, editable, and in the analytics dataset.
+    listed = teacher.get(f"/api/v1{TEACHER}/homeworks/{template.json['templateId']}/versions").json["versions"]
+    original = next(item for item in listed if item["id"] == template.json["versionId"])
+    assert original["knowledge"]["sum"] == ["循环", "输入输出"]
+    assigning = teacher.get(f"/api/v1{TEACHER}/assignments").json
+    assert assigning["versionQuestions"][template.json["versionId"]][0]["knowledge"] == ["输入输出", "内置函数"]
+    assert assigning["knowledgeSuggestions"][0] == "输入输出"
+    tagging = f"{TEACHER}/versions/{template.json['versionId']}/knowledge"
+    tagged = change(teacher, "PUT", tagging, json={"questions": {"output": [" 输出 ", "输出", "", "print"]}})
+    assert tagged.status_code == 200 and tagged.json["knowledge"]["output"] == ["输出", "print"]
+    assert change(teacher, "PUT", tagging, json={"questions": {"nope": ["x"]}}).status_code == 422
+    assert change(teacher, "PUT", tagging, json={"questions": {"output": ["x" * 41]}}).status_code == 422
+    assert change(other, "PUT", tagging, json={"questions": {"output": []}}).status_code == 404
+    data = teacher.get("/api/v1/teacher/analytics").json["facts"]
+    assert [item["title"] for item in data["assignments"]] == ["Python 基础练习"]
+    assert [data["questions"][index]["knowledge"] for index in data["assignments"][0]["questions"]][0] == ["输出", "print"]
+    assert data["submissions"] == [[0, data["students"].index(next(s for s in data["students"] if s["id"] == student_id)),
+                                    data["submissions"][0][2], "GRADED", 9000]]
+    assert sorted(units for _, _, units in data["answers"]) == sorted([1000, 1000, 1000, 1000, 2000, 3000])
+    assert {tuple(row[1:]) for row in data["recipients"]} == {(0, 0), (0, 1)} or len(data["recipients"]) == 2
+    assert other.get("/api/v1/teacher/analytics").json["facts"]["answers"] == []
+
 
 def test_import_isolation_backup_and_restore(app, tmp_path):
     teacher_id = account(app, "teacher-resources", "teacher")

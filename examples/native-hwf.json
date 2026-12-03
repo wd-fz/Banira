@@ -11,6 +11,7 @@
       "options": [{"id": "a", "text": "print()"}, {"id": "b", "text": "input()"}, {"id": "c", "text": "len()"}],
       "maxScoreUnits": 1000,
       "explanation": "print() 把内容输出到终端；input() 读取输入，len() 求长度。",
+      "knowledgePoints": ["输入输出", "内置函数"],
       "grading": {"answer": "a"}
     },
     {
@@ -19,6 +20,7 @@
       "content": "选择 Python 的内置数据类型。",
       "options": [{"id": "a", "text": "int"}, {"id": "b", "text": "str"}, {"id": "c", "text": "integer"}],
       "maxScoreUnits": 1000,
+      "knowledgePoints": ["数据类型"],
       "grading": {"answers": ["a", "b"], "mode": "exact"}
     },
     {
@@ -26,6 +28,7 @@
       "type": "true_false",
       "content": "Python 字符串可以直接修改其中一个字符。",
       "maxScoreUnits": 1000,
+      "knowledgePoints": ["数据类型", "字符串"],
       "grading": {"answer": false}
     },
     {
@@ -34,6 +37,7 @@
       "content": "填写获取序列长度的函数和转换为文本的函数。",
       "blanks": [{"id": "length", "label": "序列长度"}, {"id": "text", "label": "转为文本"}],
       "maxScoreUnits": 1000,
+      "knowledgePoints": ["内置函数", "字符串"],
       "grading": {"blanks": {
         "length": {"accepted": ["len", "len()"], "scoreUnits": 500},
         "text": {"accepted": ["str", "str()"], "scoreUnits": 500}
@@ -47,6 +51,7 @@
       "blanks": [{"id": "start", "label": "起始值"}, {"id": "step", "label": "每次累加的量"}],
       "samples": [{"input": "10\n", "output": "55\n"}],
       "maxScoreUnits": 2000,
+      "knowledgePoints": ["循环", "输入输出"],
       "grading": {
         "blanks": {
           "start": {"accepted": ["1"], "scoreUnits": 500, "ignoreSpaces": true},
@@ -66,6 +71,7 @@
       "blanks": [{"id": "compare", "label": "比较运算符"}, {"id": "other", "label": "不及格时的输出"}],
       "samples": [{"input": "75\n", "output": "及格\n"}],
       "maxScoreUnits": 4000,
+      "knowledgePoints": ["条件分支", "比较运算", "输入输出"],
       "explanation": "60 分也算及格，所以比较要用 >=，写成 > 会把 60 分判为不及格。",
       "grading": {
         "blanks": {
