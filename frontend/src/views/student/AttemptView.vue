@@ -29,12 +29,39 @@ const questionHeading = ref<HTMLElement>()
 const card = ref<HTMLElement>()
 const paper = ref<HTMLElement>()
 const controls = ref<HTMLElement>()
+const viewport = ref<HTMLElement>()
 const appearance = useAppearance()
 const step = computed(() => token(appearance.active.uiEngine, 'spatial', 'default'))
 let layout: Animation[] = []
 let finishStep: (() => void) | undefined
+let sizes = { height: 0, body: 0 }
+let origin: typeof sizes | undefined
+// Read natural border-box sizes after layout. Starting a question only needs
+// a synchronous style sample if a previous FLIP is being interrupted.
+watch([paper, viewport, questionHeading], ([surface, body, heading], _, cleanup) => {
+  if (!surface || !body || !heading) return
+  const observer = new ResizeObserver(entries => {
+    for (const entry of entries) {
+      const height = entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height
+      if (entry.target === surface) sizes.height = height
+      if (entry.target === body) sizes.body = height
+    }
+    if (!origin || !controls.value) return
+    const previous = origin
+    origin = undefined
+    const timing = { duration: step.value.duration('component'), easing: step.value.easing }
+    if (sizes.height && Math.abs(previous.height - sizes.height) > .5) {
+      layout.push(surface.animate([{ transform: 'scaleY(' + previous.height / sizes.height + ')' }, { transform: 'none' }], timing))
+    }
+    const dy = previous.body - sizes.body
+    if (Math.abs(dy) > .5) layout.push(controls.value.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], timing))
+  })
+  observer.observe(surface, { box: 'border-box' })
+  observer.observe(body, { box: 'border-box' })
+  cleanup(() => observer.disconnect())
+}, { flush: 'post' })
 watch(() => appearance.motionEnabled, on => {
-  if (!on) { layout.forEach(animation => animation.cancel()); finishStep?.() }
+  if (!on) { origin = undefined; layout.forEach(animation => animation.cancel()); finishStep?.() }
 })
 const dialog = ref<'submit' | 'conflict' | 'leave' | null>(null)
 const submitted = ref(false)
@@ -89,26 +116,22 @@ function close(leave = false) {
 
 async function select(index: number) {
   if (index === questionIndex.value) { questionHeading.value?.focus(); return }
-  const animate = appearance.motionEnabled && card.value && controls.value && paper.value
-  const previous = animate ? { height: paper.value!.getBoundingClientRect().height, controls: controls.value!.getBoundingClientRect().top } : undefined
-  layout.forEach(a => a.cancel())
-  const release = animate ? beginMotion(card.value!) : undefined
+  const animate = appearance.motionEnabled && card.value && sizes.height > 0
+  if (animate) {
+    origin = { ...sizes }
+    if (layout.some(animation => animation.playState === 'running') && paper.value && controls.value) {
+      origin.height *= new DOMMatrix(getComputedStyle(paper.value).transform).m22
+      origin.body += new DOMMatrix(getComputedStyle(controls.value).transform).m42
+    }
+  }
+  layout.forEach(animation => animation.cancel())
+  layout = []
   finishStep?.()
-  finishStep = release
+  finishStep = animate ? beginMotion(card.value!) : undefined
   questionEntry.value = index > questionIndex.value ? 'move-forward' : 'move-back'
   questionIndex.value = index
   await nextTick()
   if (index !== questionIndex.value) return
-  if (previous && paper.value && controls.value && appearance.motionEnabled) {
-    const height = paper.value.getBoundingClientRect().height
-    const dy = previous.controls - controls.value.getBoundingClientRect().top
-    const timing = { duration: step.value.duration('component'), easing: step.value.easing }
-    layout = [
-      paper.value.animate([{ transform: 'scaleY(' + previous.height / Math.max(1, height) + ')' }, { transform: 'none' }], timing),
-      controls.value.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], timing),
-    ]
-    void Promise.allSettled(layout.map(a => a.finished)).then(release)
-  } else release?.()
   questionHeading.value?.focus({ preventScroll: true })
 }
 
@@ -173,10 +196,10 @@ function setFrame(frame: HTMLIFrameElement | null) {
           :busy="pending" :inert="model.submissionRetry" can-retry @frame="setFrame" @retry="run({ type: 'html:reload', assignmentId: assignment.id })" />
         <article v-else-if="question" ref="card" class="surface-card question-card">
           <div ref="paper" class="surface-card question-paper" aria-hidden="true" />
-          <div class="question-viewport" :class="questionEntry">
+          <div ref="viewport" class="question-viewport" :class="questionEntry">
           <Transition :name="questionEntry" :css="appearance.motionEnabled"
               :duration="{ enter: step.duration('component'), leave: Math.round(step.duration('component') * .7) }"
-              @before-leave="el => retireLayer(el as HTMLElement)">
+              @before-leave="el => retireLayer(el as HTMLElement)" @after-enter="finishStep?.()">
             <div :key="question.id" class="question-body">
               <div class="section-heading">
                 <div class="button-row"><AppChip tone="primary">{{ questionTypes[question.type] }}</AppChip><span class="muted">{{ questionIndex + 1 }} / {{ model.questions.length }}</span></div>
