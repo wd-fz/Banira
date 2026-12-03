@@ -17,7 +17,7 @@
 - **教师端**可管理班级和学生、导入并发布 JSON 或 HTML 作业、批改答卷和查看学情。
 - **学生端**可作答、同步草稿、正式交卷和查看成绩。
 - **界面**可在 Material 3 Expressive（默认）、Miuix（HyperOS）和 Konsta UI · iOS（Liquid Glass）之间切换。
-- 正式服务使用 Flask 和 SQLite。交互 HTML 作业由独立资源端提供，通过 SDK 接入作答流程。
+- 正式服务使用 Flask，数据库默认 SQLite，也可设置 `BANIRA_DATABASE_URL` 改用 PostgreSQL。交互 HTML 作业由独立资源端提供，通过 SDK 接入作答流程。
 
 ## GitHub Pages 演示
 
@@ -78,11 +78,12 @@ python examples/package_html.py
 npm --prefix frontend test
 ```
 
-Playwright 启动真实主站、独立 HTML 资源服务与临时 SQLite。可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 使用本地 Chromium。
+后端测试默认使用临时 SQLite；设置 `BANIRA_TEST_DATABASE_URL=postgresql://…` 后同一套测试在 PostgreSQL 上运行（会清空该库的 public schema，请用专门的测试库）。Playwright 启动真实主站、独立 HTML 资源服务与临时 SQLite。可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 使用本地 Chromium。
 
 ## 文档
 
 - 师生操作流程见 [使用指南](docs/usage.md)。
+- 部署到 Linux 服务器的一步步教程见 [deploy/README.md](deploy/README.md)，配套的 systemd、Caddy 和配置模板都在 `deploy/` 中。
 - 两个 Origin、存储权限和恢复流程见 [部署与运维](docs/deployment.md)。
 - 作业格式与浏览器桥接见 [HWF v1](specifications/hwf-v1.md) 和 [Homework SDK](sdk/README.md)。
 - HTTP 契约见 [OpenAPI](specifications/openapi.json)，验证结果见 [实现报告](docs/implementation-report.md)。

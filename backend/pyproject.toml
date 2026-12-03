@@ -17,6 +17,7 @@ dependencies = [
   "waitress>=3,<4",
   "defusedxml>=0.7,<1",
   "wasmtime>=41,<52",
+  "psycopg[binary]>=3.2,<4",
 ]
 
 [dependency-groups]

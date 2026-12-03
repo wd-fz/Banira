@@ -128,6 +128,8 @@ def test_native_version_drafts_grades_and_analytics(app):
     enroll(app, two, student_id)
     template = local_import(teacher)
     assert template.status_code == 201, template.json
+    listed = teacher.get(f"/api/v1{TEACHER}/homeworks/{template.json['templateId']}/versions").json
+    assert set(listed["versions"][0]["explanations"]) == {"output", "pass"}
     released = publish(teacher, template.json["versionId"], [one, two])
     assert released["audienceCount"] == 1
     assert teacher.get("/api/v1/teacher/dashboard").json["counts"] == {
@@ -213,6 +215,9 @@ def test_native_version_drafts_grades_and_analytics(app):
     }
     assert change(teacher, "PUT", review + "/grades", json=scores).json["status"] == "GRADED"
     assert change(teacher, "PUT", review + "/grades", json=scores).json["error"]["code"] == "GRADE_CONFLICT"
+    # Graded, but the deadline is still ahead: no standard answers or explanations yet.
+    early = student.get(f"/api/v1{work}/result").json["answers"]
+    assert not any({"solution", "explanation", "scoreUnits"} & set(item) for item in early)
     with app.app_context():
         assert db.session.scalar(select(func.count()).select_from(GradingLog)) == 1
         assert db.session.scalar(select(func.count()).select_from(Submission)) == 1
@@ -220,13 +225,39 @@ def test_native_version_drafts_grades_and_analytics(app):
         db.session.commit()
     outcome = student.get(f"/api/v1{work}/result").json
     assert outcome["totalScoreUnits"] == 9000
-    assert outcome["answers"][5]["feedback"] == "注意 60 分也算及格" and "scoreUnits" not in outcome["answers"][0]
+    assert outcome["answers"][5]["feedback"] == "注意 60 分也算及格"
+    # After the deadline: each question's score, standard answer and the teacher's explanation.
+    assert outcome["answers"][0]["scoreUnits"] == 1000 and outcome["answers"][0]["solution"] == "a"
+    assert outcome["answers"][0]["explanation"].startswith("print()")
+    assert [item.get("solution") for item in outcome["answers"][1:4]] == [
+        ["a", "b"],
+        False,
+        {"length": "len", "text": "str"},
+    ]
+    assert outcome["answers"][5]["solution"] == {"compare": ">=", "other": '"不及格"'}
+    assert "explanation" not in outcome["answers"][4]
     # Students see how many tests passed, never the hidden tests themselves.
     assert outcome["answers"][5]["tests"] == {"passed": 2, "total": 3}
     assert "code" in outcome["answers"][5]["question"] and "grading" not in outcome["answers"][5]["question"]
     result = student.get("/api/v1/student/grades").json
     # Programs count as objective now: five of the six questions are fully right.
     assert result["metrics"][1]["value"] == "83.3%"
+    # The overview lists every class with its students and every assignment, without choosing first.
+    board = teacher.get("/api/v1/teacher/analytics").json["overview"]
+    assert [group["name"] for group in board["classes"]] == ["一班", "二班"]
+    first = board["classes"][0]["students"]
+    assert {entry["name"]: entry["submitted"] for entry in first} == {"=check-csv": 1, "late-student": 0}
+    assert next(entry for entry in first if entry["id"] == student_id)["average"] == 90
+    assert board["assignments"][0] | {"deadlineAt": None} == {
+        "id": released["id"],
+        "title": "Python 基础练习",
+        "deadlineAt": None,
+        "audience": 1,
+        "submitted": 1,
+        "average": 90,
+        "pending": 0,
+    }
+    assert other.get("/api/v1/teacher/analytics").json["overview"] == {"classes": [], "assignments": []}
     stats = teacher.get(f"/api/v1/teacher/analytics/assignments/{released['id']}?class={two}").json
     assert stats["metrics"][0]["description"] == "1 / 1 人"
     assert stats["chart"]["points"][0]["value"] == 0

@@ -1,6 +1,8 @@
+import os
 from pathlib import Path
 
 import pytest
+from sqlalchemy import create_engine, text
 from werkzeug.security import generate_password_hash
 
 from banira import create_app
@@ -11,10 +13,26 @@ ROOT = Path(__file__).resolve().parents[2]
 TEST_PASSWORD = "fictional-classroom-042"
 
 
+# Set to a PostgreSQL URL to run every test against PostgreSQL; its public schema is wiped before each test.
+POSTGRES = os.getenv("BANIRA_TEST_DATABASE_URL")
+
+
+def fresh_postgres():
+    from banira.config import postgres_url
+
+    engine = create_engine(postgres_url(POSTGRES))
+    with engine.begin() as connection:
+        connection.execute(text("DROP SCHEMA public CASCADE"))
+        connection.execute(text("CREATE SCHEMA public"))
+    engine.dispose()
+    return {"DATABASE_URL": POSTGRES}
+
+
 @pytest.fixture()
 def app(tmp_path):
     app = create_app(
-        {
+        (fresh_postgres() if POSTGRES else {})
+        | {
             "TESTING": True,
             "SECRET_KEY": "generated-only-for-banira-pytest-migration-01234",
             "DATA_DIR": tmp_path,
@@ -27,7 +45,10 @@ def app(tmp_path):
     )
     result = app.test_cli_runner().invoke(args=["db", "upgrade"])
     assert result.exit_code == 0, result.output
-    return app
+    yield app
+    with app.app_context():
+        db.session.remove()
+        db.engine.dispose()
 
 
 def account(app, username, role, owner=None, initial=False):

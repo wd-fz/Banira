@@ -24,6 +24,19 @@ def public_question(question):
     }
 
 
+def solution(question, rule):
+    """The standard answer, in the same shape as a student's answer, or None when there is none."""
+    rule = rule or {}
+    if question.kind in ("single_choice", "true_false"):
+        return rule.get("answer")
+    if question.kind == "multiple_choice":
+        return rule.get("answers")
+    if question.kind in ("fill_blank", "programming"):
+        parts = rule.get("blanks") or {}
+        return {key: part["accepted"][0] for key, part in parts.items() if part.get("accepted")} or None
+    return None
+
+
 def normalize_answers(questions, answers):
     by_id = {question.key: question for question in questions}
     if set(answers) - set(by_id):

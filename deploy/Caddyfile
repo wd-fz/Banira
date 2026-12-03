@@ -1,0 +1,20 @@
+# 把两个域名换成你的。Caddy 会自动申请并续期 HTTPS 证书。
+# 复制到 /etc/caddy/Caddyfile 后执行 sudo systemctl reload caddy
+
+banira.example.edu.cn {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:5000
+	log {
+		output file /var/log/caddy/banira.log
+	}
+}
+
+# 资源站必须是另一个主机名（最好是另一个域名），学生提交的 HTML 作业在这里运行。
+banira-res.example.net {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:5001
+	# /work/ 路径里带临时访问凭据，不写入日志。
+	log {
+		output discard
+	}
+}

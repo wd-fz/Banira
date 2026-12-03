@@ -1,0 +1,24 @@
+# Banira 主站：页面、接口、数据库。复制到 /etc/systemd/system/banira.service
+[Unit]
+Description=Banira main site
+# 使用 PostgreSQL 时等数据库先启动；未安装 PostgreSQL 时这一项不起作用。
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=banira
+Group=banira
+WorkingDirectory=/opt/banira/backend
+EnvironmentFile=/etc/banira/banira.env
+# 新文件只给本组读：资源进程（banira-res，在 banira 组）能读公开作业，读不到 private/ 下的数据库。
+UMask=0027
+ExecStart=/opt/banira/backend/.venv/bin/gunicorn --bind 127.0.0.1:5000 --workers 2 --threads 3 --timeout 60 wsgi:app
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/banira -/opt/banira/runtime
+
+[Install]
+WantedBy=multi-user.target

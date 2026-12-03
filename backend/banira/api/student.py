@@ -31,6 +31,7 @@ from ..scoring import (
     public_question,
     questions_for,
     score_summary,
+    solution,
 )
 
 bp = Blueprint("student", __name__)
@@ -346,30 +347,33 @@ def result(assignment_id):
     if not row or not (record := submitted(assignment_id)):
         not_found()
     question_answers = db.session.execute(
-        select(Question, Answer, Grade)
+        select(Question, Answer, Grade, AnswerKey.rule)
         .join(
             Answer,
             Answer.question_id == Question.id,
         )
         .join(Grade, Grade.answer_id == Answer.id)
+        .outerjoin(AnswerKey, AnswerKey.question_id == Question.id)
         .where(
             Answer.submission_id == record.id,
         )
         .order_by(Question.position)
     ).all()
+    closed = row[0].deadline_at <= now()
     review = []
-    for question, answer, grade in question_answers:
+    for question, answer, grade, rule in question_answers:
         entry = {"question": public_question(question), "answer": answer.value}
-        if row[0].deadline_at <= now() and question.kind in SUBJECTIVE:
+        # Until the deadline a classmate could still pass answers on: show only what was submitted.
+        if closed:
             entry.update({"scoreUnits": grade.units, "feedback": grade.feedback})
-        elif row[0].deadline_at <= now() and question.kind == "programming":
-            # After the deadline: the score and how many tests passed, never the hidden tests themselves.
-            tests = (grade.detail or {}).get("tests", [])
-            entry.update({
-                "scoreUnits": grade.units,
-                "feedback": grade.feedback,
-                "tests": {"passed": sum(1 for test in tests if test.get("passed")), "total": len(tests)},
-            })
+            if (standard := solution(question, rule)) is not None:
+                entry["solution"] = standard
+            if question.explanation:
+                entry["explanation"] = question.explanation
+            if question.kind == "programming":
+                # The score and how many tests passed, never the hidden tests themselves.
+                tests = (grade.detail or {}).get("tests", [])
+                entry["tests"] = {"passed": sum(1 for test in tests if test.get("passed")), "total": len(tests)}
         review.append(entry)
     return {
         "assignment": public_assignment(*row),

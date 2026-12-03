@@ -1,0 +1,14 @@
+# 每日备份（由 banira-backup.timer 触发）。复制到 /etc/systemd/system/
+[Unit]
+Description=Banira backup
+
+[Service]
+Type=oneshot
+User=banira
+Group=banira
+WorkingDirectory=/opt/banira
+EnvironmentFile=/etc/banira/banira.env
+UMask=0077
+ExecStart=/bin/sh -c 'backend/.venv/bin/python scripts/manage.py backup /var/backups/banira/banira-$(date +%%Y%%m%%d-%%H%%M).zip'
+# 保留 30 天
+ExecStartPost=/usr/bin/find /var/backups/banira -name 'banira-*.zip' -mtime +30 -delete

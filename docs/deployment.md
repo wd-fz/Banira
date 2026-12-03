@@ -1,5 +1,7 @@
 # 部署与运维
 
+按步骤操作的服务器部署教程（Ubuntu/Debian + systemd + Caddy）见 [deploy/README.md](../deploy/README.md)。本文说明其中各项设置的原因。
+
 ## 构建与迁移
 
 安装依赖后运行 `npm --prefix frontend run build` 和 `npm --prefix sdk run build`。部署机器需要 Python 环境、仓库中的后端和规范文件、`frontend/dist` 及 `sdk/dist`。主站直接提供 Vue 构建产物。
@@ -23,7 +25,9 @@
 
 ## 存储与 WebDAV
 
-将 `BANIRA_DATA_DIR` 放在本地持久磁盘，并把 `BANIRA_DATABASE` 指向本地 SQLite 文件。应用使用 WAL、外键、FULL 同步与 15 秒忙等待。公开资源写入 `homeworks/public`，头像写入 `avatars`，导入临时文件写入 `staging`。发布或导入期间保留足够的磁盘空间。
+将 `BANIRA_DATA_DIR` 放在本地持久磁盘，并把 `BANIRA_DATABASE` 指向本地 SQLite 文件。应用使用 WAL、外键、FULL 同步与 15 秒忙等待。
+
+也可以设置 `BANIRA_DATABASE_URL=postgresql://用户:密码@主机:端口/库名` 改用 PostgreSQL（驱动为 psycopg 3），设置后忽略 `BANIRA_DATABASE`。两种数据库的写入语义相同：交卷、保存草稿、评分等写操作逐个执行，SQLite 用 `BEGIN IMMEDIATE`，PostgreSQL 用事务级 advisory lock，等待上限同为 15 秒，读操作不排队。附件仍保存在 `BANIRA_DATA_DIR`，多台应用服务器需共享该目录。`backup` 与 `restore` 对 PostgreSQL 调用 `pg_dump --format=custom` 和 `pg_restore --clean --single-transaction`，需安装与服务器同一主版本的客户端（版本不一致时直接报错，可用 `BANIRA_PG_BIN` 指定客户端目录）；备份只能恢复到同一种数据库。公开资源写入 `homeworks/public`，头像写入 `avatars`，导入临时文件写入 `staging`。发布或导入期间保留足够的磁盘空间。
 
 可选 WebDAV 由维护者在主站设置固定的 `BANIRA_WEBDAV_URL`、允许主机名 `BANIRA_WEBDAV_HOSTS` 和根目录 `BANIRA_WEBDAV_ROOT`。经批准的私有地址填入 `BANIRA_WEBDAV_IPS`。生产 WebDAV 使用 HTTPS 和证书验证，学校内部 CA 可通过 `BANIRA_WEBDAV_CA` 指定。用户名和密码通过进程配置注入。服务提供 JSON 与 ZIP 导入，教师在页面中选择服务列出的文件。
 
@@ -36,7 +40,7 @@ uv run --project backend --env-file .env python scripts/manage.py backup ./schoo
 uv run --project backend --env-file .env python scripts/manage.py check-data
 ```
 
-备份期间，SQLite Backup API 创建数据库一致快照。主站的业务写入在快照及附件归档完成后恢复。ZIP 清单记录迁移版本对应的数据库、已登记附件、大小和 SHA-256。
+备份期间，SQLite Backup API（或 PostgreSQL 的 `pg_dump`）创建数据库一致快照。主站的业务写入在快照及附件归档完成后恢复。ZIP 清单记录迁移版本对应的数据库、已登记附件、大小和 SHA-256。
 
 先停止主站与资源进程，再运行恢复。恢复会验证文件、现行迁移版本和数据完整性，保存恢复前的数据库与附件。启动后可再次执行 `check-data`。
 

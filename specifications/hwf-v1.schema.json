@@ -68,6 +68,7 @@
         "blanks": { "$ref": "#/$defs/blanks" },
         "code": { "type": "string", "minLength": 1, "maxLength": 20000, "pattern": "\\S" },
         "samples": { "$ref": "#/$defs/samples" },
+        "explanation": { "type": "string", "maxLength": 20000 },
         "grading": { "type": "object" }
       },
       "allOf": [

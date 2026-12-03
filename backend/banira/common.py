@@ -112,9 +112,25 @@ def role_required(role=None, initial=False):
     return decorate
 
 
+# Any fixed number: every writer takes this one PostgreSQL advisory lock.
+WRITE_LOCK = 0x42414E49
+
+
 def begin_write():
+    """Starts a transaction that is the only writer, on SQLite and PostgreSQL alike.
+
+    Banira's checks (deadlines, duplicate submissions, revisions) read and then write,
+    so writes run one at a time: SQLite takes its write lock with BEGIN IMMEDIATE, and
+    PostgreSQL takes a transaction-scoped advisory lock, released at commit or rollback.
+    Reads never wait for either.
+    """
     db.session.rollback()
-    db.session.execute(text("BEGIN IMMEDIATE"))
+    if db.engine.dialect.name == "postgresql":
+        timeout = int(current_app.config["BUSY_TIMEOUT_MS"])
+        db.session.execute(text(f"SET LOCAL lock_timeout = {timeout}"))
+        db.session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": WRITE_LOCK})
+    else:
+        db.session.execute(text("BEGIN IMMEDIATE"))
 
 
 def write(fn):
@@ -134,7 +150,7 @@ def write(fn):
 
 def handle_db_error(error: OperationalError):
     db.session.rollback()
-    if any(fragment in str(error.orig).lower() for fragment in ("locked", "busy")):
+    if any(fragment in str(error.orig).lower() for fragment in ("locked", "busy", "lock timeout")):
         return error_response(ApiError(503, "DATABASE_BUSY", "作业服务繁忙，请稍后重试。"))
     current_app.logger.error("Database operation failed request_id=%s", getattr(g, "request_id", "unknown"))
     return error_response(ApiError(500, "INTERNAL_ERROR", "服务暂时无法完成操作。"))

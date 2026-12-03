@@ -113,6 +113,10 @@ export interface AnswerReview {
   feedback?: string
   /** Programming, after the deadline: how many of the hidden tests passed. */
   tests?: { passed: number; total: number }
+  /** After the deadline: the standard answer, shaped like a student's answer. */
+  solution?: Answer
+  /** After the deadline: the teacher's explanation, if the homework has one. */
+  explanation?: string
 }
 
 /** How a programming answer was scored, for the teacher. */
@@ -178,6 +182,8 @@ export interface HomeworkVersion {
   createdAt: string
   questions: Question[]
   grading?: Record<string, unknown>
+  /** Teacher-only: each question's explanation, shown to students after the deadline. */
+  explanations?: Record<string, string>
   html?: HtmlResource
 }
 
@@ -271,7 +277,24 @@ export interface AnalyticsPoint {
   value: number | null
 }
 
+export interface OverviewStudent {
+  id: string
+  name: string
+  assigned: number
+  submitted: number
+  pending: number
+  /** Mean percentage over graded submissions, or null before any are graded. */
+  average: number | null
+}
+
+export interface AnalyticsOverview {
+  classes: { id: string; name: string; average: number | null; students: OverviewStudent[] }[]
+  assignments: { id: string; title: string; deadlineAt: string; audience: number; submitted: number; pending: number; average: number | null }[]
+}
+
 export interface Analytics {
+  /** Only on the landing page: everything at a glance, nothing to choose first. */
+  overview?: AnalyticsOverview
   assignments: Option[]
   classes: Option[]
   students: Option[]
