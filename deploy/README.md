@@ -42,14 +42,14 @@ docker compose run --rm --no-deps -T app /bin/sh -ec \
 
 校验并解压新版本，把原来的 `.env`、可选的 `.env.app` 和自定义证书配置复制到新版 `deploy/`。进入该目录执行 `docker compose up -d --build --wait`。Compose 项目名为 `banira`，新旧版本共用持久卷。保留升级前的发布包和数据备份。
 
-恢复前先停止 `app` 和 `resources`，在备份对应版本的 `deploy/` 运行以下命令。恢复和启动完成后再开放访问。
+确认要用指定的备份替换当前数据后，在备份对应版本的 `deploy/` 执行恢复。恢复前先停止 `app` 和 `resources`。`--yes` 用于从标准输入传入 ZIP 时确认恢复。
 
 ```sh
 docker compose stop app resources
 docker compose run --rm --no-deps -T app /bin/sh -ec \
   'cat > /tmp/banira.zip
    umask 027
-   python /opt/banira/scripts/manage.py restore /tmp/banira.zip' < /path/to/banira-backup.zip
+   python /opt/banira/scripts/manage.py restore --yes /tmp/banira.zip' < /path/to/banira-backup.zip
 docker compose up -d --build --wait
 docker compose exec app python /opt/banira/scripts/manage.py check-data
 ```

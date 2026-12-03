@@ -118,6 +118,7 @@ jobs:
           path: ${{ runner.temp }}/release/banira-*.tar.gz*
           compression-level: 0
           if-no-files-found: error
+          overwrite: true
 
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
