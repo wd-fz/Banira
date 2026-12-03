@@ -3,14 +3,14 @@
 **面向高中信息技术课堂的作业工作台。**
 
 <p align="center">
-  <img src="docs/assets/banira-key-art.webp" alt="Banira 原创宣传立绘。银白长发、蓝眼的猫耳编程学伴手持平板和触控笔。" width="320">
+  <img src="docs/assets/banira-vanilla.webp" alt="Banira 宣传立绘。香草穿着蓝白服装，手持触控笔与显示 Python 代码的平板。" width="360">
 </p>
 
 ## 名称由来
 
 **Banira** 取自《猫娘乐园》（NEKOPARA）中的角色**香草（Vanilla）**。香草的日文名是「バニラ」，罗马字写作 Banira。
 
-上方的原创立绘参考了动画版香草的银白长发、猫耳和蓝眼，服装、道具和姿势围绕 Banira 的编程课堂设计。 [动画官网角色设定](https://nekopara-anime.com/zh/character/)
+上方的宣传立绘沿用参考图中香草的发型和服装，重新绘制了她用平板展示 Python 代码的姿势。 [立绘参考](https://moegirl.icu/File:Ch_van_img_01.png)
 
 ## 课堂功能
 
