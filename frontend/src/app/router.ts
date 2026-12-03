@@ -1,3 +1,4 @@
+import { afterMotion } from '../ui/motion/activity'
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouterHistory, RouteRecordRaw } from 'vue-router'
 import type { Role } from './models'
@@ -42,11 +43,18 @@ export function createBaniraRouter(history: RouterHistory = createWebHistory()) 
     history,
     routes,
     scrollBehavior(to, from, savedPosition) {
-      if (savedPosition) return { ...savedPosition, top: entries.get(Number(history.state.position)) ?? savedPosition.top, behavior: 'instant' }
-      if (to.path !== from.path) {
-        const back = from.params.id && !to.params.id && (to.meta.section === from.meta.section || to.name === 'student-assignments')
-        return { top: back ? positions.get(to.fullPath) ?? 0 : 0, behavior: 'instant' }
-      }
+      if (!savedPosition && to.path === from.path) return
+      const back = from.params.id && !to.params.id && (to.meta.section === from.meta.section || to.name === 'student-assignments')
+      const top = savedPosition ? entries.get(Number(history.state.position)) ?? savedPosition.top : back ? positions.get(to.fullPath) : 0
+      const position = { left: savedPosition?.left ?? 0, top: top ?? 0, behavior: 'instant' } as const
+      if (!position.top) return position
+      window.scrollTo(position)
+      // A scoped snapshot can temporarily clamp the scroll range to the
+      // smaller previous screen. Retry only if the reader is still there.
+      const clamped = scrollY
+      if (Math.abs(clamped - position.top) > 1) afterMotion(() => requestAnimationFrame(() => {
+        if (router.currentRoute.value === to && scrollY === clamped) window.scrollTo(position)
+      }))
     },
   })
   router.beforeEach((to, from) => {

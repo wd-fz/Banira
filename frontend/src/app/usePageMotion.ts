@@ -49,6 +49,7 @@ export function usePageMotion(stageRef: Ref<HTMLElement | undefined>, viewerRole
   const tails = new Set<Animation>()
   const unlisten = router.options.history.listen((to, _from, info) => { popBack = info.direction === 'back' ? to : undefined })
   let current: ReturnType<typeof transition> | undefined
+  const pageHeights = new Map<string, number>()
   let height = 0
   watch(stageRef, (stage, _, cleanup) => {
     height = 0
@@ -68,7 +69,7 @@ export function usePageMotion(stageRef: Ref<HTMLElement | undefined>, viewerRole
     if (event.target instanceof Element) trigger = event.target.closest<HTMLAnchorElement>('a[href]') ?? undefined
   }
 
-  function transition(stage: HTMLElement, kind: Motion, id?: string) {
+  function transition(stage: HTMLElement, kind: Motion, reserved: number, id?: string) {
     const old = stage.querySelector<HTMLElement>('.route-surface:not([inert])')
     const host = kind === 'expand' ? null : stage.closest<HTMLElement>('main')
     const scoped = host as (HTMLElement & { startViewTransition?: Document['startViewTransition'] }) | null
@@ -100,7 +101,7 @@ export function usePageMotion(stageRef: Ref<HTMLElement | undefined>, viewerRole
     let newShared: HTMLElement[] = []
     let entered: (() => void) | undefined, left: (() => void) | undefined
 
-    if (height) stage.style.minHeight = Math.ceil(height) + 'px'
+    if (reserved) stage.style.minHeight = Math.ceil(reserved) + 'px'
     function finish() {
       if (ended) return
       ended = true
@@ -241,7 +242,9 @@ export function usePageMotion(stageRef: Ref<HTMLElement | undefined>, viewerRole
     const kind = popBack === to.fullPath ? 'back' : routeKind(to, from, matching)
     popBack = undefined
     finishTheme()
-    const change = transition(stage, kind, kind === 'expand' ? matching?.dataset.assignment : undefined)
+    if (height) pageHeights.set(from.fullPath, height)
+    const reserved = Math.max(height, pageHeights.get(to.fullPath) ?? 0)
+    const change = transition(stage, kind, reserved, kind === 'expand' ? matching?.dataset.assignment : undefined)
     current = change
     target = to
     change.start()

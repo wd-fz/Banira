@@ -153,29 +153,35 @@ test('mobile push starts a screen away and back restores the list scroll', async
 
 test('interrupted live push exits from its painted position', async ({ page }) => {
   await setup(page, 'md3e', true)
-  await page.locator('.assignment-action').first().click()
-  const departure = await page.evaluate(() => {
-    const surface = document.querySelector<HTMLElement>('.route-surface:not(.route-outgoing)')!
-    for (const animation of surface.getAnimations()) {
-      animation.pause()
-      animation.currentTime = 80
-    }
-    const from = new DOMMatrix(getComputedStyle(surface).transform).m41
-    return new Promise<{ from: number; next: number }>(resolve => {
-      const observer = new MutationObserver(() => {
-        if (!surface.classList.contains('route-outgoing')) return
-        const track = surface.getAnimations().map(a => (a.effect as KeyframeEffect).getKeyframes())
-          .find(frames => typeof frames[0]?.transform === 'string')
-        const transform = track?.[0]?.transform
-        if (typeof transform !== 'string') return
-        observer.disconnect()
-        resolve({ from, next: new DOMMatrix(transform).m41 })
-      })
-      observer.observe(surface.parentElement!, { childList: true })
-      document.querySelector<HTMLAnchorElement>('.sidebar a[href*="/student/grades"]')!.click()
+  const log = await page.evaluateHandle(() => {
+    const measured = { from: -1, next: -1 }
+    const stage = document.querySelector('.route-stage')!
+    let surface: HTMLElement | undefined
+    const observer = new MutationObserver(() => {
+      if (!surface) {
+        const incoming = stage.querySelector<HTMLElement>('.route-surface:not(.route-outgoing)')
+        if (!incoming?.getAnimations().some(a => a.id === 'banira-route-push')) return
+        surface = incoming
+        for (const animation of surface.getAnimations()) {
+          animation.pause()
+          animation.currentTime = 80
+        }
+        measured.from = new DOMMatrix(getComputedStyle(surface).transform).m41
+        document.querySelector<HTMLAnchorElement>('.sidebar a[href*="/student/grades"]')!.click()
+        return
+      }
+      if (!surface.classList.contains('route-outgoing')) return
+      const track = surface.getAnimations().map(a => (a.effect as KeyframeEffect).getKeyframes())
+        .find(frames => typeof frames[0]?.transform === 'string')
+      const transform = track?.[0]?.transform
+      if (typeof transform === 'string') { measured.next = new DOMMatrix(transform).m41; observer.disconnect() }
     })
+    observer.observe(stage, { childList: true })
+    return measured
   })
-  expect(departure.from).toBeGreaterThan(1)
+  await page.locator('.assignment-action').first().click()
+  await expect.poll(() => log.evaluate(v => v.next)).toBeGreaterThan(1)
+  const departure = await log.jsonValue()
   expect(departure.next).toBeCloseTo(departure.from, 2)
   await expect(page.locator('#page-title')).toBeFocused()
 })
