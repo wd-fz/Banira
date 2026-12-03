@@ -162,8 +162,9 @@ def test_native_version_drafts_grades_and_analytics(app):
         "types": ["b", "a"],
         "strings": False,
         "length": {"length": " len ", "text": "str"},
-        "variable": "存储状态",
-        "algorithm": "课表提醒",
+        "sum": {"start": "1", "step": " i "},
+        # ">" misses the blank and fails the test where the score is exactly 60.
+        "pass": {"compare": ">", "other": "'不及格'"},
     }
     invalid = change(student, "PUT", work + "/draft", json={"baseRevision": 0, "answers": {"strings": 0}})
     assert invalid.status_code == 422
@@ -177,7 +178,9 @@ def test_native_version_drafts_grades_and_analytics(app):
     response = change(student, "POST", work + "/submit", json=body)
     assert response.status_code == 201, response.json
     receipt = response.json
-    assert receipt["objectiveScoreUnits"] == 4000 and receipt["totalScoreUnits"] is None
+    # Choices 4000; sum: both blanks and both tests 2000; pass: one blank 500, two of three tests 2000.
+    assert receipt["status"] == "GRADED"
+    assert receipt["objectiveScoreUnits"] == 8500 and receipt["totalScoreUnits"] == 8500
     assert change(student, "POST", work + "/submit", json=body).json == receipt
     assert (
         change(
@@ -197,25 +200,33 @@ def test_native_version_drafts_grades_and_analytics(app):
     assert (
         teacher.get(f"/api/v1{TEACHER}/assignments/{released['id']}/submissions").json["rows"]["total"] == 1
     )
+    marked = teacher.get(f"/api/v1{review}").json["answers"]
+    assert [item["editable"] for item in marked] == [False, False, False, False, True, True]
+    program = marked[5]
+    assert program["scoreUnits"] == 2500
+    assert program["detail"]["blanks"] == {"compare": False, "other": True}
+    assert [test["passed"] for test in program["detail"]["tests"]] == [True, True, False]
+    assert program["tests"][2] == {"input": "60\n", "output": "及格\n", "scoreUnits": 1000}
     scores = {
         "revision": 0,
-        "grades": [
-            {"questionId": "variable", "scoreUnits": 1550, "feedback": "举例清楚"},
-            {"questionId": "algorithm", "scoreUnits": 3000, "feedback": ""},
-        ],
+        "grades": [{"questionId": "pass", "scoreUnits": 3000, "feedback": "注意 60 分也算及格"}],
     }
     assert change(teacher, "PUT", review + "/grades", json=scores).json["status"] == "GRADED"
     assert change(teacher, "PUT", review + "/grades", json=scores).json["error"]["code"] == "GRADE_CONFLICT"
     with app.app_context():
-        assert db.session.scalar(select(func.count()).select_from(GradingLog)) == 2
+        assert db.session.scalar(select(func.count()).select_from(GradingLog)) == 1
         assert db.session.scalar(select(func.count()).select_from(Submission)) == 1
         db.session.get(Assignment, released["id"]).deadline_at = now() - timedelta(minutes=1)
         db.session.commit()
     outcome = student.get(f"/api/v1{work}/result").json
-    assert outcome["totalScoreUnits"] == 8550
-    assert outcome["answers"][4]["feedback"] == "举例清楚" and "scoreUnits" not in outcome["answers"][0]
+    assert outcome["totalScoreUnits"] == 9000
+    assert outcome["answers"][5]["feedback"] == "注意 60 分也算及格" and "scoreUnits" not in outcome["answers"][0]
+    # Students see how many tests passed, never the hidden tests themselves.
+    assert outcome["answers"][5]["tests"] == {"passed": 2, "total": 3}
+    assert "code" in outcome["answers"][5]["question"] and "grading" not in outcome["answers"][5]["question"]
     result = student.get("/api/v1/student/grades").json
-    assert result["metrics"][1]["value"] == "100%"
+    # Programs count as objective now: five of the six questions are fully right.
+    assert result["metrics"][1]["value"] == "83.3%"
     stats = teacher.get(f"/api/v1/teacher/analytics/assignments/{released['id']}?class={two}").json
     assert stats["metrics"][0]["description"] == "1 / 1 人"
     assert stats["chart"]["points"][0]["value"] == 0
@@ -268,11 +279,11 @@ def test_import_isolation_backup_and_restore(app, tmp_path):
         work + "/submit",
         json={
             "baseRevision": 0,
-            "answers": {"branch": "no", "reason": "等于 5"},
+            "answers": {"branch": "no", "value": {"result": "False"}},
             "requestId": "pytest-resource-0001",
         },
     ).json
-    assert receipt["objectiveScoreUnits"] == 4000
+    assert receipt["objectiveScoreUnits"] == 10000 and receipt["status"] == "GRADED"
     archive = tmp_path / "snapshot.zip"
     backup = app.test_cli_runner().invoke(args=["backup", str(archive)])
     assert backup.exit_code == 0, repr(backup.exception) + backup.output
@@ -283,7 +294,7 @@ def test_import_isolation_backup_and_restore(app, tmp_path):
     restore = app.test_cli_runner().invoke(args=["restore", str(archive), "--yes"])
     assert restore.exit_code == 0, repr(restore.exception) + restore.output
     assert app.test_cli_runner().invoke(args=["check-data"]).exit_code == 0
-    assert student.get(f"/api/v1{work}/result").json["objectiveScoreUnits"] == 4000
+    assert student.get(f"/api/v1{work}/result").json["objectiveScoreUnits"] == 10000
     with app.app_context():
         assert db.session.scalar(select(func.count()).select_from(Grade)) == 2
 

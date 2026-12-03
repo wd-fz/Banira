@@ -26,6 +26,7 @@ from ..resources import resource_link
 from ..scoring import (
     answered,
     grade_answer,
+    grade_program,
     normalize_answers,
     public_question,
     questions_for,
@@ -205,35 +206,37 @@ def save_draft(assignment_id):
 
 
 def receipt(submission, questions):
-    summary = score_summary(submission, questions)
-    has_subjective = any(question.kind in SUBJECTIVE for question in questions)
-    if has_subjective:
-        summary["totalScoreUnits"] = None
     return {
         "id": submission.id,
         "submittedAt": iso(submission.submitted_at),
-        "status": "PENDING_REVIEW" if has_subjective else "GRADED",
-        **summary,
+        "status": submission.status,
+        **score_summary(submission, questions),
     }
 
 
+def mark(question, rule, value):
+    """A question's score (None until a teacher marks it) and, for programs, how it was earned."""
+    if question.kind == "programming":
+        return grade_program(question, rule, value)
+    return grade_answer(question, rule if question.kind not in SUBJECTIVE else None, value), None
+
+
 @bp.post(PREFIX + "/<assignment_id>/submit")
-@write
 @role_required("student")
 def submit(assignment_id):
+    # Grading can run a program's test cases for seconds, so it happens here,
+    # before the write lock. It depends only on the answers and the published
+    # version, which never changes; the lock below rechecks everything else.
     assignment = eligible(assignment_id)
     body = validate_answer_body(SubmitInput)
     hashed = sha256(canonical({"revision": body.baseRevision, "answers": body.answers})).hexdigest()
     existing = submitted(assignment_id)
+    questions = questions_for(assignment.version_id)
     if existing and existing.request_id == body.requestId:
         if existing.payload_hash != hashed:
             raise ApiError(409, "SUBMISSION_REQUEST_CHANGED", "重试的答卷内容已变化。")
-        return receipt(existing, questions_for(assignment.version_id))
+        return receipt(existing, questions)
     ensure_open(assignment, existing)
-    draft = db.session.get(Draft, (assignment_id, current_user.id))
-    check_revision(draft, body.baseRevision)
-
-    questions = questions_for(assignment.version_id)
     answers = normalize_answers(questions, body.answers)
     keys = dict(
         db.session.execute(
@@ -242,16 +245,24 @@ def submit(assignment_id):
             )
         ).all()
     )
-    marks = [
-        grade_answer(
-            question,
-            keys[question.id] if question.kind not in SUBJECTIVE else None,
-            answers.get(question.key),
-        )
-        for question in questions
-    ]
-    total = sum(mark for mark in marks if mark is not None)
-    state = "PENDING_REVIEW" if any(mark is None for mark in marks) else "GRADED"
+    marks = [mark(question, keys.get(question.id), answers.get(question.key)) for question in questions]
+    return store_submission(assignment_id, body, hashed, questions, answers, marks)
+
+
+@write
+def store_submission(assignment_id, body, hashed, questions, answers, marks):
+    assignment = eligible(assignment_id)
+    existing = submitted(assignment_id)
+    if existing and existing.request_id == body.requestId:
+        if existing.payload_hash != hashed:
+            raise ApiError(409, "SUBMISSION_REQUEST_CHANGED", "重试的答卷内容已变化。")
+        return receipt(existing, questions)
+    ensure_open(assignment, existing)
+    draft = db.session.get(Draft, (assignment_id, current_user.id))
+    check_revision(draft, body.baseRevision)
+    scores = [score for score, _ in marks]
+    total = sum(score for score in scores if score is not None)
+    state = "PENDING_REVIEW" if any(score is None for score in scores) else "GRADED"
     record = Submission(
         id=identifier(),
         assignment_id=assignment.id,
@@ -277,7 +288,8 @@ def submit(assignment_id):
     db.session.add_all(entries)
     db.session.flush()
     db.session.add_all(
-        Grade(answer_id=entry.id, units=mark) for entry, mark in zip(entries, marks, strict=True)
+        Grade(answer_id=entry.id, units=score, detail=detail)
+        for entry, (score, detail) in zip(entries, marks, strict=True)
     )
     if draft:
         db.session.delete(draft)
@@ -350,6 +362,14 @@ def result(assignment_id):
         entry = {"question": public_question(question), "answer": answer.value}
         if row[0].deadline_at <= now() and question.kind in SUBJECTIVE:
             entry.update({"scoreUnits": grade.units, "feedback": grade.feedback})
+        elif row[0].deadline_at <= now() and question.kind == "programming":
+            # After the deadline: the score and how many tests passed, never the hidden tests themselves.
+            tests = (grade.detail or {}).get("tests", [])
+            entry.update({
+                "scoreUnits": grade.units,
+                "feedback": grade.feedback,
+                "tests": {"passed": sum(1 for test in tests if test.get("passed")), "total": len(tests)},
+            })
         review.append(entry)
     return {
         "assignment": public_assignment(*row),

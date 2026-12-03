@@ -242,10 +242,18 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await action(student, '下一题').click()
   await student.getByRole('textbox', { name: '序列长度', exact: true }).fill('len')
   await student.getByRole('textbox', { name: '转为文本', exact: true }).fill('str')
+  // Programs: fill the blanks in place and run the program in the browser before submitting.
   await action(student, '下一题').click()
-  await student.getByLabel('作答内容').fill('变量保存当前计数。')
+  const program = student.locator('.question-body:not([aria-hidden="true"])')
+  await program.getByRole('textbox', { name: '起始值', exact: true }).fill('1')
+  await program.getByRole('textbox', { name: '每次累加的量', exact: true }).fill('i')
+  await program.getByRole('button', { name: '运行', exact: true }).click()
+  await expect(program.locator('.run-output')).toContainText('与示例输出一致')
+  await expect(program.locator('.run-stdout')).toHaveText('55')
   await action(student, '下一题').click()
-  await student.getByLabel('作答内容').fill('读取课表，按时间排序并提示。')
+  // ">" misses the blank and the hidden test where the score is exactly 60.
+  await program.getByRole('textbox', { name: '比较运算符', exact: true }).fill('>')
+  await program.getByRole('textbox', { name: '不及格时的输出', exact: true }).fill("'不及格'")
   await action(student, '正式提交').click()
   await expect(student.getByRole('dialog', { name: '确认正式提交' })).toContainText('全部题目已作答')
   const submitPattern = '**/api/v1/student/assignments/*/submit'
@@ -265,9 +273,10 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await action(student, '确认提交').click()
   await expect(student.getByRole('alert')).toContainText('网络连接中断')
   await action(student, '确认提交').click()
-  await expect(student.getByText('40 / 40', { exact: true })).toBeVisible()
+  // Choices 40, the first program 20 (blanks and tests), the second 25: one blank and two of three tests.
+  await expect(student.getByText('85 / 100', { exact: true }).first()).toBeVisible()
   await student.unroute(submitPattern, dropFirstResponse)
-  await expect(student.getByText('待批改', { exact: true }).first()).toBeVisible()
+  await expect(student.getByText('已批改', { exact: true }).first()).toBeVisible()
 
   await student.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '我的作业' }).click()
   await student.getByRole('link', { name: '互动练习：条件分支', exact: true }).click()
@@ -284,7 +293,7 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
     try { void window.parent.document; return false } catch { return true }
   })).toBe(true)
   await frame.getByRole('radio', { name: '条件不成立' }).check()
-  await frame.getByRole('textbox', { name: '判断依据' }).fill('等于 5，比较条件不成立。')
+  await frame.getByRole('textbox', { name: '表达式的值' }).fill('False')
   await action(student, '外观').click()
   await action(student, '浅色').click()
   await expect(frame.locator('body')).toHaveAttribute('data-mode', 'light')
@@ -298,25 +307,25 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await frame.getByRole('button', { name: '打开交卷确认' }).click()
   await expect(student.getByRole('dialog', { name: '确认正式提交' })).toBeVisible()
   await action(student, '确认提交').click()
-  await expect(student.getByText('40 / 40', { exact: true })).toBeVisible()
+  await expect(student.getByText('100 / 100', { exact: true }).first()).toBeVisible()
   await expect(student.locator('iframe')).toHaveCount(0)
 
   await teacher.getByRole('link', { name: '提交与批改' }).click()
-  for (const title of ['Python 基础练习', '互动练习：条件分支']) {
-    await teacher.getByRole('row').filter({ hasText: title }).getByRole('link', { name: '批改' }).click()
-    const fields = teacher.getByRole('spinbutton')
-    const count = title === 'Python 基础练习' ? 2 : 1
-    await expect(fields).toHaveCount(count)
-    for (let i = 0; i < count; i++) {
-      await fields.nth(i).fill('10.25')
-      await expect(fields.nth(i)).toHaveValue('10.25')
-    }
-    await action(teacher, '保存评分').click()
-    await expect(teacher.getByRole('status').filter({ hasText: '评分已保存' })).toBeVisible()
-    await expect(teacher.getByText(count === 2 ? '60.5 / 100' : '50.25 / 100', { exact: true })).toBeVisible()
-    await teacher.getByRole('link', { name: '提交与批改' }).last().click()
-    await teacher.getByLabel('作业', { exact: true }).selectOption({ label: '全部作业' })
-  }
+  // Programs were scored on the server; the teacher sees each blank and test, and may revise the score.
+  // Already scored automatically, so the row offers the answers to review rather than to grade.
+  await teacher.getByRole('row').filter({ hasText: 'Python 基础练习' }).getByRole('link', { name: '查看答卷' }).click()
+  const fields = teacher.getByRole('spinbutton')
+  await expect(fields).toHaveCount(2)
+  await expect(fields.nth(0)).toHaveValue('20')
+  await expect(fields.nth(1)).toHaveValue('25')
+  await expect(teacher.locator('.program-tests').nth(1).getByText('输出不符')).toHaveCount(1)
+  await expect(teacher.locator('.program-tests').nth(1).getByText('通过', { exact: true })).toHaveCount(2)
+  await fields.nth(1).fill('30')
+  await action(teacher, '保存评分').click()
+  await expect(teacher.getByRole('status').filter({ hasText: '评分已保存' })).toBeVisible()
+  await expect(teacher.getByText('90 / 100', { exact: true }).first()).toBeVisible()
+  await teacher.getByRole('link', { name: '提交与批改' }).last().click()
+  await teacher.getByLabel('作业', { exact: true }).selectOption({ label: '全部作业' })
 
   await teacher.getByRole('link', { name: '学情分析' }).click()
   await expect(heading(teacher, '学情分析')).toBeVisible()
@@ -327,8 +336,8 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   expect((await download).suggestedFilename()).toMatch(/banira-.*\.csv/)
   await teacher.screenshot({ path: testInfo.outputPath('teacher-analytics.png') })
   await student.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '成绩记录' }).click()
-  await expect(student.getByText('60.5 / 100', { exact: true })).toBeVisible()
-  await expect(student.getByText('50.25 / 100', { exact: true })).toBeVisible()
+  await expect(student.getByText('90 / 100', { exact: true }).first()).toBeVisible()
+  await expect(student.getByText('100 / 100', { exact: true }).first()).toBeVisible()
 
   // The desktop session picks up the account's engine on refresh; a sheet that can't load leaves the current one.
   await desktop.reload()

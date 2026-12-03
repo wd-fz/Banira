@@ -142,3 +142,23 @@ def register_cli(app):
         db.session.execute(delete(AuthSession).where(AuthSession.expires_at < now()))
         db.session.commit()
         click.echo(f"已清理 {logs} 条超期操作日志和过期会话。")
+
+    @app.cli.group("python")
+    def python_runtime():
+        """Manage the sandboxed Python that grades programming questions."""
+
+    @python_runtime.command("install")
+    def python_install():
+        from .sandbox import install, run
+
+        path = app.config["PYTHON_WASM"]
+        if not path.is_file():
+            click.echo("正在下载固定版本的 Python 运行时（约 26 MB）…")
+            try:
+                install(path)
+            except (OSError, RuntimeError) as exc:
+                raise click.ClickException(str(exc)) from None
+        result = run("print(sum(range(10)))")
+        if result.status != "ok" or result.stdout.strip() != "45":
+            raise click.ClickException("Python 运行时无法启动：" + (result.stderr or result.status))
+        click.echo(f"Python 运行时已就绪：{path}")

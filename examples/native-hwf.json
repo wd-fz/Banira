@@ -39,16 +39,43 @@
       }}
     },
     {
-      "id": "variable",
-      "type": "short_answer",
-      "content": "用一个例子解释变量的作用。",
-      "maxScoreUnits": 2000
+      "id": "sum",
+      "type": "programming",
+      "content": "补全程序：读入正整数 n，输出 1 到 n 的和。",
+      "code": "n = int(input())\ntotal = 0\nfor i in range({{start}}, n + 1):\n    total += {{step}}\nprint(total)\n",
+      "blanks": [{"id": "start", "label": "起始值"}, {"id": "step", "label": "每次累加的量"}],
+      "samples": [{"input": "10\n", "output": "55\n"}],
+      "maxScoreUnits": 2000,
+      "grading": {
+        "blanks": {
+          "start": {"accepted": ["1"], "scoreUnits": 500, "ignoreSpaces": true},
+          "step": {"accepted": ["i"], "scoreUnits": 500, "ignoreSpaces": true}
+        },
+        "tests": [
+          {"input": "10\n", "output": "55\n", "scoreUnits": 500},
+          {"input": "100\n", "output": "5050\n", "scoreUnits": 500}
+        ]
+      }
     },
     {
-      "id": "algorithm",
-      "type": "essay",
-      "content": "描述一个校园场景，并用自然语言写出解决它的算法。",
-      "maxScoreUnits": 4000
+      "id": "pass",
+      "type": "programming",
+      "content": "补全程序：读入一个成绩，60 分及以上输出“及格”，否则输出“不及格”。",
+      "code": "score = int(input())\nif score {{compare}} 60:\n    print(\"及格\")\nelse:\n    print({{other}})\n",
+      "blanks": [{"id": "compare", "label": "比较运算符"}, {"id": "other", "label": "不及格时的输出"}],
+      "samples": [{"input": "75\n", "output": "及格\n"}],
+      "maxScoreUnits": 4000,
+      "grading": {
+        "blanks": {
+          "compare": {"accepted": [">="], "scoreUnits": 500, "ignoreSpaces": true},
+          "other": {"accepted": ["\"不及格\"", "'不及格'"], "scoreUnits": 500, "ignoreSpaces": true}
+        },
+        "tests": [
+          {"input": "75\n", "output": "及格\n", "scoreUnits": 1000},
+          {"input": "59\n", "output": "不及格\n", "scoreUnits": 1000},
+          {"input": "60\n", "output": "及格\n", "scoreUnits": 1000}
+        ]
+      }
     }
   ]
 }

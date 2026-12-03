@@ -8,6 +8,7 @@ import { useOperation } from '../../app/useOperation'
 import { useAppearance } from '../../stores/appearance'
 import { engineInfo, engines, useUiEngine } from '../../ui/engines'
 import { liquid } from '../../ui/liquid'
+import { engineNames, python, setPreferredEngine, type PythonEngine } from '../../ui/python'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppFile from '../../ui/components/AppFile.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
@@ -23,6 +24,10 @@ const route = useRoute()
 const deviceOnly = computed(() => route.name === 'appearance')
 const signedIn = computed(() => Boolean(viewer.value && !deviceOnly.value))
 const theme = useAppearance()
+const pythonEngines: { value: PythonEngine; badge: string; description: string }[] = [
+  { value: 'micropython', badge: '默认', description: '约 0.5 MB，几乎即开即用，支持 Python 3 语法和常用内置函数。' },
+  { value: 'pyodide', badge: '完整', description: '完整的 CPython 与标准库。首次使用需下载约 13 MB，之后由浏览器缓存。' },
+]
 const engine = useUiEngine()
 const displayName = ref('')
 const avatar = ref<File | null>(null)
@@ -153,6 +158,20 @@ async function saveAvatar() {
           <AppNotice :error="preferences.error.value" :notice="preferences.notice.value" />
           <div><AppButton type="submit" :loading="preferences.pending.value">保存外观设置</AppButton></div>
         </form>
+      </section>
+      <section class="surface-card stack" aria-labelledby="python-title">
+        <h2 id="python-title">Python 运行环境</h2>
+        <p class="muted">编程题里的「运行」在本机浏览器中执行，只影响自己试运行，不影响评分。本设置保存在这台设备上。</p>
+        <div class="engine-options">
+          <button v-for="option in pythonEngines" :key="option.value" type="button" class="engine-option"
+            :aria-pressed="python.preferred === option.value" @click="setPreferredEngine(option.value)">
+            <span class="engine-copy">
+              <strong>{{ engineNames[option.value] }} <small class="material-badge">{{ option.badge }}</small></strong>
+              <small>{{ option.description }}</small>
+            </span>
+            <Check v-if="python.preferred === option.value" class="engine-state" :size="18" aria-hidden="true" />
+          </button>
+        </div>
       </section>
       <section v-if="signedIn" class="surface-card stack">
         <h2>修改密码</h2>

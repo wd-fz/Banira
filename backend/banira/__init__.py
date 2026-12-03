@@ -85,8 +85,10 @@ def create_app(overrides=None):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
+        # 'wasm-unsafe-eval' lets the in-browser Python (MicroPython, Pyodide) compile
+        # its WebAssembly; it does not allow eval() or new Function() for JavaScript.
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
             f"frame-src {resource}; form-action 'self'"
         )

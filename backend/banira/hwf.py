@@ -1,4 +1,5 @@
 import json
+import re
 import stat
 import unicodedata
 import zipfile
@@ -17,7 +18,10 @@ from .resources import RESOURCE_TYPES
 SCHEMA = json.loads((ROOT / "specifications" / "hwf-v1.schema.json").read_text(encoding="utf-8"))
 NATIVE = Draft202012Validator(SCHEMA)
 QUESTIONS = Draft202012Validator({"$defs": SCHEMA["$defs"], "$ref": "#/$defs/questions"})
+# Question kinds marked by a teacher. HWF no longer accepts them; versions
+# imported before they were removed still open, submit and grade as before.
 SUBJECTIVE = {"short_answer", "essay"}
+PLACEHOLDER = re.compile(r"\{\{([^{}]*)\}\}")
 
 
 @dataclass
@@ -135,18 +139,21 @@ def validate_questions(questions):
                 fail(f"{here}.grading.answer", "判断题标准答案必须是布尔值。")
         elif kind == "fill_blank":
             validate_blanks(item, here)
+        elif kind == "programming":
+            validate_program(item, here)
 
 
-def validate_blanks(item, here):
+def validate_blanks(item, here, extra=frozenset(), expected=None):
     keys = unique(item["blanks"], f"{here}.blanks")
     rule = item["grading"]
     entries = rule.get("blanks")
-    if set(rule) != {"blanks"} or not isinstance(entries, dict) or set(entries) != keys:
+    if set(rule) - extra != {"blanks"} or not isinstance(entries, dict) or set(entries) != keys:
         fail(f"{here}.grading.blanks", "为各填空提供独立评分规则。")
     total = 0
+    allowed = {"accepted", "trim", "caseSensitive", "scoreUnits"} | ({"ignoreSpaces"} if extra else set())
     for key, entry in entries.items():
         at = f"{here}.grading.blanks.{key}"
-        if not isinstance(entry, dict) or set(entry) - {"accepted", "trim", "caseSensitive", "scoreUnits"}:
+        if not isinstance(entry, dict) or set(entry) - allowed:
             fail(at, "填空规则包含无效字段。")
         accepted = entry.get("accepted")
         units = entry.get("scoreUnits")
@@ -159,11 +166,41 @@ def validate_blanks(item, here):
             or units <= 0
             or type(entry.get("trim", True)) is not bool
             or type(entry.get("caseSensitive", True)) is not bool
+            or type(entry.get("ignoreSpaces", False)) is not bool
         ):
             fail(at, "检查可接受答案、分值与匹配选项。")
         total += units
-    if total != item["maxScoreUnits"]:
-        fail(f"{here}.grading.blanks", "各空分值之和应等于本题满分。")
+    if total != (item["maxScoreUnits"] if expected is None else expected):
+        fail(f"{here}.grading.blanks", "各空（编程题另加测试用例）分值之和应等于本题满分。")
+    return keys
+
+
+def validate_program(item, here):
+    """A program to complete: each blank appears once in the code as {{id}}; its
+    score comes from the blanks' accepted answers plus test cases run on the server."""
+    rule = item["grading"]
+    tests = rule.get("tests", [])
+    if not isinstance(tests, list) or len(tests) > 20:
+        fail(f"{here}.grading.tests", "测试用例应为不超过 20 项的列表。")
+    tested = 0
+    for index, test in enumerate(tests):
+        at = f"{here}.grading.tests[{index}]"
+        if (
+            not isinstance(test, dict)
+            or set(test) - {"input", "output", "scoreUnits"}
+            or not isinstance(test.get("input", ""), str)
+            or not isinstance(test.get("output"), str)
+            or len(test.get("input", "")) > 20_000
+            or len(test["output"]) > 20_000
+            or type(test.get("scoreUnits")) is not int
+            or test["scoreUnits"] <= 0
+        ):
+            fail(at, "测试用例需要 input、output 文本和正整数分值。")
+        tested += test["scoreUnits"]
+    keys = validate_blanks(item, here, frozenset({"tests"}), item["maxScoreUnits"] - tested)
+    found = PLACEHOLDER.findall(item["code"])
+    if sorted(found) != sorted(keys):
+        fail(f"{here}.code", "代码中每个空须以 {{空格 ID}} 出现且只出现一次。")
 
 
 def safe_path(value):

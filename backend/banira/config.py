@@ -78,6 +78,11 @@ def config(overrides=None):
         "MAX_CSV_ROWS": 500,
         "MAX_AVATAR_BYTES": 3 * 1024 * 1024,
         "MAX_ANSWER_CHARS": 20_000,
+        # Programming questions' test cases run in this sandboxed CPython (see sandbox.py).
+        "PYTHON_WASM": Path(os.getenv("BANIRA_PYTHON_WASM", str(ROOT / "runtime" / "python-3.12.0.wasm"))),
+        "PYTHON_TIMEOUT": float(os.getenv("BANIRA_PYTHON_TIMEOUT", "2")),
+        "PYTHON_MEMORY_MB": int(os.getenv("BANIRA_PYTHON_MEMORY_MB", "64")),
+        "PYTHON_OUTPUT_LIMIT": 64 * 1024,
         "BUSY_TIMEOUT_MS": 15_000,
         "LOGIN_ATTEMPTS": 8,
         "LOGIN_IP_ATTEMPTS": 300,

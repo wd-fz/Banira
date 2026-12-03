@@ -31,13 +31,16 @@ function render(context) {
         label.append(input, option.text)
         field.append(label)
       }
-    } else {
-      const input = document.createElement('textarea')
-      input.setAttribute('aria-label', '判断依据')
-      input.maxLength = 20000
-      input.value = sdk.getAnswer(question.id) ?? ''
-      input.addEventListener('input', () => sdk.setAnswer(question.id, input.value))
-      field.append(input)
+    } else if (question.type === 'fill_blank') {
+      for (const blank of question.blanks) {
+        const label = document.createElement('label')
+        const input = document.createElement('input')
+        input.maxLength = 20000
+        input.value = sdk.getAnswer(question.id)?.[blank.id] ?? ''
+        input.addEventListener('input', () => sdk.setAnswer(question.id, { ...sdk.getAnswer(question.id), [blank.id]: input.value }))
+        label.append(blank.label ?? '答案', input)
+        field.append(label)
+      }
     }
     field.disabled = Boolean(context.readOnly)
     questions.append(field)

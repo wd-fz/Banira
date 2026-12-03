@@ -232,6 +232,8 @@ class Grade(db.Model):
     grader_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
     graded_at: Mapped[datetime | None]
     revision: Mapped[int] = mapped_column(default=0)
+    # How an automatically scored programming answer earned its score: blanks matched, tests passed.
+    detail: Mapped[dict[str, Any] | None] = mapped_column(db.JSON)
 
 
 class GradingLog(db.Model):

@@ -6,6 +6,7 @@ import AppEmpty from '../../ui/components/AppEmpty.vue'
 import AssignmentChip from '../../ui/components/AssignmentChip.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import ScoreSummary from '../../ui/components/ScoreSummary.vue'
+import ProgramInput from './ProgramInput.vue'
 
 defineProps<{ model: StudentResult }>()
 </script>
@@ -26,7 +27,12 @@ defineProps<{ model: StudentResult }>()
           <span v-if="entry.scoreUnits != null" class="muted">{{ formatScore(entry.scoreUnits) }} / {{ formatScore(entry.question.maxScoreUnits) }} 分</span>
         </div>
         <h2>{{ entry.question.content }}</h2>
-        <div class="answer-review"><strong>我的答案</strong><p>{{ answerText(entry.question, entry.answer) }}</p></div>
+        <template v-if="entry.question.type === 'programming'">
+          <ProgramInput :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples"
+            :value="entry.answer" disabled />
+          <p v-if="entry.tests" class="answer-review"><strong>测试用例</strong>通过 {{ entry.tests.passed }} / {{ entry.tests.total }} 组</p>
+        </template>
+        <div v-else class="answer-review"><strong>我的答案</strong><p>{{ answerText(entry.question, entry.answer) }}</p></div>
         <div v-if="entry.feedback" class="answer-review"><strong>教师评语</strong><p>{{ entry.feedback }}</p></div>
       </article>
     </section>

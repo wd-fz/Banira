@@ -2,8 +2,9 @@ from flask import current_app
 from sqlalchemy import select
 
 from .common import ApiError
-from .hwf import SUBJECTIVE
+from .hwf import PLACEHOLDER, SUBJECTIVE
 from .models import Question, db
+from .sandbox import run, same_output
 
 
 def questions_for(version_id):
@@ -51,7 +52,7 @@ def normalize_answers(questions, answers):
                 value = sorted(value)
         elif kind == "true_false":
             valid = type(value) is bool
-        elif kind == "fill_blank":
+        elif kind in {"fill_blank", "programming"}:
             valid = (
                 isinstance(value, dict)
                 and set(value) <= {blank["id"] for blank in question.public["blanks"]}
@@ -77,7 +78,7 @@ def normalize_answers(questions, answers):
 def answered(question, value):
     if value is None:
         return False
-    if question.kind == "fill_blank":
+    if question.kind in {"fill_blank", "programming"}:
         return all(value.get(blank["id"], "").strip() for blank in question.public["blanks"])
     if question.kind == "true_false":
         return True
@@ -86,10 +87,56 @@ def answered(question, value):
     return bool(value)
 
 
+def blank_matches(part, given):
+    """Whether one filled blank is an accepted answer, under that blank's matching options."""
+
+    def normalized(text):
+        result = text.strip() if part.get("trim", True) else text
+        if part.get("ignoreSpaces", False):
+            result = "".join(result.split())
+        return result if part.get("caseSensitive", True) else result.casefold()
+
+    return bool(given.strip()) and normalized(given) in {normalized(text) for text in part["accepted"]}
+
+
+def assemble(code, value):
+    """The student's program: the template with each {{blank}} replaced by what they wrote."""
+    return PLACEHOLDER.sub(lambda match: (value or {}).get(match.group(1), ""), code)
+
+
+def grade_program(question, rule, value):
+    """Scores a programming question and says how: which blanks matched, which tests passed.
+
+    Tests run only once every blank is filled, in the sandbox (sandbox.py). If the
+    sandbox is unavailable the score is None, leaving the question to the teacher.
+    """
+    value = value or {}
+    blanks = {key: blank_matches(part, value.get(key, "")) for key, part in rule["blanks"].items()}
+    score = sum(part["scoreUnits"] for key, part in rule["blanks"].items() if blanks[key])
+    tests = rule.get("tests", [])
+    results = []
+    complete = all(value.get(key, "").strip() for key in rule["blanks"])
+    if tests and complete:
+        program = assemble(question.public["code"], value)
+        for test in tests:
+            outcome = run(program, test.get("input", ""))
+            if outcome.status == "unavailable":
+                return None, {"blanks": blanks, "tests": [], "unavailable": True}
+            passed = outcome.status == "ok" and same_output(outcome.stdout, test["output"])
+            results.append({"passed": passed, "status": outcome.status})
+            if passed:
+                score += test["scoreUnits"]
+    elif tests:
+        results = [{"passed": False, "status": "skipped"} for _ in tests]
+    return score, {"blanks": blanks, "tests": results}
+
+
 def grade_answer(question, rule, value):
     kind = question.kind
     if kind in SUBJECTIVE:
         return None
+    if kind == "programming":
+        return grade_program(question, rule, value)[0]
     if kind not in {"single_choice", "true_false", "multiple_choice", "fill_blank"}:
         raise ValueError("Unexpected question type in stored version")
     if value is None:
@@ -98,18 +145,9 @@ def grade_answer(question, rule, value):
         return question.max_units if value == rule["answer"] else 0
     if kind == "multiple_choice":
         return question.max_units if set(value) == set(rule["answers"]) else 0
-    score = 0
-    for key, part in rule["blanks"].items():
-        if key not in value or not value[key].strip():
-            continue
-
-        def normalized(text):
-            result = text.strip() if part.get("trim", True) else text
-            return result if part.get("caseSensitive", True) else result.casefold()
-
-        if normalized(value[key]) in {normalized(text) for text in part["accepted"]}:
-            score += part["scoreUnits"]
-    return score
+    return sum(
+        part["scoreUnits"] for key, part in rule["blanks"].items() if blank_matches(part, value.get(key, ""))
+    )
 
 
 def score_summary(submission, questions):

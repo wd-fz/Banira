@@ -42,17 +42,32 @@
         }
       }
     },
+    "samples": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["input", "output"],
+        "properties": {
+          "input": { "type": "string", "maxLength": 20000 },
+          "output": { "type": "string", "maxLength": 20000 }
+        }
+      }
+    },
     "question": {
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "type", "content", "maxScoreUnits"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "type": { "enum": ["single_choice", "multiple_choice", "true_false", "fill_blank", "short_answer", "essay"] },
+        "type": { "enum": ["single_choice", "multiple_choice", "true_false", "fill_blank", "programming"] },
         "content": { "type": "string", "minLength": 1, "maxLength": 20000, "pattern": "\\S" },
         "maxScoreUnits": { "type": "integer", "minimum": 1, "maximum": 1000000 },
         "options": { "$ref": "#/$defs/options" },
         "blanks": { "$ref": "#/$defs/blanks" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 20000, "pattern": "\\S" },
+        "samples": { "$ref": "#/$defs/samples" },
         "grading": { "type": "object" }
       },
       "allOf": [
@@ -62,15 +77,16 @@
           "else": { "not": { "required": ["options"] } }
         },
         {
-          "if": { "properties": { "type": { "const": "fill_blank" } } },
+          "if": { "properties": { "type": { "enum": ["fill_blank", "programming"] } } },
           "then": { "required": ["blanks"] },
           "else": { "not": { "required": ["blanks"] } }
         },
         {
-          "if": { "properties": { "type": { "enum": ["short_answer", "essay"] } } },
-          "then": { "not": { "required": ["grading"] } },
-          "else": { "required": ["grading"] }
-        }
+          "if": { "properties": { "type": { "const": "programming" } } },
+          "then": { "required": ["code"] },
+          "else": { "not": { "anyOf": [{ "required": ["code"] }, { "required": ["samples"] }] } }
+        },
+        { "required": ["grading"] }
       ]
     },
     "questions": {

@@ -1,8 +1,34 @@
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'postcss'
 import { defineConfig } from 'vite'
+import type { Plugin as VitePlugin } from 'vite'
+
+// Full Python (Pyodide) loads these from <base>pyodide/ at run time, only when
+// a student or teacher picks it. They are served in development and copied
+// into the build as they are; nothing else in the app imports them.
+const pyodideFiles = ['pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json']
+const pyodideRoot = fileURLToPath(new URL('./node_modules/pyodide/', import.meta.url))
+function pyodideAssets(): VitePlugin {
+  let base = '/'
+  return {
+    name: 'banira-pyodide-assets',
+    configResolved(config) { base = config.base },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const name = request.url?.split('?')[0]?.slice((base + 'pyodide/').length)
+        if (!request.url?.startsWith(base + 'pyodide/') || !name || !pyodideFiles.includes(name)) return next()
+        response.setHeader('Content-Type', name.endsWith('.wasm') ? 'application/wasm' : name.endsWith('.mjs') ? 'text/javascript' : 'application/octet-stream')
+        response.end(readFileSync(pyodideRoot + name))
+      })
+    },
+    generateBundle() {
+      for (const name of pyodideFiles) this.emitFile({ type: 'asset', fileName: 'pyodide/' + name, source: readFileSync(pyodideRoot + name) })
+    },
+  }
+}
 
 const scopeMd3eUtilities: Plugin = {
   postcssPlugin: 'banira-md3e-utilities',
@@ -24,7 +50,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: pages ? `${pagesBase.replace(/\/$/, '')}/` : '/',
-    plugins: [vue(), tailwindcss()],
+    plugins: [vue(), tailwindcss(), pyodideAssets()],
+    worker: { format: 'es' },
     resolve: {
       alias: pages ? [{ find: /^\/src\/main\.ts$/, replacement: fileURLToPath(new URL('./src/demo/main.ts', import.meta.url)) }] : [],
     },

@@ -60,6 +60,7 @@ export const questionTypes: Record<Question['type'], string> = {
   multiple_choice: '多选题',
   true_false: '判断题',
   fill_blank: '填空题',
+  programming: '编程题',
   short_answer: '简答题',
   essay: '论述题',
 }
@@ -72,6 +73,7 @@ export function hasAnswer(question: Question, answer: Answer | undefined) {
     case 'multiple_choice':
       return Array.isArray(answer) && answer.length > 0
     case 'fill_blank':
+    case 'programming':
       return typeof answer === 'object' && !Array.isArray(answer)
         && question.blanks.every(({ id }) => Boolean(answer[id]?.trim()))
     default:
@@ -87,10 +89,29 @@ export function answerText(question: Question, answer: Answer | undefined) {
   }
   if (typeof answer === 'boolean') return answer ? '正确' : '错误'
   if (typeof answer === 'string') return answer.trim() ? answer : '未作答'
+  if (question.type === 'programming' && !Array.isArray(answer)) return assemble(question.code, answer)
   if (question.type === 'fill_blank' && !Array.isArray(answer)) {
     return question.blanks.map(({ id, label }, index) =>
       `${label ?? `第 ${index + 1} 空`}：${answer[id]?.trim() ? answer[id] : '未填写'}`,
     ).join('\n')
   }
   return '未作答'
+}
+
+/** The program a student wrote: the template with each {{blank}} replaced by their answer. */
+export function assemble(code: string, answer: Record<string, string> | null | undefined, missing = '') {
+  return code.replace(/\{\{([^{}]*)\}\}/g, (_, id: string) => answer?.[id] ?? missing)
+}
+
+/** The template split into code and blanks, in order, for showing blanks in place. */
+export function programParts(code: string) {
+  const parts: ({ text: string } | { blank: string })[] = []
+  let last = 0
+  for (const match of code.matchAll(/\{\{([^{}]*)\}\}/g)) {
+    if (match.index > last) parts.push({ text: code.slice(last, match.index) })
+    parts.push({ blank: match[1]! })
+    last = match.index + match[0].length
+  }
+  if (last < code.length) parts.push({ text: code.slice(last) })
+  return parts
 }

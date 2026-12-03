@@ -49,10 +49,11 @@ uv sync --project backend --locked
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-从仓库根目录运行迁移、创建首位教师并启动开发服务。创建账号时会提示输入临时密码。
+从仓库根目录运行迁移、安装给编程题判分用的 Python 沙箱、创建首位教师并启动开发服务。`python install` 下载固定版本的 WebAssembly 版 CPython（约 26 MB，校验 SHA-256）到 `runtime/`。创建账号时会提示输入临时密码。
 
 ```sh
 uv run --project backend --env-file .env python scripts/manage.py db upgrade
+uv run --project backend --env-file .env python scripts/manage.py python install
 uv run --project backend --env-file .env python scripts/manage.py teacher create teacher
 uv run --project backend --env-file .env python scripts/dev.py
 ```
@@ -61,7 +62,7 @@ uv run --project backend --env-file .env python scripts/dev.py
 
 ## 示例与验证
 
-可在教师端直接导入 [六题型 JSON 示例](examples/native-hwf.json)。运行 `python examples/package_html.py` 生成交互作业包 `examples/conditional-branches.zip`，并将 ZIP 上传为新模板。
+可在教师端直接导入 [JSON 示例](examples/native-hwf.json)，它包含单选、多选、判断、填空和两道编程题。运行 `python examples/package_html.py` 生成交互作业包 `examples/conditional-branches.zip`，并将 ZIP 上传为新模板。
 
 ```sh
 uv run --directory backend ruff check .

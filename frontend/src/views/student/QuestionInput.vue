@@ -2,6 +2,7 @@
 import { computed, useId } from 'vue'
 import type { Answer, Question } from '../../app/models'
 import AppTextField from '../../ui/components/AppTextField.vue'
+import ProgramInput from './ProgramInput.vue'
 
 const props = defineProps<{ question: Question; value?: Answer; disabled?: boolean; labelId: string }>()
 const emit = defineEmits<{ change: [value: Answer] }>()
@@ -35,6 +36,9 @@ function toggle(option: string, checked: boolean) {
         :label="blank.label ?? `第 ${index + 1} 空`" :model-value="filled[blank.id] ?? ''" maxlength="20000"
         @update:model-value="emit('change', { ...filled, [blank.id]: $event })" />
     </div>
+    <ProgramInput v-else-if="question.type === 'programming'" :code="question.code" :blanks="question.blanks"
+      :samples="question.samples" :value="value" :label-id="labelId" @change="emit('change', $event)" />
+    <!-- Short answers and essays remain only in versions imported before they were removed. -->
     <AppTextField v-else label="作答内容" :model-value="textValue" multiline
       :rows="question.type === 'essay' ? 8 : 4" maxlength="20000"
       placeholder="在这里填写答案" @update:model-value="emit('change', $event)" />

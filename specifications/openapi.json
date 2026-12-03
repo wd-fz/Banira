@@ -3651,8 +3651,7 @@
               "multiple_choice",
               "true_false",
               "fill_blank",
-              "short_answer",
-              "essay"
+              "programming"
             ]
           },
           "options": {
@@ -3675,6 +3674,27 @@
               },
               "required": [
                 "id"
+              ]
+            }
+          },
+          "code": {
+            "type": "string"
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "input": {
+                  "type": "string"
+                },
+                "output": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "input",
+                "output"
               ]
             }
           }
@@ -3886,6 +3906,21 @@
                 },
                 "feedback": {
                   "type": "string"
+                },
+                "tests": {
+                  "type": "object",
+                  "properties": {
+                    "passed": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "passed",
+                    "total"
+                  ]
                 }
               },
               "required": [
@@ -4434,13 +4469,81 @@
                 },
                 "editable": {
                   "type": "boolean"
+                },
+                "detail": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "blanks": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "boolean"
+                          }
+                        },
+                        "tests": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "passed": {
+                                "type": "boolean"
+                              },
+                              "status": {
+                                "enum": [
+                                  "ok",
+                                  "error",
+                                  "timeout",
+                                  "skipped"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "passed",
+                              "status"
+                            ]
+                          }
+                        },
+                        "unavailable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "blanks",
+                        "tests"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tests": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "input": {
+                        "type": "string"
+                      },
+                      "output": {
+                        "type": "string"
+                      },
+                      "scoreUnits": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "input",
+                      "output",
+                      "scoreUnits"
+                    ]
+                  }
                 }
               },
               "required": [
                 "question",
                 "answer",
-                "scoreUnits",
-                "feedback",
                 "editable"
               ]
             }
