@@ -4,6 +4,7 @@ import { LoaderCircle } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
 import { useUiEngine } from '../engines'
+import KonstaScope from '../engines/konsta/KonstaScope.vue'
 import { vGlass } from '../liquid'
 
 withDefaults(defineProps<{
@@ -47,6 +48,26 @@ const engine = useUiEngine()
   >
     <LoaderCircle v-if="loading" class="ui-button-spinner" :size="17" aria-hidden="true" /><slot />
   </component>
+  <KonstaScope
+    :is="engine.konsta.KonstaButton"
+    v-else-if="engine.applied === 'konsta' && engine.konsta && !to"
+    class="app-button konsta-button"
+    :class="color === 'error' && 'k-color-brand-red'"
+    :type="type"
+    :tonal="variant === 'tonal'"
+    :outline="variant === 'outlined'"
+    :clear="variant === 'text'"
+    :small="size === 'xs'"
+    :large="size === 'md'"
+    rounded
+    inline
+    :disabled="disabled || loading"
+    :data-variant="variant"
+    :data-size="size"
+    :aria-busy="loading || undefined"
+  >
+    <LoaderCircle v-if="loading" class="ui-button-spinner" :size="17" aria-hidden="true" /><slot />
+  </KonstaScope>
   <RouterLink
     v-else-if="to && !disabled"
     v-glass="variant === 'outlined' && { interactive: true }"

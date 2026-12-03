@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, LoaderCircle } from '@lucide/vue'
 import { useUiEngine } from '../engines'
+import KonstaScope from '../engines/konsta/KonstaScope.vue'
 
 defineProps<{ label: string; description?: string; selected: boolean; busy?: boolean; disabled?: boolean }>()
 const emit = defineEmits<{ click: [event: MouseEvent] }>()
@@ -17,6 +18,16 @@ const engine = useUiEngine()
       <Check v-else class="option-mark" :size="18" aria-hidden="true" />
     </template>
   </component>
+  <KonstaScope :is="engine.konsta.KonstaListItem" v-else-if="engine.applied === 'konsta' && engine.konsta"
+    component="div" class="konsta-option" link link-component="button" :chevron="false" dividers
+    :title="label" :subtitle="description"
+    :link-props="{ type: 'button', disabled, 'aria-pressed': selected, 'aria-busy': busy || undefined, onClick: (event: MouseEvent) => emit('click', event) }">
+    <template v-if="$slots.icon" #media><slot name="icon" /></template>
+    <template v-if="busy || selected" #after>
+      <LoaderCircle v-if="busy" class="option-mark spin" :size="18" aria-hidden="true" />
+      <Check v-else class="option-mark" :size="18" aria-hidden="true" />
+    </template>
+  </KonstaScope>
   <button v-else type="button" :disabled="disabled" :aria-pressed="selected" :aria-busy="busy || undefined" @click="emit('click', $event)">
     <slot name="icon" />
     <span class="option-copy">

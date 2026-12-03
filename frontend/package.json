@@ -24,6 +24,7 @@
     "@micropython/micropython-webassembly-pyscript": "1.29.0-6",
     "@tanstack/vue-table": "8.21.3",
     "echarts": "6.1.0",
+    "konsta": "5.5.0",
     "miuix-vue": "0.1.1",
     "motion-v": "2.2.1",
     "pinia": "3.0.4",
