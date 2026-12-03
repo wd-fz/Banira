@@ -72,6 +72,8 @@ def config(overrides=None):
         "DATABASE": Path(os.getenv("BANIRA_DATABASE", str(data / "db.sqlite3"))),
         # Set to use PostgreSQL instead of the SQLite file, e.g. postgresql://banira@localhost/banira
         "DATABASE_URL": os.getenv("BANIRA_DATABASE_URL") or None,
+        # Where pg_dump and pg_restore of the server's version are, when not the first on PATH.
+        "PG_BIN": os.getenv("BANIRA_PG_BIN") or None,
         "UI_DIR": ROOT / "frontend" / "dist",
         "SDK_FILE": ROOT / "sdk" / "dist" / "banira.js",
         "PRODUCTION": os.getenv("BANIRA_ENV") == "production",

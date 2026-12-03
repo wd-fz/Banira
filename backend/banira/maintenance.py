@@ -49,6 +49,30 @@ def check_versions(versions):
         raise ValueError("数据库的迁移版本与当前应用不一致。")
 
 
+def pg_program(program):
+    folder = current_app.config.get("PG_BIN")
+    return str(Path(folder, program)) if folder else program
+
+
+def pg_matching(program):
+    """pg_dump and pg_restore must be the server's major version: a newer one writes settings an older server rejects."""
+    try:
+        reported = subprocess.run(
+            [pg_program(program), "--version"], check=True, capture_output=True, text=True, timeout=30
+        ).stdout
+    except FileNotFoundError:
+        raise ValueError(f"找不到 {program}，请安装与数据库服务器同一主版本的 PostgreSQL 客户端。") from None
+    found = re.search(r"\) (\d+)", reported)
+    client = int(found.group(1)) if found else None
+    server = int(db.session.scalar(text("SHOW server_version_num"))) // 10000
+    db.session.rollback()
+    if client != server:
+        raise ValueError(
+            f"{program} 的版本（{client}）与数据库服务器（{server}）不一致。请安装 PostgreSQL {server} 的客户端，"
+            f"或用 BANIRA_PG_BIN 指向它所在的目录（如 /usr/lib/postgresql/{server}/bin）。"
+        )
+
+
 def pg_tool(program, *args):
     """Runs pg_dump or pg_restore against the configured database; the password goes in the environment."""
     url = make_url(current_app.config["SQLALCHEMY_DATABASE_URI"])
@@ -58,7 +82,7 @@ def pg_tool(program, *args):
     target = url.set(drivername="postgresql", password=None).render_as_string(hide_password=False)
     try:
         subprocess.run(
-            [program, *args, "--dbname", target],
+            [pg_program(program), *args, "--dbname", target],
             env=environment,
             check=True,
             capture_output=True,
@@ -138,6 +162,8 @@ def backup(output):
     if output.exists():
         raise ValueError("备份目标已存在，请选择新文件。")
     output.parent.mkdir(parents=True, exist_ok=True)
+    if postgres():
+        pg_matching("pg_dump")
     with TemporaryDirectory(dir=output.parent) as scratch:
         name = "db.pgdump" if postgres() else "db.sqlite3"
         snapshot = Path(scratch, name)
@@ -212,6 +238,8 @@ def unpack(archive_path, root):
 
 def restore_postgres(archive_path):
     root = current_app.config["DATA_DIR"]
+    pg_matching("pg_dump")
+    pg_matching("pg_restore")
     db.session.remove()
     db.engine.dispose()
     with TemporaryDirectory(dir=root) as scratch:

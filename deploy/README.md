@@ -129,7 +129,7 @@ BANIRA_DATABASE_URL=postgresql://banira:数据库密码@127.0.0.1:5432/banira
 
 - 数据库在另一台机器上时，把 `127.0.0.1` 换成它的地址，并在 URL 末尾加 `?sslmode=require` 走加密连接。
 - 密码里有 `@`、`/`、`:` 等符号时，要写成 URL 编码（如 `@` 写成 `%40`），或者干脆生成只含字母数字的密码。
-- 备份和恢复用 `pg_dump` / `pg_restore`，服务器上要有**与数据库同一主版本**的 PostgreSQL 客户端（同机安装时已经有了；远程数据库装 `postgresql-client-16` 这类包）。
+- 备份和恢复用 `pg_dump` / `pg_restore`，服务器上要有**与数据库同一主版本**的 PostgreSQL 客户端（同机安装时已经有了；远程数据库装 `postgresql-client-16` 这类包）。版本不一致时命令会直接提示；装了多个版本时，在 `banira.env` 里用 `BANIRA_PG_BIN=/usr/lib/postgresql/16/bin` 指定。
 - 资源站不连数据库，`resource.env` 不用改。
 - 已有 SQLite 数据想迁到 PostgreSQL：本项目的备份只能恢复到同一种数据库。数据不多时，建议在新系统里重新建班导入；需要完整迁移可用 [pgloader](https://pgloader.io) 把 `db.sqlite3` 导入已执行过 `db upgrade` 的 PostgreSQL 库。
 
@@ -237,7 +237,7 @@ banira-manage prune-audit                  # 清理过期日志和会话
 | 编程题一直“待批改” | 沙箱没装：运行 `banira-manage python install`。 |
 | `BANIRA_DATABASE_URL must be a PostgreSQL URL` | URL 要以 `postgresql://` 开头。 |
 | 启动报 `connection refused` / `password authentication failed` | PostgreSQL 没启动、地址端口不对，或密码与 `CREATE ROLE` 时不一致。 |
-| 备份报 `找不到 pg_dump` 或版本不符 | 安装与数据库同一主版本的 PostgreSQL 客户端。 |
+| 备份报 `找不到 pg_dump` 或版本不一致 | 安装与数据库同一主版本的 PostgreSQL 客户端，或用 `BANIRA_PG_BIN` 指向它的 `bin` 目录。 |
 | 提示“作业服务繁忙” | 同时交卷的人很多时偶尔出现，稍后重试即可；频繁出现说明磁盘太慢，换 SSD。 |
 
 查看日志：`journalctl -u banira -f`、`journalctl -u banira-resource -f`、`/var/log/caddy/banira.log`。

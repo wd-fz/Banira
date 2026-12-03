@@ -65,12 +65,13 @@ jobs:
           name: playwright-results
           path: frontend/test-results
 
-  # The same backend tests against PostgreSQL (the runner's PostgreSQL 16 client tools back up and restore).
+  # The same backend tests against PostgreSQL. Backups need pg_dump of the server's major version,
+  # so the service matches the runner's client tools (the tests stop with a clear message if they drift apart).
   postgres:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_USER: banira
           POSTGRES_PASSWORD: banira-ci-only
