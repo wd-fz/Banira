@@ -121,6 +121,34 @@ for (const engine of ['md3e', 'miuix', 'konsta']) {
   })
 }
 
+test('MD3E color mode labels fit and all modes are selectable on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await setup(page, 'md3e')
+  await page.locator('.bottom-nav').getByRole('link', { name: '个人与外观' }).click()
+
+  const settings = page.locator('#appearance')
+  const system = settings.getByRole('button', { name: '跟随系统', exact: true })
+  const light = settings.getByRole('button', { name: '浅色', exact: true })
+  const dark = settings.getByRole('button', { name: '深色', exact: true })
+  const root = page.locator('.banira')
+  await expect(light).toHaveText('浅色')
+  await expect(dark).toHaveText('深色')
+  await expect(system).toHaveAttribute('aria-pressed', 'true')
+  expect(await settings.locator('.segmented-control').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+
+  await light.click()
+  await expect(root).toHaveAttribute('data-color-mode', 'light')
+  await expect(light).toHaveAttribute('aria-pressed', 'true')
+  await dark.press('Space')
+  await expect(root).toHaveAttribute('data-color-mode', 'dark')
+  await expect(dark).toHaveAttribute('aria-pressed', 'true')
+  await system.click()
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(root).toHaveAttribute('data-color-mode', 'light')
+  await expect(system).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('Miuix draws native-style groups and retains other engines’ accent settings', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 })
   await page.emulateMedia({ reducedMotion: 'reduce' })

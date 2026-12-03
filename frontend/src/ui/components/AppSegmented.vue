@@ -6,6 +6,8 @@ import { useUiEngine } from '../engines'
 const props = defineProps<{ label: string; options: readonly { value: T; label: string }[] }>()
 const model = defineModel<T>({ required: true })
 const engine = useUiEngine()
+// Callers may carry Vue icon components on their options. M3 interprets icons as glyph names.
+const md3Options = computed(() => props.options.map(({ value, label }) => ({ value, label })))
 const tabs = computed(() => props.options.map(option => option.label))
 const selected = computed(() => props.options.findIndex(option => option.value === model.value))
 
@@ -18,7 +20,7 @@ function selectTab(index: number) {
 <template>
   <div class="segmented-control">
     <MSegmentedButton v-if="engine.applied === 'md3e'" v-model="model" class="md3-segments"
-      :options="[...options]" density="compact" :aria-label="label" />
+      :options="md3Options" density="compact" :aria-label="label" />
     <component :is="engine.miuix.MiuixTabRow" v-else-if="engine.applied === 'miuix' && engine.miuix"
       :tabs="tabs" :model-value="selected" contour role="tablist" :aria-label="label" @update:model-value="selectTab" />
     <component :is="engine.konsta.KonstaSegmented" v-else-if="engine.konsta"
