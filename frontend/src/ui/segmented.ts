@@ -1,14 +1,25 @@
 import type { Directive } from 'vue'
+import { useAppearance } from '../stores/appearance'
+import { place, reset, springTo } from './motion/spring'
+import { token } from './motion/tokens'
 
 interface Tracked extends HTMLElement {
-  _segmented?: { mutations: MutationObserver; sizes: ResizeObserver; frame: number }
+  _segmented?: { mutations: MutationObserver; sizes: ResizeObserver; frame: number; animate: boolean; pane: HTMLElement }
 }
 
-// A row of aria-pressed buttons gets one selection pane that slides between
-// them (--seg-x/y/w/h), instead of each button filling in on its own.
+/*
+ * A row of aria-pressed buttons gets one selection pane that slides between
+ * them, instead of each button filling in on its own. The pane's position
+ * springs (and carries its speed into a quick second choice); its size
+ * follows with a CSS transition on the same curve. The first placement, and
+ * any change of layout, put it in place without motion.
+ */
 function measure(row: Tracked) {
   const state = row._segmented
-  if (state) state.frame = 0
+  if (!state) return
+  const animate = state.animate
+  state.frame = 0
+  state.animate = false
   const pressed = row.querySelector<HTMLElement>(':scope > button[aria-pressed="true"]')
   // A row mounted in a closed dialog is measured by the resize observer once it is visible.
   if (!pressed || !pressed.offsetWidth) {
@@ -16,29 +27,38 @@ function measure(row: Tracked) {
     return
   }
   const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = pressed
-  row.style.setProperty('--seg-x', `${offsetLeft}px`)
-  row.style.setProperty('--seg-y', `${offsetTop}px`)
-  row.style.setProperty('--seg-w', `${offsetWidth / 64}`)
-  row.style.setProperty('--seg-h', `${offsetHeight / 36}`)
-  // The first placement doesn't animate in from the corner.
-  if (row.dataset.segmented === undefined) {
-    row.dataset.segmented = 'placing'
-    requestAnimationFrame(() => { if (row.dataset.segmented === 'placing') row.dataset.segmented = '' })
-  }
+  const first = row.dataset.segmented === undefined
+  if (first) row.dataset.segmented = 'placing'
+  state.pane.style.width = offsetWidth + 'px'
+  state.pane.style.height = offsetHeight + 'px'
+  const appearance = useAppearance()
+  if (first || !animate || !appearance.motionEnabled) place(state.pane, { x: offsetLeft, y: offsetTop })
+  else void springTo(state.pane, { x: offsetLeft, y: offsetTop }, { spatial: token(appearance.active.uiEngine, 'spatial', 'fast'), track: false })
+  if (first) requestAnimationFrame(() => { if (row.dataset.segmented === 'placing') row.dataset.segmented = '' })
 }
 
-function schedule(row: Tracked) {
+function schedule(row: Tracked, animate: boolean) {
   const state = row._segmented
-  if (state && !state.frame) state.frame = requestAnimationFrame(() => measure(row))
+  if (!state) return
+  // A new choice in the same frame as a resize still moves.
+  state.animate ||= animate
+  if (!state.frame) state.frame = requestAnimationFrame(() => measure(row))
 }
 
 export const vSegmented: Directive<Tracked> = {
   mounted(row) {
-    const mutations = new MutationObserver(() => schedule(row))
+    const pane = document.createElement('span')
+    pane.className = 'seg-pane'
+    pane.setAttribute('aria-hidden', 'true')
+    row.append(pane)
+    const mutations = new MutationObserver(records => {
+      if (records.some(record => record.type === 'attributes')) schedule(row, true)
+      else schedule(row, false)
+    })
     mutations.observe(row, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed'] })
-    const sizes = new ResizeObserver(() => schedule(row))
+    const sizes = new ResizeObserver(() => schedule(row, false))
     sizes.observe(row)
-    row._segmented = { mutations, sizes, frame: 0 }
+    row._segmented = { mutations, sizes, frame: 0, animate: false, pane }
   },
   unmounted(row) {
     const state = row._segmented
@@ -46,6 +66,8 @@ export const vSegmented: Directive<Tracked> = {
     state.mutations.disconnect()
     state.sizes.disconnect()
     cancelAnimationFrame(state.frame)
+    reset(state.pane)
+    state.pane.remove()
     delete row._segmented
   },
 }

@@ -12,7 +12,7 @@ import { uiControllerKey } from './controller'
 import type { Pages, UiController } from './controller'
 import { useOperation } from './useOperation'
 import { usePageNavigation } from './usePageNavigation'
-import { beginMotion, recordCapture, trackScroll } from '../ui/motion/activity'
+import { beginMotion, trackScroll } from '../ui/motion/activity'
 import { usePageMotion } from './usePageMotion'
 
 const props = defineProps<{ controller: UiController }>()
@@ -49,8 +49,7 @@ function changeTheme(apply: () => void) {
   }
   const release = beginMotion(root.value)
   document.documentElement.setAttribute('data-theme-crossfade', '')
-  const capturedAt = performance.now()
-  const change = document.startViewTransition(async () => { recordCapture(capturedAt); apply(); await nextTick() })
+  const change = document.startViewTransition(async () => { apply(); await nextTick() })
   themeTransition = change
   void change.ready.catch(() => {})
   void change.finished.finally(() => { release(); if (themeTransition === change) { themeTransition = undefined; delete document.documentElement.dataset.themeCrossfade } })

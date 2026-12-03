@@ -11,20 +11,20 @@ test.beforeAll(async () => {
 })
 test.afterAll(async () => { await server?.close() })
 
-async function setup(page: Page, engine: string, fallback = false) {
-  await page.addInitScript(({ engine, fallback }) => {
+async function setup(page: Page, engine: string) {
+  await page.addInitScript(engine => {
     localStorage.setItem('banira.device-appearance', JSON.stringify({ uiEngine: engine, animations: true }))
-    if (fallback) Object.defineProperty(document, 'startViewTransition', { value: undefined })
-  }, { engine, fallback })
+  }, engine)
   await page.goto(demo + '/student/assignments')
   await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', engine)
   await expect(page.locator('main h1')).toBeVisible()
   await page.evaluate(() => document.fonts.ready.then(() => true))
 }
 
+/** Records, every frame, the route motions playing and whether retired layers stay inert. */
 async function observe(page: Page) {
   return page.evaluateHandle(() => {
-    const log = { exits: [] as boolean[], kinds: [] as string[], shared: [] as string[], duplicates: [] as string[] }
+    const log = { exits: [] as boolean[], kinds: [] as string[], duplicates: [] as string[], ghosts: 0, overlap: 0 }
     function sample() {
       const exit = document.querySelector<HTMLElement>('.route-outgoing')
       if (exit) log.exits.push(exit.inert && exit.getAttribute('aria-hidden') === 'true' && !exit.querySelector('[id]'))
@@ -33,16 +33,20 @@ async function observe(page: Page) {
         if (ids.has(el.id)) log.duplicates.push(el.id)
         ids.add(el.id)
       }
-      const kind = document.querySelector<HTMLElement>('[data-route-motion]')?.dataset.routeMotion
-      if (kind) log.kinds.push(kind)
-      for (const animation of exit?.getAnimations() ?? []) {
-        if (animation.id.startsWith('banira-route-')) log.kinds.push(animation.id.slice('banira-route-'.length))
+      for (const animation of document.getAnimations()) {
+        if (animation.id.startsWith('banira-route-') && !log.kinds.includes(animation.id.slice(13))) log.kinds.push(animation.id.slice(13))
       }
+      const ghosts = [...document.querySelectorAll<HTMLElement>('.motion-ghost')].filter(ghost => getComputedStyle(ghost).visibility === 'visible')
+      log.ghosts = Math.max(log.ghosts, ghosts.length)
+      // Both pages showing at once is what fade-through rules out.
+      const incoming = document.querySelector<HTMLElement>('.route-surface:not(.route-outgoing)')
+      if (exit && incoming) {
+        const both = Math.min(Number(getComputedStyle(exit).opacity), Number(getComputedStyle(incoming).opacity))
+        log.overlap = Math.max(log.overlap, both)
+      }
+      requestAnimationFrame(sample)
     }
-    new MutationObserver(sample).observe(document.querySelector('main')!, { subtree: true, childList: true })
-    document.addEventListener('animationstart', e => {
-      if (e.animationName === 'shared-travel') log.shared.push(e.pseudoElement)
-    })
+    requestAnimationFrame(sample)
     return log
   })
 }
@@ -72,41 +76,53 @@ for (const engine of ['md3e', 'miuix', 'konsta']) {
   })
 }
 
-for (const fallback of [false, true]) {
-  test('rapid navigation retains the final screen and focus, fallback=' + fallback, async ({ page }) => {
-    await setup(page, 'md3e', fallback)
-    const log = await observe(page)
-    const nav = page.locator('.sidebar nav')
-    // Start each next input while a previous pair of layers still exists.
-    const targets = ['成绩记录', '我的作业', '成绩记录', '我的作业', '成绩记录']
-    const points = await nav.locator('a').evaluateAll(links => Object.fromEntries(links.map(link => {
-      const rect = link.getBoundingClientRect()
-      return [link.textContent!.trim(), { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }]
-    })))
-    for (const label of targets) {
-      const point = points[label]!
-      await page.mouse.click(point.x, point.y)
-      await page.waitForTimeout(75)
-    }
-    await expect(page.locator('#page-title')).toHaveText('成绩记录')
-    await expect(page.locator('#page-title')).toBeFocused()
-    await expect(page.locator('.route-outgoing')).toHaveCount(0)
-    await expect(page.locator('#main-content')).toHaveCount(1)
-    expect(await log.evaluate(l => l.duplicates)).toEqual([])
-    expect(await log.evaluate(l => l.exits.length > 0 && l.exits.every(Boolean))).toBe(true)
-  })
-}
+test('switching section from far down the page fades through without two pages showing', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 })
+  await setup(page, 'konsta')
+  await page.mouse.wheel(0, 900)
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(200)
+  const log = await observe(page)
+  await page.locator('.bottom-nav a').nth(1).click()
+  await expect(page.locator('#page-title')).toHaveText('成绩记录')
+  await expect(page.locator('.route-outgoing')).toHaveCount(0)
+  expect(await log.evaluate(l => l.kinds)).toEqual(expect.arrayContaining(['fade-in', 'fade-out']))
+  expect(await log.evaluate(l => l.overlap)).toBeLessThan(.5)
+})
 
-test('assignment icon and title both travel to matching detail anchors', async ({ page }) => {
+test('rapid navigation retains the final screen and focus', async ({ page }) => {
+  await setup(page, 'md3e')
+  const log = await observe(page)
+  const nav = page.locator('.sidebar nav')
+  // Start each next input while a previous pair of layers still exists.
+  const targets = ['成绩记录', '我的作业', '成绩记录', '我的作业', '成绩记录']
+  const points = await nav.locator('a').evaluateAll(links => Object.fromEntries(links.map(link => {
+    const rect = link.getBoundingClientRect()
+    return [link.textContent!.trim(), { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }]
+  })))
+  for (const label of targets) {
+    const point = points[label]!
+    await page.mouse.click(point.x, point.y)
+    await page.waitForTimeout(75)
+  }
+  await expect(page.locator('#page-title')).toHaveText('成绩记录')
+  await expect(page.locator('#page-title')).toBeFocused()
+  await expect(page.locator('.route-outgoing')).toHaveCount(0)
+  await expect(page.locator('#main-content')).toHaveCount(1)
+  expect(await log.evaluate(l => l.duplicates)).toEqual([])
+  expect(await log.evaluate(l => l.exits.length > 0 && l.exits.every(Boolean))).toBe(true)
+})
+
+test('assignment icon and title fly to the detail heading and leave no copies behind', async ({ page }) => {
   await setup(page, 'konsta')
   const log = await observe(page)
   await page.locator('.assignment-icon').first().click()
   await expect(page.locator('#page-title')).toBeFocused()
-  await expect.poll(() => log.evaluate(l => l.shared)).toEqual(expect.arrayContaining([
-    '::view-transition-group(assignment-python-basics-icon)', '::view-transition-group(assignment-python-basics-title)',
-  ]))
+  await expect.poll(() => log.evaluate(l => l.kinds)).toContain('expand')
+  await expect.poll(() => log.evaluate(l => l.ghosts)).toBe(2)
+  await expect(page.locator('.motion-ghost')).toHaveCount(0)
   await expect(page.locator('.route-outgoing')).toHaveCount(0)
-  await expect(page.locator('[style*="view-transition-name:"]')).toHaveCount(0)
+  await expect(page.locator('.heading-symbol')).toBeVisible()
+  await expect(page.locator('[data-share="title"]')).toHaveCSS('opacity', '1')
 })
 
 test('reduced motion commits route, dialog and backdrop without animations', async ({ page }) => {
@@ -124,26 +140,15 @@ test('reduced motion commits route, dialog and backdrop without animations', asy
   expect(await count()).toBe(0)
 })
 
-test('mobile push starts a screen away and back restores the list scroll', async ({ page }) => {
+test('mobile push resets scroll and back restores the list position', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 650 })
   await setup(page, 'md3e')
-  const distances = await page.evaluateHandle(() => {
-    const values: number[] = []
-    document.addEventListener('animationstart', e => {
-      if (e.animationName !== 'page-enter') return
-      const track = document.getAnimations().find(a => a instanceof CSSAnimation && a.animationName === 'page-enter')
-      const frame = (track?.effect as KeyframeEffect)?.getKeyframes()[0]
-      if (typeof frame?.transform === 'string') values.push(new DOMMatrix(frame.transform).m41)
-    })
-    return values
-  })
   const button = page.locator('.assignment-action').nth(1)
   await button.scrollIntoViewIfNeeded()
   const offset = await page.evaluate(() => scrollY)
   expect(offset).toBeGreaterThan(100)
   await button.click()
   await expect(page.locator('#page-title')).toBeFocused()
-  await expect.poll(() => distances.evaluate(list => list[0])).toBe(390)
   expect(await page.evaluate(() => scrollY)).toBe(0)
   await expect(page.locator('.route-outgoing')).toHaveCount(0)
   await page.goBack()
@@ -151,37 +156,60 @@ test('mobile push starts a screen away and back restores the list scroll', async
   await expect.poll(async () => Math.abs(await page.evaluate(() => scrollY) - offset)).toBeLessThanOrEqual(1)
 })
 
-test('interrupted live push exits from its painted position', async ({ page }) => {
-  await setup(page, 'md3e', true)
-  const log = await page.evaluateHandle(() => {
-    const measured = { from: -1, next: -1 }
-    const stage = document.querySelector('.route-stage')!
+test('a push interrupted mid-flight turns around from where it is painted', async ({ page }) => {
+  await setup(page, 'md3e')
+  const trace = await page.evaluateHandle(() => {
+    const result = { before: NaN, after: NaN }
     let surface: HTMLElement | undefined
-    const observer = new MutationObserver(() => {
+    let clicked = false
+    function step() {
       if (!surface) {
-        const incoming = stage.querySelector<HTMLElement>('.route-surface:not(.route-outgoing)')
-        if (!incoming?.getAnimations().some(a => a.id === 'banira-route-push')) return
-        surface = incoming
-        for (const animation of surface.getAnimations()) {
-          animation.pause()
-          animation.currentTime = 80
-        }
-        measured.from = new DOMMatrix(getComputedStyle(surface).transform).m41
+        surface = document.querySelector<HTMLElement>('.route-surface[data-route-motion="push"]') ?? undefined
+      }
+      const moving = surface?.getAnimations().find(a => a.id === 'banira-route-push')
+      if (surface && !clicked && moving && Number(moving.currentTime) > 60) {
+        result.before = new DOMMatrix(getComputedStyle(surface).transform).m41
+        clicked = true
         document.querySelector<HTMLAnchorElement>('.sidebar a[href*="/student/grades"]')!.click()
+      } else if (surface && clicked && surface.classList.contains('route-outgoing') && Number.isNaN(result.after)) {
+        result.after = new DOMMatrix(getComputedStyle(surface).transform).m41
         return
       }
-      if (!surface.classList.contains('route-outgoing')) return
-      const track = surface.getAnimations().map(a => (a.effect as KeyframeEffect).getKeyframes())
-        .find(frames => typeof frames[0]?.transform === 'string')
-      const transform = track?.[0]?.transform
-      if (typeof transform === 'string') { measured.next = new DOMMatrix(transform).m41; observer.disconnect() }
-    })
-    observer.observe(stage, { childList: true })
-    return measured
+      requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+    return result
   })
   await page.locator('.assignment-action').first().click()
-  await expect.poll(() => log.evaluate(v => v.next)).toBeGreaterThan(1)
-  const departure = await log.jsonValue()
-  expect(departure.next).toBeCloseTo(departure.from, 2)
+  await expect.poll(() => trace.evaluate(v => v.after)).not.toBeNaN()
+  const { before, after } = await trace.jsonValue()
+  // It continues from its painted offset; restarting would jump by the full 40px travel.
+  expect(before).toBeGreaterThan(1)
+  expect(Math.abs(after - before)).toBeLessThan(10)
+  await expect(page.locator('#page-title')).toHaveText('成绩记录')
   await expect(page.locator('#page-title')).toBeFocused()
+})
+
+test('a sheet follows a drag, springs back from a short one and closes on a long one', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await setup(page, 'konsta')
+  await page.goto(demo + '/teacher/classes')
+  const trigger = page.getByRole('button', { name: '新建班级' })
+  await trigger.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toHaveAttribute('data-presentation', 'sheet')
+  await expect.poll(() => dialog.evaluate(d => d.getAnimations().length)).toBe(0)
+  const head = (await dialog.locator('.dialog-heading').boundingBox())!
+  await page.mouse.move(head.x + 40, head.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(head.x + 40, head.y + 60, { steps: 8 })
+  expect(await dialog.evaluate(d => new DOMMatrix(getComputedStyle(d).transform).m42)).toBeGreaterThan(30)
+  await page.mouse.up()
+  await expect.poll(() => dialog.evaluate(d => getComputedStyle(d).transform)).toBe('none')
+  await page.mouse.move(head.x + 40, head.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(head.x + 40, head.y + 320, { steps: 8 })
+  await page.mouse.up()
+  await expect(dialog).toHaveCount(0)
+  await expect(trigger).toBeFocused()
 })
