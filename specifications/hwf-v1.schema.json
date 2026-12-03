@@ -69,6 +69,12 @@
         "code": { "type": "string", "minLength": 1, "maxLength": 20000, "pattern": "\\S" },
         "samples": { "$ref": "#/$defs/samples" },
         "explanation": { "type": "string", "maxLength": 20000 },
+        "knowledgePoints": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S" }
+        },
         "grading": { "type": "object" }
       },
       "allOf": [

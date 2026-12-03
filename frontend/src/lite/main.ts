@@ -12,7 +12,7 @@ async function start() {
     createApp(LiteApp, { controller, choose }).use(router).mount('#app')
   } else {
     const { createServiceController } = await import('../app/serviceController')
-    const { controller, initialize } = createServiceController(router)
+    const { controller, initialize } = createServiceController(router, { lite: true })
     await initialize()
     createApp(LiteApp, { controller }).use(router).mount('#app')
   }

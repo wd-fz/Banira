@@ -38,12 +38,16 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'teacher-publication': route => `/teacher/assignments/${param(route)}`,
   'teacher-submissions': route => `/teacher/submissions${query(route, ['page', 'assignment', 'status'])}`,
   'teacher-grade': route => `/teacher/submissions/${param(route)}`,
-  'teacher-analytics': route => {
-    const mode = route.query.mode === 'student' ? 'students' : 'assignments'
-    const id = mode === 'students' ? route.query.student : route.query.assignment
-    const base = '/teacher/analytics'
-    return typeof id === 'string' && id ? `${base}/${mode}/${encodeURIComponent(id)}${query(route, ['class', 'from', 'to'])}` : base
-  },
+  // One dataset serves every analytics view and filter, which the page computes itself.
+  'teacher-analytics': () => '/teacher/analytics',
+}
+
+/** The lite interface has no client-side analytics: it reads each assignment's or student's figures from the server. */
+function liteAnalytics(route: RouteLocationNormalized) {
+  const mode = route.query.mode === 'student' ? 'students' : 'assignments'
+  const id = mode === 'students' ? route.query.student : route.query.assignment
+  const base = '/teacher/analytics'
+  return typeof id === 'string' && id ? `${base}/${mode}/${encodeURIComponent(id)}${query(route, ['class', 'from', 'to'])}` : base
 }
 
 function upload(file: File, questionsFile?: File) {
@@ -53,11 +57,13 @@ function upload(file: File, questionsFile?: File) {
   return form
 }
 
-export function createServiceController(router: Router) {
+export function createServiceController(router: Router, options: { lite?: boolean } = {}) {
+  const endpoint = (name: PageName, route: RouteLocationNormalized) =>
+    options.lite && name === 'teacher-analytics' ? liteAnalytics(route) : endpoints[name](route)
   const api = createApi()
   const viewer = shallowRef<Viewer | null>(null)
   const ready = ref(false)
-  const active = shallowRef<{ path: string; name: PageName; resource: Resource<PageData> }>()
+  const active = shallowRef<{ path: string; name: PageName; resource: Resource<PageData>; url?: string }>()
   const requestSubmit = shallowRef<string | null>(null)
   let loading: AbortController | undefined
   type Preparation = { route: RouteLocationNormalized; result?: Awaited<ReturnType<typeof readPage>> }
@@ -140,7 +146,7 @@ export function createServiceController(router: Router) {
 
   async function readPage(route: RouteLocationNormalized, signal: AbortSignal) {
     const name = route.name as PageName
-    const url = endpoints[name](route)
+    const url = endpoint(name, route)
     try {
       if (name === 'student-attempt') {
         const [data, server] = await Promise.all([
@@ -160,11 +166,18 @@ export function createServiceController(router: Router) {
   async function preparePage(to: RouteLocationNormalized, signal: AbortSignal) {
     prepared = undefined
     const account = viewer.value
-    if (!ready.value || !canRead(to, account)) return
+    if (!ready.value || !canRead(to, account) || reusable(to)) return
     const entry: Preparation = { route: to }
     prepared = entry
     const result = await readPage(to, signal)
     if (!signal.aborted && prepared === entry) entry.result = result
+  }
+
+  /** A query change the endpoint ignores (analytics tabs and filters) keeps the data already on screen. */
+  function reusable(route: RouteLocationNormalized) {
+    const current = active.value
+    const name = route.name as PageName
+    return current?.name === name && current.resource.status === 'ready' && current.url === endpoint(name, route)
   }
 
   async function load(preserve = false) {
@@ -181,6 +194,10 @@ export function createServiceController(router: Router) {
     loading = controller
     const { signal } = controller
     const path = route.fullPath
+    if (!preserve && reusable(route)) {
+      active.value = { ...active.value!, path }
+      return
+    }
     const staged = !preserve && prepared?.route === route ? prepared.result : undefined
     // A refresh after a write also invalidates any overlapping destination read.
     if (preserve || prepared?.route === route) prepared = undefined
@@ -212,6 +229,7 @@ export function createServiceController(router: Router) {
         }
       } else {
         storePage(name, path, result.data)
+        active.value = { ...active.value!, url: endpoint(name, route) }
       }
     } catch (error) {
       if (signal.aborted) return
@@ -341,6 +359,8 @@ export function createServiceController(router: Router) {
       }
       case 'publish:deadline':
         return mutate(`/teacher/assignments/${action.assignmentId}`, 'PATCH', { deadlineLocal: action.deadlineLocal })
+      case 'knowledge:save':
+        return mutate(`/teacher/versions/${action.versionId}/knowledge`, 'PUT', { questions: action.questions })
       case 'grade:save':
         return mutate(`/teacher/submissions/${action.submissionId}/grades`, 'PUT', { revision: action.revision, grades: action.grades })
     }

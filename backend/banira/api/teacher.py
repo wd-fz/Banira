@@ -281,11 +281,42 @@ def publications():
         .where(Homework.owner_id == current_user.id, Homework.archived_at.is_(None))
         .order_by(Version.created_at.desc())
     )
+    versions = versions.all()
+    questions = {}
+    for question in db.session.scalars(
+        select(Question)
+        .where(Question.version_id.in_([key for key, _, _ in versions]))
+        .order_by(Question.version_id, Question.position)
+    ):
+        content = " ".join(str(question.public.get("content", "")).split())
+        questions.setdefault(question.version_id, []).append({
+            "id": question.key,
+            "type": question.kind,
+            "content": content[:80] + ("…" if len(content) > 80 else ""),
+            "knowledge": question.knowledge or [],
+        })
     return {
         "assignments": page_of(publication_query(), publication_data, scalars=False),
         "versions": [{"id": key, "text": f"{title} · 版本 {number}"} for key, title, number in versions],
         "classes": class_options(active_only=True),
+        # So knowledge points can be tagged while assigning, with the teacher's earlier ones suggested.
+        "versionQuestions": questions,
+        "knowledgeSuggestions": knowledge_suggestions(),
     }
+
+
+def knowledge_suggestions():
+    rows = db.session.scalars(
+        select(Question.knowledge)
+        .join(Version, Version.id == Question.version_id)
+        .join(Homework, Homework.id == Version.homework_id)
+        .where(Homework.owner_id == current_user.id, Question.knowledge.is_not(None))
+    )
+    counts = {}
+    for points in rows:
+        for point in points or []:
+            counts[point] = counts.get(point, 0) + 1
+    return sorted(counts, key=lambda point: (-counts[point], point))[:200]
 
 
 @bp.post(PREFIX + "/preview")

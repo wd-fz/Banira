@@ -1,4 +1,5 @@
 import type { UiEngine } from '../../../sdk/src/protocol'
+import type { AnalyticsFacts } from './analytics'
 
 export type { UiEngine }
 export type Role = 'student' | 'teacher'
@@ -186,6 +187,8 @@ export interface HomeworkVersion {
   grading?: Record<string, unknown>
   /** Teacher-only: each question's explanation, shown to students after the deadline. */
   explanations?: Record<string, string>
+  /** Teacher-only: each question's knowledge points. */
+  knowledge?: Record<string, string[] | null>
   html?: HtmlResource
 }
 
@@ -225,10 +228,21 @@ export interface Publication {
   reviewCount: number
 }
 
+export interface VersionQuestion {
+  id: string
+  type: Question['type']
+  content: string
+  knowledge: string[]
+}
+
 export interface Publications {
   assignments: ListPage<Publication>
   versions: Option[]
   classes: Option[]
+  /** Each version's questions, for tagging knowledge points before publishing. */
+  versionQuestions?: Record<string, VersionQuestion[]>
+  /** Knowledge points this teacher already uses, most frequent first. */
+  knowledgeSuggestions?: string[]
 }
 
 export interface TeacherDashboard {
@@ -304,4 +318,8 @@ export interface Analytics {
   breakdown?: Metric[]
   chart?: { title: string; unit: '%' | '分'; points: AnalyticsPoint[] }
   exportUrl?: string
+  /** Grade CSV of one assignment, with `{id}` to fill in. */
+  exportPath?: string
+  /** Compact rows every dashboard view and the exported report are computed from (see app/analytics.ts). */
+  facts?: AnalyticsFacts
 }

@@ -376,3 +376,20 @@ def read_package(suffix, contents, staging, extra=None):
         fail("schemaVersion", "使用整数版本号 1。")
     validate_questions(value["questions"])
     return Package(value["title"].strip(), value.get("description", ""), "native", value["questions"])
+
+
+KNOWLEDGE_LIMIT = 8
+KNOWLEDGE_LENGTH = 40
+
+
+def knowledge_points(values):
+    """A question's knowledge points: trimmed, inner spaces collapsed, duplicates and blanks dropped, order kept."""
+    seen, result = set(), []
+    for value in values or []:
+        name = " ".join(str(value).split())
+        if name and name.casefold() not in seen:
+            seen.add(name.casefold())
+            result.append(name)
+    if len(result) > KNOWLEDGE_LIMIT or any(len(name) > KNOWLEDGE_LENGTH for name in result):
+        raise ValueError(f"每题最多 {KNOWLEDGE_LIMIT} 个知识点，每个不超过 {KNOWLEDGE_LENGTH} 个字符。")
+    return result

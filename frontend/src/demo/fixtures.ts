@@ -23,7 +23,8 @@ export const rosters: Record<string, Student[]> = {
 
 export const sampleTitle = sample.title
 export const sampleDescription = sample.description
-export const questions = sample.questions.map(({ grading: _grading, explanation: _explanation, ...question }) => question) as Question[]
+export const questions = sample.questions.map(({ grading: _grading, explanation: _explanation, knowledgePoints: _knowledge, ...question }) => question) as Question[]
+export const sampleKnowledge: Record<string, string[]> = Object.fromEntries(sample.questions.map(question => [question.id, [...(question.knowledgePoints ?? [])]]))
 export const sampleExplanations = Object.fromEntries(sample.questions.flatMap(question => 'explanation' in question && question.explanation ? [[question.id, question.explanation]] : []))
 export const sampleGrades = Object.fromEntries(sample.questions.flatMap(question => question.grading ? [[question.id, question.grading]] : []))
 export const exampleAnswers: Answers = {

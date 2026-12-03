@@ -6,7 +6,8 @@ import type {
   Answers, Assignment, AssignmentStatus, DraftState, Grade, HomeworkVersion, ListPage,
   ClassSummary, Metric, Publication, Role, Student, StudentResult, TemplateSummary, Viewer,
 } from '../app/models'
-import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleTitle, score, studentId, studentView } from './fixtures'
+import { demoFacts, liteAnalytics } from './analytics'
+import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleKnowledge, sampleTitle, score, studentId, studentView } from './fixtures'
 
 interface DemoAssignment {
   id: string
@@ -47,10 +48,12 @@ const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISO
 const unfinished = (status: AssignmentStatus) => status === 'NOT_STARTED' || status === 'IN_PROGRESS'
 const schoolTime = (local: string) => Date.parse(`${local}+08:00`)
 
-function sampleAssignment(id: string, title: string, deadline: number, completed?: boolean): DemoAssignment {
+function sampleAssignment(id: string, title: string, deadline: number, completed?: boolean, both = false): DemoAssignment {
+  const classes = both ? sampleClasses : sampleClasses.slice(0, 1)
   return {
-    id, title, classIds: ['class-1'], classLabel: sampleClasses[0]!.name, recipients: { 'class-1': sampleRosters['class-1']! },
-    publishedAt: day(-9), deadlineAt: day(deadline), answers: {},
+    id, title, classIds: classes.map(item => item.id), classLabel: classes.map(item => item.name).join(' · '),
+    recipients: Object.fromEntries(classes.map(item => [item.id, sampleRosters[item.id]!])),
+    publishedAt: day(Math.min(-1, deadline - 7)), deadlineAt: day(deadline), answers: {},
     draft: { status: 'idle' },
     review: completed === undefined ? undefined : buildReview(id, title, exampleAnswers, day(-3), completed),
   }
@@ -98,13 +101,19 @@ export function createDemoController(router: Router) {
   const work = reactive(previous?.work ?? [
     sampleAssignment('python-basics', sampleTitle, 4),
     sampleAssignment('python-practice', 'Python 巩固练习', 7),
-    sampleAssignment('weekly-review', '程序设计 · 第一周复习', -1, false),
-    sampleAssignment('algorithm-review', '算法表达 · 阶段测验', -5, true),
-    sampleAssignment('previous-practice', '程序设计 · 课后练习', -8),
+    sampleAssignment('weekly-review', '程序设计 · 第一周复习', -1, false, true),
+    sampleAssignment('algorithm-review', '算法表达 · 阶段测验', -5, true, true),
+    sampleAssignment('previous-practice', '程序设计 · 课后练习', -8, undefined, true),
   ])
-  const version: HomeworkVersion = {
-    id: 'python-v1', version: 1, title: sampleTitle, createdAt: day(-14),
-    renderer: 'native', questions, grading: sampleGrades, explanations: sampleExplanations,
+  const knowledge = reactive(structuredClone(sampleKnowledge))
+  const version = reactive<HomeworkVersion>({
+    id: 'python-v1', version: 1, title: sampleTitle, createdAt: day(-21),
+    renderer: 'native', questions, grading: sampleGrades, explanations: sampleExplanations, knowledge,
+  })
+  const suggestions = () => {
+    const counts = new Map<string, number>()
+    for (const list of Object.values(knowledge)) for (const name of list) counts.set(name, (counts.get(name) ?? 0) + 1)
+    return [...counts].sort((a, b) => b[1] - a[1]).map(([name]) => name)
   }
   const template: TemplateSummary = { id: 'python', title: sampleTitle, renderer: 'native', versionCount: 1, updatedAt: version.createdAt }
   const versions = [{ id: version.id, text: `${sampleTitle} · 版本 1` }]
@@ -188,7 +197,10 @@ export function createDemoController(router: Router) {
     },
     'teacher-templates': () => ready({ templates: list([template]), sources: [] }),
     'teacher-template': route => route.params.id === template.id ? ready({ template, versions: [version], sources: [] }) : missing,
-    'teacher-publish': () => ready({ assignments: list(work.map(publication)), versions, classes: classOptions.value }),
+    'teacher-publish': () => ready({
+      assignments: list(work.map(publication)), versions, classes: classOptions.value, knowledgeSuggestions: suggestions(),
+      versionQuestions: { [version.id]: questions.map(question => ({ id: question.id, type: question.type, content: question.content, knowledge: [...(knowledge[question.id] ?? [])] })) },
+    }),
     'teacher-publication': route => {
       const item = byId(route.params.id)
       return item ? ready(publication(item)) : missing
@@ -216,77 +228,13 @@ export function createDemoController(router: Router) {
       return review ? ready({ ...review, studentName: users.student.displayName }) : missing
     },
     'teacher-analytics': route => {
-      const data: Pages['teacher-analytics'] = {
-        assignments: assignmentOptions(), classes: classOptions.value, students: [studentOption()], metrics: [],
-      }
-      if (!query(route, 'assignment') && !query(route, 'student')) {
-        // Only the demo student hands work in: everyone else shows what an empty record looks like.
-        const percent = (item: DemoAssignment) => {
-          const result = item.review?.score
-          return result?.totalScoreUnits == null || !result.maxScoreUnits ? null : Math.round(result.totalScoreUnits * 1000 / result.maxScoreUnits) / 10
-        }
-        const mean = (values: (number | null)[]) => {
-          const scored = values.filter((value): value is number => value !== null)
-          return scored.length ? Math.round(scored.reduce((sum, value) => sum + value, 0) / scored.length * 10) / 10 : null
-        }
-        const students = classInfo.map(group => ({
-          id: group.id, name: group.name,
-          students: (rosters[group.id] ?? []).map(member => {
-            const given = work.filter(item => Object.values(item.recipients).some(list => list.some(entry => entry.id === member.id)))
-            const handed = member.id === studentId ? given.filter(item => item.review) : []
-            return {
-              id: member.id, name: member.displayName, assigned: given.length, submitted: handed.length,
-              pending: handed.filter(item => assignmentStatus(item) === 'PENDING_REVIEW').length, average: mean(handed.map(percent)),
-            }
-          }),
-        }))
-        data.overview = {
-          classes: students.map(group => ({ ...group, average: mean(group.students.map(student => student.average)) })),
-          assignments: work.map(item => ({
-            id: item.id, title: item.title, deadlineAt: item.deadlineAt,
-            audience: audience(item.recipients).length, submitted: item.review ? 1 : 0,
-            pending: assignmentStatus(item) === 'PENDING_REVIEW' ? 1 : 0, average: percent(item),
-          })),
-        }
-        return ready(data)
-      }
-      const target = byId(query(route, 'assignment'))
-      const group = query(route, 'class')
-      const from = query(route, 'from')
-      const to = query(route, 'to')
-      function inRange(date: string) {
-        const dateInSchool = new Date(Date.parse(date) + 8 * 3_600_000).toISOString().slice(0, 10)
-        return (!from || dateInSchool >= from) && (!to || dateInSchool <= to)
-      }
-      if (target && (!group || target.classIds.includes(group))) {
-        const summary = publication(target)
-        const review = target.review && (!group || group === 'class-1') && inRange(target.review.submittedAt) ? target.review : undefined
-        const count = group ? (target.recipients[group]?.length ?? 0) : summary.audienceCount
-        data.metrics = [
-          { label: '提交人数', value: `${review ? 1 : 0} / ${count}` },
-          { label: '待批改', value: review?.score.totalScoreUnits === null ? '1' : '0' },
-          { label: '平均总分', value: formatScore(review?.score.totalScoreUnits) },
-        ]
-        if (review) {
-          data.chart = {
-            title: '逐题得分率', unit: '%',
-            points: review.answers.map((item, index) => ({
-              label: `第 ${index + 1} 题`, value: item.scoreUnits == null ? null : Math.round(item.scoreUnits / item.question.maxScoreUnits * 100),
-            })),
-          }
-        }
-      } else if (query(route, 'student') === studentId && (!group || group === 'class-1')) {
-        const items = history().filter(item => inRange(item.submittedAt))
-        data.metrics = [
-          { label: '已提交作业', value: String(items.length) },
-          { label: '已批改作业', value: String(items.filter(item => item.totalScoreUnits !== null).length) },
-        ]
-        data.chart = {
-          title: '样例作业成绩', unit: '分',
-          points: items.map(item => ({ label: item.title, value: item.totalScoreUnits === null ? null : item.totalScoreUnits / 100 })),
-        }
-      }
-      return ready(data)
+      const facts = demoFacts({ classes: classInfo, rosters, work, questions, knowledge, studentId })
+      const lite = liteAnalytics(facts, {
+        assignment: query(route, 'mode') === 'student' ? '' : query(route, 'assignment'), student: query(route, 'mode') === 'student' ? query(route, 'student') : '',
+        class: query(route, 'class'), from: query(route, 'from'), to: query(route, 'to'),
+      })
+      // The full interface computes everything from facts; the lite one reads the overview and figures.
+      return ready({ assignments: assignmentOptions(), classes: classOptions.value, students: [studentOption()], ...lite, facts })
     },
   }
 
@@ -367,6 +315,11 @@ export function createDemoController(router: Router) {
           if (!item || !(deadline > Date.parse(item.deadlineAt))) return { ok: false, message: '请选择更晚的截止时间。' }
           item.deadlineAt = new Date(deadline).toISOString()
           return { ok: true, message: '已更新演示作业的截止时间。' }
+        }
+        case 'knowledge:save': {
+          if (action.versionId !== version.id) return { ok: false, message: '找不到这个作业版本。' }
+          for (const [key, names] of Object.entries(action.questions)) if (key in knowledge) knowledge[key] = [...names]
+          return { ok: true, message: '知识点已保存。' }
         }
         case 'grade:save': {
           const item = reviewById(action.submissionId)

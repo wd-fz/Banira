@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { vSegmented } from '../../ui/segmented'
-import { ArrowLeft, ChevronRight, Download } from '@lucide/vue'
-import { computed, defineAsyncComponent } from 'vue'
+import { ArrowLeft, ChevronDown, Download, FileText, RotateCcw } from '@lucide/vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
+import { assignmentDetail, dashboard, knowledgeDetail, studentDetail } from '../../app/analytics'
 import { formatDate } from '../../app/format'
 import type { Analytics } from '../../app/models'
 import { useQuery } from '../../app/useQuery'
@@ -9,173 +9,152 @@ import AppEmpty from '../../ui/components/AppEmpty.vue'
 import AppSelect from '../../ui/components/AppSelect.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
-import StatCard from '../../ui/components/StatCard.vue'
+import { vSegmented } from '../../ui/segmented'
+import './analytics/analytics.css'
+import { buildCsv, buildReport, csvNames, download } from './analytics/report'
+import type { CsvKind } from './analytics/report'
+import type { Target } from './analytics/target'
 
 const props = defineProps<{ model: Analytics }>()
-const AnalyticsChart = defineAsyncComponent(() => import('./AnalyticsChart.vue'))
+// The panels pull in ECharts; loading them on demand keeps it out of every other page.
+const OverviewPanel = defineAsyncComponent(() => import('./analytics/OverviewPanel.vue'))
+const KnowledgePanel = defineAsyncComponent(() => import('./analytics/KnowledgePanel.vue'))
+const AssignmentsPanel = defineAsyncComponent(() => import('./analytics/AssignmentsPanel.vue'))
+const StudentsPanel = defineAsyncComponent(() => import('./analytics/StudentsPanel.vue'))
+const KnowledgeDetailView = defineAsyncComponent(() => import('./analytics/KnowledgeDetail.vue'))
+const AssignmentDetailView = defineAsyncComponent(() => import('./analytics/AssignmentDetail.vue'))
+const StudentDetailView = defineAsyncComponent(() => import('./analytics/StudentDetail.vue'))
+
 const { field, update } = useQuery()
-const mode = field('mode', 'assignment')
-const assignment = field('assignment')
-const student = field('student')
+const tab = field('tab', 'overview')
 const group = field('class')
 const from = field('from')
 const to = field('to')
-const overview = computed(() => props.model.overview)
-const studentCount = computed(() => new Set(overview.value?.classes.flatMap(group => group.students.map(student => student.id))).size)
+const knowledge = field('knowledge')
+const assignment = field('assignment')
+const student = field('student')
+const tabs = [
+  { id: 'overview', label: '总览' }, { id: 'knowledge', label: '知识点' }, { id: 'assignments', label: '作业' }, { id: 'students', label: '学生' },
+] as const
 
-function percent(value: number | null) {
-  return value == null ? '暂无' : `${value}%`
-}
-/** Shades a tile by its average, so weak spots stand out in a long list. */
-function level(value: number | null) {
-  return value == null ? 'none' : value >= 85 ? 'high' : value >= 60 ? 'mid' : 'low'
-}
-function openStudent(id: string) {
-  update({ mode: 'student', student: id, assignment: undefined, class: undefined, from: undefined, to: undefined })
-}
-function openAssignment(id: string) {
-  update({ mode: undefined, assignment: id, student: undefined, class: undefined, from: undefined, to: undefined })
+const facts = computed(() => props.model.facts)
+const classOptions = computed(() => (facts.value?.classes ?? []).map(item => ({ id: item.id, text: item.archived ? `${item.name}（已归档）` : item.name })))
+const board = computed(() => facts.value && dashboard(facts.value, { classId: group.value || undefined, from: from.value || undefined, to: to.value || undefined }))
+const knowledgeView = computed(() => board.value && knowledge.value ? knowledgeDetail(board.value, knowledge.value) : null)
+const assignmentView = computed(() => board.value && assignment.value ? assignmentDetail(board.value, assignment.value) : null)
+const studentView = computed(() => board.value && student.value ? studentDetail(board.value, student.value) : null)
+const detailOpen = computed(() => Boolean(knowledge.value || assignment.value || student.value))
+const filtered = computed(() => Boolean(group.value || from.value || to.value))
+const scopeText = computed(() => {
+  const parts = [classOptions.value.find(item => item.id === group.value)?.text ?? '全部班级']
+  parts.push(from.value || to.value ? `${from.value || '最早'} 至 ${to.value || '今天'} 发布的作业` : '全部作业')
+  return parts.join(' · ')
+})
+
+const closed = { knowledge: undefined, assignment: undefined, student: undefined, mode: undefined }
+function open(target: Target) {
+  update({ ...closed, ...target })
 }
 function back() {
-  update({ mode: undefined, assignment: undefined, student: undefined, class: undefined, from: undefined, to: undefined })
+  update(closed)
+}
+
+/** The server's grade sheet for the assignment on screen, limited to the chosen class. */
+const gradesUrl = computed(() => {
+  if (!assignmentView.value || !props.model.exportPath) return props.model.exportUrl
+  const base = props.model.exportPath.replace('{id}', encodeURIComponent(assignmentView.value.stat.id))
+  return group.value ? `${base}?class=${encodeURIComponent(group.value)}` : base
+})
+const exportMenu = ref<HTMLDetailsElement>()
+function exportReport() {
+  if (!board.value) return
+  const day = new Date().toISOString().slice(0, 10)
+  download(`banira-analytics-report-${day}.html`, buildReport(board.value, { title: '学情分析报告', scope: scopeText.value }), 'text/html;charset=utf-8')
+}
+function exportCsv(kind: CsvKind) {
+  if (!board.value) return
+  if (exportMenu.value) exportMenu.value.open = false
+  download(`banira-${kind}-${new Date().toISOString().slice(0, 10)}.csv`, buildCsv(board.value, kind), 'text/csv;charset=utf-8')
 }
 </script>
 
 <template>
-  <div class="page-stack">
-    <PageHeading title="学情分析" :description="overview ? '每个班的学生和每份作业一览，点开查看详情。平均为已批改作业的得分率。' : '按作业、学生和班级查看提交与得分情况。'">
-      <template v-if="model.exportUrl" #actions>
-        <a class="outline-link" :href="model.exportUrl" download><Download :size="18" aria-hidden="true" /> 导出成绩 CSV</a>
+  <div class="page-stack an-page">
+    <PageHeading title="学情分析" description="提交、成绩与知识点掌握情况的全面分析。可按班级和日期筛选，点击任意知识点、作业或学生查看详情。">
+      <template #actions>
+        <div class="an-actions">
+          <button type="button" class="an-primary" :disabled="!board" @click="exportReport()"><FileText :size="18" aria-hidden="true" /> 导出分析报告</button>
+          <details ref="exportMenu" class="an-menu">
+            <summary class="outline-link"><Download :size="18" aria-hidden="true" /> 导出数据 <ChevronDown :size="16" aria-hidden="true" /></summary>
+            <div class="an-menu-panel" role="group" aria-label="导出数据">
+              <button v-for="kind in (['students', 'knowledge', 'questions'] as const)" :key="kind" type="button" :disabled="!board" @click="exportCsv(kind)">{{ csvNames[kind] }} CSV</button>
+              <a v-if="gradesUrl" :href="gradesUrl" download>导出成绩 CSV</a>
+            </div>
+          </details>
+        </div>
       </template>
     </PageHeading>
-    <template v-if="overview">
-      <div v-if="!overview.classes.length && !overview.assignments.length" class="surface-card">
-        <AppEmpty title="还没有班级和作业" description="建好班级、发布作业后，这里会列出每个班的学生和每份作业的情况。" />
-      </div>
-      <section v-for="group in overview.classes" :key="group.id" class="surface-card section-stack" :aria-labelledby="`class-${group.id}`">
-        <div class="section-heading">
-          <h2 :id="`class-${group.id}`">{{ group.name }}</h2>
-          <span class="muted">{{ group.students.length }} 名学生 · 平均 {{ percent(group.average) }}</span>
-        </div>
-        <p v-if="!group.students.length" class="muted">这个班还没有学生。</p>
-        <ul v-else class="student-grid">
-          <li v-for="student in group.students" :key="student.id">
-            <button type="button" class="student-tile" :data-level="level(student.average)" @click="openStudent(student.id)">
-              <span class="tile-name">{{ student.name }}</span>
-              <span class="tile-score">{{ percent(student.average) }}</span>
-              <span class="tile-meta">提交 {{ student.submitted }} / {{ student.assigned }}<template v-if="student.pending"> · 待批改 {{ student.pending }}</template></span>
-              <span class="tile-bar" aria-hidden="true"><span :style="{ width: `${student.assigned ? Math.round(student.submitted * 100 / student.assigned) : 0}%` }" /></span>
-            </button>
-          </li>
-        </ul>
-      </section>
-      <section v-if="overview.assignments.length" class="surface-card section-stack" aria-labelledby="overview-assignments">
-        <div class="section-heading">
-          <h2 id="overview-assignments">作业</h2>
-          <span class="muted">共 {{ overview.assignments.length }} 份 · {{ studentCount }} 名学生</span>
-        </div>
-        <ul class="assignment-list">
-          <li v-for="item in overview.assignments" :key="item.id">
-            <button type="button" class="assignment-row" @click="openAssignment(item.id)">
-              <span class="row-title"><strong>{{ item.title }}</strong><span class="muted">截止 {{ formatDate(item.deadlineAt) }}</span></span>
-              <span class="row-stat"><small>提交</small>{{ item.submitted }} / {{ item.audience }}</span>
-              <span class="row-stat"><small>平均</small>{{ percent(item.average) }}</span>
-              <span class="row-stat" :class="{ warn: item.pending }"><small>待批改</small>{{ item.pending }}</span>
-              <ChevronRight :size="18" aria-hidden="true" class="row-chevron" />
-            </button>
-          </li>
-        </ul>
-      </section>
-    </template>
+
+    <div v-if="!board" class="surface-card"><AppEmpty title="暂无分析数据" description="建好班级、发布作业后，这里会显示学情分析。" /></div>
     <template v-else>
-      <div><button type="button" class="back-link" @click="back()"><ArrowLeft :size="16" aria-hidden="true" /> 返回总览</button></div>
-    <section class="surface-card stack">
-      <div v-segmented class="filter-row" aria-label="分析维度">
-        <button type="button" :aria-pressed="mode === 'assignment'" @click="update({ mode: undefined, student: undefined })">按作业</button>
-        <button type="button" :aria-pressed="mode === 'student'" @click="update({ mode: 'student', assignment: undefined })">按学生</button>
-      </div>
-      <div class="form-grid">
-        <AppSelect v-if="mode === 'assignment'" :model-value="assignment" label="作业" placeholder="选择作业" :options="model.assignments"
-          @update:model-value="update({ assignment: $event || undefined })" />
-        <AppSelect v-else :model-value="student" label="学生" placeholder="选择学生" :options="model.students"
-          @update:model-value="update({ student: $event || undefined })" />
-        <AppSelect :model-value="group" label="班级" placeholder="全部班级" :options="model.classes"
-          @update:model-value="update({ class: $event || undefined })" />
-        <AppTextField :model-value="from" label="起始日期" type="date" :max="to || undefined" @change="update({ from: ($event.target as HTMLInputElement).value || undefined })" />
-        <AppTextField :model-value="to" label="结束日期" type="date" :min="from || undefined" @change="update({ to: ($event.target as HTMLInputElement).value || undefined })" />
-      </div>
-    </section>
-    <div v-if="model.metrics.length" class="stat-grid">
-      <StatCard v-for="(metric, index) in model.metrics" :key="metric.label" :label="metric.label" :value="metric.value"
-        :tone="index === 1 ? 'mint' : index === 2 ? 'gold' : 'violet'" :detail="metric.description" />
-    </div>
-    <section v-if="model.chart" class="surface-card section-stack">
-      <h2>{{ model.chart.title }}</h2>
-      <AnalyticsChart v-if="model.chart.points.some(point => point.value !== null)" :unit="model.chart.unit" :points="model.chart.points" />
-      <AppEmpty v-else title="暂无可绘制的数据" />
-      <dl v-if="model.chart.points.length" class="chart-values">
-        <div v-for="point in model.chart.points" :key="point.label">
-          <dt>{{ point.label }}</dt><dd>{{ point.value == null ? '暂无数据' : `${point.value}${model.chart.unit}` }}</dd>
+      <section class="surface-card an-filters" aria-label="筛选">
+        <AppSelect :model-value="group" label="班级" placeholder="全部班级" :options="classOptions" @update:model-value="update({ class: $event || undefined })" />
+        <AppTextField :model-value="from" label="发布日期从" type="date" :max="to || undefined" @change="update({ from: ($event.target as HTMLInputElement).value || undefined })" />
+        <AppTextField :model-value="to" label="到" type="date" :min="from || undefined" @change="update({ to: ($event.target as HTMLInputElement).value || undefined })" />
+        <div class="an-filter-meta">
+          <span class="muted">{{ scopeText }}<br>数据更新于 {{ formatDate(board.prepared.facts.generatedAt) }}</span>
+          <button v-if="filtered" type="button" class="back-link" @click="update({ class: undefined, from: undefined, to: undefined })"><RotateCcw :size="15" aria-hidden="true" /> 清除筛选</button>
         </div>
-      </dl>
-    </section>
-    <section v-if="model.breakdown?.length" class="surface-card section-stack">
-      <h2>逐题统计</h2>
-      <dl class="chart-values">
-        <div v-for="item in model.breakdown" :key="item.label">
-          <dt>{{ item.label }}<p>{{ item.description }}</p></dt><dd>{{ item.value ?? '暂无数据' }}</dd>
+      </section>
+
+      <template v-if="detailOpen">
+        <div><button type="button" class="back-link" @click="back()"><ArrowLeft :size="16" aria-hidden="true" /> 返回总览</button></div>
+        <KnowledgeDetailView v-if="knowledgeView" :board="board" :detail="knowledgeView" @open="open" />
+        <AssignmentDetailView v-else-if="assignmentView" :detail="assignmentView" @open="open" />
+        <StudentDetailView v-else-if="studentView" :detail="studentView" @open="open" />
+        <div v-else class="surface-card"><AppEmpty title="当前筛选范围内没有这项数据" description="试试清除筛选，或返回总览重新选择。" /></div>
+      </template>
+      <template v-else>
+        <div v-segmented class="filter-row an-tabs" aria-label="分析视角">
+          <button v-for="item in tabs" :key="item.id" type="button" :aria-pressed="tab === item.id" @click="update({ tab: item.id === 'overview' ? undefined : item.id })">{{ item.label }}</button>
         </div>
-      </dl>
-    </section>
-    <div v-if="!overview && !model.metrics.length" class="surface-card"><AppEmpty :title="mode === 'student' ? '选择学生查看学情' : '选择作业查看学情'" /></div>
+        <KnowledgePanel v-if="tab === 'knowledge'" :board="board" @open="open" />
+        <AssignmentsPanel v-else-if="tab === 'assignments'" class="an" :board="board" @open="open" />
+        <StudentsPanel v-else-if="tab === 'students'" :board="board" @open="open" />
+        <OverviewPanel v-else :board="board" @open="open" @tab="update({ tab: $event })" />
+      </template>
     </template>
   </div>
 </template>
 
 <style scoped>
-.back-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 36px; border: 0; padding: .3rem .7rem .3rem .5rem; border-radius: 999px; background: transparent; color: var(--app-primary); font: inherit; font-size: .92rem; font-weight: 700; cursor: pointer; }
-.back-link:hover { background: var(--app-primary-container); }
-.student-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); gap: .6rem; margin: 0; padding: 0; list-style: none; }
-.student-tile {
-  --tile: var(--app-surface-low);
-  display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: .15rem .5rem; width: 100%; min-height: 76px;
-  padding: .65rem .75rem .7rem; border: 0; border-radius: 14px; background: var(--tile); color: var(--app-on-surface);
-  font: inherit; text-align: left; cursor: pointer; transition: background-color .15s, box-shadow .15s, transform .15s;
+.an-actions { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
+.an-primary {
+  display: inline-flex; align-items: center; gap: .45rem; min-height: 40px; padding: .4rem 1rem; border: 0; border-radius: 999px;
+  background: var(--app-primary); color: var(--app-on-primary); font: inherit; font-size: .92rem; font-weight: 720; cursor: pointer;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--app-primary) 28%, transparent);
 }
-.student-tile:hover { box-shadow: inset 0 0 0 1.5px var(--app-primary); }
-.student-tile:active { transform: scale(.98); }
-.student-tile:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
-.student-tile[data-level="high"] { --tile: color-mix(in srgb, var(--app-mint) 60%, var(--app-surface-low)); }
-.student-tile[data-level="low"] { --tile: color-mix(in srgb, var(--app-error-container) 70%, var(--app-surface-low)); }
-.tile-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile-score { font-weight: 760; color: var(--app-primary); font-variant-numeric: tabular-nums; }
-.tile-meta { grid-column: 1 / -1; font-size: .8rem; color: var(--app-muted); }
-.tile-bar { grid-column: 1 / -1; height: 4px; margin-top: .3rem; border-radius: 999px; background: color-mix(in srgb, var(--app-on-surface) 10%, transparent); overflow: hidden; }
-.tile-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--app-primary); }
-.assignment-list { display: grid; gap: .45rem; margin: 0; padding: 0; list-style: none; }
-.assignment-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 5.2rem) auto; align-items: center; gap: .75rem; width: 100%;
-  padding: .65rem .8rem; border: 0; border-radius: 14px; background: var(--app-surface-low); color: var(--app-on-surface);
-  font: inherit; text-align: left; cursor: pointer; transition: box-shadow .15s;
+.an-primary:hover { filter: brightness(1.06); }
+.an-primary:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 3px; }
+.an-primary:disabled { opacity: .5; cursor: default; }
+.an-menu { position: relative; }
+.an-menu summary { list-style: none; cursor: pointer; }
+.an-menu summary::-webkit-details-marker { display: none; }
+.an-menu-panel {
+  position: absolute; right: 0; top: calc(100% + .4rem); z-index: 20; display: grid; min-width: 190px; padding: .35rem; border-radius: 16px;
+  background: var(--app-surface); box-shadow: 0 14px 40px rgb(0 0 0 / .16), inset 0 0 0 1px var(--app-border);
 }
-.assignment-row:hover { box-shadow: inset 0 0 0 1.5px var(--app-primary); }
-.assignment-row:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
-.row-title { display: grid; min-width: 0; }
-.row-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row-title .muted { font-size: .82rem; }
-.row-stat { display: grid; font-weight: 720; font-variant-numeric: tabular-nums; }
-.row-stat small { font-size: .74rem; font-weight: 600; color: var(--app-muted); }
-.row-stat.warn { color: var(--app-error); }
-.row-chevron { color: var(--app-muted); }
-@media (max-width: 640px) {
-  .assignment-row { grid-template-columns: repeat(3, 1fr) auto; }
-  .row-title { grid-column: 1 / -1; }
+.an-menu-panel button, .an-menu-panel a {
+  display: block; padding: .55rem .75rem; border: 0; border-radius: 10px; background: none; color: var(--app-on-surface);
+  font: inherit; font-size: .9rem; text-align: left; cursor: pointer; text-decoration: none;
 }
+.an-menu-panel button:hover, .an-menu-panel a:hover { background: var(--app-primary-container); }
 .outline-link { display: inline-flex; align-items: center; gap: .45rem; min-height: 40px; border: 1px solid var(--app-outline); border-radius: 999px; padding: .4rem .9rem; color: var(--app-primary); font-size: .92rem; font-weight: 720; }
 .outline-link:hover { background: var(--app-primary-container); }
-.chart-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: .55rem; }
-.chart-values > div { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; border-radius: 12px; padding: .5rem .7rem; background: var(--app-surface-low); font-size: .9rem; }
-.chart-values dt { overflow-wrap: anywhere; }
-.chart-values dt p { font-size: .85rem; color: var(--app-muted); }
-.chart-values dd { color: var(--app-primary); font-weight: 740; white-space: nowrap; }
+.an-filters { display: grid; grid-template-columns: minmax(180px, 1.2fr) repeat(2, minmax(150px, 1fr)) minmax(180px, 1.3fr); gap: .9rem; align-items: end; }
+.an-filter-meta { display: flex; align-items: center; justify-content: space-between; gap: .6rem; font-size: .8rem; line-height: 1.45; min-height: 44px; }
+@media (max-width: 860px) { .an-filters { grid-template-columns: 1fr 1fr; } .an-filters > :first-child, .an-filter-meta { grid-column: 1 / -1; } }
+.an-tabs { justify-self: start; }
+.back-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 36px; border: 0; padding: .3rem .7rem .3rem .5rem; border-radius: 999px; background: transparent; color: var(--app-primary); font: inherit; font-size: .92rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.back-link:hover { background: var(--app-primary-container); }
 </style>

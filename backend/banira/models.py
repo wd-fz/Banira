@@ -121,6 +121,8 @@ class Question(db.Model):
     max_units: Mapped[int]
     # The teacher's explanation: shown to students only once the deadline has passed.
     explanation: Mapped[str | None]
+    # Knowledge points the teacher tagged: questions sharing one are compared in analytics.
+    knowledge: Mapped[list[str] | None] = mapped_column(db.JSON)
     __table_args__ = (UniqueConstraint("version_id", "key", name="uq_question_key"),)
 
 
