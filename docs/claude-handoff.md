@@ -20,10 +20,23 @@ Claude 接手 **Miuix、Konsta UI 和三套 UI 的运行时切换**。当前工�
 | 作答进度 | `MProgressBar` | `MiuixProgressIndicator` | `Progressbar` |
 | 顶栏标题 | 文本 | `MiuixTopAppBar` | `Navbar` |
 | 状态标签 | `MChip` | 文本标签 | `Chip` |
+| 文本输入 | `MTextField`，密码使用原生输入框 | `MiuixInput`，密码、数值及日期使用原生输入框 | `ListInput` |
 | 表单下拉选择 | 原生 `select` | 原生 `select` | `ListInput` 渲染原生 `select` |
+| 作答单选和多选 | `MRadio` / `MCheckbox` | `MiuixRadioButton` / `MiuixCheckbox` | `Radio` / `Checkbox` |
+| 分页 | `MPagination` | `MiuixButton` 组成的上一页和下一页 | `Button` 组成的上一页和下一页 |
 | 行内通知 | `MAlert` | 原生状态区域 | 原生状态区域 |
 
-表格直接渲染服务端分页结果。作业列表使用 Vue 的 `TransitionGroup`，弹簧曲线由 Motion 计算。对话框沿用浏览器 `dialog` 的焦点管理，文本和文件表单继续使用 HTML 的输入约束。Konsta 由工作台根部的单个 Provider 传递明暗主题。极简 HTML 有独立入口。 [组件入口](../frontend/src/ui/components/) · [应用根组件](../frontend/src/app/BaniraUi.vue) · [极简入口](../frontend/lite.html)
+输入框将长度、数值范围和必填约束交给浏览器。MD3E 的原生密码框避开库的溢出文本提示。作答单选组支持方向键，多选支持空格切换。表格直接渲染服务端分页结果。作业列表使用 Vue 的 `TransitionGroup`，弹簧曲线由 Motion 计算。Konsta 由工作台根部的单个 Provider 传递明暗主题。极简 HTML 有独立入口。 [组件入口](../frontend/src/ui/components/) · [应用根组件](../frontend/src/app/BaniraUi.vue) · [极简入口](../frontend/lite.html)
+
+### 弹窗与底部面板
+
+| 组件库 | 评估 |
+| --- | --- |
+| M3UI Vue | `MDialog` 和 `MBottomSheet` 提供 Escape 和滚动锁定。它们挂载到 `body`，界面作用域和模态焦点隔离仍需接入。 |
+| Miuix Vue | `MiuixDialog` 和 `MiuixBottomSheet` 提供遮罩关闭，底部面板支持拖拽。键盘关闭、焦点隔离和关闭后恢复焦点仍需接入。 |
+| Konsta UI | `Dialog` 和 `Sheet` 提供外观与遮罩。模态顶层、焦点管理和拖拽关闭由调用方处理。 |
+
+`AppDialog` 使用 `showModal()` 获得浏览器顶层与背景交互隔离，负责忙碌时的关闭限制和触发元素焦点恢复。工作台的底部面板与 Liquid Glass 渲染都连接到这层。 [对话框组件](../frontend/src/ui/components/AppDialog.vue)
 
 ## 接下来的开发任务
 

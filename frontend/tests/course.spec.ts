@@ -336,8 +336,11 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await expect(fields).toHaveCount(2)
   await expect(fields.nth(0)).toHaveValue('20')
   await expect(fields.nth(1)).toHaveValue('25')
+  await expect(fields.nth(1)).toHaveAttribute('step', '0.01')
   await expect(teacher.locator('.program-tests').nth(1).getByText('输出不符')).toHaveCount(1)
   await expect(teacher.locator('.program-tests').nth(1).getByText('通过', { exact: true })).toHaveCount(2)
+  await fields.nth(1).fill('41')
+  expect(await fields.nth(1).evaluate((input: HTMLInputElement) => input.validity.rangeOverflow)).toBe(true)
   await fields.nth(1).fill('30')
   await action(teacher, '保存评分').click()
   await expect(teacher.getByRole('status').filter({ hasText: '评分已保存' })).toBeVisible()
@@ -433,6 +436,26 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await action(teacher, '校验并导入').click()
   await teacher.getByRole('link', { name: '单页练习' }).click()
   await expect(teacher.frameLocator('iframe').getByText('单页预览已连接')).toBeVisible()
+
+  await teacher.route(url => url.pathname === '/api/v1/teacher/classes', route => {
+    const page = new URL(route.request().url()).searchParams.get('page') === '2' ? 2 : 1
+    return route.fulfill({ json: {
+      items: [{ id: `page-${page}`, name: `分页示例班级 ${page}`, grade: '高一', memberCount: 0 }],
+      page, pageSize: 1, total: 2,
+    } })
+  })
+  await teacher.getByRole('link', { name: '班级管理' }).click()
+  const pager = teacher.getByRole('navigation', { name: '分页' })
+  const previousPage = pager.getByRole('button', { name: '上一页' })
+  const nextPage = pager.getByRole('button', { name: '下一页' })
+  await expect(previousPage).toBeDisabled()
+  await nextPage.click()
+  await expect(teacher).toHaveURL(/page=2/)
+  await expect(teacher.getByRole('link', { name: '分页示例班级 2' })).toBeVisible()
+  await expect(nextPage).toBeDisabled()
+  await previousPage.click()
+  await expect(teacher.getByRole('link', { name: '分页示例班级 1' })).toBeVisible()
+
   expect(errors).toEqual([])
   expect(external).toEqual([])
   await Promise.all([teacherContext.close(), studentContext.close(), desktopStudent.close()])

@@ -302,7 +302,7 @@
   .count { background: var(--vibrant-fill); }
 
   /* Fields: vibrant fills inside cards, frosted where they stand alone. */
-  .app-field:not(.konsta-field) :is(input, textarea, select) {
+  .app-field:not(.konsta-field, .library-field) :is(input, textarea, select) {
     min-height: 44px;
     padding: .6rem .9rem;
     border: 0;
@@ -311,40 +311,16 @@
     box-shadow: none;
 
   }
-  .app-field:not(.konsta-field) :is(input, textarea, select):hover { background: var(--vibrant-fill-strong); }
-  .app-field:not(.konsta-field) :is(input, textarea, select):focus { outline: 0; background: rgba(var(--mat-rgb), .7); box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary) 45%, transparent); }
-  .app-field[data-invalid="true"] :is(input, textarea) { box-shadow: 0 0 0 2px var(--app-error); }
+  .app-field:not(.konsta-field, .library-field) :is(input, textarea, select):hover { background: var(--vibrant-fill-strong); }
+  .app-field:not(.konsta-field, .library-field) :is(input, textarea, select):focus { outline: 0; background: rgba(var(--mat-rgb), .7); box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary) 45%, transparent); }
+  .app-field[data-invalid="true"] .konsta-text-field { box-shadow: 0 0 0 2px var(--app-error); }
   .app-field input[type="file"] { border: 0; }
   .app-field input::file-selector-button { border-radius: 999px; background: color-mix(in srgb, var(--app-primary) 15%, transparent); color: var(--app-primary); font-weight: 590; }
-  .controls > .app-field:not(.konsta-field) :is(input, select), .auth-main .app-field input { background: rgba(var(--mat-rgb), .55); box-shadow: inset 0 0 0 .5px var(--mat-edge-2); }
+  .controls > .app-field:not(.konsta-field, .library-field) :is(input, select), .auth-main .app-field:not(.library-field) input { background: rgba(var(--mat-rgb), .55); box-shadow: inset 0 0 0 .5px var(--mat-edge-2); }
 
-  /* iOS selection marks: circles with a check (multiple) or a dot (single). */
-  input:is([type="checkbox"], [type="radio"]):not([role="switch"]) {
-    appearance: none;
-    display: inline-grid;
-    place-content: center;
-    flex: none;
-    width: 22px;
-    height: 22px;
-    margin: 0;
-    border: 1.5px solid var(--app-outline);
-    border-radius: 50%;
-    background: rgba(var(--mat-rgb), .5);
-    transition: transform var(--spatial-fast-micro) var(--spatial-fast);
-  }
-  input:is([type="checkbox"], [type="radio"]):not([role="switch"]):checked { border-color: var(--app-primary); background: var(--app-primary); }
-  input[type="checkbox"]:not([role="switch"]):checked::after {
-    content: '';
-    width: 12px;
-    height: 12px;
-    background: var(--app-on-primary);
-    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.3 4.8 9 10 3.2' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 6.3 4.8 9 10 3.2' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-  }
-  input[type="radio"]:checked::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--app-on-primary); }
-  input:is([type="checkbox"], [type="radio"]):focus-visible { outline: 3px solid color-mix(in srgb, var(--app-primary) 50%, transparent); outline-offset: 2px; }
+  input:is([type="checkbox"], [type="radio"]) { accent-color: var(--app-primary); }
 
-  /* Native answers: grouped choice rows. */
+  /* Grouped answer rows around Konsta controls. */
   .choice-list { gap: .5rem; }
   .choice {
     min-height: 52px;
@@ -356,8 +332,8 @@
     transition: transform var(--spatial-fast-micro) var(--spatial-fast);
   }
   .choice:hover { background: var(--vibrant-fill-strong); }
-  .choice:has(input:checked) { background: color-mix(in srgb, var(--app-primary) 15%, transparent); color: var(--app-on-surface); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-primary) 60%, transparent); }
-  .choice:has(input:focus-visible) { outline-offset: 2px; }
+  .choice[data-checked="true"] { background: color-mix(in srgb, var(--app-primary) 15%, transparent); color: var(--app-on-surface); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-primary) 60%, transparent); }
+  .choice:has(:focus-visible) { outline-offset: 2px; }
 
   /* Question navigator: round pills; answered tinted, current filled. */
   .question-nav { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: .45rem; }
@@ -408,7 +384,7 @@
   .dialog-content { position: relative; z-index: 1; padding: 22px 24px 24px; }
   .dialog-heading h2 { font-size: 1.25rem; font-weight: 650; }
   .dialog-heading .app-icon-button { width: 34px; height: 34px; background: var(--vibrant-fill); color: var(--app-muted); }
-  .app-dialog .choice, .app-dialog .app-field:not(.konsta-field) :is(input, textarea, select) { background: var(--vibrant-fill); }
+  .app-dialog .choice, .app-dialog .app-field:not(.konsta-field, .library-field) :is(input, textarea, select) { background: var(--vibrant-fill); }
 
   .engine-toast { --bar-a: .8; color: var(--app-on-surface); border-radius: 999px; }
   .engine-toast .app-button { color: var(--app-primary); }

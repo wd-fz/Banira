@@ -1,9 +1,10 @@
 @layer theme, base, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/components/M{Alert,Button,Chip,Icon,ProgressBar,SegmentedButton,Spinner,Switch}.vue";
+@source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/components/M{Alert,Button,Checkbox,Chip,Icon,IconButton,Pagination,ProgressBar,Radio,SegmentedButton,Spinner,Switch,TextField}.vue";
+@source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/composables/_fieldLayout.ts";
 
-/* Google Material Symbols subset for check, check_circle, error and info. */
+/* Google Material Symbols subset for status, checkboxes and page navigation. */
 @font-face {
   font-family: "Material Symbols Outlined";
   src: url("./fonts/material-symbols-outlined.woff2?no-inline") format("woff2");
@@ -24,6 +25,7 @@
   --color-on-primary: var(--app-on-primary);
   --color-primary-container: var(--app-primary-container);
   --color-on-primary-container: var(--app-on-primary-container);
+  --color-secondary: var(--app-primary);
   --color-secondary-container: var(--app-secondary-container);
   --color-on-secondary-container: var(--app-on-secondary-container);
   --color-tertiary-container: var(--app-gold);
@@ -36,15 +38,18 @@
   --color-error-container: var(--app-error-container);
   --color-on-error-container: var(--app-on-error-container);
   --color-surface-container: var(--app-surface-container);
+  --color-surface: var(--app-surface);
   --color-surface-container-low: var(--app-surface-low);
   --color-surface-container-highest: var(--app-surface-high);
   --color-on-surface: var(--app-on-surface);
   --color-on-surface-variant: var(--app-muted);
   --color-outline: var(--app-outline);
   --color-outline-variant: var(--app-border);
+  --text-body-large: 1rem;
   --text-body-medium: .875rem;
   --text-body-small: .75rem;
   --text-label-large: .875rem;
+  --text-label-small: .6875rem;
   --text-title-medium: 1rem;
   --shadow-elevation-1: 0 1px 3px #20172c26;
   --shadow-elevation-2: 0 3px 8px #20172c26;

@@ -261,7 +261,7 @@
   .app-icon-button:hover:not(:disabled) { background: var(--app-surface-container); color: var(--app-on-surface); }
 
   .app-field-label { font-size: .87rem; font-weight: 550; color: var(--app-muted); }
-  .app-field :is(input, textarea, select) {
+  .app-field:not(.library-field) :is(input, textarea, select) {
     min-height: 51px;
     padding: .7rem .9rem;
     border: 1px solid transparent;
@@ -269,22 +269,22 @@
     background: var(--app-surface-container);
   }
   .app-field select { padding-inline-end: 2.5rem; }
-  .app-field input.with-trailing { padding-inline-end: 3.35rem; }
-  .app-field :is(input, textarea, select):focus {
+  .app-field:not(.library-field) :is(input, textarea, select):focus {
     border-color: var(--app-primary);
     background: var(--app-paper);
     outline: 1px solid var(--app-primary);
     outline-offset: -2px;
   }
-  .app-field[data-invalid="true"] :is(input, textarea) { border-color: var(--app-error); }
+  .app-field:not(.library-field)[data-invalid="true"] :is(input, textarea) { border-color: var(--app-error); }
+  .app-field[data-invalid="true"] .m-input { outline: 1px solid var(--app-error); }
   .app-field input[type="file"] { border-color: var(--app-outline); }
   .app-field input::file-selector-button { border-radius: 10px; background: var(--app-primary-container); color: var(--app-on-primary-container); }
 
   .choice-list { gap: 0; overflow: clip; border-radius: 14px; background: var(--app-surface-low); }
   .choice { min-height: 53px; border: 0; border-radius: 0; background: transparent; }
   .choice + .choice { border-top: 1px solid var(--app-border); }
-  .choice:has(input:checked) { background: var(--app-primary-container); color: var(--app-on-primary-container); }
-  .choice:has(input:focus-visible) { outline-offset: -3px; }
+  .choice[data-checked="true"] { background: var(--app-primary-container); color: var(--app-on-primary-container); }
+  .choice:has(:focus-visible) { outline-offset: -3px; }
   input:is([type="checkbox"], [type="radio"]):not([role="switch"]) { accent-color: var(--app-primary); }
   .question-nav button { border: 0; border-radius: 11px; background: var(--app-surface-container); color: var(--app-on-surface); font-weight: 600; }
   .question-nav button[data-answered="true"] { background: var(--app-primary-container); color: var(--app-primary); }
