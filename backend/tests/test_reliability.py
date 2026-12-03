@@ -113,7 +113,7 @@ def test_webdav_optional_and_import(app):
 
 
 @pytest.mark.parametrize("size", [60, 120])
-def test_concurrent_sqlite_save_submit(app, size):
+def test_concurrent_save_submit(app, size):
     teacher_id = account(app, "capacity-teacher", "teacher")
     teacher = sign_in(app, "capacity-teacher")
     class_id = create_class(teacher, "并发测试班")
@@ -137,8 +137,10 @@ def test_concurrent_sqlite_save_submit(app, size):
         db.session.flush()
         db.session.add_all(ClassMember(class_id=class_id, student_id=user.id) for user in users)
         db.session.commit()
-        assert db.session.scalar(text("PRAGMA journal_mode")) == "wal"
-        assert db.session.scalar(text("PRAGMA foreign_keys")) == 1
+        kind = db.engine.dialect.name
+        if kind == "sqlite":
+            assert db.session.scalar(text("PRAGMA journal_mode")) == "wal"
+            assert db.session.scalar(text("PRAGMA foreign_keys")) == 1
 
     imported = local_import(teacher).json
     assignment = publish(teacher, imported["versionId"], [class_id])["id"]
@@ -148,14 +150,18 @@ def test_concurrent_sqlite_save_submit(app, size):
     with app.app_context():
         engine = db.engine
 
+    # The statement that waits for the single writer's lock on each database.
+    def locking(statement):
+        return statement == "BEGIN IMMEDIATE" or statement.startswith("SELECT pg_advisory_xact_lock")
+
     @event.listens_for(engine, "before_cursor_execute")
     def begin(_connection, _cursor, statement, _parameters, context, _many):
-        if statement == "BEGIN IMMEDIATE":
+        if locking(statement):
             context.banira_lock_start = perf_counter()
 
     @event.listens_for(engine, "after_cursor_execute")
     def acquired(_connection, _cursor, statement, _parameters, context, _many):
-        if statement == "BEGIN IMMEDIATE":
+        if locking(statement):
             waits.append((perf_counter() - context.banira_lock_start) * 1000)
 
     answers = {"output": "a", "strings": False}
@@ -199,8 +205,8 @@ def test_concurrent_sqlite_save_submit(app, size):
     except ImportError:
         peak = "unavailable"
     print(
-        f"SQLite {size}: success={len(results)}/{size} save_p95_ms={save:.1f} submit_p95_ms={submit:.1f} "
-        f"begin_wait_p95_ms={lock:.1f} sqlite_busy=0 process_peak_rss={peak}"
+        f"{kind} {size}: success={len(results)}/{size} save_p95_ms={save:.1f} submit_p95_ms={submit:.1f} "
+        f"begin_wait_p95_ms={lock:.1f} busy=0 process_peak_rss={peak}"
     )
 
 

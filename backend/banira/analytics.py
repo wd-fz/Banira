@@ -123,7 +123,7 @@ def overview():
                 "assigned": assigned,
                 "submitted": submitted,
                 "pending": waiting,
-                "average": round(average, 1) if average is not None else None,
+                "average": round(float(average), 1) if average is not None else None,
             })
     for group in classes.values():
         scored = [student["average"] for student in group["students"] if student["average"] is not None]
@@ -172,7 +172,7 @@ def overview():
                 "deadlineAt": iso(deadline),
                 "audience": count,
                 "submitted": submitted,
-                "average": round(average, 1) if average is not None else None,
+                "average": round(float(average), 1) if average is not None else None,
                 "pending": waiting,
             }
             for key, title, deadline, count, submitted, average, waiting in assignments

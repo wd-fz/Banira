@@ -1,7 +1,8 @@
 # Banira 主站：页面、接口、数据库。复制到 /etc/systemd/system/banira.service
 [Unit]
 Description=Banira main site
-After=network-online.target
+# 使用 PostgreSQL 时等数据库先启动；未安装 PostgreSQL 时这一项不起作用。
+After=network-online.target postgresql.service
 Wants=network-online.target
 
 [Service]

@@ -99,6 +99,40 @@ sudo chown root:banira-res /etc/banira/resource.env && sudo chmod 640 /etc/banir
 - 两个 Origin 都以 `https://` 开头，结尾不带 `/`。
 - 密钥一旦使用就不要再改：改了 `SECRET_KEY` 所有人需要重新登录。
 
+### 选数据库：SQLite 还是 PostgreSQL
+
+默认用 **SQLite**：数据库就是一个文件，不用另装服务，一所学校几百名学生同时交卷也够用（测试里 120 人同时交卷全部成功）。下面几种情况建议用 **PostgreSQL**：
+
+- 学校已有 PostgreSQL 服务器和 DBA，希望统一管理和备份；
+- 数据库要放在另一台机器上；
+- 学生规模很大（上千人同时在线）。
+
+用 SQLite 直接进入第 5 步。用 PostgreSQL 先做下面的「改用 PostgreSQL」。
+
+### 改用 PostgreSQL（可选）
+
+在同一台服务器上安装 PostgreSQL，建账号和数据库（`数据库密码` 换成你生成的随机密码）：
+
+```sh
+sudo apt install -y postgresql
+sudo -u postgres psql -c "CREATE ROLE banira LOGIN PASSWORD '数据库密码'"
+sudo -u postgres psql -c "CREATE DATABASE banira OWNER banira ENCODING 'UTF8' TEMPLATE template0"
+```
+
+然后在 `/etc/banira/banira.env` 里取消 `BANIRA_DATABASE_URL` 那一行的注释并填好：
+
+```sh
+BANIRA_DATABASE_URL=postgresql://banira:数据库密码@127.0.0.1:5432/banira
+```
+
+说明：
+
+- 数据库在另一台机器上时，把 `127.0.0.1` 换成它的地址，并在 URL 末尾加 `?sslmode=require` 走加密连接。
+- 密码里有 `@`、`/`、`:` 等符号时，要写成 URL 编码（如 `@` 写成 `%40`），或者干脆生成只含字母数字的密码。
+- 备份和恢复用 `pg_dump` / `pg_restore`，服务器上要有**与数据库同一主版本**的 PostgreSQL 客户端（同机安装时已经有了；远程数据库装 `postgresql-client-16` 这类包）。
+- 资源站不连数据库，`resource.env` 不用改。
+- 已有 SQLite 数据想迁到 PostgreSQL：本项目的备份只能恢复到同一种数据库。数据不多时，建议在新系统里重新建班导入；需要完整迁移可用 [pgloader](https://pgloader.io) 把 `db.sqlite3` 导入已执行过 `db upgrade` 的 PostgreSQL 库。
+
 ## 5. 初始化数据库、判分沙箱和第一位老师
 
 下面定义一个小命令，以 `banira` 身份、带上主站配置运行维护脚本：
@@ -168,7 +202,7 @@ banira-manage db upgrade
 sudo systemctl restart banira banira-resource
 ```
 
-**备份**：`banira-backup.timer` 每天 02:30 把数据库和附件打包到 `/var/backups/banira/`，保留 30 天。请再把这个目录定期复制到另一台机器或学校的存储上。手动备份：`banira-manage backup /var/backups/banira/手动.zip`。
+**备份**：`banira-backup.timer` 每天 02:30 把数据库和附件打包到 `/var/backups/banira/`，保留 30 天。SQLite 和 PostgreSQL 都用同一条命令：SQLite 打包数据库文件快照，PostgreSQL 打包 `pg_dump` 的导出；备份期间写操作会短暂等待，保证数据库和附件一致。请再把这个目录定期复制到另一台机器或学校的存储上。手动备份：`banira-manage backup /var/backups/banira/手动.zip`。
 
 **恢复**：
 
@@ -178,6 +212,8 @@ banira-manage restore /var/backups/banira/banira-20261203-0230.zip
 sudo systemctl start banira banira-resource
 banira-manage check-data
 ```
+
+恢复前，当前的数据会先保存到 `/var/lib/banira/before-restore-时间/`（PostgreSQL 连同一份 `db.pgdump`），恢复出错时可以用它还原。
 
 **账号**：
 
@@ -199,6 +235,9 @@ banira-manage prune-audit                  # 清理过期日志和会话
 | 登录后马上掉线、提示来源不正确 | Caddyfile 的域名和配置文件里的 Origin 不一致，或 `BANIRA_PROXY_HOPS` 不是 `1`。 |
 | HTML 互动作业打不开 | 检查资源站域名的解析和证书；两个配置文件中的 `BANIRA_RESOURCE_KEY` 是否相同；`journalctl -u banira-resource`。 |
 | 编程题一直“待批改” | 沙箱没装：运行 `banira-manage python install`。 |
+| `BANIRA_DATABASE_URL must be a PostgreSQL URL` | URL 要以 `postgresql://` 开头。 |
+| 启动报 `connection refused` / `password authentication failed` | PostgreSQL 没启动、地址端口不对，或密码与 `CREATE ROLE` 时不一致。 |
+| 备份报 `找不到 pg_dump` 或版本不符 | 安装与数据库同一主版本的 PostgreSQL 客户端。 |
 | 提示“作业服务繁忙” | 同时交卷的人很多时偶尔出现，稍后重试即可；频繁出现说明磁盘太慢，换 SSD。 |
 
 查看日志：`journalctl -u banira -f`、`journalctl -u banira-resource -f`、`/var/log/caddy/banira.log`。

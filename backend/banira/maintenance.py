@@ -1,13 +1,17 @@
 import json
+import os
 import re
 import shutil
 import sqlite3
+import subprocess
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from flask import current_app
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
 from .common import begin_write, now
 from .models import db
@@ -21,11 +25,60 @@ def hash_file(path):
 
 
 def referenced_files(connection):
+    # A sqlite3 connection for a snapshot file, or SQLAlchemy's for the live PostgreSQL database.
+    def rows(sql):
+        return connection.execute(sql if isinstance(connection, sqlite3.Connection) else text(sql))
+
     files = []
-    for version, path, digest in connection.execute("select version_id, path, sha256 from assets"):
+    for version, path, digest in rows("select version_id, path, sha256 from assets"):
         files.append((f"homeworks/public/{version}/{path}", digest))
-    for (avatar,) in connection.execute("select avatar_id from users where avatar_id is not null"):
+    for (avatar,) in rows("select avatar_id from users where avatar_id is not null"):
         files.append((f"avatars/{avatar}.webp", None))
+    return files
+
+
+def postgres():
+    return current_app.config["DATABASE_KIND"] == "postgresql"
+
+
+def check_versions(versions):
+    from alembic.script import ScriptDirectory
+
+    migrate = current_app.extensions["migrate"].migrate
+    if set(versions) != set(ScriptDirectory.from_config(migrate.get_config()).get_heads()):
+        raise ValueError("数据库的迁移版本与当前应用不一致。")
+
+
+def pg_tool(program, *args):
+    """Runs pg_dump or pg_restore against the configured database; the password goes in the environment."""
+    url = make_url(current_app.config["SQLALCHEMY_DATABASE_URI"])
+    environment = dict(os.environ)
+    if url.password:
+        environment["PGPASSWORD"] = url.password
+    target = url.set(drivername="postgresql", password=None).render_as_string(hide_password=False)
+    try:
+        subprocess.run(
+            [program, *args, "--dbname", target],
+            env=environment,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=3600,
+        )
+    except FileNotFoundError:
+        raise ValueError(f"找不到 {program}，请安装与数据库服务器同一主版本的 PostgreSQL 客户端。") from None
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or "").strip().splitlines()
+        raise ValueError(f"{program} 失败：{detail[-1] if detail else exc.returncode}") from None
+
+
+def inspect_live(assets):
+    """PostgreSQL: the running database, checked through the app's own session."""
+    connection = db.session.connection()
+    check_versions([row[0] for row in connection.execute(text("select version_num from alembic_version"))])
+    files = referenced_files(connection)
+    for relative, digest in files:
+        verified(relative, assets, digest)
     return files
 
 
@@ -36,7 +89,7 @@ def safe_relative(name):
         and not any(part in {"", ".", ".."} for part in name.split("/"))
         and not any(char in name for char in ("\\", ":"))
         and (
-            name == "db.sqlite3"
+            name in ("db.sqlite3", "db.pgdump")
             or re.fullmatch(r"avatars/[a-f0-9]{32}\.webp", name)
             or re.fullmatch(r"homeworks/public/[a-f0-9]{32}/.+", name)
         )
@@ -63,12 +116,7 @@ def inspect_database(database, assets):
             or conn.execute("PRAGMA foreign_key_check").fetchone()
         ):
             raise ValueError("数据库完整性检查失败。")
-        versions = [item[0] for item in conn.execute("select version_num from alembic_version")]
-        from alembic.script import ScriptDirectory
-
-        migrate = current_app.extensions["migrate"].migrate
-        if set(versions) != set(ScriptDirectory.from_config(migrate.get_config()).get_heads()):
-            raise ValueError("数据库的迁移版本与当前应用不一致。")
+        check_versions([item[0] for item in conn.execute("select version_num from alembic_version")])
         files = referenced_files(conn)
         for relative, digest in files:
             verified(relative, assets, digest)
@@ -76,6 +124,11 @@ def inspect_database(database, assets):
 
 
 def check_data():
+    if postgres():
+        try:
+            return len(inspect_live(current_app.config["DATA_DIR"]))
+        finally:
+            db.session.rollback()
     return len(inspect_database(current_app.config["DATABASE"], current_app.config["DATA_DIR"]))
 
 
@@ -86,19 +139,25 @@ def backup(output):
         raise ValueError("备份目标已存在，请选择新文件。")
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as scratch:
-        snapshot = Path(scratch, "db.sqlite3")
+        name = "db.pgdump" if postgres() else "db.sqlite3"
+        snapshot = Path(scratch, name)
         staged = Path(scratch, "backup.zip")
+        # Holding the write lock keeps the database and the attachment files in step.
         begin_write()
         try:
-            with (
-                closing(sqlite3.connect(database)) as source,
-                closing(sqlite3.connect(snapshot)) as destination,
-            ):
-                source.backup(destination)
-            references = inspect_database(snapshot, root)
-            files = [{"path": "db.sqlite3", "sha256": hash_file(snapshot), "size": snapshot.stat().st_size}]
+            if postgres():
+                pg_tool("pg_dump", "--format=custom", "--no-owner", "--no-privileges", "--file", str(snapshot))
+                references = inspect_live(root)
+            else:
+                with (
+                    closing(sqlite3.connect(database)) as source,
+                    closing(sqlite3.connect(snapshot)) as destination,
+                ):
+                    source.backup(destination)
+                references = inspect_database(snapshot, root)
+            files = [{"path": name, "sha256": hash_file(snapshot), "size": snapshot.stat().st_size}]
             with ZipFile(staged, "w", ZIP_DEFLATED) as archive:
-                archive.write(snapshot, "db.sqlite3")
+                archive.write(snapshot, name)
                 for relative, digest in references:
                     asset, file_hash = verified(relative, root, digest)
                     archive.write(asset, relative)
@@ -151,7 +210,52 @@ def unpack(archive_path, root):
         return extracted
 
 
+def restore_postgres(archive_path):
+    root = current_app.config["DATA_DIR"]
+    db.session.remove()
+    db.engine.dispose()
+    with TemporaryDirectory(dir=root) as scratch:
+        stage = Path(scratch)
+        try:
+            files = unpack(archive_path, stage)
+        except (BadZipFile, KeyError, TypeError, AttributeError, UnicodeError) as exc:
+            raise ValueError("无法读取备份或校验清单。") from exc
+        if "db.pgdump" not in files:
+            raise ValueError("这不是 PostgreSQL 的备份：SQLite 备份只能恢复到 SQLite。")
+        stamp = now().strftime("%Y%m%d-%H%M%S-%f")
+        previous = root / f"before-restore-{stamp}"
+        previous.mkdir(mode=0o700)
+        # Keep what is there now, so a bad backup can be undone by restoring this dump and these files.
+        pg_tool("pg_dump", "--format=custom", "--no-owner", "--no-privileges", "--file", str(previous / "db.pgdump"))
+        moved = []
+        try:
+            for name in ("homeworks", "avatars"):
+                if (root / name).exists():
+                    (root / name).replace(previous / name)
+                    moved.append(name)
+            pg_tool(
+                "pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges",
+                "--single-transaction", "--exit-on-error", str(stage / "db.pgdump"),
+            )
+        except Exception:
+            for name in moved:
+                (previous / name).replace(root / name)
+            raise
+        for name in ("homeworks", "avatars"):
+            if (stage / name).exists():
+                (stage / name).replace(root / name)
+    try:
+        required = {name for name, _ in inspect_live(root)}
+    finally:
+        db.session.rollback()
+    if files - {"db.pgdump"} != required:
+        raise ValueError(f"备份中的附件与数据库登记不一致；恢复前的数据保存在 {previous}。")
+    return previous
+
+
 def restore(archive_path):
+    if postgres():
+        return restore_postgres(archive_path)
     root = current_app.config["DATA_DIR"]
     database = current_app.config["DATABASE"]
     # The caller stops both application processes before invoking restore.

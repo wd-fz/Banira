@@ -22,6 +22,14 @@ def origin(value: str, name: str) -> str:
     return value.rstrip("/")
 
 
+def postgres_url(value):
+    """Accepts the URL forms people copy from PostgreSQL docs and hosts, and selects the psycopg driver."""
+    scheme, separator, rest = value.partition("://")
+    if not separator or scheme not in ("postgres", "postgresql", "postgresql+psycopg"):
+        raise RuntimeError("BANIRA_DATABASE_URL must be a PostgreSQL URL such as postgresql://user@host/banira")
+    return "postgresql+psycopg://" + rest
+
+
 def resource_key(settings):
     value = settings.get("RESOURCE_KEY") or os.getenv("BANIRA_RESOURCE_KEY")
     if not value and not settings["PRODUCTION"]:
@@ -62,6 +70,8 @@ def config(overrides=None):
         "RESOURCE_ORIGIN": os.getenv("BANIRA_RESOURCE_ORIGIN", "http://127.0.0.1:5001"),
         "DATA_DIR": data,
         "DATABASE": Path(os.getenv("BANIRA_DATABASE", str(data / "db.sqlite3"))),
+        # Set to use PostgreSQL instead of the SQLite file, e.g. postgresql://banira@localhost/banira
+        "DATABASE_URL": os.getenv("BANIRA_DATABASE_URL") or None,
         "UI_DIR": ROOT / "frontend" / "dist",
         "SDK_FILE": ROOT / "sdk" / "dist" / "banira.js",
         "PRODUCTION": os.getenv("BANIRA_ENV") == "production",
@@ -111,10 +121,16 @@ def config(overrides=None):
     settings["ZONE"] = ZoneInfo(settings["SCHOOL_ZONE"])
     settings["DATA_DIR"] = Path(settings["DATA_DIR"]).resolve()
     settings["DATABASE"] = Path(settings["DATABASE"]).resolve()
-    settings["DATABASE"].parent.mkdir(parents=True, exist_ok=True)
     settings["DATA_DIR"].mkdir(parents=True, exist_ok=True)
-    settings.setdefault("SQLALCHEMY_DATABASE_URI", "sqlite:///" + settings["DATABASE"].as_posix())
-    settings["SQLALCHEMY_ENGINE_OPTIONS"] = {"hide_parameters": True}
+    if url := settings["DATABASE_URL"]:
+        settings["SQLALCHEMY_DATABASE_URI"] = postgres_url(url)
+        settings["DATABASE_KIND"] = "postgresql"
+        settings["SQLALCHEMY_ENGINE_OPTIONS"] = {"hide_parameters": True, "pool_pre_ping": True}
+    else:
+        settings["DATABASE"].parent.mkdir(parents=True, exist_ok=True)
+        settings.setdefault("SQLALCHEMY_DATABASE_URI", "sqlite:///" + settings["DATABASE"].as_posix())
+        settings["DATABASE_KIND"] = "sqlite"
+        settings["SQLALCHEMY_ENGINE_OPTIONS"] = {"hide_parameters": True}
     settings["MAX_CONTENT_LENGTH"] = settings["MAX_ZIP_BYTES"] + settings["MAX_JSON_BYTES"] + 64 * 1024
     settings["MAX_FORM_MEMORY_SIZE"] = 256 * 1024
     settings["MAX_FORM_PARTS"] = 10
