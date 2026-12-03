@@ -43,13 +43,33 @@ function close() {
 </template>
 
 <style scoped>
-.assignment-search { position: relative; display: inline-flex; align-items: center; min-width: 0; border-radius: 24px; background: var(--app-surface-container); }
-.assignment-search button { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--app-primary); }
-.search-field { display: flex; align-items: center; position: absolute; z-index: 2; left: 36px; width: min(13rem, 40vw); min-height: 40px; padding-inline: 6px; border-radius: 0 22px 22px 0; background: var(--app-surface-container); clip-path: inset(0 100% 0 0); opacity: 0; overflow: hidden; }
-.assignment-search[data-open] .search-field { clip-path: inset(0); opacity: 1; }
-.search-field input { min-width: 0; width: 100%; background: transparent; color: var(--app-on-surface); font: inherit; font-size: .9rem; }
+/* One capsule: the magnifier, and a field that opens beside it in flow. The
+   field's column grows from 0fr to 1fr, so nothing overlaps the heading; the
+   focus ring is drawn around the whole capsule, never inside it. */
+.assignment-search {
+  display: inline-grid; grid-template-columns: 40px 0fr; align-items: center; min-width: 0; max-width: 100%;
+  border-radius: 999px; background: var(--app-surface-container);
+}
+.assignment-search[data-open] { grid-template-columns: 40px 1fr; }
+.assignment-search:focus-within { box-shadow: 0 0 0 2px var(--app-primary); }
+.assignment-search button {
+  display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; color: var(--app-primary);
+}
+.assignment-search button:focus-visible, .search-field input:focus-visible { outline: none; }
+.assignment-search button:focus-visible { background: color-mix(in srgb, var(--app-primary) 14%, transparent); }
+.search-field { display: flex; align-items: center; min-width: 0; overflow: hidden; opacity: 0; }
+.assignment-search[data-open] .search-field { opacity: 1; }
+.search-field input {
+  appearance: none; width: min(12rem, 46vw); min-width: 0; height: 40px; padding: 0 2px; margin: 0;
+  border: 0; border-radius: 0; outline: none; box-shadow: none; background: transparent;
+  color: var(--app-on-surface); font: inherit; font-size: .92rem;
+}
+.search-field input::placeholder { color: var(--app-muted); }
 .search-field input::-webkit-search-cancel-button { display: none; }
-.search-field button { width: 32px; color: var(--app-muted); }
-.assignment-search:focus-within { outline: 2px solid var(--app-primary); outline-offset: 2px; }
-.banira[data-motion="full"] .search-field { transition: clip-path var(--spatial-default-component) var(--spatial-default), opacity var(--effects-fast-micro) var(--effects-fast); }
+.search-field button { width: 36px; height: 36px; margin-right: 2px; color: var(--app-muted); }
+.banira[data-motion="full"] .assignment-search {
+  transition: grid-template-columns var(--spatial-default-component) var(--spatial-default), box-shadow var(--effects-fast-micro) var(--effects-fast);
+}
+.banira[data-motion="full"] .search-field { transition: opacity var(--effects-fast-component) var(--effects-fast); }
 </style>

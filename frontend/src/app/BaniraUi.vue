@@ -5,6 +5,7 @@ import AppLayout from '../layouts/AppLayout.vue'
 import AppButton from '../ui/components/AppButton.vue'
 import AppEmpty from '../ui/components/AppEmpty.vue'
 import AppNotice from '../ui/components/AppNotice.vue'
+import AttemptLoader from '../ui/components/AttemptLoader.vue'
 import { useAppearance } from '../stores/appearance'
 import { engineInfo, useUiEngine } from '../ui/engines'
 import { liquid, useLiquidGlass } from '../ui/liquid'
@@ -30,7 +31,7 @@ const mode = computed(() => appearance.active.colorMode === 'system'
   ? (systemDark.value ? 'dark' : 'light')
   : appearance.active.colorMode,
 )
-const { destination, showProgress } = usePageNavigation(props.controller)
+const { destination, showProgress, preparing } = usePageNavigation(props.controller)
 const stage = ref<HTMLElement>()
 const pageMotion = usePageMotion(stage, () => viewer.value?.role, finishTheme)
 
@@ -162,7 +163,10 @@ function retry() {
         </div>
       </RouterView>
     </AppLayout>
-    <div v-if="showProgress" class="route-progress" role="status">
+    <Transition name="attempt-loader">
+      <AttemptLoader v-if="preparing" :title="preparing.title" />
+    </Transition>
+    <div v-if="showProgress && !preparing" class="route-progress" role="status">
       <span class="sr-only">正在打开{{ destination?.meta.title }}…</span>
     </div>
     <div v-if="engine.error" class="engine-toast" role="alert">
