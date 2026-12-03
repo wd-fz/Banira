@@ -1,9 +1,11 @@
+import type { UiEngine } from '../../../sdk/src/protocol'
+
+export type { UiEngine }
 export type Role = 'student' | 'teacher'
 export type Renderer = 'native' | 'html'
 export type AssignmentStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'PENDING_REVIEW' | 'GRADED' | 'EXPIRED'
 export type ColorMode = 'system' | 'light' | 'dark'
 export type Accent = 'violet' | 'teal' | 'blue'
-export type UiEngine = 'md3e' | 'miuix' | 'konsta'
 export type Material = 'frost' | 'liquid'
 
 export interface Appearance {

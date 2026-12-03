@@ -68,6 +68,10 @@ export default defineConfig(({ mode }) => {
       outDir: pages ? 'dist-pages' : 'dist',
       reportCompressedSize: false,
       rollupOptions: {
+        input: {
+          main: fileURLToPath(new URL('./index.html', import.meta.url)),
+          lite: fileURLToPath(new URL('./lite.html', import.meta.url)),
+        },
         output: { manualChunks: id => id.includes('/node_modules/zrender/') ? 'chart-renderer' : undefined },
       },
     },

@@ -42,7 +42,7 @@ class PasswordChange(Input):
 
 
 class Appearance(Input):
-    uiEngine: Literal["md3e", "miuix", "konsta"] | None = Field(
+    uiEngine: Literal["md3e", "miuix", "konsta", "html"] | None = Field(
         default=None, description="界面引擎。旧客户端省略此字段时保留已保存的引擎，响应总会返回当前引擎。"
     )
     material: Literal["frost", "liquid"] | None = Field(

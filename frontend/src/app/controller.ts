@@ -95,6 +95,8 @@ export interface UiController {
   setTheme?: (theme: Theme) => void
   requestSubmit?: Readonly<Ref<string | null>>
   clearSubmitRequest?: () => void
+  /** Carry the current in-memory demo into the other UI document. */
+  transferDemo?: () => void
 }
 
 export const uiControllerKey: InjectionKey<UiController> = Symbol('Banira UI controller')

@@ -1,21 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
+import { engines } from '../../app/interfaceMode'
 import type { UiEngine } from '../../app/models'
 import konstaStyles from './konsta/konsta.css?url'
 import miuixStyles from './miuix/miuix.css?url'
 
-export interface EngineInfo {
-  value: UiEngine
-  label: string
-  platform: string
-  description: string
-}
-
-export const engines: readonly EngineInfo[] = [
-  { value: 'md3e', label: 'Material 3 Expressive', platform: 'Android · 默认', description: '饱满色块、大圆角与表现力弹簧' },
-  { value: 'miuix', label: 'Miuix', platform: 'HyperOS', description: '平滑圆角、大标题与克制的蓝色强调' },
-  { value: 'konsta', label: 'Konsta UI · iOS', platform: 'iOS 26', description: 'Liquid Glass 液态玻璃、分组列表与浮动标签栏' },
-]
+type StyledEngine = Exclude<UiEngine, 'html'>
+export { engines }
 
 export const engineInfo = (engine: UiEngine) => engines.find(item => item.value === engine) ?? engines[0]!
 
@@ -23,7 +14,7 @@ const timeoutMs = 15_000
 
 // MD3E ships in the entry bundle; the others are stylesheets fetched the first
 // time they're chosen. A sheet that fails is removed, so choosing it again retries.
-function stylesheet(engine: UiEngine, href: string) {
+function stylesheet(engine: StyledEngine, href: string) {
   return () => new Promise<void>((resolve, reject) => {
     const link = document.createElement('link')
     link.rel = 'stylesheet'
@@ -37,7 +28,7 @@ function stylesheet(engine: UiEngine, href: string) {
   })
 }
 
-const loaders: Record<UiEngine, () => Promise<unknown>> = {
+const loaders: Record<StyledEngine, () => Promise<unknown>> = {
   md3e: () => Promise.resolve(),
   miuix: stylesheet('miuix', miuixStyles),
   konsta: stylesheet('konsta', konstaStyles),
@@ -50,15 +41,15 @@ type Transition = (apply: () => void) => void
  * styles have loaded; if they fail, the current engine stays and `error` says why.
  */
 export const useUiEngine = defineStore('ui-engine', () => {
-  const applied = ref<UiEngine>('md3e')
-  const loading = ref<UiEngine | null>(null)
+  const applied = ref<StyledEngine>('md3e')
+  const loading = ref<StyledEngine | null>(null)
   const error = ref('')
-  const failed = ref<UiEngine | null>(null)
-  const loaded = new Set<UiEngine>(['md3e'])
+  const failed = ref<StyledEngine | null>(null)
+  const loaded = new Set<StyledEngine>(['md3e'])
   const transition = shallowRef<Transition>(apply => apply())
   let request = 0
 
-  async function use(engine: UiEngine) {
+  async function use(engine: StyledEngine) {
     const ticket = ++request
     if (engine === applied.value && !loading.value) {
       error.value = ''

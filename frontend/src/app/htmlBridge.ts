@@ -10,6 +10,15 @@ interface BridgeCallbacks {
   submit: () => void
 }
 
+export function htmlResourceUrl(url?: string) {
+  if (!url) return
+  try {
+    const candidate = new URL(url)
+    if (!['https:', 'http:'].includes(candidate.protocol) || candidate.username || candidate.password) return
+    if (candidate.hostname !== location.hostname) return candidate.href
+  } catch { /* Invalid resources cannot be embedded. */ }
+}
+
 export function createHtmlBridge(callbacks: BridgeCallbacks) {
   let frame: HTMLIFrameElement | null = null
   let loaded = false

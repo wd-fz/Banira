@@ -11,6 +11,7 @@ import { engineInfo, useUiEngine } from '../ui/engines'
 import { liquid, useLiquidGlass } from '../ui/liquid'
 import { uiControllerKey } from './controller'
 import type { Pages, UiController } from './controller'
+import { switchInterface } from './interfaceMode'
 import { useOperation } from './useOperation'
 import { usePageNavigation } from './usePageNavigation'
 import { beginMotion, trackScroll } from '../ui/motion/activity'
@@ -65,7 +66,9 @@ watch(() => appearance.motionEnabled, on => {
 let stopScroll: (() => void) | undefined
 onMounted(() => { if (root.value) stopScroll = trackScroll(root.value) })
 onUnmounted(() => { stopScroll?.(); themeTransition?.skipTransition(); delete document.documentElement.dataset.motionEngine })
-watch(() => appearance.active.uiEngine, value => { void engine.use(value) }, { immediate: true })
+watch(() => appearance.active.uiEngine, value => {
+  if (value !== 'html') void engine.use(value)
+}, { immediate: true })
 // Liquid Glass is the iOS engine's optional material; frost is the default.
 watch(() => engine.applied === 'konsta' && appearance.active.material === 'liquid', on => { void useLiquidGlass(on) }, { immediate: true })
 
@@ -92,6 +95,10 @@ onUnmounted(() => darkPreference.removeEventListener('change', updateMedia))
 watch([() => viewer.value?.id, () => viewer.value?.appearance], ([, preference]) => {
   appearance.setAccount(preference ?? null)
 }, { immediate: true })
+
+watch(() => viewer.value?.id, () => {
+  if (appearance.active.uiEngine === 'html') switchInterface(props.controller, route.fullPath, 'html')
+})
 
 watchEffect(() => {
   if (!route.name) return

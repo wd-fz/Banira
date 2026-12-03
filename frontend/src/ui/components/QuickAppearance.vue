@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { vSegmented } from '../segmented'
 import { Monitor, Moon, Sun } from '@lucide/vue'
+import { useRoute } from 'vue-router'
+import { useUiController } from '../../app/controller'
+import { switchInterface } from '../../app/interfaceMode'
 import type { ColorMode, UiEngine } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import { useAppearance } from '../../stores/appearance'
@@ -12,6 +15,8 @@ defineProps<{ open: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const theme = useAppearance()
 const engine = useUiEngine()
+const controller = useUiController()
+const route = useRoute()
 const { pending, error, run, clear } = useOperation()
 const modes = [
   { value: 'system', label: '跟随系统', icon: Monitor },
@@ -21,6 +26,10 @@ const modes = [
 
 async function select(change: { colorMode?: ColorMode; uiEngine?: UiEngine }) {
   const appearance = { ...theme.active, ...change }
+  if (change.uiEngine === 'html') {
+    if (await run({ type: 'profile:appearance', appearance })) switchInterface(controller, route.fullPath, 'html')
+    return
+  }
   theme.update(appearance, true)
   await run({ type: 'profile:appearance', appearance })
 }
@@ -37,7 +46,7 @@ function close() {
     <div v-segmented class="filter-row" aria-label="界面引擎">
       <button v-for="option in engines" :key="option.value" type="button" :aria-pressed="theme.active.uiEngine === option.value"
         :aria-busy="engine.loading === option.value || undefined" :disabled="pending" @click="select({ uiEngine: option.value })">
-        {{ option.value === 'konsta' ? 'iOS' : option.value === 'miuix' ? 'Miuix' : 'MD3E' }}
+        {{ option.short }}
       </button>
     </div>
     <p class="quick-label">颜色模式</p>
