@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { vSegmented } from '../../ui/segmented'
-import { BookOpenText, CalendarClock, CircleCheck, Clock3, CodeXml, ListTodo, PencilLine } from '@lucide/vue'
+import { BookOpenText, CalendarClock, ChevronRight, CircleCheck, Clock3, CodeXml, ListTodo, PencilLine } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import { useUiController } from '../../app/controller'
 import { formatDate } from '../../app/format'
@@ -65,7 +65,7 @@ function actionText(item: Assignment) {
       <p class="stat-hint">翻转卡片即可查看说明</p>
     </section>
 
-    <section class="section-stack" aria-labelledby="assignments-title">
+    <section class="section-stack assignment-section" aria-labelledby="assignments-title">
       <div class="section-heading">
         <div class="assignment-heading">
           <h2 id="assignments-title">我的作业 <span class="count">{{ model.assignments.total }}</span></h2>
@@ -96,7 +96,9 @@ function actionText(item: Assignment) {
             <p>{{ item.answeredCount }} / {{ item.questionCount }} 题</p>
             <AppProgress :value="item.answeredCount" :max="item.questionCount" :label="`${item.title}作答进度`" />
           </div>
-          <AppButton :to="destination(item)" variant="tonal" class="assignment-action">{{ actionText(item) }}</AppButton>
+          <AppButton :to="destination(item)" variant="tonal" class="assignment-action">
+            {{ actionText(item) }} <ChevronRight class="assignment-chevron" :size="16" aria-hidden="true" />
+          </AppButton>
         </article>
       </MotionList>
       <div v-if="!model.assignments.items.length" class="surface-card"><AppEmpty :title="search ? '没有找到匹配的作业' : '当前筛选下没有作业'" /></div>
@@ -125,6 +127,7 @@ function actionText(item: Assignment) {
 .assignment-meta > span:last-child { display: flex; align-items: center; gap: .35rem; }
 .assignment-progress { width: min(13%, 126px); min-width: 75px; margin-right: .3rem; font-size: .87rem; color: var(--app-muted); }
 .assignment-progress p { margin-bottom: .26rem; }
+:deep(.assignment-chevron) { display: none; }
 @media (max-width: 820px) and (min-width: 721px), (max-width: 530px) {
   .assignment-row { display: grid; grid-template-columns: 43px minmax(0, 1fr) auto; padding: 13px; column-gap: .65rem; row-gap: .55rem; }
   .assignment-icon { width: 43px; height: 43px; flex-basis: 43px; border-radius: 13px; }

@@ -13,7 +13,7 @@ Claude 接手 **Miuix、Konsta UI 和三套 UI 的运行时切换**。当前工�
 
 先验证依赖并确定组件接口。Miuix 与 Konsta UI 的适配可以随后独立开发，两者接入后再做三引擎回归。
 
-1. [ ] **验证 Miuix 和 Konsta UI 的依赖与样式。** 当前两套引擎按设计规范自绘，未引入 `miuix-vue@0.1.1` 和 `konsta@5.6.0`；仍需评估两个包的组件覆盖面以及与 MD3E 样式层的共存方式。 核对 Vue 3、Vite 和 Tailwind 的兼容版本。每套引擎先做按钮、输入框和对话框样例，验证按需导入、键盘焦点和深色模式。将验证过的版本写入锁文件，记录各组件的实现来源和需要补齐的控件。 [前端依赖](../frontend/package.json) · [Vite 配置](../frontend/vite.config.ts)
+1. [ ] **验证 Konsta UI 的组件依赖。** Miuix 已在 Node.js 24 上按需加载 `miuix-vue@0.1.1` 的顶栏、设置行和操作按钮。表单控件、路由链接和对话框继续使用 Banira 的公共组件。后续评估 `konsta@5.6.0` 的组件覆盖面，验证与 MD3E 的共存方式、键盘焦点和深色模式。 [前端依赖](../frontend/package.json) · [Miuix 适配](../frontend/src/ui/engines/miuix/)
 2. [x] **建立可切换的组件层。** 共用布局在 `ui/base.css`，引擎令牌与控件在 `ui/engines/<engine>/`，加载器为 `ui/engines/index.ts`。 以现有组件的属性、事件和插槽为接口，将 MD3E 专用实现移入引擎目录。把页面共用的布局规则与各引擎的颜色、形状和动画令牌拆开。切换时复用当前路由、页面实例、账号会话和草稿状态。完成后先跑通现有 MD3E 流程。 [组件入口](../frontend/src/ui/components/) · [应用根组件](../frontend/src/app/BaniraUi.vue)
 3. [ ] **补齐 Miuix 与 Konsta UI 页面。** 已覆盖导航、表单、弹窗、状态、表格、分段筛选和窄屏底栏；仍需逐页走查加载、空列表和出错状态。 两套引擎分别实现导航、表单、弹窗、状态、表格和窄屏交互。以登录、教师班级管理、学生原生作答为首批页面，随后覆盖导入发布、HTML 作答、交卷确认、成绩、批改、学情和个人设置。逐页检查加载、空列表和出错状态。 [页面目录](../frontend/src/views/) · [师生使用指南](usage.md)
 4. [x] **打通账号偏好和运行时切换。** 在设置页加入引擎选项，用 `uiEngine` 对接现有 `ui_engine` 字段，连通 `GET /auth/me` 和 `GET/PUT /me/preferences`。新账号与缺失偏好的旧账号默认使用 MD3E。旧客户端保存其他外观选项时保留已存的引擎。游客使用设备偏好，登录后使用各自的账号偏好。目标引擎的脚本和样式加载成功后再启用，引擎资源加载失败时保留当前界面并显示错误。同步更新 OpenAPI 契约。 [设置页](../frontend/src/views/settings/SettingsView.vue) · [偏好接口](../backend/banira/api/account.py) · [契约生成脚本](../scripts/openapi.py)

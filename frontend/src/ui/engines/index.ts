@@ -4,6 +4,7 @@ import { engines } from '../../app/interfaceMode'
 import type { UiEngine } from '../../app/models'
 import konstaStyles from './konsta/konsta.css?url'
 import miuixStyles from './miuix/miuix.css?url'
+import miuixLibraryStyles from 'miuix-vue/style.css?url'
 
 type StyledEngine = Exclude<UiEngine, 'html'>
 export { engines }
@@ -12,10 +13,10 @@ export const engineInfo = (engine: UiEngine) => engines.find(item => item.value 
 
 const timeoutMs = 15_000
 
-// MD3E ships in the entry bundle; the others are stylesheets fetched the first
-// time they're chosen. A sheet that fails is removed, so choosing it again retries.
+// A stylesheet is shared by concurrent switches. A failure removes the link so the next switch can retry.
 function stylesheet(engine: StyledEngine, href: string) {
-  return () => new Promise<void>((resolve, reject) => {
+  let loaded: Promise<void> | undefined
+  return () => loaded ??= new Promise<void>((resolve, reject) => {
     const link = document.createElement('link')
     link.rel = 'stylesheet'
     link.href = href
@@ -25,14 +26,15 @@ function stylesheet(engine: StyledEngine, href: string) {
     link.onload = () => { clearTimeout(timer); resolve() }
     link.onerror = fail
     document.head.append(link)
+  }).catch(error => {
+    loaded = undefined
+    throw error
   })
 }
 
-const loaders: Record<StyledEngine, () => Promise<unknown>> = {
-  md3e: () => Promise.resolve(),
-  miuix: stylesheet('miuix', miuixStyles),
-  konsta: stylesheet('konsta', konstaStyles),
-}
+const loadMiuixStyle = stylesheet('miuix', miuixStyles)
+const loadMiuixLibraryStyle = stylesheet('miuix', miuixLibraryStyles)
+const loadKonstaStyle = stylesheet('konsta', konstaStyles)
 
 type Transition = (apply: () => void) => void
 
@@ -46,8 +48,17 @@ export const useUiEngine = defineStore('ui-engine', () => {
   const error = ref('')
   const failed = ref<StyledEngine | null>(null)
   const loaded = new Set<StyledEngine>(['md3e'])
+  const miuix = shallowRef<typeof import('./miuix/components')>()
   const transition = shallowRef<Transition>(apply => apply())
   let request = 0
+
+  async function load(engine: StyledEngine) {
+    if (engine === 'konsta') await loadKonstaStyle()
+    if (engine === 'miuix') {
+      const [components] = await Promise.all([import('./miuix/components'), loadMiuixStyle(), loadMiuixLibraryStyle()])
+      miuix.value = components
+    }
+  }
 
   async function use(engine: StyledEngine) {
     const ticket = ++request
@@ -59,7 +70,7 @@ export const useUiEngine = defineStore('ui-engine', () => {
     if (!loaded.has(engine)) {
       loading.value = engine
       try {
-        await loaders[engine]()
+        await load(engine)
         loaded.add(engine)
       } catch {
         if (ticket !== request) return false
@@ -81,5 +92,5 @@ export const useUiEngine = defineStore('ui-engine', () => {
     error.value = ''
   }
 
-  return { applied, loading, error, failed, use, dismiss, transition }
+  return { applied, loading, error, failed, miuix, use, dismiss, transition }
 })

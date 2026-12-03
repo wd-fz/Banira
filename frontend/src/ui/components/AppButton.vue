@@ -35,6 +35,18 @@ const engine = useUiEngine()
   >
     <slot />
   </MButton>
+  <component
+    :is="engine.miuix.MiuixButton"
+    v-else-if="engine.applied === 'miuix' && engine.miuix && !to && type === 'button' && (variant === 'filled' || variant === 'tonal')"
+    class="app-button miuix-button"
+    :type="variant === 'filled' ? 'primary' : 'default'"
+    :disabled="disabled || loading"
+    :data-size="size"
+    :data-color="color"
+    :aria-busy="loading || undefined"
+  >
+    <LoaderCircle v-if="loading" class="ui-button-spinner" :size="17" aria-hidden="true" /><slot />
+  </component>
   <RouterLink
     v-else-if="to && !disabled"
     v-glass="variant === 'outlined' && { interactive: true }"

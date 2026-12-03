@@ -16,7 +16,7 @@
 
 - **教师端**可管理班级和学生、导入并发布 JSON 或 HTML 作业、批改答卷、按需为题目标注知识点，并在学情分析仪表盘中按班级、作业、学生和知识点分析成绩，导出完整的分析报告。
 - **学生端**可作答、同步草稿、正式交卷和查看成绩。
-- **界面**可在 Material 3 Expressive（默认）、Miuix（HyperOS）、Konsta UI · iOS（Liquid Glass）和极简 HTML 之间切换。极简 HTML 使用浏览器原生控件，工作台零 CSS，适合低性能设备。
+- **界面**可在 Material 3 Expressive（默认）、Miuix、Konsta UI · iOS（Liquid Glass）和极简 HTML 之间切换。Miuix 使用开源组件呈现 HyperOS 风格的大标题、分组列表和蓝色强调。极简 HTML 使用浏览器原生控件，工作台零 CSS，适合低性能设备。 [Miuix Vue](https://github.com/YuKongA/miuix-vue)
 - 正式服务使用 Flask，数据库默认 SQLite，也可设置 `BANIRA_DATABASE_URL` 改用 PostgreSQL。交互 HTML 作业由独立资源端提供，通过 SDK 接入作答流程。
 
 ## GitHub Pages 演示
@@ -37,7 +37,7 @@ npm --prefix frontend run preview:pages
 
 ## 本地运行
 
-需要 Node.js 22.13+、Python 3.11+ 和 uv。首次安装依赖时需要访问软件包仓库。
+需要 Node.js 24 或更新版本、Python 3.11+ 和 uv。首次安装依赖时需要访问软件包仓库。
 
 ```sh
 npm --prefix frontend ci

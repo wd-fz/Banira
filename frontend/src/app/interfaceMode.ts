@@ -3,7 +3,7 @@ import type { Appearance, UiEngine } from './models'
 
 export const engines = [
   { value: 'md3e', label: 'Material 3 Expressive', short: 'MD3E', platform: 'Android · 默认', description: '饱满色块、大圆角与表现力弹簧' },
-  { value: 'miuix', label: 'Miuix', short: 'Miuix', platform: 'HyperOS', description: '平滑圆角、大标题与克制的蓝色强调' },
+  { value: 'miuix', label: 'Miuix', short: 'Miuix', platform: 'HyperOS 风格', description: '大标题、分组列表与蓝色强调' },
   { value: 'konsta', label: 'Konsta UI · iOS', short: 'iOS', platform: 'iOS 26', description: 'Liquid Glass 液态玻璃、分组列表与浮动标签栏' },
   { value: 'html', label: '极简 HTML', short: '极简 HTML', platform: '低性能设备', description: '浏览器原生控件，零 CSS' },
 ] as const satisfies readonly { value: UiEngine; label: string; short: string; platform: string; description: string }[]

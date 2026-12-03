@@ -3,11 +3,14 @@ import { Palette } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import study from '../../assets/study.webp'
 import BrandMark from '../../ui/components/BrandMark.vue'
+import { useUiEngine } from '../../ui/engines'
+
+const engine = useUiEngine()
 </script>
 
 <template>
   <div class="auth-shell">
-    <aside class="auth-hero">
+    <aside v-if="engine.applied !== 'miuix'" class="auth-hero">
       <BrandMark />
       <div class="auth-hero-copy">
         <p>信息技术课</p>

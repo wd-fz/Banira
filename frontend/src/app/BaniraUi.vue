@@ -37,6 +37,7 @@ const stage = ref<HTMLElement>()
 const pageMotion = usePageMotion(stage, () => viewer.value?.role, finishTheme)
 
 const paintedMode = ref(mode.value)
+const paintedAccent = computed(() => engine.applied === 'miuix' ? 'blue' : appearance.active.accent)
 let themeTransition: ViewTransition | undefined
 function finishTheme() {
   themeTransition?.skipTransition()
@@ -74,9 +75,8 @@ watch(() => engine.applied === 'konsta' && appearance.active.material === 'liqui
 
 watchPostEffect(() => {
   if (!root.value) return
-  void engine.applied
   const colorMode = paintedMode.value
-  const accent = appearance.active.accent
+  const accent = paintedAccent.value
   const animations = appearance.motionEnabled
   const colors = getComputedStyle(root.value)
   props.controller.setTheme?.({ uiEngine: engine.applied, colorMode, accent, animations, tokens: {
@@ -129,13 +129,14 @@ function retry() {
   <div
     ref="root"
     class="banira"
+    :class="engine.applied === 'miuix' ? `m-theme-${paintedMode}` : undefined"
     @click.capture="pageMotion.capture"
     :data-ui-engine="engine.applied"
     :data-engine-loading="engine.loading ?? undefined"
     :data-material="liquid.ready ? 'liquid' : 'frost'"
     :data-theme="paintedMode"
     :data-color-mode="paintedMode"
-    :data-accent="appearance.active.accent"
+    :data-accent="paintedAccent"
     :data-motion="appearance.motionEnabled ? 'full' : 'reduced'"
   >
     <AppLayout :viewer="route.meta.bare || !access ? null : viewer" :destination="destination">

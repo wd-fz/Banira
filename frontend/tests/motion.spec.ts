@@ -76,6 +76,41 @@ for (const engine of ['md3e', 'miuix', 'konsta']) {
   })
 }
 
+test('Miuix draws native-style groups and retains other engines’ accent settings', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const miuixRequests: string[] = []
+  page.on('request', request => {
+    if (request.resourceType() === 'stylesheet' && request.url().includes('miuix')) miuixRequests.push(request.url())
+  })
+
+  await setup(page, 'md3e')
+  expect(miuixRequests).toEqual([])
+  await page.getByRole('button', { name: '外观', exact: true }).click()
+  await page.getByRole('button', { name: 'Miuix', exact: true }).click()
+  await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', 'miuix')
+  await expect(page.locator('.banira')).toHaveAttribute('data-accent', 'blue')
+  await expect(page.locator('.m-top-app-bar')).toContainText('我的作业')
+  expect(miuixRequests.some(url => url.includes('miuix-vue'))).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: '外观', exact: true })).toBeFocused()
+  await expect(page.locator('.hero-art')).toHaveCount(0)
+  await expect(page.locator('.assignments-list')).toHaveCSS('row-gap', '0px')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+
+  await page.locator('.bottom-nav').getByRole('link', { name: '个人与外观' }).click()
+  const darkOption = page.getByRole('button', { name: '深色', exact: true })
+  await expect(darkOption).toHaveClass(/m-basic-component/)
+  await darkOption.press('Space')
+  await expect(page.locator('.banira')).toHaveClass(/m-theme-dark/)
+  await expect(darkOption).toHaveAttribute('aria-pressed', 'true')
+
+  await page.getByRole('button', { name: /^Material 3 Expressive/ }).click()
+  await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', 'md3e')
+  await expect(page.locator('.banira')).toHaveAttribute('data-accent', 'violet')
+  await expect(page.locator('.m-basic-component')).toHaveCount(0)
+})
+
 test('switching section from far down the page fades through without two pages showing', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 })
   await setup(page, 'konsta')

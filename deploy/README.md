@@ -29,8 +29,8 @@
 sudo apt update
 sudo apt install -y git curl ca-certificates debian-keyring debian-archive-keyring apt-transport-https
 
-# Node.js 22（只用来构建前端，构建完可以不再需要）
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+# Node.js 24 用于构建前端
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
 sudo apt install -y nodejs
 
 # uv（管理 Python 和后端依赖）

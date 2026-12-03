@@ -344,6 +344,7 @@
     opacity: .46; pointer-events: none;
   }
   .hero-copy { position: relative; z-index: 1; width: 65%; display: grid; justify-items: start; gap: .66rem; }
+  .hero-summary { display: contents; }
   .hero h1 { font-size: clamp(1.95rem, 3.7vw, 3.2rem); font-weight: 800; line-height: 1.16; letter-spacing: -.045em; }
   .hero p { color: var(--app-hero-muted); line-height: 1.48; }
   .hero .app-button { margin-top: .5rem; }

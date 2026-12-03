@@ -13,6 +13,7 @@ import { engineNames, python, setPreferredEngine, type PythonEngine } from '../.
 import AppButton from '../../ui/components/AppButton.vue'
 import AppFile from '../../ui/components/AppFile.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
+import AppOption from '../../ui/components/AppOption.vue'
 import AppSwitch from '../../ui/components/AppSwitch.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
@@ -105,24 +106,16 @@ async function saveAvatar() {
         </form>
         <AppNotice :error="error" :notice="notice" />
       </section>
-      <section id="appearance" class="surface-card stack" :key="deviceOnly ? 'device' : 'account'">
+      <section id="appearance" class="surface-card stack appearance-panel" :key="deviceOnly ? 'device' : 'account'">
         <div class="section-heading"><h2>界面外观</h2><span class="theme-label">{{ engineInfo(engine.applied).label }}</span></div>
         <fieldset class="section-stack">
           <legend class="app-field-label">界面引擎</legend>
           <div class="engine-options">
-            <button v-for="option in engines" :key="option.value" type="button" class="engine-option"
-              :data-engine="option.value" :aria-pressed="preferred.uiEngine === option.value"
-              :aria-busy="engine.loading === option.value || undefined"
-              :disabled="preferences.pending.value"
-              @click="update({ uiEngine: option.value as UiEngine })">
-              <span class="engine-preview" aria-hidden="true"><i /><i /><i /></span>
-              <span class="engine-copy">
-                <strong>{{ option.label }}</strong>
-                <small>{{ option.platform }} · {{ option.description }}</small>
-              </span>
-              <LoaderCircle v-if="engine.loading === option.value" class="engine-state spin" :size="18" aria-hidden="true" />
-              <Check v-else-if="preferred.uiEngine === option.value" class="engine-state" :size="18" aria-hidden="true" />
-            </button>
+            <AppOption v-for="option in engines" :key="option.value" class="engine-option" :data-engine="option.value"
+              :label="option.label" :description="`${option.platform} · ${option.description}`" :selected="preferred.uiEngine === option.value"
+              :busy="engine.loading === option.value" :disabled="preferences.pending.value" @click="update({ uiEngine: option.value })">
+              <template v-if="engine.applied !== 'miuix'" #icon><span class="engine-preview" aria-hidden="true"><i /><i /><i /></span></template>
+            </AppOption>
           </div>
         </fieldset>
         <fieldset v-if="preferred.uiEngine === 'konsta'" class="section-stack">
@@ -144,14 +137,20 @@ async function saveAvatar() {
         </fieldset>
         <fieldset class="section-stack">
           <legend class="app-field-label">颜色模式</legend>
-          <div class="appearance-options">
+          <div v-if="engine.applied === 'miuix'" class="engine-options">
+            <AppOption v-for="mode in modes" :key="mode.value" class="engine-option" :label="mode.label"
+              :selected="preferred.colorMode === mode.value" @click="update({ colorMode: mode.value })">
+              <template #icon><component :is="mode.icon" :size="21" aria-hidden="true" /></template>
+            </AppOption>
+          </div>
+          <div v-else class="appearance-options">
             <button v-for="mode in modes" :key="mode.value" type="button"
               :aria-pressed="preferred.colorMode === mode.value" @click="update({ colorMode: mode.value as ColorMode })">
               <component :is="mode.icon" :size="21" aria-hidden="true" />{{ mode.label }}
             </button>
           </div>
         </fieldset>
-        <fieldset class="section-stack">
+        <fieldset v-if="preferred.uiEngine !== 'miuix'" class="section-stack">
           <legend class="app-field-label">主题色</legend>
           <div class="appearance-options">
             <button v-for="option in accents" :key="option.value" type="button"
@@ -169,18 +168,14 @@ async function saveAvatar() {
           <div><AppButton type="submit" :loading="preferences.pending.value">保存外观设置</AppButton></div>
         </form>
       </section>
-      <section class="surface-card stack" aria-labelledby="python-title">
+      <section class="surface-card stack python-panel" aria-labelledby="python-title">
         <h2 id="python-title">Python 运行环境</h2>
         <p class="muted">编程题里的「运行」在本机浏览器中执行，只影响自己试运行，不影响评分。本设置保存在这台设备上。</p>
         <div class="engine-options">
-          <button v-for="option in pythonEngines" :key="option.value" type="button" class="engine-option"
-            :aria-pressed="python.preferred === option.value" @click="setPreferredEngine(option.value)">
-            <span class="engine-copy">
-              <strong>{{ engineNames[option.value] }} <small class="material-badge">{{ option.badge }}</small></strong>
-              <small>{{ option.description }}</small>
-            </span>
-            <Check v-if="python.preferred === option.value" class="engine-state" :size="18" aria-hidden="true" />
-          </button>
+          <AppOption v-for="option in pythonEngines" :key="option.value" class="engine-option" :label="engineNames[option.value]"
+            :description="option.description" :selected="python.preferred === option.value" @click="setPreferredEngine(option.value)">
+            <template #label>{{ engineNames[option.value] }} <small class="material-badge">{{ option.badge }}</small></template>
+          </AppOption>
         </div>
       </section>
       <section v-if="signedIn" class="surface-card stack">

@@ -6,6 +6,8 @@
     "moduleResolution": "bundler",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["vite/client", "node"],
+    // The 0.1.1 package's types export points to dist/index.d.ts; its declarations are in dist/src.
+    "paths": { "miuix-vue": ["./node_modules/miuix-vue/dist/src/index.d.ts"] },
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "isolatedModules": true,
