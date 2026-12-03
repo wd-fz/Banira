@@ -11,6 +11,7 @@ import AppNotice from '../../ui/components/AppNotice.vue'
 import AppSelect from '../../ui/components/AppSelect.vue'
 import HtmlFrame from '../../ui/components/HtmlFrame.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
+import ProgramInput from '../student/ProgramInput.vue'
 import TemplateImport from './TemplateImport.vue'
 
 const props = defineProps<{ model: TemplateDetail }>()
@@ -19,6 +20,13 @@ const open = ref(false)
 const notice = ref('')
 const versionId = ref('')
 const version = computed(() => props.model.versions.find(item => item.id === versionId.value))
+// Programs open filled with each blank's first accepted answer, so the reference solution can be run here.
+const trials = ref<Record<string, Record<string, string>>>({})
+function reference(questionId: string) {
+  const rule = version.value?.grading?.[questionId] as { blanks?: Record<string, { accepted: string[] }> } | undefined
+  return Object.fromEntries(Object.entries(rule?.blanks ?? {}).map(([id, blank]) => [id, blank.accepted[0] ?? '']))
+}
+watch(versionId, () => { trials.value = {} })
 watch(() => props.model.versions, versions => {
   if (!versions.some(item => item.id === versionId.value)) versionId.value = versions[0]?.id ?? ''
 }, { immediate: true })
@@ -47,7 +55,10 @@ watch(() => props.model.versions, versions => {
         <details v-if="version.grading && Object.hasOwn(version.grading, question.id)" class="private-grading">
           <summary>判分规则</summary><pre>{{ JSON.stringify(version.grading[question.id], null, 2) }}</pre>
         </details>
-        <p v-if="'blanks' in question" class="muted">{{ question.blanks.length }} 个填空</p>
+        <ProgramInput v-if="question.type === 'programming'" :code="question.code" :blanks="question.blanks"
+          :samples="question.samples" :value="trials[question.id] ?? reference(question.id)"
+          @change="trials[question.id] = $event as Record<string, string>" />
+        <p v-else-if="'blanks' in question" class="muted">{{ question.blanks.length }} 个填空</p>
       </article>
     </section>
     <div v-else class="surface-card"><AppEmpty title="暂无可预览的版本" /></div>

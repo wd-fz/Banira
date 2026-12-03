@@ -43,9 +43,15 @@ interface QuestionBase {
   maxScoreUnits: number
 }
 
+export interface Blank { id: string; label?: string }
+export interface Sample { input: string; output: string }
+
 export type Question = QuestionBase & (
   | { type: 'single_choice' | 'multiple_choice'; options: Option[] }
-  | { type: 'fill_blank'; blanks: { id: string; label?: string }[] }
+  | { type: 'fill_blank'; blanks: Blank[] }
+  /** A Python program to complete: each blank is written {{blank id}} in `code`. */
+  | { type: 'programming'; code: string; blanks: Blank[]; samples?: Sample[] }
+  /** short_answer and essay remain only in versions imported before they were removed. */
   | { type: 'true_false' | 'short_answer' | 'essay' }
 )
 
@@ -105,7 +111,17 @@ export interface AnswerReview {
   answer: Answer
   scoreUnits?: number | null
   feedback?: string
+  /** Programming, after the deadline: how many of the hidden tests passed. */
+  tests?: { passed: number; total: number }
 }
+
+/** How a programming answer was scored, for the teacher. */
+export interface ProgramCheck {
+  blanks: Record<string, boolean>
+  tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'skipped' }[]
+  unavailable?: boolean
+}
+export interface ProgramTest { input: string; output: string; scoreUnits: number }
 
 export interface StudentResult extends Score {
   assignment: Assignment
@@ -227,8 +243,10 @@ export interface Submissions {
   rows: ListPage<SubmissionRow>
 }
 
-export interface GradeReview extends AnswerReview {
+export interface GradeReview extends Omit<AnswerReview, 'tests'> {
   editable: boolean
+  detail?: ProgramCheck | null
+  tests?: ProgramTest[]
 }
 
 export interface Grade {

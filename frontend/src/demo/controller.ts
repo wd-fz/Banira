@@ -6,7 +6,7 @@ import type {
   Answers, Assignment, AssignmentStatus, DraftState, Grade, HomeworkVersion, ListPage,
   Metric, Publication, Role, Student, StudentResult, TemplateSummary,
 } from '../app/models'
-import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleGrades, sampleTitle, score, studentId } from './fixtures'
+import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleGrades, sampleTitle, score, studentId, studentView } from './fixtures'
 
 interface DemoAssignment {
   id: string
@@ -152,7 +152,7 @@ export function createDemoController(router: Router) {
     'student-result': route => {
       const item = visibleById(route.params.id)
       return item?.review ? ready<StudentResult>({
-        assignment: assignment(item), submittedAt: item.review.submittedAt, ...item.review.score, answers: item.review.answers,
+        assignment: assignment(item), submittedAt: item.review.submittedAt, ...item.review.score, answers: item.review.answers.map(studentView),
       }) : missing
     },
     'teacher-home': () => ready({

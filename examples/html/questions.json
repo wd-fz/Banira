@@ -9,10 +9,12 @@
       "grading": {"answer": "no"}
     },
     {
-      "id": "reason",
-      "type": "short_answer",
-      "content": "解释你选择该分支的原因。",
-      "maxScoreUnits": 6000
+      "id": "value",
+      "type": "fill_blank",
+      "content": "x 为 5 时，表达式 x > 5 的值是什么？",
+      "blanks": [{"id": "result", "label": "表达式的值"}],
+      "maxScoreUnits": 6000,
+      "grading": {"blanks": {"result": {"accepted": ["False"], "scoreUnits": 6000}}}
     }
   ]
 }

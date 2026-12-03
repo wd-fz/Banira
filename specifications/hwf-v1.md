@@ -4,7 +4,7 @@ HWF 使用 UTF-8 JSON。题目和选项按纯文本呈现，分值为整数最�
 
 ## JSON 作业
 
-[JSON Schema](hwf-v1.schema.json) 定义公开结构及题型字段。[六题型示例](../examples/native-hwf.json) 可直接导入。
+[JSON Schema](hwf-v1.schema.json) 定义公开结构及题型字段。[示例作业](../examples/native-hwf.json) 可直接导入。
 
 | 题型 | 学生答案 | 教师私有规则 |
 |---|---|---|
@@ -12,10 +12,24 @@ HWF 使用 UTF-8 JSON。题目和选项按纯文本呈现，分值为整数最�
 | `multiple_choice` | 选项 ID 数组 | `grading.answers` 为去重选项集合，`mode` 为 `exact` |
 | `true_false` | 布尔值 | `grading.answer` 为布尔值 |
 | `fill_blank` | 空格 ID 到字符串的对象 | `grading.blanks` 包含每空的 `accepted`、`scoreUnits`、可选 `trim` 与 `caseSensitive` |
-| `short_answer` | 字符串 | 人工评分 |
-| `essay` | 字符串 | 人工评分 |
+| `programming` | 空格 ID 到字符串的对象 | `grading.blanks` 同填空，另可设 `ignoreSpaces`；`grading.tests` 为测试用例列表，每项含 `input`、`output` 和 `scoreUnits` |
 
-空答可以省略或使用 `null`。填空各空独立得分，客观题的未答部分计零分。主观题空答仍待教师批改。填空默认去首尾空格并区分大小写，所有空格分值之和须等于本题满分。正式作答使用同一份答案契约，JSON 和 HTML 共用服务端判分。
+空答可以省略或使用 `null`。填空各空独立得分，未答部分计零分。
+
+### 编程题（补全程序）
+
+编程题给出一段 Python 程序，`code` 中的 `{{空格 ID}}` 是学生要补全的位置；每个空格 ID 在代码中出现且只出现一次。`blanks` 列出这些空格，可选的 `samples` 列出公开给学生的输入输出示例（最多 10 组）。
+
+本题得分由两部分相加，两部分分值之和须等于本题满分：
+
+- **空格比对**：每个空格按 `accepted` 中的可接受答案比对得分，规则同填空题。`ignoreSpaces: true` 时比对前去掉所有空白，适合代码片段。
+- **测试用例**：所有空格都填写后，服务端把补全后的程序放进隔离的 Python 3.12 沙箱运行。每组用例以 `input` 作为标准输入，输出与 `output` 逐行比对（忽略行尾空格和末尾空行）一致即得该用例分值。沙箱没有文件系统和网络，单次运行限时 2 秒、内存 64 MB、输出 64 KB。测试用例不公开给学生；截止后学生只能看到通过数量。
+
+服务器未安装沙箱时，带测试用例的编程题交卷后等待教师评分。教师也可以在批改页复核任何编程题的得分。
+
+### 已移除的题型
+
+`short_answer`（简答）和 `essay`（论述）不再被接受，含这两种题型的文件导入时会报错。此前已导入的版本仍可作答、交卷和人工批改。填空默认去首尾空格并区分大小写，所有空格分值之和须等于本题满分。正式作答使用同一份答案契约，JSON 和 HTML 共用服务端判分。
 
 ## HTML ZIP
 

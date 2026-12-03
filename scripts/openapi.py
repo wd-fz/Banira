@@ -60,8 +60,10 @@ def specification():
 
     status = {"type": "string", "enum": ["NOT_STARTED", "IN_PROGRESS", "PENDING_REVIEW", "GRADED", "EXPIRED"]}
     score = obj(objectiveScoreUnits=I, objectiveMaxUnits=I, totalScoreUnits=NULL_INT, maxScoreUnits=I)
-    graded = obj(("scoreUnits", "feedback"), question=ref("PublicQuestion"), answer=ref("AnswerValue"),
-                 scoreUnits=NULL_INT, feedback=S)
+    graded = obj(("scoreUnits", "feedback", "tests"), question=ref("PublicQuestion"), answer=ref("AnswerValue"),
+                 scoreUnits=NULL_INT, feedback=S, tests=obj(passed=I, total=I))
+    sample = obj(input=S, output=S)
+    check = obj(passed=B, status={"enum": ["ok", "error", "timeout", "skipped"]})
     token = {"type": "string", "format": "uri"}
     summaries = obj(id=S, title=S, renderer=ref("Renderer"), versionCount=I, updatedAt=D)
     schemas.update({
@@ -73,9 +75,10 @@ def specification():
         "Option": obj(id=S, text=S),
         "AssignmentStatus": status,
         "AnswerValue": {"oneOf": [S, B, array(S), {"type": "object", "additionalProperties": S}, {"type": "null"}]},
-        "PublicQuestion": obj(("options", "blanks"), id=S, content=S, maxScoreUnits=I,
-                              type={"enum": ["single_choice", "multiple_choice", "true_false", "fill_blank", "short_answer", "essay"]},
-                              options=array(ref("Option")), blanks=array(obj(("label",), id=S, label=S))),
+        "PublicQuestion": obj(("options", "blanks", "code", "samples"), id=S, content=S, maxScoreUnits=I,
+                              type={"enum": ["single_choice", "multiple_choice", "true_false", "fill_blank", "programming"]},
+                              options=array(ref("Option")), blanks=array(obj(("label",), id=S, label=S)),
+                              code=S, samples=array(sample)),
         "StudentAssignment": obj(id=S, title=S, description=S, classLabel=nullable(S), renderer=ref("Renderer"),
                                  status=status, deadlineAt=D, questionCount=I, answeredCount=NULL_INT, maxScoreUnits=I),
         "HtmlResource": obj(url=token, status={"enum": ["loading", "ready"]}),
@@ -98,7 +101,12 @@ def specification():
             id=nullable(S), studentName=S, assignmentTitle=S, status=status, submittedAt=nullable(D),
             totalScoreUnits=NULL_INT, maxScoreUnits=I))),
         "Review": obj(id=S, assignmentId=S, assignmentTitle=S, studentName=S, revision=I, submittedAt=D,
-                      score=score, answers=array(merge(graded, editable=B))),
+                      score=score, answers=array(obj(
+                          ("scoreUnits", "feedback", "detail", "tests"), question=ref("PublicQuestion"),
+                          answer=ref("AnswerValue"), scoreUnits=NULL_INT, feedback=S, editable=B,
+                          detail=nullable(obj(("unavailable",), blanks={"type": "object", "additionalProperties": B},
+                                              tests=array(check), unavailable=B)),
+                          tests=array(obj(input=S, output=S, scoreUnits=I))))),
         "Metric": obj(("description",), label=S, value=nullable(S), description=S),
         "Analytics": obj(("chart", "breakdown", "exportUrl"), assignments=array(ref("Option")),
                          classes=array(ref("Option")), students=array(ref("Option")), metrics=array(ref("Metric")),

@@ -23,6 +23,7 @@ from ..common import (
 from ..hwf import SUBJECTIVE
 from ..models import (
     Answer,
+    AnswerKey,
     Assignment,
     AssignmentStudent,
     AssignmentStudentClass,
@@ -42,6 +43,10 @@ from ..models import (
 )
 from ..queries import assignment_labels, attempt_status, filter_status, version_stats
 from ..scoring import public_question, score_summary
+
+# A teacher may score these: legacy subjective kinds, and programs, whose
+# automatic score they can review or give when the sandbox could not run.
+REVIEWABLE = SUBJECTIVE | {"programming"}
 
 bp = Blueprint("teacher", __name__)
 PREFIX = "/teacher/assignments"
@@ -435,6 +440,11 @@ def review_record(submission_id):
 @role_required("teacher")
 def review(submission_id):
     submission, assignment, rows = review_record(submission_id)
+    programs = [question.id for question, _, _ in rows if question.kind == "programming"]
+    rules = {}
+    if programs:
+        query = select(AnswerKey.question_id, AnswerKey.rule).where(AnswerKey.question_id.in_(programs))
+        rules = dict(db.session.execute(query).all())
     return {
         "id": submission.id,
         "assignmentId": assignment.id,
@@ -447,9 +457,14 @@ def review(submission_id):
             {
                 "question": public_question(question),
                 "answer": answer.value,
-                "editable": question.kind in SUBJECTIVE,
+                "editable": question.kind in REVIEWABLE,
                 "scoreUnits": grade.units,
                 "feedback": grade.feedback,
+                **(
+                    {"detail": grade.detail, "tests": rules[question.id].get("tests", [])}
+                    if question.id in rules
+                    else {}
+                ),
             }
             for question, answer, grade in rows
         ],
@@ -465,7 +480,7 @@ def save_scores(submission_id):
     if submission.revision != body.revision:
         raise ApiError(409, "GRADE_CONFLICT", "评分已在其他窗口更新。请加载最新评分。")
     editable = {
-        question.key: (question, grade) for question, _, grade in rows if question.kind in SUBJECTIVE
+        question.key: (question, grade) for question, _, grade in rows if question.kind in REVIEWABLE
     }
     submitted = {item.questionId: item for item in body.grades}
     if len(submitted) != len(body.grades) or not set(submitted) <= set(editable):

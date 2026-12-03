@@ -8,11 +8,15 @@ export type AnswerMap = Record<string, AnswerValue>
 
 export interface PublicQuestion {
   id: string
-  type: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank' | 'short_answer' | 'essay'
+  /** `short_answer` and `essay` appear only in versions imported before they were removed. */
+  type: 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank' | 'programming' | 'short_answer' | 'essay'
   content: string
   maxScoreUnits: number
   options?: { id: string; text: string }[]
   blanks?: { id: string; label?: string }[]
+  /** Programming: the program to complete, with each blank written as {{blank id}}. */
+  code?: string
+  samples?: { input: string; output: string }[]
 }
 
 export interface Theme {
@@ -47,6 +51,7 @@ export function validAnswer(question: PublicQuestion, value: unknown): value is 
     case 'true_false':
       return typeof value === 'boolean'
     case 'fill_blank':
+    case 'programming':
       return isRecord(value) && Object.keys(value).length <= (question.blanks?.length ?? 0)
         && Object.entries(value).every(([id, text]) => typeof text === 'string' && text.length <= maxAnswerChars
           && question.blanks?.some(blank => blank.id === id))

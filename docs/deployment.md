@@ -6,6 +6,8 @@
 
 将 `BANIRA_ENV` 设为 `production`。分别生成两个随机密钥，配置 HTTPS 的 `BANIRA_APP_ORIGIN` 和 `BANIRA_RESOURCE_ORIGIN`。密钥、账户、上传目录和数据库属于部署环境。运行 `scripts/manage.py db upgrade` 后再启动工作进程。首次迁移和后续迁移均由单个进程执行。
 
+运行 `scripts/manage.py python install` 安装编程题判分用的沙箱（固定版本的 WebAssembly 版 CPython 3.12，下载后校验 SHA-256；离线环境可先在联网机器下载，再放到 `BANIRA_PYTHON_WASM` 指定的路径）。学生程序在沙箱中没有文件系统和网络，单次运行的时间、内存和输出分别受 `BANIRA_PYTHON_TIMEOUT`（默认 2 秒）、`BANIRA_PYTHON_MEMORY_MB`（默认 64）和 64 KB 限制。未安装沙箱时，带测试用例的编程题交卷后等待教师评分。测试用例在交卷请求中、数据库写锁之外运行，一份答卷的判分时间最多约为测试用例组数乘以时限。
+
 ## 启动两个进程
 
 主站配置完整环境变量。资源进程使用 `BANIRA_ENV`、两个 Origin、`BANIRA_RESOURCE_KEY` 和 `BANIRA_PUBLIC_DIR`。通过独立系统账号将资源端的文件权限限制为只读公开版本目录与 SDK 文件。主站密钥、数据库和头像目录由主站账号访问。

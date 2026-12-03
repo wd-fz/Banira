@@ -1,5 +1,5 @@
 import sample from '../../../examples/native-hwf.json'
-import type { Answer, Answers, ClassSummary, Grade, GradeReview, Question, Student, Viewer } from '../app/models'
+import type { Answer, Answers, AnswerReview, ClassSummary, Grade, GradeReview, ProgramTest, Question, Student, Viewer } from '../app/models'
 
 export const studentId = 'demo-student'
 export const personas: Record<Viewer['role'], Viewer> = {
@@ -30,29 +30,54 @@ export const exampleAnswers: Answers = {
   types: ['a', 'b'],
   strings: false,
   length: { length: 'len', text: 'str' },
-  variable: '变量可以保存当前分数，让程序之后继续使用它。',
-  algorithm: '先读取课表，再比较当前时间与开课时间，临近时发出提醒。',
+  sum: { start: '1', step: 'i' },
+  pass: { compare: '>', other: "'不及格'" },
+}
+
+interface BlankRule { accepted: string[]; scoreUnits: number; trim?: boolean; caseSensitive?: boolean; ignoreSpaces?: boolean }
+function blankMatches(rule: BlankRule, given = '') {
+  const normalize = (text: string) => {
+    let value = rule.trim === false ? text : text.trim()
+    if (rule.ignoreSpaces) value = value.replace(/\s+/g, '')
+    return rule.caseSensitive === false ? value.toLowerCase() : value
+  }
+  return Boolean(given.trim()) && rule.accepted.some(option => normalize(option) === normalize(given))
 }
 
 function gradeQuestion(question: Question, answer: Answer): GradeReview {
-  const rule = sample.questions.find(item => item.id === question.id)?.grading
+  const rule = sample.questions.find(item => item.id === question.id)?.grading as
+    | { answer?: unknown; answers?: string[]; blanks?: Record<string, BlankRule>; tests?: ProgramTest[] }
+    | undefined
   if (!rule) return { question, answer, editable: true, scoreUnits: null }
   let scoreUnits = 0
+  const filled = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : {}
   if (rule.answer !== undefined) {
     scoreUnits = answer === rule.answer ? question.maxScoreUnits : 0
   } else if (rule.answers && Array.isArray(answer)) {
     const matches = answer.length === rule.answers.length && rule.answers.every(option => answer.includes(option))
     scoreUnits = matches ? question.maxScoreUnits : 0
-  } else if (rule.blanks && answer && typeof answer === 'object' && !Array.isArray(answer)) {
-    for (const [id, blank] of Object.entries(rule.blanks)) {
-      if (blank && blank.accepted.some(option => option === answer[id]?.trim())) scoreUnits += blank.scoreUnits
+  } else if (rule.blanks) {
+    const blanks = Object.fromEntries(Object.entries(rule.blanks).map(([id, blank]) => [id, blankMatches(blank, filled[id])]))
+    for (const [id, blank] of Object.entries(rule.blanks)) if (blanks[id]) scoreUnits += blank.scoreUnits
+    if (question.type === 'programming') {
+      // The demo has no server sandbox: a program passes its hidden tests when every blank is right.
+      const passed = Object.values(blanks).every(Boolean)
+      const tests = rule.tests ?? []
+      if (passed) scoreUnits += tests.reduce((sum, test) => sum + test.scoreUnits, 0)
+      return { question, answer, editable: true, scoreUnits, tests,
+        detail: { blanks, tests: tests.map(() => ({ passed, status: passed ? 'ok' as const : 'error' as const })) } }
     }
   }
   return { question, answer, editable: false, scoreUnits }
 }
 
+/** What a student sees of a graded answer: never the hidden tests, only how many passed. */
+export function studentView({ editable: _editable, detail, tests: _tests, ...entry }: GradeReview): AnswerReview {
+  return detail ? { ...entry, tests: { passed: detail.tests.filter(test => test.passed).length, total: detail.tests.length } } : entry
+}
+
 export function score(answers: GradeReview[]): Grade['score'] {
-  const objective = answers.filter(item => !item.editable)
+  const objective = answers.filter(item => !item.editable || item.question.type === 'programming')
   return {
     objectiveScoreUnits: objective.reduce((sum, item) => sum + (item.scoreUnits ?? 0), 0),
     objectiveMaxUnits: objective.reduce((sum, item) => sum + item.question.maxScoreUnits, 0),
@@ -65,7 +90,7 @@ export function score(answers: GradeReview[]): Grade['score'] {
 export function buildReview(id: string, title: string, answers: Answers, submittedAt: string, complete = false): Grade {
   const responses = questions.map(question => gradeQuestion(question, answers[question.id] ?? null))
   if (complete) {
-    for (const response of responses.filter(item => item.editable)) {
+    for (const response of responses.filter(item => item.editable && item.scoreUnits == null)) {
       response.scoreUnits = response.question.maxScoreUnits * 0.8
       response.feedback = '思路清楚，可以再补充一个具体例子。'
     }

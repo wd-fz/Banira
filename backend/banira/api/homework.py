@@ -186,7 +186,9 @@ def persist(package, stage, homework_id):
                 kind=definition["type"],
                 position=position,
                 public={
-                    key: definition[key] for key in ("content", "options", "blanks") if key in definition
+                    key: definition[key]
+                    for key in ("content", "options", "blanks", "code", "samples")
+                    if key in definition
                 },
                 max_units=definition["maxScoreUnits"],
             )

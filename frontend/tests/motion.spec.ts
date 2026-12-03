@@ -214,15 +214,21 @@ test('a sheet follows a drag, springs back from a short one and closes on a long
   await expect(trigger).toBeFocused()
 })
 
-test('entering an attempt shows the loading card, and focused titles draw no ring', async ({ page }) => {
+test('a quick attempt opens without holding a loading card, and focused titles draw no ring', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await setup(page, 'md3e')
+  const seen = await page.evaluateHandle(() => {
+    const log = { loader: false }
+    new MutationObserver(() => { if (document.querySelector('.attempt-loader')) log.loader = true })
+      .observe(document.body, { childList: true, subtree: true })
+    return log
+  })
+  const started = Date.now()
   await page.locator('.assignment-action').first().click()
-  const loader = page.locator('.attempt-loader')
-  await expect(loader).toBeVisible()
-  await expect(loader).toContainText('正在打开《Python 基础练习》')
   await expect(page.locator('#question-title')).toBeVisible()
-  await expect(loader).toHaveCount(0)
+  expect(Date.now() - started).toBeLessThan(1500)
+  // The card is only for slow loads; a quick open goes straight to the attempt.
+  expect(await seen.evaluate(log => log.loader)).toBe(false)
   await page.locator('.bottom-nav a').first().click()
   const title = page.locator('#page-title')
   await expect(title).toBeFocused()
