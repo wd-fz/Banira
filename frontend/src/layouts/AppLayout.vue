@@ -9,6 +9,7 @@ import AppButton from '../ui/components/AppButton.vue'
 import AppDialog from '../ui/components/AppDialog.vue'
 import AppNotice from '../ui/components/AppNotice.vue'
 import QuickAppearance from '../ui/components/QuickAppearance.vue'
+import AppTopbarTitle from '../ui/components/AppTopbarTitle.vue'
 import BrandMark from '../ui/components/BrandMark.vue'
 import UserAvatar from '../ui/components/UserAvatar.vue'
 import { useUiEngine } from '../ui/engines'
@@ -70,10 +71,9 @@ async function logout() {
             <button v-glass="{ interactive: true }" type="button" class="app-icon-button mobile-menu" aria-label="打开导航" @click="drawer = true">
               <Menu :size="23" aria-hidden="true" />
             </button>
-            <span v-if="engine.applied !== 'miuix'" class="topbar-title">{{ route.meta.title }}</span>
+            <AppTopbarTitle v-if="engine.applied !== 'miuix'" :title="route.meta.title" />
           </div>
-          <component :is="engine.miuix.MiuixTopAppBar" v-if="engine.applied === 'miuix' && engine.miuix"
-            class="miuix-topbar-title" :title="route.meta.title" />
+          <AppTopbarTitle v-if="engine.applied === 'miuix'" :title="route.meta.title" />
           <div class="topbar-actions">
             <button v-glass="{ interactive: true }" type="button" class="topbar-appearance" @click="appearanceOpen = true">
               <Palette :size="19" aria-hidden="true" /><span>外观</span>

@@ -1,0 +1,59 @@
+/* Konsta UI's own styles for the iOS engine: its theme, and Tailwind utilities generated only
+   from the components Banira uses (components.ts), so nothing else on the page changes.
+   konsta.css then tunes the rest of the page around them. */
+@layer theme, base, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "konsta/theme.css";
+
+@source "../../../../node_modules/konsta/vue/components/{Button,Chip,ListItem,Navbar,Toggle}.vue";
+@source "../../../../node_modules/konsta/shared/classes/{Button,Chip,ListItem,Navbar,Toggle}Classes.js";
+@source "../../../../node_modules/konsta/shared/colors/{Button,Chip,ListItem,Navbar,Toggle}Colors.js";
+@source "../../../../node_modules/konsta/vue/components/Glass.vue";
+@source "../../../../node_modules/konsta/shared/classes/GlassClasses.js";
+@source "../../../../node_modules/konsta/vue/components/icons";
+@source "../../components/App{Button,Chip,Option,Switch,TopbarTitle}.vue";
+
+/* Banira's accents as Konsta brand colours: the plugin derives each one's iOS tints (k-color-brand-*). */
+@theme {
+  --color-brand-violet: #5856d6;
+  --color-brand-teal: #00787f;
+  --color-brand-blue: #0066d6;
+  --color-brand-red: #ff3b30;
+}
+
+/* Konsta paints `.dark` black and white for whole-page apps. Banira keeps its own ink; its
+   ambient backdrop (konsta.css) already outranks Konsta's background. */
+.banira[data-ui-engine="konsta"].dark { color: var(--app-on-surface); }
+
+/* Where Konsta's components sit inside Banira's own layout. Unlayered, so these outrank
+   Konsta's utilities only where Banira needs to. */
+.banira[data-ui-engine="konsta"] {
+  /* Chips take Banira's status tones instead of Konsta's single grey fill. */
+  .konsta-chip[data-tone="primary"] { background: var(--app-primary-container); color: var(--app-on-primary-container); }
+  .konsta-chip[data-tone="secondary"] { background: var(--app-blue); color: var(--app-on-blue); }
+  .konsta-chip[data-tone="success"] { background: var(--app-mint); color: var(--app-on-mint); }
+  .konsta-chip[data-tone="error"] { background: var(--app-error-container); color: var(--app-on-error-container); }
+  .konsta-chip { font-weight: 590; white-space: nowrap; }
+  /* Konsta's pill buttons, roomier to sit level with Banira's 40px fields. */
+  .konsta-button { gap: .4rem; padding-inline: 1rem; }
+  .konsta-button[data-size="sm"] { height: 2.5rem; }
+  .konsta-button[data-size="xs"] { padding-inline: .75rem; }
+  .konsta-switch { display: flex; align-items: center; justify-content: space-between; gap: 1rem; cursor: pointer; }
+  /* The title row of the top bar, without a second bar's height or backdrop. */
+  /* Konsta's Navbar supplies the title row; the top bar around it keeps Banira's own glass. */
+  .konsta-topbar-title { position: static; flex: 1; min-width: 0; width: auto; padding-top: 0; }
+  .konsta-topbar-title > .absolute, .konsta-topbar-title > .pointer-events-none { display: none; }
+  .konsta-topbar-title > .relative { padding-inline: 0; }
+  .konsta-topbar-title .whitespace-nowrap { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--app-on-surface); }
+  /* Settings choices as rows of one inset grouped list. */
+  .konsta-option { list-style: none; padding: 0; border: 0; min-height: 0; border-radius: 0; background: color-mix(in srgb, rgb(var(--mat-rgb)) 62%, transparent); }
+  .konsta-option:last-child .hairline-b::after { display: none; }
+  .konsta-option:first-child { border-radius: 14px 14px 0 0; }
+  .konsta-option:last-child { border-radius: 0 0 14px 14px; }
+  .konsta-option:only-child { border-radius: 14px; }
+  .konsta-option > button { width: 100%; text-align: start; font: inherit; color: inherit; background-color: transparent; border: 0; border-radius: inherit; }
+  .konsta-option > button:disabled { opacity: .5; cursor: default; }
+  .konsta-option > button[aria-pressed="true"] .k-list-item-title, .konsta-option > button[aria-pressed="true"] div:has(> .option-mark) { color: var(--app-primary); }
+  .engine-options:has(> .konsta-option) { gap: 0; }
+}

@@ -7,7 +7,7 @@ import AppEmpty from '../ui/components/AppEmpty.vue'
 import AppNotice from '../ui/components/AppNotice.vue'
 import AttemptLoader from '../ui/components/AttemptLoader.vue'
 import { useAppearance } from '../stores/appearance'
-import { engineInfo, useUiEngine } from '../ui/engines'
+import { colorModeKey, engineInfo, useUiEngine } from '../ui/engines'
 import { liquid, useLiquidGlass } from '../ui/liquid'
 import { uiControllerKey } from './controller'
 import type { Pages, UiController } from './controller'
@@ -37,6 +37,7 @@ const stage = ref<HTMLElement>()
 const pageMotion = usePageMotion(stage, () => viewer.value?.role, finishTheme)
 
 const paintedMode = ref(mode.value)
+provide(colorModeKey, paintedMode)
 const paintedAccent = computed(() => engine.applied === 'miuix' ? 'blue' : appearance.active.accent)
 let themeTransition: ViewTransition | undefined
 function finishTheme() {
@@ -129,7 +130,8 @@ function retry() {
   <div
     ref="root"
     class="banira"
-    :class="engine.applied === 'miuix' ? `m-theme-${paintedMode}` : undefined"
+    :class="engine.applied === 'miuix' ? `m-theme-${paintedMode}`
+      : engine.applied === 'konsta' ? ['k-ios', `k-color-brand-${paintedAccent}`, { dark: paintedMode === 'dark' }] : undefined"
     @click.capture="pageMotion.capture"
     :data-ui-engine="engine.applied"
     :data-engine-loading="engine.loading ?? undefined"
