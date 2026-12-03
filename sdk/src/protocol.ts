@@ -19,8 +19,10 @@ export interface PublicQuestion {
   samples?: { input: string; output: string }[]
 }
 
+export type UiEngine = 'md3e' | 'miuix' | 'konsta' | 'html'
+
 export interface Theme {
-  uiEngine: 'md3e' | 'miuix' | 'konsta'
+  uiEngine: UiEngine
   colorMode: 'light' | 'dark'
   accent: string
   animations: boolean

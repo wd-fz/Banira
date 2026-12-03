@@ -1,7 +1,22 @@
-import { mountBanira } from './app/mount'
+import { readDeviceAppearance, switchInterface } from './app/interfaceMode'
 import { createBaniraRouter } from './app/router'
 import { createServiceController } from './app/serviceController'
 
 const router = createBaniraRouter()
 const { controller, initialize } = createServiceController(router)
-void initialize().finally(() => mountBanira(controller, '#app', router))
+
+async function start() {
+  await initialize()
+  const appearance = controller.viewer.value?.appearance ?? readDeviceAppearance()
+  if (appearance.uiEngine === 'html') {
+    switchInterface(controller, location.pathname + location.search + location.hash, 'html')
+    return
+  }
+  const { mountBanira } = await import('./app/mount')
+  mountBanira(controller, '#app', router)
+}
+
+void start().catch(() => {
+  const app = document.querySelector('#app')
+  app?.prepend('界面加载失败，请重试或打开极简 HTML。')
+})

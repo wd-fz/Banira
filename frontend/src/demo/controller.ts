@@ -4,9 +4,9 @@ import type { Pages, Resource, UiController } from '../app/controller'
 import { formatScore, hasAnswer } from '../app/format'
 import type {
   Answers, Assignment, AssignmentStatus, DraftState, Grade, HomeworkVersion, ListPage,
-  Metric, Publication, Role, Student, StudentResult, TemplateSummary,
+  ClassSummary, Metric, Publication, Role, Student, StudentResult, TemplateSummary, Viewer,
 } from '../app/models'
-import { demoFacts } from './analytics'
+import { demoFacts, liteAnalytics } from './analytics'
 import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleKnowledge, sampleTitle, score, studentId, studentView } from './fixtures'
 
 interface DemoAssignment {
@@ -20,6 +20,24 @@ interface DemoAssignment {
   answers: Answers
   draft: DraftState
   review?: Grade
+}
+
+interface DemoState {
+  users: Record<Role, Viewer>
+  role: Role
+  classInfo: ClassSummary[]
+  rosters: Record<string, Student[]>
+  work: DemoAssignment[]
+}
+
+const transferKey = 'banira.demo.interface-transfer'
+
+function takeDemoState(): DemoState | undefined {
+  try {
+    const state = sessionStorage.getItem(transferKey)
+    sessionStorage.removeItem(transferKey)
+    return state ? JSON.parse(state) as DemoState : undefined
+  } catch { /* The normal demo starts from its sample records. */ }
 }
 
 const home = { student: 'student-assignments', teacher: 'teacher-home' }
@@ -73,13 +91,14 @@ function query(route: RouteLocationNormalizedLoaded, name: string) {
 }
 
 export function createDemoController(router: Router) {
-  const users = reactive({ student: { ...personas.student }, teacher: { ...personas.teacher } })
-  const role = ref<Role>('student')
-  const viewer = ref(users.student)
-  const classInfo = reactive(structuredClone(sampleClasses))
-  const rosters = reactive(structuredClone(sampleRosters))
+  const previous = takeDemoState()
+  const users = reactive(previous?.users ?? { student: { ...personas.student }, teacher: { ...personas.teacher } })
+  const role = ref<Role>(previous?.role ?? 'student')
+  const viewer = ref(users[role.value])
+  const classInfo = reactive(previous?.classInfo ?? structuredClone(sampleClasses))
+  const rosters = reactive(previous?.rosters ?? structuredClone(sampleRosters))
   const classOptions = computed(() => classInfo.map(item => ({ id: item.id, text: item.name })))
-  const work = reactive([
+  const work = reactive(previous?.work ?? [
     sampleAssignment('python-basics', sampleTitle, 4),
     sampleAssignment('python-practice', 'Python 巩固练习', 7),
     sampleAssignment('weekly-review', '程序设计 · 第一周复习', -1, false, true),
@@ -208,15 +227,25 @@ export function createDemoController(router: Router) {
       const review = reviewById(route.params.id)?.review
       return review ? ready({ ...review, studentName: users.student.displayName }) : missing
     },
-    'teacher-analytics': () => ready({
-      assignments: assignmentOptions(), classes: classOptions.value, students: [studentOption()], metrics: [],
-      facts: demoFacts({ classes: classInfo, rosters, work, questions, knowledge, studentId }),
-    }),
+    'teacher-analytics': route => {
+      const facts = demoFacts({ classes: classInfo, rosters, work, questions, knowledge, studentId })
+      const lite = liteAnalytics(facts, {
+        assignment: query(route, 'mode') === 'student' ? '' : query(route, 'assignment'), student: query(route, 'mode') === 'student' ? query(route, 'student') : '',
+        class: query(route, 'class'), from: query(route, 'from'), to: query(route, 'to'),
+      })
+      // The full interface computes everything from facts; the lite one reads the overview and figures.
+      return ready({ assignments: assignmentOptions(), classes: classOptions.value, students: [studentOption()], ...lite, facts })
+    },
   }
 
   const controller: UiController = {
     viewer,
     pages,
+    transferDemo() {
+      try {
+        sessionStorage.setItem(transferKey, JSON.stringify({ users, role: role.value, classInfo, rosters, work } satisfies DemoState))
+      } catch { /* The browser may disallow session storage. */ }
+    },
     setAnswer(id, questionId, answer) {
       const item = visibleById(id)
       if (!item || !unfinished(assignmentStatus(item)) || !questions.some(question => question.id === questionId)) return

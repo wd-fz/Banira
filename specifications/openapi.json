@@ -3176,7 +3176,8 @@
                 "enum": [
                   "md3e",
                   "miuix",
-                  "konsta"
+                  "konsta",
+                  "html"
                 ],
                 "type": "string"
               },

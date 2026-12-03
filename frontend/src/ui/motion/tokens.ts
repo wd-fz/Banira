@@ -6,7 +6,7 @@ type Speed = 'fast' | 'default' | 'slow'
 type Band = 'micro' | 'component' | 'page'
 type Pair = readonly [number, number]
 const response = (seconds: number, ratio: number): Pair => [(2 * Math.PI / seconds) ** 2, ratio]
-const schemes: Record<UiEngine, Record<Family, Record<Speed, Pair>>> = {
+const schemes = {
   md3e: {
     spatial: { fast: [800, .6], default: [380, .8], slow: [200, .8] },
     effects: { fast: [3800, 1], default: [1600, 1], slow: [800, 1] },
@@ -19,7 +19,7 @@ const schemes: Record<UiEngine, Record<Family, Record<Speed, Pair>>> = {
     spatial: { fast: response(.26, .88), default: response(.36, .94), slow: response(.42, .98) },
     effects: { fast: [3600, 1], default: [1550, 1], slow: [760, 1] },
   },
-}
+} satisfies Record<Exclude<UiEngine, 'html'>, Record<Family, Record<Speed, Pair>>>
 const bands: Record<Band, Pair> = { micro: [120, 200], component: [250, 400], page: [350, 550] }
 
 export function springCurve([stiffness, ratio]: Pair) {
@@ -40,9 +40,10 @@ export function springCurve([stiffness, ratio]: Pair) {
 const supportsLinear = typeof CSS === 'undefined' || CSS.supports('animation-timing-function', 'linear(0, 1)')
 const generated = new Map<string, ReturnType<typeof springCurve>>()
 export function token(engine: UiEngine, family: Family, speed: Speed) {
-  const key = [engine, family, speed].join('-')
+  const styled = engine === 'html' ? 'md3e' : engine
+  const key = [styled, family, speed].join('-')
   if (!generated.has(key)) {
-    const curve = springCurve(schemes[engine][family][speed])
+    const curve = springCurve(schemes[styled][family][speed])
     if (!supportsLinear) curve.easing = 'cubic-bezier(.2,.8,.2,1)'
     generated.set(key, curve)
   }

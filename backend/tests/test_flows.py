@@ -376,3 +376,7 @@ def test_ui_engine_preference_defaults_and_survives_old_clients(app):
     assert unknown.status_code == 422
     assert change(teacher, "PUT", "/me/preferences", json={**chosen, "material": "glass"}).status_code == 422
     assert teacher.get("/api/v1/me/preferences").json["uiEngine"] == "konsta"
+
+    html = change(teacher, "PUT", "/me/preferences", json={**chosen, "uiEngine": "html"})
+    assert html.status_code == 200, html.json
+    assert teacher.get("/api/v1/auth/me").json["appearance"]["uiEngine"] == "html"

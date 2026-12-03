@@ -30,17 +30,17 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
     if upgrade.exit_code != 0:
         raise RuntimeError(upgrade.output) from upgrade.exception
     with app.app_context():
-        username = "sample-teacher"
-        db.session.add(
-            User(
-                username=username,
-                username_key=username,
-                role="teacher",
-                display_name="林老师",
-                password_hash=hash_password("classroom-initial-2026"),
-                must_change_password=True,
+        for username, display_name in [("sample-teacher", "林老师"), ("lite-teacher", "陈老师")]:
+            db.session.add(
+                User(
+                    username=username,
+                    username_key=username,
+                    role="teacher",
+                    display_name=display_name,
+                    password_hash=hash_password("classroom-initial-2026"),
+                    must_change_password=True,
+                )
             )
-        )
         db.session.commit()
     resources = make_server("127.0.0.1", resource_port, create_resource_app(settings), threaded=True)
     Thread(target=resources.serve_forever, daemon=True).start()

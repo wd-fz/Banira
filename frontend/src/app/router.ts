@@ -11,7 +11,7 @@ declare module 'vue-router' {
   }
 }
 
-const routes: RouteRecordRaw[] = [
+const routes = [
   { path: '/', redirect: { name: 'login' } },
   { path: '/login', name: 'login', component: () => import('../views/auth/LoginView.vue'), meta: { title: '登录', bare: true } },
   { path: '/appearance', name: 'appearance', component: () => import('../views/settings/SettingsView.vue'), meta: { title: '外观设置', bare: true } },
@@ -32,15 +32,18 @@ const routes: RouteRecordRaw[] = [
   { path: '/teacher/analytics', name: 'teacher-analytics', component: () => import('../views/teacher/AnalyticsView.vue'), meta: { title: '学情分析', role: 'teacher', section: 'teacher-analytics' } },
   { path: '/settings', name: 'settings', component: () => import('../views/settings/SettingsView.vue'), meta: { title: '个人与外观', section: 'settings' } },
   { path: '/:pathMatch(.*)*', redirect: { name: 'login' } },
-]
+] satisfies RouteRecordRaw[]
 
-export function createBaniraRouter(history: RouterHistory = createWebHistory()) {
+const emptyPage = { render: () => null }
+
+export function createBaniraRouter(history: RouterHistory = createWebHistory(), lite = false) {
   const positions = new Map<string, number>()
   const entries = new Map<number, number>()
   let entry = Number(history.state.position)
   const router = createRouter({
     history,
-    routes,
+    // Keep route names and permissions identical without resolving the styled page modules.
+    routes: lite ? routes.map(route => route.component ? { ...route, component: emptyPage } : route) : routes,
     scrollBehavior(to, from, savedPosition) {
       if (!savedPosition && to.path === from.path) return
       const back = from.params.id && !to.params.id && (to.meta.section === from.meta.section || to.name === 'student-assignments')

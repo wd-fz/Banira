@@ -3,6 +3,7 @@ import { Check, LoaderCircle, Monitor, Moon, Sun } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUiController } from '../../app/controller'
+import { switchInterface } from '../../app/interfaceMode'
 import type { Accent, Appearance, ColorMode, Material, UiEngine } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import { useAppearance } from '../../stores/appearance'
@@ -19,7 +20,8 @@ import UserAvatar from '../../ui/components/UserAvatar.vue'
 import PasswordForm from '../auth/PasswordForm.vue'
 import NavigationOrder from './NavigationOrder.vue'
 
-const { viewer } = useUiController()
+const controller = useUiController()
+const { viewer } = controller
 const route = useRoute()
 const deviceOnly = computed(() => route.name === 'appearance')
 const signedIn = computed(() => Boolean(viewer.value && !deviceOnly.value))
@@ -55,9 +57,16 @@ const accents = [
 ] as const
 const animations = computed({ get: () => preferred.value.animations, set: (value: boolean) => update({ animations: value }) })
 
-function update(change: Partial<Appearance>) {
+async function update(change: Partial<Appearance>) {
   preferences.clear()
-  theme.update({ ...preferred.value, ...change }, signedIn.value)
+  const appearance = { ...preferred.value, ...change }
+  if (change.uiEngine === 'html') {
+    if (signedIn.value && !await preferences.run({ type: 'profile:appearance', appearance })) return
+    if (!signedIn.value) theme.update(appearance, false)
+    switchInterface(controller, route.fullPath, 'html')
+    return
+  }
+  theme.update(appearance, signedIn.value)
 }
 
 function saveProfile() {
@@ -104,6 +113,7 @@ async function saveAvatar() {
             <button v-for="option in engines" :key="option.value" type="button" class="engine-option"
               :data-engine="option.value" :aria-pressed="preferred.uiEngine === option.value"
               :aria-busy="engine.loading === option.value || undefined"
+              :disabled="preferences.pending.value"
               @click="update({ uiEngine: option.value as UiEngine })">
               <span class="engine-preview" aria-hidden="true"><i /><i /><i /></span>
               <span class="engine-copy">

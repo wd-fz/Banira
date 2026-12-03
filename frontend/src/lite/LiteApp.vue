@@ -1,0 +1,136 @@
+<script setup lang="ts">
+import { computed, defineAsyncComponent, h, onUnmounted, provide, ref, watchEffect } from 'vue'
+import type { Component } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { uiControllerKey } from '../app/controller'
+import type { Pages, UiController } from '../app/controller'
+import { readDeviceAppearance } from '../app/interfaceMode'
+import type { Role } from '../app/models'
+import { useOperation } from '../app/useOperation'
+import LiteAccount from './LiteAccount.vue'
+import LiteNotice from './LiteNotice.vue'
+
+function lazy(loader: () => Promise<{ default: Component }>) {
+  return defineAsyncComponent({
+    loader,
+    loadingComponent: { render: () => h('p', { role: 'status' }, '正在加载…') },
+    errorComponent: { render: () => h('p', { role: 'alert' }, '页面加载失败，请刷新重试。') },
+  })
+}
+
+const LiteAttempt = lazy(() => import('./LiteAttempt.vue'))
+const LiteClasses = lazy(() => import('./LiteClasses.vue'))
+const LitePublications = lazy(() => import('./LitePublications.vue'))
+const LiteReview = lazy(() => import('./LiteReview.vue'))
+const LiteStudent = lazy(() => import('./LiteStudent.vue'))
+const LiteTemplates = lazy(() => import('./LiteTemplates.vue'))
+
+const props = defineProps<{ controller: UiController; choose?: (role: Role) => unknown }>()
+const { viewer, pages } = props.controller
+provide(uiControllerKey, props.controller)
+const route = useRoute()
+const router = useRouter()
+const { run, pending, error } = useOperation(props.controller)
+
+const home = { teacher: 'teacher-home', student: 'student-assignments' }
+const navigation = {
+  teacher: ['teacher-home', 'teacher-classes', 'teacher-templates', 'teacher-publish', 'teacher-submissions', 'teacher-analytics', 'settings'],
+  student: ['student-assignments', 'student-grades', 'settings'],
+}
+
+const views: Record<string, Component> = {
+  login: LiteAccount,
+  appearance: LiteAccount,
+  'change-password': LiteAccount,
+  settings: LiteAccount,
+  'student-assignments': LiteStudent,
+  'student-attempt': LiteAttempt,
+  'student-grades': LiteStudent,
+  'student-result': LiteStudent,
+  'teacher-home': LitePublications,
+  'teacher-classes': LiteClasses,
+  'teacher-class': LiteClasses,
+  'teacher-templates': LiteTemplates,
+  'teacher-template': LiteTemplates,
+  'teacher-publish': LitePublications,
+  'teacher-publication': LitePublications,
+  'teacher-submissions': LiteReview,
+  'teacher-grade': LiteReview,
+  'teacher-analytics': LiteReview,
+}
+
+const canRead = computed(() => route.meta.bare || Boolean(viewer.value && !viewer.value.mustChangePassword
+  && (!route.meta.role || route.meta.role === viewer.value.role)))
+const page = computed(() => canRead.value ? pages?.[route.name as keyof Pages]?.(route) : undefined)
+const dark = matchMedia('(prefers-color-scheme: dark)')
+const systemDark = ref(dark.matches)
+function updateSystem() { systemDark.value = dark.matches }
+dark.addEventListener('change', updateSystem)
+onUnmounted(() => dark.removeEventListener('change', updateSystem))
+
+watchEffect(() => {
+  const appearance = viewer.value?.appearance ?? readDeviceAppearance()
+  const mode = appearance.colorMode === 'system' ? (systemDark.value ? 'dark' : 'light') : appearance.colorMode
+  document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', mode)
+  props.controller.setTheme?.({
+    uiEngine: 'html', colorMode: mode, animations: false, accent: appearance.accent,
+    tokens: mode === 'light'
+      ? { primary: '#0000ee', surface: '#ffffff', onSurface: '#000000' }
+      : { primary: '#9e9eff', surface: '#121212', onSurface: '#ffffff' },
+  })
+})
+
+watchEffect(() => {
+  if (!route.name) return
+  document.title = (route.meta.title ?? '信息技术作业') + ' · Banira'
+  if (viewer.value?.mustChangePassword && !['appearance', 'change-password'].includes(String(route.name))) {
+    void router.replace({ name: 'change-password' })
+  } else if (viewer.value && !viewer.value.mustChangePassword && ['login', 'change-password'].includes(String(route.name))) {
+    void router.replace({ name: home[viewer.value.role] })
+  } else if (!viewer.value && route.name === 'change-password') {
+    void router.replace({ name: 'login' })
+  }
+})
+
+async function logout() {
+  if (await run({ type: 'logout' })) void router.replace({ name: 'login' })
+}
+</script>
+
+<template>
+  <div data-ui-engine="html" data-motion="reduced">
+    <header>
+      <p><strong>Banira</strong> · 极简 HTML</p>
+      <p v-if="choose">
+        前端演示（虚构数据）
+        <button type="button" :aria-pressed="viewer?.role === 'student'" @click="choose('student')">学生端</button>
+        <button type="button" :aria-pressed="viewer?.role === 'teacher'" @click="choose('teacher')">教师端</button>
+      </p>
+      <nav v-if="viewer && !route.meta.bare && canRead" aria-label="主导航">
+        <ul>
+          <li v-for="name in navigation[viewer.role]" :key="name">
+            <RouterLink :to="{ name }">{{ router.resolve({ name }).meta.title }}</RouterLink>
+          </li>
+        </ul>
+      </nav>
+      <button v-if="viewer && !choose" type="button" :disabled="pending" @click="logout">退出登录</button>
+      <hr>
+    </header>
+    <main>
+      <h1>{{ route.meta.title ?? '信息技术作业' }}</h1>
+      <LiteNotice :error="error" />
+      <p v-if="!canRead">
+        {{ viewer ? '此页面需要相应的角色。' : '请先登录。' }}
+        <RouterLink :to="{ name: viewer ? home[viewer.role] : 'login' }">{{ viewer ? '返回工作台' : '去登录' }}</RouterLink>
+      </p>
+      <p v-else-if="page?.status === 'loading'" role="status">正在加载…</p>
+      <template v-else-if="page?.status === 'error'">
+        <LiteNotice :error="page.message" />
+        <button type="button" :disabled="pending" @click="run({ type: 'page:reload', path: route.fullPath })">重新加载</button>
+      </template>
+      <RouterView v-else v-slot="{ route: current }">
+        <component :is="views[String(current.name)]" :key="current.path" :model="page?.data" />
+      </RouterView>
+    </main>
+  </div>
+</template>

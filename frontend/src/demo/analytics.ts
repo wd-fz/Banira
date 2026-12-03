@@ -1,8 +1,9 @@
 // Analytics rows for the Pages demo. The demo student's own submissions are real (whatever
 // was answered in this session); classmates get repeatable made-up results, so the
 // dashboard has a class's worth of data to show.
+import { assignmentDetail, dashboard, percent, studentDetail } from '../app/analytics'
 import type { AnalyticsFacts } from '../app/analytics'
-import type { Grade, Question, Student } from '../app/models'
+import type { Analytics, Grade, Question, Student } from '../app/models'
 
 export interface DemoWork {
   id: string
@@ -119,4 +120,44 @@ export function demoFacts(options: {
     })),
     assignments, recipients, members, submissions, answers,
   }
+}
+
+/** What the lite interface reads: an overview, or one assignment's or student's figures. */
+export function liteAnalytics(facts: AnalyticsFacts, query: { assignment?: string; student?: string; class?: string; from?: string; to?: string }) {
+  const board = dashboard(facts, { classId: query.class || undefined, from: query.from || undefined, to: query.to || undefined })
+  const result: Pick<Analytics, 'overview' | 'metrics' | 'chart' | 'breakdown'> = { metrics: [] }
+  if (!query.assignment && !query.student) {
+    result.overview = {
+      classes: board.classes.map(group => {
+        const members = board.students.filter(student => board.prepared.studentClasses.get(student.index)?.has(facts.classes.findIndex(item => item.id === group.id)))
+        return {
+          id: group.id, name: group.name, average: group.averageRate,
+          students: members.map(student => ({ id: student.id, name: student.name, assigned: student.assigned, submitted: student.submitted, pending: student.pending, average: student.averageRate })),
+        }
+      }),
+      assignments: board.assignments.map(item => ({
+        id: item.id, title: item.title, deadlineAt: item.deadlineAt, audience: item.expected, submitted: item.submitted, pending: item.pending, average: item.averageRate,
+      })),
+    }
+    return result
+  }
+  if (query.assignment) {
+    const detail = assignmentDetail(board, query.assignment)
+    if (!detail) return result
+    result.metrics = [
+      { label: '提交率', value: percent(detail.stat.submissionRate), description: `${detail.stat.submitted} / ${detail.stat.expected} 人` },
+      { label: '平均得分率', value: percent(detail.stat.averageRate), description: `已完成批改 ${detail.stat.graded} 份` },
+      { label: '待批改', value: String(detail.stat.pending), description: '当前筛选中的答卷' },
+    ]
+    result.chart = { title: '逐题得分率', unit: '%', points: detail.questions.map(item => ({ label: `第 ${item.number} 题`, value: item.rate })) }
+    return result
+  }
+  const detail = studentDetail(board, query.student!)
+  if (!detail) return result
+  result.metrics = [
+    { label: '已提交作业', value: `${detail.stat.submitted} / ${detail.stat.assigned}` },
+    { label: '平均得分率', value: percent(detail.stat.averageRate) },
+  ]
+  result.chart = { title: '历次成绩（百分制）', unit: '%', points: detail.timeline.map(item => ({ label: item.title, value: item.rate })) }
+  return result
 }

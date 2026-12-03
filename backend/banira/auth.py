@@ -10,7 +10,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from .common import ApiError, begin_write, digest, now
 from .models import AuthSession, LoginWindow, Preference, User, db
 
-UI_ENGINES = ("md3e", "miuix", "konsta")
+UI_ENGINES = ("md3e", "miuix", "konsta", "html")
 UI_MATERIALS = ("frost", "liquid")
 
 login_manager = LoginManager()

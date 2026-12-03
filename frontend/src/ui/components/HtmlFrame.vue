@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { CodeXml } from '@lucide/vue'
+import { htmlResourceUrl } from '../../app/htmlBridge'
 import type { HtmlResource } from '../../app/models'
 import AppButton from './AppButton.vue'
 import AppNotice from './AppNotice.vue'
@@ -11,14 +12,7 @@ const frame = ref<HTMLIFrameElement | null>(null)
 
 const src = computed(() => {
   if (!props.resource?.url || ['error', 'unavailable'].includes(props.resource.status)) return
-  try {
-    const candidate = new URL(props.resource.url)
-    if (!['https:', 'http:'].includes(candidate.protocol) || candidate.username || candidate.password) return
-    if (candidate.hostname === window.location.hostname) return
-    return candidate.href
-  } catch {
-    return
-  }
+  return htmlResourceUrl(props.resource.url)
 })
 
 watch(frame, element => emit('frame', element), { flush: 'post' })

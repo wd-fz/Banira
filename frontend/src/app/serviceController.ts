@@ -42,6 +42,14 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'teacher-analytics': () => '/teacher/analytics',
 }
 
+/** The lite interface has no client-side analytics: it reads each assignment's or student's figures from the server. */
+function liteAnalytics(route: RouteLocationNormalized) {
+  const mode = route.query.mode === 'student' ? 'students' : 'assignments'
+  const id = mode === 'students' ? route.query.student : route.query.assignment
+  const base = '/teacher/analytics'
+  return typeof id === 'string' && id ? `${base}/${mode}/${encodeURIComponent(id)}${query(route, ['class', 'from', 'to'])}` : base
+}
+
 function upload(file: File, questionsFile?: File) {
   const form = new FormData()
   form.append('file', file)
@@ -49,7 +57,9 @@ function upload(file: File, questionsFile?: File) {
   return form
 }
 
-export function createServiceController(router: Router) {
+export function createServiceController(router: Router, options: { lite?: boolean } = {}) {
+  const endpoint = (name: PageName, route: RouteLocationNormalized) =>
+    options.lite && name === 'teacher-analytics' ? liteAnalytics(route) : endpoints[name](route)
   const api = createApi()
   const viewer = shallowRef<Viewer | null>(null)
   const ready = ref(false)
@@ -136,7 +146,7 @@ export function createServiceController(router: Router) {
 
   async function readPage(route: RouteLocationNormalized, signal: AbortSignal) {
     const name = route.name as PageName
-    const url = endpoints[name](route)
+    const url = endpoint(name, route)
     try {
       if (name === 'student-attempt') {
         const [data, server] = await Promise.all([
@@ -167,7 +177,7 @@ export function createServiceController(router: Router) {
   function reusable(route: RouteLocationNormalized) {
     const current = active.value
     const name = route.name as PageName
-    return current?.name === name && current.resource.status === 'ready' && current.url === endpoints[name](route)
+    return current?.name === name && current.resource.status === 'ready' && current.url === endpoint(name, route)
   }
 
   async function load(preserve = false) {
@@ -219,7 +229,7 @@ export function createServiceController(router: Router) {
         }
       } else {
         storePage(name, path, result.data)
-        active.value = { ...active.value!, url: endpoints[name](route) }
+        active.value = { ...active.value!, url: endpoint(name, route) }
       }
     } catch (error) {
       if (signal.aborted) return
