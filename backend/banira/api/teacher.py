@@ -538,19 +538,22 @@ def export_roster(assignment_id):
     class_id = selected_class(request.args.get("class"))
     from ..common import time_range
 
-    start, end = time_range()
+    return assignment, db.session.execute(roster_rows(assignment_id, class_id, *time_range()))
+
+
+def roster_rows(assignment_id, class_id=None, start=None, end=None):
     submission_match = [Submission.student_id == User.id, Submission.assignment_id == assignment_id]
     if start:
         submission_match.append(Submission.submitted_at >= start)
     if end:
         submission_match.append(Submission.submitted_at <= end)
-    return assignment, db.session.execute(
+    return (
         select(User.username, User.display_name, Submission)
         .outerjoin(
             Submission,
             and_(*submission_match),
         )
-        .where(User.id.in_(frozen_roster(assignment.id, class_id)))
+        .where(User.id.in_(frozen_roster(assignment_id, class_id)))
         .order_by(User.username_key)
     )
 

@@ -6,7 +6,7 @@ import type { AccountOperation, AdminPage, AdminSettings, Authorization } from '
 import type {
   ConversationDetail, ConversationInput, ConversationList, Generation, GenerationInput, GenerationList, LearningInput,
 } from './ai'
-import type { ImportKind, ScheduleInput, SchedulePage, SpreadsheetPreview, SupplementPage } from './publications'
+import type { ExportsPage, ImportKind, ScheduleInput, SchedulePage, SpreadsheetExportInput, SpreadsheetPreview, SupplementPage } from './publications'
 import type { PracticeResult, PracticeSet, ReviewPage, ReviewState } from './practice'
 import type { LiveQuizState, LiveReceipt, QuizAction, QuizInput, QuizList } from './live'
 import type {
@@ -53,6 +53,7 @@ export interface Pages {
   'teacher-submissions': Submissions
   'teacher-grade': Grade
   'teacher-analytics': Analytics
+  'teacher-exports': ExportsPage
 }
 
 export type Resource<T> =
@@ -105,6 +106,8 @@ export type UiAction =
   | { type: 'supplement:confirm'; id: string; studentIds: string[]; requestId: string }
   | { type: 'excel:preview'; kind: ImportKind; classId?: string; file: File }
   | { type: 'excel:commit'; id: string; validRowsOnly: boolean }
+  | { type: 'excel:export'; input: SpreadsheetExportInput }
+  | { type: 'excel:download'; id: string; password: string }
   | ({ type: 'admin:create'; username: string; displayName: string } & Authorization)
   | ({ type: 'admin:account'; id: string; operation: AccountOperation } & Authorization)
   | ({ type: 'admin:settings'; settings: AdminSettings } & Authorization)
@@ -160,7 +163,7 @@ export type Outcome =
       templateId?: string; versionId?: string; bankItem?: BankQuestion; assembly?: AssemblyPreview; addedCount?: number;
       spreadsheet?: SpreadsheetPreview; draftId?: string; practiceSet?: PracticeSet; practiceResult?: PracticeResult;
       quizId?: string; liveQuestions?: ListPage<{ id: string; text: string; kind: string }>; liveReceipt?: LiveReceipt;
-      generationId?: string; conversationId?: string }
+      generationId?: string; conversationId?: string; workbook?: Blob }
   | { ok: false; message: string; code?: string; issues?: FieldIssue[]; currentDraft?: TeacherDraft }
 
 export interface UiController {

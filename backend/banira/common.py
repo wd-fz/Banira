@@ -65,8 +65,12 @@ def from_local(value):
 
 
 def time_range():
-    def bound(name, boundary):
-        if value := request.args.get(name):
+    return date_range(request.args.get("from"), request.args.get("to"))
+
+
+def date_range(from_date, to_date):
+    def bound(value, boundary):
+        if value:
             try:
                 day = date.fromisoformat(value)
             except ValueError:
@@ -74,7 +78,7 @@ def time_range():
             return from_local(datetime.combine(day, boundary).isoformat())
         return None
 
-    start, end = bound("from", time.min), bound("to", time.max)
+    start, end = bound(from_date, time.min), bound(to_date, time.max)
     if start and end and start > end:
         raise ApiError(422, "INVALID_DATE", "起始日期应早于结束日期。")
     return start, end

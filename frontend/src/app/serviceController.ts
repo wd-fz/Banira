@@ -21,6 +21,7 @@ type Payload = Omit<Extract<Outcome, { ok: true }>, 'ok'>
 const refreshablePages = new Set<PageName>([
   'teacher-live-room', 'teacher-live-projection', 'student-live', 'student-live-room',
   'teacher-ai-generation', 'student-learn-session',
+  'teacher-exports',
 ])
 
 function param(route: RouteLocationNormalized) {
@@ -71,6 +72,7 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'teacher-grade': route => `/teacher/submissions/${param(route)}`,
   // One dataset serves every analytics view and filter, which the page computes itself.
   'teacher-analytics': () => '/teacher/analytics',
+  'teacher-exports': route => `/teacher/exports${query(route, ['page'])}`,
 }
 
 function adminTab(route: RouteLocationNormalized): AdminTab {
@@ -161,14 +163,11 @@ export function createServiceController(router: Router, options: { lite?: boolea
       active.value = undefined
     }
     retainSessionDrafts(account?.id)
-    if (account?.personalDraftsAllowed) {
-      void clearPersonalDrafts(account.id, undefined, true).catch(() => undefined)
-    } else {
-      void clearPersonalDrafts().catch(() => undefined)
-    }
+    const clearing = account?.personalDraftsAllowed ? clearPersonalDrafts(account.id, undefined, true) : clearPersonalDrafts()
     api.setAccount(account?.id)
     configureSchoolTimeZone(account?.schoolTimeZone)
     viewer.value = account
+    return clearing.catch(() => undefined)
   }
 
   function disposeAttempt() {
@@ -320,7 +319,7 @@ export function createServiceController(router: Router, options: { lite?: boolea
     } catch (error) {
       if (signal.aborted) return
       if (error instanceof ApiFailure && error.status === 401) {
-        setIdentity(null)
+        await setIdentity(null)
         return
       }
       active.value = { name, path, resource: { status: 'error', message: error instanceof Error ? error.message : '无法加载页面。' } }
@@ -545,6 +544,18 @@ export function createServiceController(router: Router, options: { lite?: boolea
         return mutate(`/admin/users/${action.id}/${action.operation}`, 'POST', { password: action.password, reason: action.reason })
       case 'admin:settings':
         return mutate('/admin/settings', 'PATCH', { ...action.settings, password: action.password, reason: action.reason })
+      case 'excel:export':
+        return mutate('/teacher/exports', 'POST', action.input)
+      case 'excel:download': {
+        const workbook = await api.change<Blob>(`/teacher/exports/${action.id}/download`, 'POST', { password: action.password },
+          response => {
+            if (!response.headers.get('content-type')?.startsWith('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')) {
+              throw new ApiFailure(response.status, 'EXPORT_UNAVAILABLE', '暂时无法读取工作簿。')
+            }
+            return response.blob()
+          })
+        return { workbook }
+      }
       case 'admin:backup':
         return mutate(action.retryId ? `/admin/jobs/${action.retryId}/retry` : '/admin/backups',
           'POST', { password: action.password, reason: action.reason })

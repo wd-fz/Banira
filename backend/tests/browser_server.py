@@ -11,7 +11,6 @@ from werkzeug.serving import make_server
 
 from banira import create_app
 from banira.ai.provider import Completion
-from banira.api.ai import handler as ai_handler
 from banira.auth import hash_password
 from banira.jobs import claim, run_job
 from banira.models import SystemSettings, User, db
@@ -78,14 +77,15 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
     app.extensions["banira_ai_provider"] = BrowserTeachingProvider()
     stopping = Event()
 
-    def process_ai_requests():
+    def process_test_jobs():
+        handlers = app.extensions["banira_job_handlers"]
         while not stopping.wait(0.25):
             with app.app_context():
-                lease = claim(("ai_request",))
+                lease = claim(("judge", "ai_request", "spreadsheet_export"))
                 if lease:
-                    run_job(lease, ai_handler)
+                    run_job(lease, handlers[lease.kind])
 
-    worker = Thread(target=process_ai_requests, daemon=True)
+    worker = Thread(target=process_test_jobs, daemon=True)
     worker.start()
     resources = make_server("127.0.0.1", resource_port, create_resource_app(settings), threaded=True)
     Thread(target=resources.serve_forever, daemon=True).start()

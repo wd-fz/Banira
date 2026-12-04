@@ -8,7 +8,7 @@
 
 将 `BANIRA_ENV` 设为 `production`。分别生成两个随机密钥，配置 HTTPS 的 `BANIRA_APP_ORIGIN` 和 `BANIRA_RESOURCE_ORIGIN`。密钥、账户、上传目录和数据库属于部署环境。Compose 在启动 Gunicorn 前运行 `scripts/manage.py db upgrade`。systemd 部署在启动前手动运行迁移。首次迁移和后续迁移均由单个进程执行。
 
-运行 `scripts/manage.py python install` 可验证发布包中的判分沙箱，或在源码部署时下载并校验固定版本的 WebAssembly 版 CPython 3.12。学生程序在 WASI 沙箱中没有宿主文件和网络访问。单用例的时间、内存和输出分别受 `BANIRA_PYTHON_TIMEOUT`（默认 2 秒）、`BANIRA_PYTHON_MEMORY_MB`（默认 64）和 64 KB 限制。补全题保持同步兼容。完整 Python 题先持久接收答卷，再由 worker 判分，单份答卷的判分预算由 `BANIRA_JUDGE_SECONDS` 设置（默认 60 秒）。运行时故障重试后转人工复核。
+运行 `scripts/manage.py python install` 可验证发布包中的判分沙箱，或在源码部署时下载并校验固定版本的 WebAssembly 版 CPython 3.12。学生程序在 WASI 沙箱中没有宿主文件和网络访问。单用例的时间、内存和输出分别受 `BANIRA_PYTHON_TIMEOUT`（默认 2 秒）、`BANIRA_PYTHON_MEMORY_MB`（默认 64）和 64 KB 限制。补全题沿用同步判分。完整 Python 题先持久接收答卷，再由 worker 启动独立子进程。子进程收到代码、用例输入和运行限额，使用独立工作目录和最小环境。父进程比对期望输出。单份答卷的判分预算由 `BANIRA_JUDGE_SECONDS` 设置（默认 60 秒）。运行时故障重试后转人工复核。
 
 ## 启动服务
 
@@ -22,7 +22,9 @@
 | HTML 资源 | `uv run waitress-serve --listen=127.0.0.1:5001 --threads=4 resource_wsgi:app` | `uv run gunicorn --bind 127.0.0.1:5001 --workers 2 --threads 2 resource_wsgi:app` |
 | 后台任务 | `uv run python ../scripts/manage.py worker run` | 同左 |
 
-worker 使用主站配置，迁移完成后独立运行。默认每个进程一次执行一项任务，可用 `BANIRA_WORKER_CONCURRENCY` 调整为 1 至 8 项。用 `worker status` 查看各状态的任务数和最早到期时间。SIGTERM 会结束当前任务后退出。进程中断时，到期的数据库租约会由其他 worker 接管。
+worker 使用主站配置，迁移完成后独立运行。默认每个进程一次执行一项任务，可用 `BANIRA_WORKER_CONCURRENCY` 调整为 1 至 8 项。用 `worker status` 查看各状态的任务数、最早到期时间和最近心跳。主站与 worker 共用数据目录。SIGTERM 会结束当前任务后退出。进程中断时，到期的数据库租约会由其他 worker 接管。
+
+Compose 和 systemd 默认以低权限账号运行 worker，其服务进程及子进程共享 2 GiB 内存、两核 CPU 时间配额和 256 个进程或线程名额。Compose 可在 `deploy/.env` 设置 `BANIRA_WORKER_MEMORY`、`BANIRA_WORKER_CPUS` 和 `BANIRA_WORKER_PIDS`。systemd 使用服务 drop-in 调整 `MemoryMax`、`CPUQuota` 和 `TasksMax`。Linux 上的判分子进程还限制宿主 CPU 时间、打开文件数量和核心转储。
 
 通过受信任的 HTTPS 反向代理将两个不同站点的主机名分别路由到这两个进程。优先为资源 Origin 分配独立站点域名，使用学校内部 DNS 和受信任的证书。向进程转发原始的 `Host` 与代理计算的 `X-Forwarded-Proto`。如果仅有一层受信反代，将 `BANIRA_PROXY_HOPS` 设为 `1`，并让反代覆盖来自客户端的相关头。主站会话 Cookie 的作用域为主站主机。资源端的 `/work/` 路由含临时访问能力，反代应避免记录完整路径。为学校的数据保留条款配置日志期限和备份访问权限。
 
@@ -54,9 +56,13 @@ uv run --project backend --env-file .env python scripts/manage.py restore ./scho
 uv run --project backend --env-file .env python scripts/manage.py check-data
 ```
 
+升级前用旧版备份。演练时先把 ZIP 恢复到同版本的新数据目录和空库，再运行新版本的 `db upgrade`。检查旧班级、冻结名单、版本哈希、成绩和附件后再切换服务。回退时在独立目标用旧应用恢复升级前的备份，再切换主站与资源站。PostgreSQL 回退请选择新库，SQLite 回退请选择独立的数据目录和数据库文件。
+
+后台 Excel 工作簿保存在业务数据库中，下载限于本人并要求当前密码。生成前检查每张表最多 30,000 行，每份工作簿最多 300,000 个单元格和 8 MiB UTF-8 文本，压缩写入阶段最多保留 8 MiB。私人题库单次最多导出 1,000 题。临时结果 24 小时后不可下载，由 worker 按小时清理。备份使用学校配置的留存期限。
+
 `teacher deactivate` 停用教师，`reset-password` 交互式恢复账号，`add-class-member` 由维护者添加现有学生，`prune-audit` 清理超期操作日志与过期会话。学校场地的硬件、备份保管和内部证书需由维护者根据实际环境配置。
 
-用 `scripts/manage.py admin create 管理员账号` 创建管理员，按提示输入初始密码。首次登录需修改密码，然后进入管理后台。后台可以管理账号、撤销会话、检查任务和排队备份。备份默认写入数据目录的 `private/backups`，可通过 `BANIRA_MANAGED_BACKUP_DIR` 指定服务器上的固定目录。恢复通过停机后的 CLI 执行。
+用 `scripts/manage.py admin create 管理员账号` 创建管理员，按提示输入初始密码。首次登录需修改密码，然后进入管理后台。概况显示发布版本、后台心跳和最近一次备份。备份页面显示文件的 SHA-256 和清理日期。后台备份默认写入数据目录的 `private/backups`，可通过 `BANIRA_MANAGED_BACKUP_DIR` 指定。每次后台备份后清理超过 30 天的旧文件。恢复通过停机后的 CLI 执行。
 
 ## 可选 AI 服务
 

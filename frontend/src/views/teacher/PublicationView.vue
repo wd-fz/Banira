@@ -24,7 +24,7 @@ watch(() => props.model.deadlineAt, value => { deadlineLocal.value = localDateTi
       :back="{ to: { name: 'teacher-publish' }, label: '发布记录' }">
       <template #actions>
         <AppButton :to="{ name: 'teacher-supplement', params: { id: model.id } }" variant="outlined">补发学生</AppButton>
-        <a v-if="!demo" :href="'/api/v1/teacher/assignments/' + model.id + '/export.xlsx'">导出成绩 Excel</a>
+        <AppButton v-if="!demo" :to="{ name: 'teacher-exports', query: { kind: 'grades', assignment: model.id } }" variant="outlined">导出成绩 Excel</AppButton>
         <AppButton :to="{ name: 'teacher-submissions', query: { assignment: model.id } }"><ClipboardList :size="18" aria-hidden="true" /> 查看提交</AppButton>
       </template>
     </PageHeading>

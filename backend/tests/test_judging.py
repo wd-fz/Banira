@@ -1,11 +1,15 @@
 import json
+import os
 from datetime import timedelta
+from subprocess import TimeoutExpired
 from time import monotonic
 
+import pytest
 from conftest import account, change, sign_in
 from sqlalchemy import func, select
 from test_flows import STUDENT, create_class, enroll, local_import, publish
 
+from banira import sandbox
 from banira.common import now
 from banira.jobs import claim, finish, run_job
 from banira.judging import grade_tests, handler
@@ -41,6 +45,33 @@ def test_output_limit_distinguishes_exact_and_truncated_results(app):
         assert grade_tests(code, tests[:1], monotonic() + 15) == (
             0, [{"passed": False, "status": "output_limit", "verdict": "OLE"}],
         )
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process reaping check")
+@pytest.mark.parametrize("stall", [False, True])
+def test_isolated_runner_reaps_timed_out_or_crashed_child(app, tmp_path, monkeypatch, stall):
+    child = tmp_path / "fixture_runner.py"
+    pid_file = tmp_path / "pid"
+    cwd_file = tmp_path / "cwd"
+    child.write_text(
+        "import os, sys, time\nfrom pathlib import Path\n"
+        f"Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+        f"Path({str(cwd_file)!r}).write_text(os.getcwd())\n"
+        + ("time.sleep(20)\n" if stall else "os._exit(3)\n"),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sandbox, "__file__", str(child))
+    with app.app_context():
+        if stall:
+            with pytest.raises(TimeoutExpired):
+                sandbox.isolated_batch("print(1)", [""], monotonic() + 1.5)
+        else:
+            assert sandbox.isolated_batch("print(1)", [""], monotonic() + 5) == [sandbox.Result("unavailable")]
+    from pathlib import Path
+
+    assert not Path(cwd_file.read_text(encoding="utf-8")).exists()
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_file.read_text(encoding="utf-8")), 0)
 
 
 def prepare(app):

@@ -41,11 +41,13 @@ const AiGenerate = lazy(() => import('../views/ai/GenerateView.vue'))
 const AiGeneration = lazy(() => import('../views/ai/GenerationView.vue'))
 const AiLearn = lazy(() => import('../views/ai/LearningView.vue'))
 const AiConversation = lazy(() => import('../views/ai/ConversationView.vue'))
+const Exports = lazy(() => import('../views/teacher/ExportsView.vue'))
 const nativeForms = new Set([
   'teacher-drafts', 'teacher-editor', 'teacher-bank', 'teacher-bank-item', 'teacher-schedule', 'teacher-supplement',
   'admin-home', 'student-review', 'student-practice', 'student-practice-history', 'student-practice-result',
   'student-live', 'student-live-room', 'teacher-live', 'teacher-live-room', 'teacher-live-projection',
   'student-learn', 'student-learn-session', 'teacher-ai', 'teacher-ai-generation',
+  'teacher-exports',
 ])
 
 const props = defineProps<{ controller: UiController; choose?: (role: SchoolRole) => unknown }>()
@@ -100,6 +102,7 @@ const views: Record<string, Component> = {
   'teacher-submissions': LiteReview,
   'teacher-grade': LiteReview,
   'teacher-analytics': LiteReview,
+  'teacher-exports': Exports,
 }
 
 const canRead = computed(() => route.meta.bare || Boolean(viewer.value && !viewer.value.mustChangePassword

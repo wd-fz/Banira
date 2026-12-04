@@ -436,6 +436,17 @@ class SpreadsheetImport(db.Model):
     result_id: Mapped[str | None]
 
 
+class SpreadsheetExport(db.Model):
+    __tablename__ = "spreadsheet_exports"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("background_jobs.id"), unique=True)
+    filters: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    workbook: Mapped[bytes | None] = mapped_column(db.LargeBinary, deferred=True)
+
+
 class ReviewNote(db.Model):
     __tablename__ = "student_review_notes"
     student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
