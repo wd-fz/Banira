@@ -112,10 +112,13 @@ def create_app(overrides=None):
     from .analytics import bp as analytics_bp
     from .api import account, classes, homework, student, teacher
     from .cli import register_cli
+    from .jobs import install_cli
 
     for blueprint in (account.bp, classes.bp, homework.bp, teacher.bp, student.bp, analytics_bp):
         app.register_blueprint(blueprint, url_prefix="/api/v1")
     register_cli(app)
+    app.extensions["banira_job_handlers"] = {}
+    install_cli(app)
 
     @app.get("/", defaults={"path": ""})
     @app.get("/<path:path>")

@@ -286,7 +286,7 @@ def restore(archive_path):
         return restore_postgres(archive_path)
     root = current_app.config["DATA_DIR"]
     database = current_app.config["DATABASE"]
-    # The caller stops both application processes before invoking restore.
+    # The caller stops the main site, resource site and worker before restoring.
     db.engine.dispose()
     with TemporaryDirectory(dir=root) as scratch, TemporaryDirectory(dir=database.parent) as db_scratch:
         stage = Path(scratch)

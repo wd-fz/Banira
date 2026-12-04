@@ -10,7 +10,7 @@
 
 运行 `scripts/manage.py python install` 可验证发布包中的判分沙箱，或在源码部署时下载并校验固定版本的 WebAssembly 版 CPython 3.12。学生程序在沙箱中没有文件系统和网络，单次运行的时间、内存和输出分别受 `BANIRA_PYTHON_TIMEOUT`（默认 2 秒）、`BANIRA_PYTHON_MEMORY_MB`（默认 64）和 64 KB 限制。未安装沙箱时，带测试用例的编程题交卷后等待教师评分。测试用例在交卷请求中、数据库写锁之外运行，一份答卷的判分时间最多约为测试用例组数乘以时限。
 
-## 启动两个进程
+## 启动服务
 
 主站配置完整环境变量。资源进程使用 `BANIRA_ENV`、两个 Origin、`BANIRA_RESOURCE_KEY` 和 `BANIRA_PUBLIC_DIR`。通过独立系统账号将资源端的文件权限限制为只读公开版本目录与 SDK 文件。主站密钥、数据库和头像目录由主站账号访问。
 
@@ -20,6 +20,9 @@
 |---|---|---|
 | 主站 | `uv run waitress-serve --listen=127.0.0.1:5000 --threads=6 wsgi:app` | `uv run gunicorn --bind 127.0.0.1:5000 --workers 2 --threads 3 wsgi:app` |
 | HTML 资源 | `uv run waitress-serve --listen=127.0.0.1:5001 --threads=4 resource_wsgi:app` | `uv run gunicorn --bind 127.0.0.1:5001 --workers 2 --threads 2 resource_wsgi:app` |
+| 后台任务 | `uv run python ../scripts/manage.py worker run` | 同左 |
+
+worker 使用主站配置，迁移完成后独立运行。默认每个进程一次执行一项任务，可用 `BANIRA_WORKER_CONCURRENCY` 调整为 1 至 8 项。用 `worker status` 查看各状态的任务数和最早到期时间。SIGTERM 会结束当前任务后退出。进程中断时，到期的数据库租约会由其他 worker 接管。
 
 通过受信任的 HTTPS 反向代理将两个不同站点的主机名分别路由到这两个进程。优先为资源 Origin 分配独立站点域名，使用学校内部 DNS 和受信任的证书。向进程转发原始的 `Host` 与代理计算的 `X-Forwarded-Proto`。如果仅有一层受信反代，将 `BANIRA_PROXY_HOPS` 设为 `1`，并让反代覆盖来自客户端的相关头。主站会话 Cookie 的作用域为主站主机。资源端的 `/work/` 路由含临时访问能力，反代应避免记录完整路径。为学校的数据保留条款配置日志期限和备份访问权限。
 
@@ -42,7 +45,7 @@ uv run --project backend --env-file .env python scripts/manage.py check-data
 
 备份期间，SQLite Backup API（或 PostgreSQL 的 `pg_dump`）创建数据库一致快照。主站的业务写入在快照及附件归档完成后恢复。ZIP 清单记录迁移版本对应的数据库、已登记附件、大小和 SHA-256。
 
-先停止主站与资源进程，再运行恢复。恢复会验证文件、现行迁移版本和数据完整性，保存恢复前的数据库与附件。启动后可再次执行 `check-data`。
+先停止主站、资源进程和 worker，再运行恢复。恢复会验证文件、现行迁移版本和数据完整性，保存恢复前的数据库与附件。启动后可再次执行 `check-data`。
 
 ```sh
 uv run --project backend --env-file .env python scripts/manage.py restore ./school-2026-12.zip

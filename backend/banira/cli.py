@@ -127,7 +127,7 @@ def register_cli(app):
 
     @app.cli.command("restore")
     @click.argument("archive", type=click.Path(exists=True, dir_okay=False, path_type=Path))
-    @click.confirmation_option(prompt="已停止主站和资源端，确认从此备份恢复？")
+    @click.confirmation_option(prompt="已停止主站、资源端和后台任务进程，确认从此备份恢复？")
     def restore_data(archive):
         try:
             previous = restore(archive.resolve())

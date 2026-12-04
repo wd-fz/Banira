@@ -95,6 +95,7 @@ jobs:
           mount_mode=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/srv/homeworks"}}{{.RW}}{{end}}{{end}}' "$resources")
           [[ "$mount_mode" == false ]]
           "${compose[@]}" exec -T resources sh -ec 'test -r /srv/homeworks && test ! -e /var/lib/banira/private/db.sqlite3 && test -z "${BANIRA_SECRET_KEY:-}"'
+          "${compose[@]}" exec -T worker python /opt/banira/scripts/manage.py worker status
 
           endpoint=$("${compose[@]}" port caddy 443)
           port="${endpoint##*:}"

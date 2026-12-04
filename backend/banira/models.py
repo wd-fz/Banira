@@ -258,3 +258,38 @@ class AuditLog(db.Model):
     target_type: Mapped[str]
     target_id: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class BackgroundJob(db.Model):
+    __tablename__ = "background_jobs"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    kind: Mapped[str] = mapped_column(db.String(40))
+    dedupe_key: Mapped[str] = mapped_column(db.String(120))
+    payload: Mapped[dict[str, str]] = mapped_column(db.JSON)
+    state: Mapped[str] = mapped_column(db.String(12), default="QUEUED")
+    available_at: Mapped[datetime]
+    attempts: Mapped[int] = mapped_column(default=0)
+    max_attempts: Mapped[int]
+    lease_token: Mapped[str | None] = mapped_column(db.String(32))
+    lease_until: Mapped[datetime | None]
+    last_error_code: Mapped[str | None] = mapped_column(db.String(40))
+    created_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+    __table_args__ = (
+        UniqueConstraint("kind", "dedupe_key", name="uq_background_job_dedupe"),
+        CheckConstraint(
+            "state in ('QUEUED','RUNNING','SUCCEEDED','FAILED','CANCELLED')",
+            name="ck_background_job_state",
+        ),
+        CheckConstraint(
+            "attempts >= 0 and max_attempts between 1 and 10 and attempts <= max_attempts",
+            name="ck_background_job_attempts",
+        ),
+        CheckConstraint(
+            "(state = 'RUNNING' and lease_token is not null and lease_until is not null) or "
+            "(state <> 'RUNNING' and lease_token is null and lease_until is null)",
+            name="ck_background_job_lease",
+        ),
+        Index("ix_background_jobs_kind_state_available", "kind", "state", "available_at"),
+        Index("ix_background_jobs_state_lease", "state", "lease_until"),
+    )
