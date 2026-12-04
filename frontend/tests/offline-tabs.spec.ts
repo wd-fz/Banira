@@ -61,7 +61,10 @@ test('independent offline tabs keep both drafts and detect the conflict on recon
   await page.getByRole('button', { name: '保存新密码' }).click()
   await expect(page).toHaveURL(/\/student\/assignments$/)
   await page.goto('/settings')
-  await page.getByLabel('在这台个人设备上保留草稿').check()
+  const optIn = page.getByLabel('在这台个人设备上保留草稿')
+  await optIn.check()
+  await expect(optIn).toBeEnabled()
+  await expect(optIn).toBeChecked()
   const work = `/student/assignments/${id}/work`
   const second = await context.newPage()
   const tabs = [page, second]
