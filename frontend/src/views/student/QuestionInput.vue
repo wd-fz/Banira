@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import type { Answer, Question } from '../../app/models'
 import AppChoiceGroup from '../../ui/components/AppChoiceGroup.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
 import ProgramInput from './ProgramInput.vue'
+
+const FullProgram = defineAsyncComponent(() => import('./FullProgram.vue'))
 
 const props = defineProps<{ question: Question; value?: Answer; disabled?: boolean; labelId: string }>()
 const emit = defineEmits<{ change: [value: Answer] }>()
@@ -46,6 +48,8 @@ function choose(option: string | boolean, checked: boolean) {
     </div>
     <ProgramInput v-else-if="question.type === 'programming'" :code="question.code" :blanks="question.blanks"
       :samples="question.samples" :value="value" :label-id="labelId" @change="emit('change', $event)" />
+    <FullProgram v-else-if="question.type === 'programming_full'" :question="question"
+      :model-value="typeof value === 'string' ? value : undefined" @update:model-value="emit('change', $event ?? '')" />
     <!-- Short answers and essays remain only in versions imported before they were removed. -->
     <AppTextField v-else label="作答内容" :model-value="textValue" multiline
       :rows="question.type === 'essay' ? 8 : 4" maxlength="20000"

@@ -22,7 +22,7 @@ PREFIX = "/teacher/question-bank"
 ASSEMBLIES = "/teacher/assemblies"
 Key = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 Difficulty = Annotated[int, Field(ge=1, le=5)]
-Kinds = Literal["single_choice", "multiple_choice", "true_false", "fill_blank", "programming"]
+Kinds = Literal["single_choice", "multiple_choice", "true_false", "fill_blank", "programming", "programming_full"]
 Chapter = Annotated[str, StringConstraints(max_length=120, strip_whitespace=True)]
 
 
@@ -71,14 +71,14 @@ class AssemblyInput(Input):
     groups: Annotated[list[Group], Field(min_length=1, max_length=30)]
 
 
-def latest_query():
+def latest_query(owner_id=None):
     return (
         select(BankQuestion, BankRevision)
         .join(BankRevision, and_(
             BankRevision.question_id == BankQuestion.id,
             BankRevision.number == BankQuestion.revision_number,
         ))
-        .where(BankQuestion.owner_id == current_user.id)
+        .where(BankQuestion.owner_id == (current_user.id if owner_id is None else owner_id))
     )
 
 
@@ -150,25 +150,30 @@ def create_question(question, difficulty, chapter):
 @bp.get(PREFIX)
 @role_required("teacher")
 def list_questions():
-    query = latest_query()
-    state = request.args.get("status", "active")
+    query = search_questions(request.args, difficulty=request.args.get("difficulty", type=int))
+    return page_of(query, dto, scalars=False)
+
+
+def search_questions(filters, *, owner_id=None, difficulty=None):
+    query = latest_query(owner_id)
+    state = filters.get("status", "active")
     if state == "active":
         query = query.where(BankQuestion.archived_at.is_(None))
     elif state == "archived":
         query = query.where(BankQuestion.archived_at.is_not(None))
     elif state != "all":
         raise ApiError(422, "INVALID_INPUT", "请选择有效的题库状态。")
-    if term := request.args.get("q", "").strip()[:160]:
+    if term := filters.get("q", "").strip()[:160]:
         query = query.where(BankRevision.document["content"].as_string().icontains(term, autoescape=True))
-    if kind := request.args.get("kind"):
+    if kind := filters.get("kind"):
         query = query.where(BankRevision.kind == kind)
-    if chapter := request.args.get("chapter", "").strip()[:120]:
+    if chapter := filters.get("chapter", "").strip()[:120]:
         query = query.where(BankRevision.chapter.icontains(chapter, autoescape=True))
-    if difficulty := request.args.get("difficulty", type=int):
+    if difficulty:
         query = query.where(BankRevision.difficulty == difficulty)
-    if point := request.args.get("knowledge", "").strip()[:40]:
+    if point := filters.get("knowledge", "").strip()[:40]:
         query = query.where(BankRevision.id.in_(tag_query([point])))
-    return page_of(query.order_by(BankQuestion.updated_at.desc(), BankQuestion.id), dto, scalars=False)
+    return query.order_by(BankQuestion.updated_at.desc(), BankQuestion.id)
 
 
 @bp.post(PREFIX)
@@ -300,7 +305,7 @@ def assembly(body):
         for _, revision in db.session.execute(query):
             if (
                 group.scoreUnits is not None
-                and revision.kind in ("fill_blank", "programming")
+                and revision.kind in ("fill_blank", "programming", "programming_full")
                 and group.scoreUnits != revision.document["maxScoreUnits"]
             ):
                 continue

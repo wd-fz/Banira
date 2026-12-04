@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { questionTypes } from '../../../app/format'
-import { newQuestion, textFormats, type AuthorQuestion, type AuthorQuestionType, type BlankRule } from '../../../app/homeworkEditor'
+import { authorQuestionTypes, newQuestion, textFormats, type AuthorQuestion, type AuthorQuestionType, type BlankRule } from '../../../app/homeworkEditor'
 import type { ContentFormat, ProgramTest, Sample } from '../../../app/models'
 import EditorButton from './EditorButton.vue'
 import EditorField from './EditorField.vue'
 
 const props = defineProps<{ lite?: boolean; disabled?: boolean }>()
 const question = defineModel<AuthorQuestion>({ required: true })
-const types: AuthorQuestionType[] = ['single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'programming']
-const kinds = types.map(id => ({ id, text: questionTypes[id] }))
+const AppCodeEditor = defineAsyncComponent(() => import('../../../ui/components/AppCodeEditor.vue'))
+const kinds = authorQuestionTypes.map(id => ({ id, text: questionTypes[id] }))
 const truth = [{ id: 'true', text: '正确' }, { id: 'false', text: '错误' }]
 const optionFormats = [{ id: '', text: '跟随题干' }, ...textFormats]
 const answerOptions = computed(() => (question.value.options ?? []).map(option => ({
@@ -170,9 +170,20 @@ function trimKnowledge() {
       </fieldset>
       <div><EditorButton :lite="lite" :disabled="disabled || question.blanks.length >= 100" @click="addBlank">添加填空</EditorButton></div>
     </template>
-    <template v-if="question.type === 'programming'">
-      <EditorField :lite="lite" :disabled="disabled" label="代码模板" :rows="8"
+    <template v-if="question.type === 'programming' || question.type === 'programming_full'">
+      <EditorField v-if="question.type === 'programming'" :lite="lite" :disabled="disabled" label="代码模板" :rows="8"
         :model-value="question.code ?? ''" @update:model-value="question.code = $event" />
+      <template v-else>
+        <EditorField v-if="lite" lite :disabled="disabled" label="起始代码" :rows="8"
+          :model-value="question.starterCode ?? ''" @update:model-value="question.starterCode = $event" />
+        <template v-else>
+          <h3>起始代码</h3>
+          <AppCodeEditor :disabled="disabled" label="起始代码" :model-value="question.starterCode ?? ''" @update:model-value="question.starterCode = $event" />
+        </template>
+        <EditorField :lite="lite" :disabled="disabled" label="参考程序（可选）" :rows="8"
+          :model-value="question.grading.referenceCode ?? ''" @update:model-value="question.grading.referenceCode = $event || undefined" />
+        <label><input type="checkbox" v-model="question.grading.releaseReference" :disabled="disabled"> 截止后公开参考程序</label>
+      </template>
       <h3>公开样例</h3>
       <fieldset v-for="(sample, index) in question.samples ?? []" :key="index" :disabled="disabled">
         <legend>样例 {{ index + 1 }}</legend>
@@ -189,7 +200,7 @@ function trimKnowledge() {
         <EditorField :lite="lite" label="用例分值单位" type="number" :model-value="String(test.scoreUnits)" @update:model-value="test.scoreUnits = units($event)" />
         <EditorButton :lite="lite" @click="question.grading.tests?.splice(index, 1)">删除用例</EditorButton>
       </fieldset>
-      <div><EditorButton :lite="lite" :disabled="disabled || (question.grading.tests?.length ?? 0) >= 20" @click="addTest">添加隐藏用例</EditorButton></div>
+      <div><EditorButton :lite="lite" :disabled="disabled || (question.grading.tests?.length ?? 0) >= (question.type === 'programming_full' ? 10 : 20)" @click="addTest">添加隐藏用例</EditorButton></div>
     </template>
     <EditorField :lite="lite" :disabled="disabled" label="知识点（每行一个）" :rows="3" :model-value="question.knowledgePoints?.join('\n') ?? ''"
       @update:model-value="question.knowledgePoints = $event.split('\n')" @focusout="trimKnowledge" />

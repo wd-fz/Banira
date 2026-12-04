@@ -40,16 +40,25 @@ def assignment_labels():
 
 def attempt_status():
     return case(
-        (Submission.id.is_not(None), Submission.status),
+        (Submission.id.is_not(None), submission_status()),
         (Assignment.deadline_at <= now(), "EXPIRED"),
         (Draft.revision.is_not(None), "IN_PROGRESS"),
         else_="NOT_STARTED",
     )
 
 
+def submission_status():
+    return case((Submission.judge_pending.is_(True), "PENDING_JUDGE"), else_=Submission.status)
+
+
+def receipt_status(submission):
+    return "PENDING_JUDGE" if submission.judge_pending else submission.status
+
+
 def public_assignment(assignment, version, label, question_count, max_units, state, answered_count=None):
     return {
         "id": assignment.id,
+        "versionId": version.id,
         "title": assignment.title,
         "description": version.description,
         "descriptionFormat": version.description_format or "plain",

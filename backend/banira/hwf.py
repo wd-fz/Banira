@@ -147,6 +147,16 @@ def validate_questions(questions):
             validate_blanks(item, here)
         elif kind == "programming":
             validate_program(item, here)
+        elif kind == "programming_full":
+            tests = rule["tests"]
+            if any(type(test["scoreUnits"]) is not int for test in tests):
+                fail(f"{here}.grading.tests", "测试用例分值须为整数单位。")
+            if sum(test["scoreUnits"] for test in tests) != item["maxScoreUnits"]:
+                fail(f"{here}.grading.tests", "测试用例分值之和须等于本题满分。")
+            if rule.get("releaseReference") and not rule.get("referenceCode", "").strip():
+                fail(f"{here}.grading.referenceCode", "公开参考程序前请填写代码。")
+            if "\0" in item["starterCode"] or "\0" in rule.get("referenceCode", ""):
+                fail(here, "程序代码包含无效字符。")
 
 
 def validate_blanks(item, here, extra=frozenset(), expected=None):

@@ -1,6 +1,6 @@
 import type { Blank, ContentFormat, Option, ProgramTest, Sample } from './models'
 
-export type AuthorQuestionType = 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank' | 'programming'
+export type AuthorQuestionType = 'single_choice' | 'multiple_choice' | 'true_false' | 'fill_blank' | 'programming' | 'programming_full'
 
 export interface BlankRule {
   accepted: string[]
@@ -19,6 +19,8 @@ export interface AuthorQuestion {
   options?: Option[]
   blanks?: Blank[]
   code?: string
+  language?: 'python'
+  starterCode?: string
   samples?: Sample[]
   explanation?: string
   explanationFormat?: ContentFormat
@@ -29,6 +31,8 @@ export interface AuthorQuestion {
     mode?: 'exact'
     blanks?: Record<string, BlankRule>
     tests?: ProgramTest[]
+    referenceCode?: string
+    releaseReference?: boolean
   }
 }
 
@@ -97,6 +101,10 @@ export const textFormats: Option[] = [
   { id: 'markdown', text: 'Markdown / LaTeX' },
 ]
 
+export const authorQuestionTypes: AuthorQuestionType[] = [
+  'single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'programming', 'programming_full',
+]
+
 export function newQuestion(type: AuthorQuestionType, id = crypto.randomUUID().replaceAll('-', '')): AuthorQuestion {
   const question: AuthorQuestion = { id, type, content: '', maxScoreUnits: 100, grading: {} }
   if (type === 'single_choice' || type === 'multiple_choice') {
@@ -108,6 +116,11 @@ export function newQuestion(type: AuthorQuestionType, id = crypto.randomUUID().r
     question.blanks = [{ id: 'part1', label: '' }]
     question.grading.blanks = { part1: { accepted: [''], scoreUnits: 100 } }
     if (type === 'programming') question.code = 'print({{part1}})'
+  }
+  if (type === 'programming_full') {
+    question.language = 'python'
+    question.starterCode = ''
+    question.grading.tests = [{ input: '', output: '', scoreUnits: 100 }]
   }
   return question
 }

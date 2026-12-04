@@ -50,7 +50,9 @@ async function publish() {
 
 <template>
   <div class="page-stack">
-    <PageHeading title="发布作业" description="选择作业版本、班级和截止时间。" />
+    <PageHeading title="发布作业" description="选择作业版本、班级和截止时间。">
+      <template #actions><AppButton :to="{ name: 'teacher-schedule' }" variant="outlined">定时发布</AppButton></template>
+    </PageHeading>
     <section class="surface-card stack">
       <h2>新发布</h2>
       <form class="stack" @submit.prevent="preview">

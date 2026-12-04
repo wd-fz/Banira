@@ -10,6 +10,7 @@ import AppChip from '../../ui/components/AppChip.vue'
 import AppDialog from '../../ui/components/AppDialog.vue'
 import AppFile from '../../ui/components/AppFile.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
+import SpreadsheetImport from './SpreadsheetImport.vue'
 import AppTable from '../../ui/components/AppTable.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
@@ -122,6 +123,7 @@ function batch() {
       </template>
     </PageHeading>
     <AppNotice v-if="!dialog" :notice="editNotice || notice" />
+    <SpreadsheetImport v-if="!classInfo.archivedAt" kind="students" :class-id="classInfo.id" />
     <section class="section-stack">
       <div class="section-heading">
         <h2>学生名单</h2>

@@ -3,7 +3,7 @@ import { defineAsyncComponent, computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useUiController } from '../../../app/controller'
 import { formatScore, questionTypes } from '../../../app/format'
-import { newQuestion, type BankQuestion } from '../../../app/homeworkEditor'
+import { authorQuestionTypes, newQuestion, type BankQuestion } from '../../../app/homeworkEditor'
 import type { ListPage } from '../../../app/models'
 import { useOperation } from '../../../app/useOperation'
 import { useQuery } from '../../../app/useQuery'
@@ -12,6 +12,7 @@ import AssemblyForm from './AssemblyForm.vue'
 import EditorButton from './EditorButton.vue'
 import EditorField from './EditorField.vue'
 import QuestionFields from './QuestionFields.vue'
+import SpreadsheetImport from '../SpreadsheetImport.vue'
 
 defineProps<{ model: ListPage<BankQuestion>; lite?: boolean }>()
 const Pagination = defineAsyncComponent(() => import('../../../ui/components/AppPagination.vue'))
@@ -25,7 +26,7 @@ const baseRevision = computed(() => Number(route.query.revision ?? 0))
 const fields = ['q', 'kind', 'chapter', 'knowledge', 'difficulty', 'status'] as const
 const filters = ref(Object.fromEntries(fields.map(key => [key, field(key).value])) as Record<typeof fields[number], string>)
 const kinds = [{ id: '', text: '全部题型' },
-  ...(['single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'programming'] as const).map(id => ({ id, text: questionTypes[id] })),
+  ...authorQuestionTypes.map(id => ({ id, text: questionTypes[id] })),
 ]
 const states = [{ id: '', text: '有效题目' }, { id: 'archived', text: '已归档' }, { id: 'all', text: '全部状态' }]
 const active = ref<ReturnType<typeof newQuestion>>()
@@ -60,6 +61,8 @@ async function choose(revisionId: string) {
     <p v-if="controller.demo">题库使用当前演示中的虚构数据。</p>
     <div class="button-row">
       <RouterLink v-if="draftId" :to="{ name: 'teacher-editor', params: { id: draftId } }">返回作业草稿</RouterLink>
+      <RouterLink v-else-if="!controller.demo" :to="{ name: 'teacher-exports',
+        query: { ...route.query, kind: 'bank', questionType: route.query.kind, page: undefined } }">导出当前题库</RouterLink>
       <EditorButton :lite="lite" :disabled="pending" @click="active = newQuestion('single_choice')">新建题目</EditorButton>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -76,6 +79,7 @@ async function choose(revisionId: string) {
       </div>
     </section>
     <AssemblyForm v-if="!draftId && !controller.demo" :lite="lite" />
+    <SpreadsheetImport v-if="!draftId" kind="question-bank" :lite="lite" />
     <search class="surface-card stack">
       <div class="form-grid">
         <EditorField v-model="filters.q" :lite="lite" label="题干关键字" @keyup.enter="search" />

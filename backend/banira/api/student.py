@@ -8,6 +8,8 @@ from sqlalchemy import func, select
 
 from ..common import ApiError, Input, audit, iso, not_found, now, page_of, payload, role_required, write
 from ..hwf import SUBJECTIVE, canonical
+from ..judging import KIND as FULL_PYTHON
+from ..judging import queue as queue_judge
 from ..models import (
     Answer,
     AnswerKey,
@@ -21,7 +23,14 @@ from ..models import (
     db,
     identifier,
 )
-from ..queries import assignment_labels, attempt_status, filter_status, public_assignment, version_stats
+from ..queries import (
+    assignment_labels,
+    attempt_status,
+    filter_status,
+    public_assignment,
+    receipt_status,
+    version_stats,
+)
 from ..resources import resource_link
 from ..scoring import (
     answered,
@@ -109,10 +118,10 @@ def submitted(assignment_id):
     )
 
 
-def ensure_open(assignment, existing=None):
+def ensure_open(assignment, existing=None, received_at=None):
     if existing:
         raise ApiError(409, "ALREADY_SUBMITTED", "这份作业已正式提交。", {"submissionId": existing.id})
-    if assignment.deadline_at <= now():
+    if assignment.deadline_at <= (received_at or now()):
         raise ApiError(409, "DEADLINE_PASSED", "作业已超过截止时间。")
 
 
@@ -151,7 +160,7 @@ def assignments():
         ),
         "counts": {
             "todo": counts.get("NOT_STARTED", 0) + counts.get("IN_PROGRESS", 0),
-            "pending": counts.get("PENDING_REVIEW", 0),
+            "pending": counts.get("PENDING_REVIEW", 0) + counts.get("PENDING_JUDGE", 0),
             "graded": counts.get("GRADED", 0),
         },
         "nextAssignment": public_assignment(*candidate) if candidate else None,
@@ -210,7 +219,7 @@ def receipt(submission, questions):
     return {
         "id": submission.id,
         "submittedAt": iso(submission.submitted_at),
-        "status": submission.status,
+        "status": receipt_status(submission),
         **score_summary(submission, questions),
     }
 
@@ -225,9 +234,7 @@ def mark(question, rule, value):
 @bp.post(PREFIX + "/<assignment_id>/submit")
 @role_required("student")
 def submit(assignment_id):
-    # Grading can run a program's test cases for seconds, so it happens here,
-    # before the write lock. It depends only on the answers and the published
-    # version, which never changes; the lock below rechecks everything else.
+    received_at = now()
     assignment = eligible(assignment_id)
     body = validate_answer_body(SubmitInput)
     hashed = sha256(canonical({"revision": body.baseRevision, "answers": body.answers})).hexdigest()
@@ -237,7 +244,7 @@ def submit(assignment_id):
         if existing.payload_hash != hashed:
             raise ApiError(409, "SUBMISSION_REQUEST_CHANGED", "重试的答卷内容已变化。")
         return receipt(existing, questions)
-    ensure_open(assignment, existing)
+    ensure_open(assignment, existing, received_at)
     answers = normalize_answers(questions, body.answers)
     keys = dict(
         db.session.execute(
@@ -246,21 +253,32 @@ def submit(assignment_id):
             )
         ).all()
     )
-    marks = [mark(question, keys.get(question.id), answers.get(question.key)) for question in questions]
-    return store_submission(assignment_id, body, hashed, questions, answers, marks)
+    marks = [
+        (None, None) if question.kind == FULL_PYTHON else mark(question, keys.get(question.id), answers.get(question.key))
+        for question in questions
+    ]
+    return store_submission(assignment_id, body, hashed, questions, answers, marks, received_at)
 
 
 @write
-def store_submission(assignment_id, body, hashed, questions, answers, marks):
+def store_submission(assignment_id, body, hashed, questions, answers, marks, received_at):
     assignment = eligible(assignment_id)
     existing = submitted(assignment_id)
     if existing and existing.request_id == body.requestId:
         if existing.payload_hash != hashed:
             raise ApiError(409, "SUBMISSION_REQUEST_CHANGED", "重试的答卷内容已变化。")
         return receipt(existing, questions)
-    ensure_open(assignment, existing)
+    ensure_open(assignment, existing, received_at)
     draft = db.session.get(Draft, (assignment_id, current_user.id))
     check_revision(draft, body.baseRevision)
+    queued = any(question.kind == FULL_PYTHON for question in questions)
+    if queued:
+        waiting = db.session.scalar(
+            select(func.count()).select_from(Submission)
+            .where(Submission.student_id == current_user.id, Submission.judge_pending.is_(True))
+        )
+        if waiting >= current_app.config["JUDGE_PENDING_PER_STUDENT"]:
+            raise ApiError(429, "JUDGE_QUEUE_LIMIT", "请等待已提交的编程作业判分后再试。")
     scores = [score for score, _ in marks]
     total = sum(score for score in scores if score is not None)
     state = "PENDING_REVIEW" if any(score is None for score in scores) else "GRADED"
@@ -268,7 +286,7 @@ def store_submission(assignment_id, body, hashed, questions, answers, marks):
         id=identifier(),
         assignment_id=assignment.id,
         student_id=current_user.id,
-        submitted_at=now(),
+        submitted_at=received_at,
         status=state,
         request_id=body.requestId,
         payload_hash=hashed,
@@ -294,8 +312,10 @@ def store_submission(assignment_id, body, hashed, questions, answers, marks):
     )
     if draft:
         db.session.delete(draft)
+    if queued:
+        queue_judge(record)
     audit("submit", "assignment", assignment_id)
-    return receipt(record, questions), 201
+    return receipt(record, questions), 202 if record.judge_pending else 201
 
 
 @bp.get("/student/grades")
@@ -328,7 +348,7 @@ def history():
                 "title": row[1],
                 "classLabel": row[2],
                 "submittedAt": iso(row[0].submitted_at),
-                "status": row[0].status,
+                "status": receipt_status(row[0]),
                 "objectiveScoreUnits": row[0].objective_units,
                 "objectiveMaxUnits": row[3],
                 "totalScoreUnits": row[0].total_units,
@@ -371,7 +391,7 @@ def result(assignment_id):
             if question.explanation:
                 entry["explanation"] = question.explanation
                 entry["explanationFormat"] = question.explanation_format or "plain"
-            if question.kind == "programming":
+            if question.kind in {"programming", FULL_PYTHON}:
                 # The score and how many tests passed, never the hidden tests themselves.
                 tests = (grade.detail or {}).get("tests", [])
                 entry["tests"] = {"passed": sum(1 for test in tests if test.get("passed")), "total": len(tests)}

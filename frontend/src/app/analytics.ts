@@ -510,7 +510,14 @@ export interface AssignmentDetail {
   questions: QuestionStat[]
   knowledge: KnowledgeStat[]
   byClass: { id: string; name: string; expected: number; submitted: number; averageRate: number | null }[]
-  students: { id: string; name: string; classNames: string; status: 'GRADED' | 'PENDING_REVIEW' | 'MISSING' | 'OPEN'; rate: number | null; submittedAt: string | null }[]
+  students: { id: string; name: string; classNames: string; status: DetailStatus; rate: number | null; submittedAt: string | null }[]
+}
+
+type DetailStatus = 'GRADED' | 'PENDING_JUDGE' | 'PENDING_REVIEW' | 'MISSING' | 'OPEN'
+
+function detailStatus(row: Submission | undefined, closed: boolean): DetailStatus {
+  if (!row) return closed ? 'MISSING' : 'OPEN'
+  return row.status === 'PENDING_JUDGE' || row.status === 'PENDING_REVIEW' ? row.status : 'GRADED'
 }
 
 export function assignmentDetail(board: Dashboard, id: string): AssignmentDetail | null {
@@ -548,7 +555,7 @@ export function assignmentDetail(board: Dashboard, id: string): AssignmentDetail
     students: audience.map(student => {
       const row = rows.find(entry => entry.student === student)
       const info = facts.students[student]!
-      const status = row ? (row.status === 'PENDING_REVIEW' ? 'PENDING_REVIEW' as const : 'GRADED' as const) : closed ? 'MISSING' as const : 'OPEN' as const
+      const status = detailStatus(row, closed)
       return {
         id: info.id, name: info.name,
         classNames: [...(prepared.studentClasses.get(student) ?? [])].map(index => facts.classes[index]!.name).join('、'),
@@ -562,7 +569,7 @@ export interface StudentDetail {
   stat: StudentStat
   rank: number | null
   ranked: number
-  timeline: { id: string; title: string; date: string; rate: number | null; classAverage: number | null; status: 'GRADED' | 'PENDING_REVIEW' | 'MISSING' | 'OPEN'; submittedAt: string | null }[]
+  timeline: { id: string; title: string; date: string; rate: number | null; classAverage: number | null; status: DetailStatus; submittedAt: string | null }[]
   knowledge: { name: string; rate: number | null; classRate: number | null; answers: number }[]
   questions: (QuestionStat & { own: number; ownRate: number })[]
 }
@@ -597,7 +604,7 @@ export function studentDetail(board: Dashboard, id: string): StudentDetail | nul
       return {
         id: item.id, title: item.title, date: schoolDate(item.publishedAt), rate: row?.rate ?? null,
         classAverage: averages.get(assignment) ?? null,
-        status: row ? (row.status === 'PENDING_REVIEW' ? 'PENDING_REVIEW' as const : 'GRADED' as const) : closedFor(assignment) ? 'MISSING' as const : 'OPEN' as const,
+        status: detailStatus(row, closedFor(assignment)),
         submittedAt: row?.submittedAt ?? null,
       }
     }),

@@ -51,17 +51,38 @@ def create_resource_app(overrides=None):
     def security_headers(response):
         resource = app.config["RESOURCE_ORIGIN"]
         main = app.config["APP_ORIGIN"]
-        response.headers["Content-Security-Policy"] = (
+        content_policy = (
             f"sandbox allow-scripts; default-src 'none'; script-src {resource}{getattr(g, 'inline_sources', '')}; "
             f"style-src {resource} 'unsafe-inline'; img-src {resource} data:; font-src {resource}; "
             "connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; "
             f"form-action 'none'; frame-ancestors {main}"
         )
-        response.headers["Cache-Control"] = "no-store"
+        if getattr(g, "python_runner", False):
+            sources = f"{resource}/assets/ {resource}/pyodide/"
+            content_policy = (
+                f"sandbox allow-scripts allow-same-origin; default-src 'none'; "
+                f"script-src {sources} 'wasm-unsafe-eval'; worker-src {resource}/assets/; "
+                f"connect-src {sources}; frame-ancestors {main}; form-action 'none'; base-uri 'none'"
+            )
+        response.headers["Content-Security-Policy"] = content_policy
+        response.headers["Cache-Control"] = getattr(g, "asset_cache", "no-store")
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
         return response
+
+    @app.get("/python-runner.html", defaults={"folder": "", "name": "python-runner.html"})
+    @app.get("/assets/<path:name>", defaults={"folder": "assets"})
+    @app.get("/pyodide/<path:name>", defaults={"folder": "pyodide"})
+    def python_runner(folder, name):
+        if folder and Path(name).suffix.lower() not in {".js", ".mjs", ".wasm", ".json", ".zip"}:
+            abort(404)
+        g.python_runner = True
+        if folder == "assets":
+            g.asset_cache = "public, max-age=31536000, immutable"
+        elif folder == "pyodide":
+            g.asset_cache = "public, max-age=86400"
+        return send_from_directory(Path(app.config["UI_DIR"], folder), name)
 
     @app.get("/work/<version>/<capability>/<path:name>")
     def homework(version, capability, name):

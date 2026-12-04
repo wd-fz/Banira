@@ -3,12 +3,14 @@ import { RouterLink } from 'vue-router'
 import { answerText, assignmentStates, formatDate, formatScore } from '../app/format'
 import type { Assignment, StudentAssignments, StudentHistory, StudentResult } from '../app/models'
 import { useQuery } from '../app/useQuery'
+import { useResultPoll } from '../app/useResultPoll'
 import { fields, text } from './form'
 import LitePagination from './LitePagination.vue'
 import LiteProgram from './LiteProgram.vue'
 import LiteText from './LiteText.vue'
 
-defineProps<{ model: StudentAssignments | StudentHistory | StudentResult }>()
+const props = defineProps<{ model: StudentAssignments | StudentHistory | StudentResult }>()
+useResultPoll(() => 'assignment' in props.model ? props.model.assignment.status : undefined)
 const { field, update } = useQuery()
 const search = field('q')
 const status = field('status')
@@ -20,7 +22,7 @@ function filter(event: Event) {
 
 function assignmentLink(item: Assignment) {
   return {
-    name: item.status === 'GRADED' || item.status === 'PENDING_REVIEW' ? 'student-result' : 'student-attempt',
+    name: ['GRADED', 'PENDING_REVIEW', 'PENDING_JUDGE'].includes(item.status) ? 'student-result' : 'student-attempt',
     params: { id: item.id },
   }
 }
@@ -36,6 +38,7 @@ function assignmentLink(item: Assignment) {
           <option value="">全部</option>
           <option value="todo">待完成</option>
           <option value="PENDING_REVIEW">待批改</option>
+          <option value="PENDING_JUDGE">判分中</option>
           <option value="GRADED">已批改</option>
           <option value="EXPIRED">已截止</option>
         </select>
@@ -70,6 +73,7 @@ function assignmentLink(item: Assignment) {
   <template v-else>
     <h2>{{ model.assignment.title }}</h2>
     <p>{{ formatDate(model.submittedAt) }} 提交 · {{ assignmentStates[model.assignment.status].label }}</p>
+    <p v-if="model.assignment.status === 'PENDING_JUDGE'" role="status">已交卷。服务器正在判分。</p>
     <dl>
       <dt>客观题</dt><dd>{{ formatScore(model.objectiveScoreUnits) }} / {{ formatScore(model.objectiveMaxUnits) }} 分</dd>
       <dt>总分</dt><dd>{{ formatScore(model.totalScoreUnits) }} / {{ formatScore(model.maxScoreUnits) }} 分</dd>

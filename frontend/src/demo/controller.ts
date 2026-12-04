@@ -5,9 +5,12 @@ import { formatScore, hasAnswer } from '../app/format'
 import type { AuthorQuestion, BankQuestion, BankRevision, HomeworkDocument, TeacherDraft } from '../app/homeworkEditor'
 import type {
   Answers, Assignment, AssignmentStatus, DraftState, Grade, HomeworkVersion, ListPage,
-  ClassSummary, Metric, Publication, Role, Student, StudentResult, TemplateSummary, Viewer,
+  ClassSummary, Metric, Publication, SchoolRole, Student, StudentResult, TemplateSummary, Viewer,
 } from '../app/models'
+import type { Plan, SupplementReceipt } from '../app/publications'
+import type { PracticeResult, PracticeSet, ReviewItem, ReviewState } from '../app/practice'
 import { demoFacts, liteAnalytics } from './analytics'
+import { demoLive } from './live'
 import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleKnowledge, sampleTitle, score, studentId, studentView } from './fixtures'
 
 interface DemoAssignment {
@@ -21,16 +24,22 @@ interface DemoAssignment {
   answers: Answers
   draft: DraftState
   review?: Grade
+  supplements?: SupplementReceipt[]
 }
 
 interface DemoState {
-  users: Record<Role, Viewer>
-  role: Role
+  users: Record<SchoolRole, Viewer>
+  role: SchoolRole
   classInfo: ClassSummary[]
   rosters: Record<string, Student[]>
   work: DemoAssignment[]
   authorDrafts?: TeacherDraft[]
   questionBank?: BankQuestion[]
+  plans?: Plan[]
+  practiceSets?: PracticeSet[]
+  practiceResults?: PracticeResult[]
+  reviewStates?: Record<string, ReviewState>
+  quizzes?: ReturnType<typeof demoLive>['quizzes']
 }
 
 const transferKey = 'banira.demo.interface-transfer'
@@ -96,11 +105,12 @@ function query(route: RouteLocationNormalizedLoaded, name: string) {
 export function createDemoController(router: Router) {
   const previous = takeDemoState()
   const users = reactive(previous?.users ?? { student: { ...personas.student }, teacher: { ...personas.teacher } })
-  const role = ref<Role>(previous?.role ?? 'student')
+  const role = ref<SchoolRole>(previous?.role ?? 'student')
   const viewer = ref(users[role.value])
   const classInfo = reactive(previous?.classInfo ?? structuredClone(sampleClasses))
   const rosters = reactive(previous?.rosters ?? structuredClone(sampleRosters))
   const classOptions = computed(() => classInfo.map(item => ({ id: item.id, text: item.name })))
+  const live = demoLive(() => classOptions.value, previous?.quizzes)
   const work = reactive(previous?.work ?? [
     sampleAssignment('python-basics', sampleTitle, 4),
     sampleAssignment('python-practice', 'Python 巩固练习', 7),
@@ -111,6 +121,10 @@ export function createDemoController(router: Router) {
   const knowledge = reactive(structuredClone(sampleKnowledge))
   const authorDrafts = reactive<TeacherDraft[]>(previous?.authorDrafts ?? [])
   const questionBank = reactive<BankQuestion[]>(previous?.questionBank ?? [])
+  const plans = reactive<Plan[]>(previous?.plans ?? [])
+  const practiceSets = reactive<PracticeSet[]>(previous?.practiceSets ?? [])
+  const practiceResults = reactive<PracticeResult[]>(previous?.practiceResults ?? [])
+  const reviewStates = reactive<Record<string, ReviewState>>(previous?.reviewStates ?? {})
   const priorRevisions = reactive<Record<string, BankRevision[]>>({})
   function addDraft(document?: HomeworkDocument, baseVersionId: string | null = null) {
     const draft: TeacherDraft = {
@@ -149,7 +163,22 @@ export function createDemoController(router: Router) {
   const versions = [{ id: version.id, text: `${sampleTitle} · 版本 1` }]
   const visibleWork = (item: DemoAssignment) => audience(item.recipients).some(student => student.id === studentId)
   const byId = (id: unknown) => work.find(item => item.id === id)
+  const availableStudents = (item: DemoAssignment) => {
+    const used = new Set(audience(item.recipients).map(student => student.id))
+    return audience(Object.fromEntries(item.classIds.map(id => [id, rosters[id] ?? []])))
+      .filter(student => student.active && !used.has(student.id))
+  }
   const visibleById = (id: unknown) => work.find(item => item.id === id && visibleWork(item))
+  const reviewItems = (): ReviewItem[] => work.flatMap(item => {
+    if (!item.review || Date.parse(item.deadlineAt) > Date.now()) return []
+    return item.review.answers.filter(entry => entry.scoreUnits != null && entry.scoreUnits < entry.question.maxScoreUnits)
+      .map(entry => {
+        const id = item.id + ':' + entry.question.id
+        return { ...studentView(entry, true), id, assignmentId: item.id, assignmentTitle: item.title,
+          scoreUnits: entry.scoreUnits ?? 0, state: reviewStates[id] ?? 'NEW', reviewCount: 0,
+          knowledge: knowledge[entry.question.id] ?? [] }
+      })
+  })
   const reviewById = (id: unknown) => work.find(item => item.review?.id === id)
   const assignmentOptions = () => work.map(item => ({ id: item.id, text: item.title }))
   const studentOption = () => ({ id: studentId, text: users.student.displayName })
@@ -158,7 +187,7 @@ export function createDemoController(router: Router) {
     if (to.name === 'login' || to.name === 'change-password') return { name: home.student, replace: true }
   })
   router.afterEach((to, _from, failure) => {
-    if (failure || !to.meta.role) return
+    if (failure || !to.meta.role || to.meta.role === 'admin') return
     role.value = to.meta.role
     viewer.value = users[role.value]
   })
@@ -183,6 +212,47 @@ export function createDemoController(router: Router) {
   }
 
   const pages: NonNullable<UiController['pages']> = {
+    'student-live': () => ready(live.list(false)),
+    'student-learn': () => ready({ enabled: false, allowed: false, items: list([]) }),
+    'student-learn-session': () => ({ status: 'error', message: '前端演示未启用 AI 学习助手。' }),
+    'teacher-ai': () => ready({ enabled: false, items: list([]) }),
+    'teacher-ai-generation': () => ({ status: 'error', message: '前端演示未启用 AI 出题服务。' }),
+    'teacher-exports': () => ready({ items: list([]), classes: [], assignments: [] }),
+    'teacher-live': () => ready(live.list(true)),
+    'student-live-room': route => {
+      const state = live.room(route.params.id, false)
+      return state ? ready(state) : missing
+    },
+    'teacher-live-room': route => {
+      const state = live.room(route.params.id, true)
+      return state ? ready(state) : missing
+    },
+    'teacher-live-projection': route => {
+      const state = live.room(route.params.id, true, true)
+      return state ? ready(state) : missing
+    },
+    'student-review': route => {
+      const items = reviewItems()
+      const topics = items.flatMap(item => item.knowledge)
+      return ready({
+        items: list(items.filter(item => (!query(route, 'knowledge') || item.knowledge.includes(query(route, 'knowledge')))
+          && (!query(route, 'kind') || item.question.type === query(route, 'kind'))
+          && (!query(route, 'status') || item.state === query(route, 'status')))),
+        recommendations: [...new Set(topics)].map(topic => ({
+          topic, missed: topics.filter(label => label === topic).length,
+          sampleSize: questions.filter(question => knowledge[question.id]?.includes(topic)).length || 1,
+        })),
+      })
+    },
+    'student-practice': route => {
+      const item = practiceSets.find(item => item.id === route.params.id)
+      return item ? ready(item) : missing
+    },
+    'student-practice-history': () => ready(list(practiceResults)),
+    'student-practice-result': route => {
+      const item = practiceResults.find(item => item.id === route.params.id)
+      return item ? ready(item) : missing
+    },
     'student-assignments': route => {
       const items = work.filter(visibleWork).map(assignment)
       const status = query(route, 'status')
@@ -252,6 +322,14 @@ export function createDemoController(router: Router) {
       const item = byId(route.params.id)
       return item ? ready(publication(item)) : missing
     },
+    'teacher-schedule': () => ready({ plans: list(plans), classes: classOptions.value, versions }),
+    'teacher-supplement': route => {
+      const item = byId(route.params.id)
+      return item ? ready({
+        available: Date.parse(item.deadlineAt) > Date.now(), students: list(availableStudents(item)),
+        history: item.supplements ?? [],
+      }) : missing
+    },
     'teacher-submissions': route => {
       const assignmentId = query(route, 'assignment')
       const filter = query(route, 'status')
@@ -291,7 +369,8 @@ export function createDemoController(router: Router) {
     demo: true,
     transferDemo() {
       try {
-        sessionStorage.setItem(transferKey, JSON.stringify({ users, role: role.value, classInfo, rosters, work, authorDrafts, questionBank } satisfies DemoState))
+        sessionStorage.setItem(transferKey, JSON.stringify({ users, role: role.value, classInfo, rosters, work, authorDrafts, questionBank, plans,
+          practiceSets, practiceResults, reviewStates, quizzes: live.quizzes } satisfies DemoState))
       } catch { /* The browser may disallow session storage. */ }
     },
     setAnswer(id, questionId, answer) {
@@ -302,12 +381,44 @@ export function createDemoController(router: Router) {
     },
     async execute(action) {
       switch (action.type) {
+        case 'page:refresh': return { ok: true }
+        case 'live:questions': case 'live:create':
+        case 'live:control': case 'live:join': case 'live:answer':
+          return live.execute(action)
         case 'logout':
         case 'page:reload':
           return { ok: true }
         case 'profile:appearance':
           users[role.value].appearance = { ...action.appearance }
           return { ok: true, message: '已保存当前演示的外观。' }
+        case 'review:mark':
+          reviewStates[action.id] = action.state
+          return { ok: true, message: '已更新演示状态。' }
+        case 'practice:create': {
+          const chosen = action.reviewId ? reviewItems().filter(item => item.id === action.reviewId).map(item => item.question)
+            : questions.filter(item => !action.topic || knowledge[item.id]?.includes(action.topic)).slice(0, action.count ?? 5)
+          if (!chosen.length) return { ok: false, message: '没有符合条件的演示题目。' }
+          const practiceSet = { id: crypto.randomUUID(), title: action.topic ? action.topic + ' · 演示练习' : '演示错题练习',
+            createdAt: day(0), questionCount: chosen.length, questions: chosen }
+          practiceSets.unshift(practiceSet)
+          return { ok: true, practiceSet }
+        }
+        case 'practice:submit': {
+          const item = practiceSets.find(item => item.id === action.id)
+          if (!item) return { ok: false, message: '找不到演示练习。' }
+          const prior = practiceResults.find(result => result.id === action.requestId)
+          if (prior) return { ok: true, practiceResult: prior }
+          const graded = buildReview(item.id, item.title, action.answers, day(0)).answers
+            .filter(answer => item.questions.some(question => question.id === answer.question.id))
+          const totals = score(graded)
+          const practiceResult: PracticeResult = {
+            id: action.requestId, setId: item.id, title: item.title, state: totals.totalScoreUnits == null ? 'PENDING_REVIEW' : 'GRADED',
+            scoreUnits: totals.totalScoreUnits, maxScoreUnits: totals.maxScoreUnits, submittedAt: day(0),
+            answers: graded.map(answer => studentView(answer, true)),
+          }
+          practiceResults.unshift(practiceResult)
+          return { ok: true, practiceResult }
+        }
         case 'editor:create':
           return { ok: true, draft: addDraft(action.document) }
         case 'editor:copy':
@@ -424,6 +535,67 @@ export function createDemoController(router: Router) {
           item.deadlineAt = new Date(deadline).toISOString()
           return { ok: true, message: '已更新演示作业的截止时间。' }
         }
+        case 'schedule:create':
+        case 'schedule:edit':
+        case 'schedule:retry': {
+          const input = action.input
+          const release = schoolTime(input.releaseAt)
+          const deadline = schoolTime(input.deadlineAt)
+          if (!(release > Date.now() && deadline > release) || input.versionId !== version.id || !input.classIds.length) {
+            return { ok: false, message: '请检查作业版本、班级与时间。' }
+          }
+          const changed = action.type === 'schedule:create' ? undefined : plans.find(item => item.id === action.id && item.revision === action.revision)
+          if (action.type !== 'schedule:create' && !changed) return { ok: false, message: '发布计划已变化。' }
+          const record: Plan = {
+            ...input, title: input.title || sampleTitle, id: changed?.id ?? crypto.randomUUID(),
+            releaseAt: new Date(release).toISOString(), deadlineAt: new Date(deadline).toISOString(),
+            revision: changed ? changed.revision + 1 : 0, state: 'SCHEDULED', assignmentId: null, errorCode: null, publishedAt: null,
+          }
+          if (changed) Object.assign(changed, record)
+          else plans.unshift(record)
+          return { ok: true, message: '已保存演示计划。' }
+        }
+        case 'schedule:cancel':
+        case 'schedule:publish': {
+          const record = plans.find(item => item.id === action.id && item.revision === action.revision && item.state === 'SCHEDULED')
+          if (!record) return { ok: false, message: '发布计划已变化。' }
+          record.revision += 1
+          if (action.type === 'schedule:cancel') {
+            record.state = 'CANCELLED'
+            return { ok: true, message: '已取消计划。' }
+          }
+          const recipients = Object.fromEntries(record.classIds.map(id => [id, [...(rosters[id] ?? [])]]))
+          if (!audience(recipients).length || Date.parse(record.deadlineAt) <= Date.now()) {
+            record.state = 'FAILED'
+            record.errorCode = 'NO_RECIPIENTS'
+            return { ok: true, message: '演示计划未能发布。' }
+          }
+          record.assignmentId = crypto.randomUUID()
+          record.publishedAt = day(0)
+          record.state = 'PUBLISHED'
+          work.unshift({
+            id: record.assignmentId, title: record.title, classIds: record.classIds, recipients,
+            classLabel: classOptions.value.filter(item => record.classIds.includes(item.id)).map(item => item.text).join(' · '),
+            publishedAt: record.publishedAt, deadlineAt: record.deadlineAt, answers: {}, draft: { status: 'idle' },
+          })
+          return { ok: true, message: '已发布演示作业。' }
+        }
+        case 'supplement:preview':
+        case 'supplement:confirm': {
+          const item = byId(action.id)
+          if (!item || Date.parse(item.deadlineAt) <= Date.now()) return { ok: false, message: '作业已关闭。' }
+          const added = availableStudents(item).filter(student => action.studentIds.includes(student.id))
+          if (action.type === 'supplement:preview') return { ok: true, addedCount: added.length }
+          if (item.supplements?.some(entry => entry.id === action.requestId)) return { ok: true, addedCount: 0 }
+          const previousCount = audience(item.recipients).length
+          for (const id of item.classIds) {
+            const newMembers = added.filter(student => rosters[id]?.some(member => member.id === student.id))
+            item.recipients[id] = [...(item.recipients[id] ?? []), ...newMembers]
+          }
+          item.supplements ??= []
+          item.supplements.unshift({ id: action.requestId, createdAt: day(0), addedCount: added.length, previousCount })
+          return { ok: true, addedCount: added.length }
+        }
         case 'knowledge:save': {
           if (action.versionId !== version.id) return { ok: false, message: '找不到这个作业版本。' }
           for (const [key, names] of Object.entries(action.questions)) if (key in knowledge) knowledge[key] = [...names]
@@ -445,5 +617,5 @@ export function createDemoController(router: Router) {
     },
   }
 
-  return { controller, role, choose: (nextRole: Role) => router.push({ name: home[nextRole] }) }
+  return { controller, role, choose: (nextRole: SchoolRole) => router.push({ name: home[nextRole] }) }
 }
