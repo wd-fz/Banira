@@ -77,6 +77,41 @@ def test_job_retries_back_off_and_terminal_recovery_reports_failure(app):
         assert (job.state, job.last_error_code, job.attempts) == ("FAILED", "LEASE_EXPIRED", 2)
 
 
+def test_result_callback_failure_rolls_back_and_respects_the_lease(app):
+    timestamp = datetime(2026, 1, 12, 8)
+    owner = account(app, "job-result-owner", "teacher")
+
+    def broken_result():
+        db.session.get(User, owner).display_name = "Incomplete result"
+        db.session.flush()
+        raise RuntimeError("Synthetic result failure")
+
+    def broken_failure(_payload, _code):
+        db.session.get(User, owner).display_name = "Incomplete failure"
+        db.session.flush()
+        raise RuntimeError("Synthetic terminal callback failure")
+
+    broken = Handler(lambda _: broken_result, broken_failure)
+    with app.app_context():
+        begin_write()
+        job_id = enqueue("example", "result-transaction", {}, available_at=timestamp, max_attempts=2)
+        db.session.commit()
+        lease = claim(("example",), clock=lambda: timestamp)
+        assert run_job(lease, broken, clock=lambda: timestamp)
+        job = db.session.get(BackgroundJob, job_id)
+        assert (job.state, job.last_error_code, job.attempts) == ("QUEUED", "RESULT_COMMIT_FAILED", 1)
+        assert db.session.get(User, owner).display_name == "job-result-owner"
+        assert claim(("example",), clock=lambda: timestamp) is None
+
+        timestamp += timedelta(seconds=2)
+        retry = claim(("example",), clock=lambda: timestamp)
+        assert finish(lease, broken, broken_result, clock=lambda: timestamp) is False
+        assert run_job(retry, broken, clock=lambda: timestamp)
+        job = db.session.get(BackgroundJob, job_id)
+        assert (job.state, job.last_error_code, job.attempts) == ("FAILED", "FAILURE_HANDLER_FAILED", 2)
+        assert db.session.get(User, owner).display_name == "job-result-owner"
+
+
 def test_previous_schema_migrates_without_changing_users(app):
     runner = app.test_cli_runner()
     result = runner.invoke(args=["db", "downgrade", "9c3f6b8a1d24"])

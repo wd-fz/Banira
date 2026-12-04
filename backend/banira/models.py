@@ -356,6 +356,8 @@ class BankTag(db.Model):
 
 
 class QuestionOrigin(db.Model):
+    """Source attribution only. The published question may differ from the referenced bank revision."""
+
     __tablename__ = "question_origins"
     question_id: Mapped[str] = mapped_column(ForeignKey("questions.id"), primary_key=True)
     bank_revision_id: Mapped[str] = mapped_column(ForeignKey("bank_question_revisions.id"))
