@@ -155,21 +155,20 @@ def execute(path, code, stdin, seconds, memory_mb, output_limit):
         wasi.stdin_file = str(source)
         wasi.stdout_custom = collect("stdout")
         wasi.stderr_custom = collect("stderr")
-        store = wasmtime.Store(engine)
-        store.set_limits(memory_size=memory_mb * 1024 * 1024)
-        store.set_epoch_deadline(max(1, round(seconds / TICK)))
-        store.set_wasi(wasi)
-        linker = wasmtime.Linker(engine)
-        linker.define_wasi()
-        status = "ok"
-        try:
-            linker.instantiate(store, module).exports(store)["_start"](store)
-        except wasmtime.ExitTrap as exit:
-            status = "ok" if exit.code == 0 else "error"
-        except wasmtime.Trap as trap:
-            status = "timeout" if trap.trap_code == wasmtime.TrapCode.INTERRUPT else "error"
-        except wasmtime.WasmtimeError:
-            status = "error"
+        with wasmtime.Store(engine) as store, wasmtime.Linker(engine) as linker:
+            store.set_limits(memory_size=memory_mb * 1024 * 1024)
+            store.set_epoch_deadline(max(1, round(seconds / TICK)))
+            store.set_wasi(wasi)
+            linker.define_wasi()
+            status = "ok"
+            try:
+                linker.instantiate(store, module).exports(store)["_start"](store)
+            except wasmtime.ExitTrap as exit:
+                status = "ok" if exit.code == 0 else "error"
+            except wasmtime.Trap as trap:
+                status = "timeout" if trap.trap_code == wasmtime.TrapCode.INTERRUPT else "error"
+            except wasmtime.WasmtimeError:
+                status = "error"
     text = {name: bytes(value).decode("utf-8", "replace") for name, value in buffers.items()}
     return Result(status, text["stdout"], text["stderr"])
 
@@ -219,7 +218,12 @@ def same_output(actual, expected):
 if __name__ == "__main__":
     config = json.load(sys.stdin.buffer)
     runtime = Path(sys.argv[1])
-    print(json.dumps([
+    results = [
         asdict(execute(runtime, config["code"], data, config["seconds"], config["memory"], config["output"]))
         for data in config["inputs"]
-    ]))
+    ]
+    print(json.dumps(results), flush=True)
+    # Wasmtime can finish dropping custom output callbacks on its runtime threads.
+    # Keep the interpreter alive through process exit so those callbacks never
+    # enter Python while it is being finalized.
+    os._exit(0)

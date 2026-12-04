@@ -531,7 +531,8 @@ specifications/
 - [x] P5：实时课堂状态机、短轮询、匿名投影和两场课堂的并发测试。
 - [x] P6a：AI Provider、限额、教学数据范围、教师出题审核。
 - [x] P6b：AI 学习上下文、正式考核限制、删除和普通解析回退。
-- [ ] P7：四模式、SQLite/PostgreSQL、部署与恢复、性能报告、Release 候选。校内设备、真实模型和正式发布验收待维护者安排。
+- [x] P7 工程验收。四模式、SQLite/PostgreSQL、恢复演练、性能报告、Pages 与 Release 候选。
+- [ ] P7 现场验收。用学校设备、内网与批准的模型验证，再安排正式发布。
 
 ### 21.2 每个 PR 的 Definition of Done
 

@@ -96,6 +96,16 @@ jobs:
           [[ "$mount_mode" == false ]]
           "${compose[@]}" exec -T resources sh -ec 'test -r /srv/homeworks && test ! -e /var/lib/banira/private/db.sqlite3 && test -z "${BANIRA_SECRET_KEY:-}"'
           "${compose[@]}" exec -T worker python /opt/banira/scripts/manage.py worker status
+          "${compose[@]}" exec -T worker python - <<'PY'
+          from time import monotonic
+
+          from banira import create_app
+          from banira.sandbox import isolated_batch
+
+          with create_app().app_context():
+              result, = isolated_batch("print(int(input()) * 2)", ["3\n"], monotonic() + 45)
+              assert result.status == "ok" and result.stdout.strip() == "6"
+          PY
           "${compose[@]}" stop worker
           "${compose[@]}" exec -T app python - <<'PY'
           from banira import create_app
