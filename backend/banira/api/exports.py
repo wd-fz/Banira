@@ -4,22 +4,19 @@ import json
 from collections import defaultdict
 from datetime import timedelta
 from io import BytesIO
-from itertools import islice
 from typing import Annotated, Literal
 
-from flask import Blueprint, request, send_file
+from flask import Blueprint, send_file
 from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import delete, func, select
-from werkzeug.security import check_password_hash
 
 from ..analytics import facts, pct
-from ..auth import rate_limit
+from ..auth import verify_reauthentication
 from ..common import (
     ApiError,
     Input,
     audit,
-    begin_write,
     date_range,
     iso,
     not_found,
@@ -31,7 +28,7 @@ from ..common import (
 )
 from ..jobs import Handler, JobError, enqueue
 from ..models import Assignment, BackgroundJob, ClassRoom, SpreadsheetExport, User, db, identifier
-from ..spreadsheets import MEDIA, make
+from ..spreadsheets import MEDIA, write_workbook
 from .bank import Kinds, search_questions
 from .spreadsheet import class_sheets, grade_sheets
 from .teacher import assignment_options, class_options, owned_assignment, roster_rows, selected_class
@@ -40,6 +37,9 @@ bp = Blueprint("exports", __name__)
 PREFIX = "/teacher/exports"
 MAX_ROWS = 30_000
 MAX_BYTES = 8 * 1024 * 1024
+MAX_TEXT_BYTES = 8 * 1024 * 1024
+MAX_CELLS = 300_000
+MAX_CELL_CHARS = 32_767
 ObjectId = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 Date = Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")]
 
@@ -146,48 +146,97 @@ def status(export_id):
 def download(export_id):
     owned(export_id)
     body = payload(ExportAuthorization)
-    rate_limit(f"xlsx:{current_user.username_key}", request.remote_addr)
-    hashed = current_user.password_hash
-    if not check_password_hash(hashed, body.password):
-        raise ApiError(403, "REAUTH_REQUIRED", "请输入当前密码以下载工作簿。")
-    begin_write()
-    if not current_user.active or current_user.password_hash != hashed:
-        raise ApiError(403, "REAUTH_REQUIRED", "账号已更新，请重新登录。")
+    return authorized_download(export_id, verify_reauthentication(body.password, "teacher"))
+
+
+@write
+def authorized_download(export_id, recheck):
+    recheck()
     row = owned(export_id)
     if row.workbook is None:
         raise ApiError(409, "EXPORT_NOT_READY", "工作簿还未生成。")
     content = row.workbook
     kind = row.filters["kind"]
     audit("download_export", "spreadsheet_export", row.id)
-    db.session.commit()
     return send_file(BytesIO(content), mimetype=MEDIA, as_attachment=True, download_name=f"banira-{kind}.xlsx")
 
 
-def bounded(items, limit=MAX_ROWS):
-    data = list(islice(items, limit + 1))
-    if len(data) > limit:
-        raise JobError("EXPORT_LIMIT", retryable=False)
-    return data
+class WorkbookBudget:
+    def __init__(self):
+        self.text_bytes = 0
+        self.cells = 0
+
+    def row(self, values):
+        self.cells += len(values)
+        if self.cells > MAX_CELLS:
+            raise JobError("EXPORT_LIMIT", retryable=False)
+        for value in values:
+            if isinstance(value, str):
+                if len(value) > MAX_CELL_CHARS:
+                    raise JobError("EXPORT_LIMIT", retryable=False)
+                self.text_bytes += len(value.encode("utf-8"))
+                if self.text_bytes > MAX_TEXT_BYTES:
+                    raise JobError("EXPORT_LIMIT", retryable=False)
+        return values
+
+    def sheet(self, headers, rows):
+        self.row(headers)
+        data = []
+        for row in rows:
+            if len(data) >= MAX_ROWS:
+                raise JobError("EXPORT_LIMIT", retryable=False)
+            data.append(self.row(row))
+        return headers, data
 
 
-def bank_sheets(owner_id, filters):
+class WorkbookOutput:
+    """Keep at most MAX_BYTES in memory while allowing the ZIP writer to close its files."""
+
+    def __init__(self):
+        self.buffer = BytesIO()
+        self.size = 0
+
+    def write(self, data):
+        room = MAX_BYTES - self.size
+        if room > 0:
+            self.buffer.write(data[:room])
+        self.size += len(data)
+        return len(data)
+
+    def tell(self):
+        return self.size
+
+    def flush(self):
+        pass
+
+    def getvalue(self):
+        if self.size > MAX_BYTES:
+            raise JobError("EXPORT_LIMIT", retryable=False)
+        return self.buffer.getvalue()
+
+
+def bank_sheets(owner_id, filters, budget):
     query = search_questions(
         {**filters, "kind": filters["questionType"]}, owner_id=owner_id, difficulty=filters["difficulty"],
     )
     summaries, documents = [], []
-    for item, revision in db.session.execute(query.limit(1001)):
+    summary_fields = budget.row(("题库 ID", "版本", "题型", "章节", "难度", "知识点", "题干", "满分单位"))
+    detail_fields = budget.row(("题库 ID", "版本", "片段序号", "HWF v2 题目 JSON")) if filters["details"] else None
+    for item, revision in db.session.execute(query.limit(1001).execution_options(yield_per=1)):
         if len(summaries) == 1000:
             raise JobError("EXPORT_LIMIT", retryable=False)
         question = revision.document
-        summaries.append((item.id, revision.number, revision.kind, revision.chapter, revision.difficulty,
-                          "、".join(question.get("knowledgePoints", [])), question["content"], question["maxScoreUnits"]))
-        if filters["details"]:
+        summaries.append(budget.row((item.id, revision.number, revision.kind, revision.chapter, revision.difficulty,
+                                     "、".join(question.get("knowledgePoints", [])), question["content"], question["maxScoreUnits"])))
+        if detail_fields:
             text = json.dumps(question, ensure_ascii=False)
             for index, offset in enumerate(range(0, len(text), 20_000), 1):
-                documents.append((item.id, revision.number, index, text[offset:offset + 20_000]))
-    sheets = {"题库": (("题库 ID", "版本", "题型", "章节", "难度", "知识点", "题干", "满分单位"), summaries)}
-    if filters["details"]:
-        sheets["题目文档"] = (("题库 ID", "版本", "片段序号", "HWF v2 题目 JSON"), documents)
+                if len(documents) >= MAX_ROWS:
+                    raise JobError("EXPORT_LIMIT", retryable=False)
+                documents.append(budget.row((item.id, revision.number, index, text[offset:offset + 20_000])))
+    sheets = {"题库": (summary_fields, summaries)}
+    if detail_fields:
+        sheets["题目文档"] = (detail_fields, documents)
     return sheets
 
 
@@ -249,7 +298,7 @@ def learning_sheets(data, totals_only):
     return sheets
 
 
-def snapshot(row):
+def snapshot(row, budget):
     filters = row.filters
     class_id = filters["classId"]
     if class_id and not db.session.scalar(select(ClassRoom.id).where(ClassRoom.id == class_id, ClassRoom.owner_id == row.owner_id)):
@@ -257,20 +306,22 @@ def snapshot(row):
     start, end = date_range(filters["fromDate"], filters["toDate"])
     kind = filters["kind"]
     if kind == "class":
-        return class_sheets(class_id)
-    if kind == "grades":
+        sheets = class_sheets(class_id, limit=MAX_ROWS)
+    elif kind == "grades":
         assignment = db.session.get(Assignment, filters["assignmentId"])
         if assignment is None or assignment.owner_id != row.owner_id:
             raise JobError("EXPORT_ACCESS_DENIED", retryable=False)
-        rows = bounded(db.session.execute(roster_rows(assignment.id, class_id, start, end)))
-        sheets = grade_sheets(assignment, rows)
-        if not filters["details"]:
-            sheets.pop("题目得分")
-        return sheets
-    if kind == "bank":
-        return bank_sheets(row.owner_id, filters)
-    data = facts(row.owner_id, class_id=class_id, start=start, end=end, max_rows=MAX_ROWS)
-    return learning_sheets(data, kind == "knowledge" or not filters["details"])
+        query = roster_rows(assignment.id, class_id, start, end).limit(MAX_ROWS + 1).execution_options(yield_per=128)
+        rows = db.session.execute(query).all()
+        if len(rows) > MAX_ROWS:
+            raise JobError("EXPORT_LIMIT", retryable=False)
+        sheets = grade_sheets(assignment, rows, include_details=filters["details"], limit=MAX_ROWS)
+    elif kind == "bank":
+        return bank_sheets(row.owner_id, filters, budget)
+    else:
+        data = facts(row.owner_id, class_id=class_id, start=start, end=end, max_rows=MAX_ROWS)
+        sheets = learning_sheets(data, kind == "knowledge" or not filters["details"])
+    return {name: budget.sheet(headers, rows) for name, (headers, rows) in sheets.items()}
 
 
 def process(content):
@@ -285,18 +336,19 @@ def process(content):
     owner = db.session.get(User, row.owner_id)
     if not owner.active or owner.role != "teacher":
         raise JobError("EXPORT_ACCESS_DENIED", retryable=False)
+    budget = WorkbookBudget()
     try:
-        sheets = {name: (headers, bounded(rows)) for name, (headers, rows) in snapshot(row).items()}
+        sheets = snapshot(row, budget)
     except ApiError as error:
         raise JobError(error.code, retryable=False) from None
-    sheets["生成信息"] = (("生成时间 (UTC)", "口径", "筛选范围"), [
+    sheets["生成信息"] = budget.sheet(("生成时间 (UTC)", "口径", "筛选范围"), [
         (iso(now()), "100 单位等于 1 分。未判分不计入得分率。",
          json.dumps({key: value for key, value in row.filters.items() if value is not None}, ensure_ascii=False)),
     ])
     db.session.remove()
-    workbook = make(sheets).getvalue()
-    if len(workbook) > MAX_BYTES:
-        raise JobError("EXPORT_LIMIT", retryable=False)
+    output = WorkbookOutput()
+    write_workbook(sheets, output)
+    workbook = output.getvalue()
 
     def save():
         current = db.session.get(SpreadsheetExport, export_id)

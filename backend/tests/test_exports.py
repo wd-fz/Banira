@@ -1,13 +1,16 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from threading import Barrier
 
+import pytest
 from conftest import TEST_PASSWORD, account, change, sign_in
 from openpyxl import load_workbook
 from test_flows import STUDENT, create_class, enroll, local_import, publish
 
-from banira.api.exports import handler
-from banira.jobs import claim, finish
-from banira.models import db
+from banira.api import exports
+from banira.jobs import JobError, claim, finish, run_job
+from banira.models import SpreadsheetExport, db
 
 EXPORTS = "/teacher/exports"
 
@@ -16,9 +19,9 @@ def run_export(app):
     with app.app_context():
         task = claim(("spreadsheet_export",))
         assert task
-        result = handler.run(task.payload)
+        result = exports.handler.run(task.payload)
         db.session.remove()
-        assert finish(task, handler, result)
+        assert finish(task, exports.handler, result)
 
 
 def test_export_uses_frozen_roster_and_owned_knowledge_scope(app):
@@ -106,3 +109,60 @@ def test_bank_workbook_preserves_private_version_and_filters(app):
         assert doc["grading"]["answer"] is False and doc["knowledgePoints"] == ["允许标签"]
     finally:
         book.close()
+
+
+def test_concurrent_exports_enforce_independent_preflight_budgets(app, monkeypatch):
+    account(app, "long-sheet-author", "teacher")
+    account(app, "short-sheet-author", "teacher")
+    long_sheet = sign_in(app, "long-sheet-author")
+    short_sheet = sign_in(app, "short-sheet-author")
+    monkeypatch.setattr(exports, "MAX_TEXT_BYTES", 3000)
+    generated = []
+    write = exports.write_workbook
+
+    def record(sheets, output):
+        generated.append(sheets["题库"][1][0][6])
+        write(sheets, output)
+
+    monkeypatch.setattr(exports, "write_workbook", record)
+    question = {"id": "budget", "type": "true_false", "maxScoreUnits": 100, "grading": {"answer": False}}
+    for teacher, content in ((long_sheet, "长度测试甲" * 120), (long_sheet, "长度测试乙" * 120), (short_sheet, "小工作簿")):
+        saved = change(teacher, "POST", "/teacher/question-bank", json={"question": {**question, "content": content}})
+        assert saved.status_code == 201, saved.json
+    records = []
+    for client in (long_sheet, short_sheet):
+        queued = change(client, "POST", EXPORTS, json={"kind": "bank", "requestId": "budget-runner", "details": False})
+        assert queued.status_code == 202, queued.json
+        records.append(queued.json["id"])
+
+    simultaneous = Barrier(2)
+
+    def process(_):
+        with app.app_context():
+            task = claim(("spreadsheet_export",))
+            assert task
+            simultaneous.wait(10)
+            assert run_job(task, exports.handler)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        list(executor.map(process, range(2)))
+    assert generated == ["小工作簿"]
+    refused = long_sheet.get(f"/api/v1{EXPORTS}/{records[0]}").json
+    assert refused["state"] == "FAILED" and refused["errorCode"] == "EXPORT_LIMIT"
+    assert short_sheet.get(f"/api/v1{EXPORTS}/{records[1]}").json["state"] == "SUCCEEDED"
+    with app.app_context():
+        assert db.session.get(SpreadsheetExport, records[0]).workbook is None
+        assert db.session.get(SpreadsheetExport, records[1]).workbook.startswith(b"PK")
+
+
+def test_workbook_cell_and_archive_size_limits(monkeypatch):
+    monkeypatch.setattr(exports, "MAX_CELLS", 2)
+    with pytest.raises(JobError, match="EXPORT_LIMIT"):
+        exports.WorkbookBudget().sheet(("标题",), [(1,), (2,)])
+
+    monkeypatch.setattr(exports, "MAX_BYTES", 100)
+    output = exports.WorkbookOutput()
+    exports.write_workbook({"测试": (("标题",), [("测试内容",)])}, output)
+    assert output.buffer.getbuffer().nbytes == 100
+    with pytest.raises(JobError, match="EXPORT_LIMIT"):
+        output.getvalue()

@@ -97,6 +97,9 @@ jobs:
           [[ "$mount_mode" == false ]]
           "${compose[@]}" exec -T resources sh -ec 'test -r /srv/homeworks && test ! -e /var/lib/banira/private/db.sqlite3 && test -z "${BANIRA_SECRET_KEY:-}"'
           "${compose[@]}" exec -T worker python /opt/banira/scripts/manage.py worker status
+          worker=$("${compose[@]}" ps -q worker)
+          worker_limits=$(docker inspect --format '{{.Config.User}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$worker")
+          [[ "$worker_limits" == '10001:10001 2147483648 256' ]]
           "${compose[@]}" exec -T worker python - <<'PY'
           from time import monotonic
 

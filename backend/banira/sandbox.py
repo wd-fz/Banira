@@ -20,6 +20,7 @@ import tempfile
 import threading
 import urllib.request
 from dataclasses import asdict, dataclass
+from math import ceil
 from pathlib import Path
 from time import monotonic
 
@@ -187,11 +188,13 @@ def isolated_batch(code, inputs, deadline):
     request = json.dumps({
         "code": code, "inputs": inputs, "seconds": config["PYTHON_TIMEOUT"],
         "memory": config["PYTHON_MEMORY_MB"], "output": config["PYTHON_OUTPUT_LIMIT"],
+        "cpuSeconds": ceil(remaining),
     }).encode()
     # No application settings, database connection or expected test output go to the runner.
     environment = {name: os.environ[name] for name in ("SystemRoot", "WINDIR") if name in os.environ}
     environment["RAYON_NUM_THREADS"] = "1"
     with tempfile.TemporaryDirectory(prefix="banira-judge-") as folder:
+        environment.update(TMPDIR=folder, TEMP=folder, TMP=folder)
         result = subprocess.run(
             [sys.executable, "-I", str(Path(__file__).resolve()), str(runtime_path().resolve())],
             input=request, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -219,8 +222,20 @@ def same_output(actual, expected):
     return lines(actual) == lines(expected)
 
 
+def limit_child_resources(cpu_seconds):
+    try:
+        import resource
+    except ImportError:
+        return
+    for key, maximum in ((resource.RLIMIT_CORE, 0), (resource.RLIMIT_NOFILE, 128), (resource.RLIMIT_CPU, cpu_seconds)):
+        soft, hard = resource.getrlimit(key)
+        bound = min(limit for limit in (maximum, soft, hard) if limit != resource.RLIM_INFINITY)
+        resource.setrlimit(key, (bound, bound))
+
+
 if __name__ == "__main__":
     config = json.load(sys.stdin.buffer)
+    limit_child_resources(config["cpuSeconds"])
     runtime = Path(sys.argv[1])
     results = [
         asdict(execute(runtime, config["code"], data, config["seconds"], config["memory"], config["output"]))
