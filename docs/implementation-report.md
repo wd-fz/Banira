@@ -49,4 +49,4 @@ Chromium 以真实 Flask 和双 Origin 运行。完整 Python 作答贯穿 MD3E�
 | 课堂 | 120 名学生分成两场，服务端用测试时钟验证 5 秒窗口 | 状态读取 P95 1.19 秒，状态及答题合计 P95 1.43 秒。120 份有效答题，迟到拒绝，跨班读取拒绝 |
 | Excel | 1,000 行合成名单，文件 15,719 字节 | 预览 60.5 ms，1,000 行通过 |
 
-测试命令为 `uv run --project backend --locked pytest -q -s` 和 `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium npm --prefix frontend test`。测试报告中的耗时随主机负载和数据库变化。教室设备、校内网络、systemd 实机及学校批准的真实模型服务留待现场验收。 [部署与回退](deployment.md#备份恢复与账号维护)
+测试命令为 `uv run --directory backend --locked pytest -q -s` 和 `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium npm --prefix frontend test`。测试报告中的耗时随主机负载和数据库变化。教室设备、校内网络、systemd 实机及学校批准的真实模型服务留待现场验收。 [部署与回退](deployment.md#备份恢复与账号维护)
