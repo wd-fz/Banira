@@ -61,6 +61,8 @@ async function choose(revisionId: string) {
     <p v-if="controller.demo">题库使用当前演示中的虚构数据。</p>
     <div class="button-row">
       <RouterLink v-if="draftId" :to="{ name: 'teacher-editor', params: { id: draftId } }">返回作业草稿</RouterLink>
+      <RouterLink v-else-if="!controller.demo" :to="{ name: 'teacher-exports',
+        query: { ...route.query, kind: 'bank', questionType: route.query.kind, page: undefined } }">导出当前题库</RouterLink>
       <EditorButton :lite="lite" :disabled="pending" @click="active = newQuestion('single_choice')">新建题目</EditorButton>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>

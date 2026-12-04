@@ -29,7 +29,14 @@ from ..models import (
     db,
     identifier,
 )
-from ..scoring import grade_answer, grade_program, normalize_answers, public_question, solution
+from ..scoring import (
+    grade_answer,
+    grade_program,
+    normalize_answers,
+    public_question,
+    question_from_public,
+    solution,
+)
 
 bp = Blueprint("practice", __name__)
 REVIEW = "/student/review-items"
@@ -224,9 +231,7 @@ def get_set(set_id):
 
 
 def stored_question(snapshot):
-    source = snapshot["question"]
-    content = {key: value for key, value in source.items() if key not in {"id", "type", "maxScoreUnits"}}
-    return Question(key=source["id"], kind=source["type"], max_units=source["maxScoreUnits"], public=content)
+    return question_from_public(snapshot["question"])
 
 
 def feedback(attempt, item, detail=False):

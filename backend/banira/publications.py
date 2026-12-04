@@ -30,6 +30,11 @@ def publication_material(owner, version_id, class_ids):
     )
     if not version:
         not_found()
+    classes, roster = active_class_roster(owner, class_ids)
+    return version, classes, roster
+
+
+def active_class_roster(owner, class_ids):
     ids = set(class_ids)
     classes = list(
         db.session.scalars(
@@ -52,7 +57,7 @@ def publication_material(owner, version_id, class_ids):
         )
         .where(ClassMember.class_id.in_(ids), User.active.is_(True), User.role == "student")
     ).all()
-    return version, classes, roster
+    return classes, roster
 
 
 def freeze_publication(owner_id, version, classes, roster, deadline, published_at, *, title=None, expected_count=None):

@@ -91,7 +91,7 @@ function deadline(event: Event) {
     </form>
     <p><RouterLink :to="{ name: 'teacher-submissions', query: { assignment: model.id } }">查看提交</RouterLink>
       · <RouterLink :to="{ name: 'teacher-supplement', params: { id: model.id } }">补发学生</RouterLink></p>
-    <p v-if="!demo"><a :href="'/api/v1/teacher/assignments/' + model.id + '/export.xlsx'">导出成绩 Excel</a></p>
+    <p v-if="!demo"><RouterLink :to="{ name: 'teacher-exports', query: { kind: 'grades', assignment: model.id } }">导出成绩 Excel</RouterLink></p>
   </template>
   <template v-else>
     <ul v-if="('recent' in model ? model.recent : model.assignments.items).length">

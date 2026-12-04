@@ -8,7 +8,7 @@ const props = defineProps<{
   lite?: boolean
   label: string
   options?: Option[]
-  type?: 'text' | 'number' | 'datetime-local' | 'password'
+  type?: 'text' | 'number' | 'date' | 'datetime-local' | 'password'
   rows?: number
   disabled?: boolean
   maxlength?: number

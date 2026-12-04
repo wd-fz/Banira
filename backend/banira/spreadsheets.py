@@ -100,6 +100,12 @@ def read(data, allowed):
 
 def make(sheets, *, template=False):
     output = BytesIO()
+    write_workbook(sheets, output, template=template)
+    output.seek(0)
+    return output
+
+
+def write_workbook(sheets, output, *, template=False):
     workbook = Workbook(write_only=True)
     for name, (headers, rows) in sheets.items():
         sheet = workbook.create_sheet(name)
@@ -123,5 +129,3 @@ def make(sheets, *, template=False):
                     cells.append(value)
             sheet.append(cells)
     workbook.save(output)
-    output.seek(0)
-    return output

@@ -35,9 +35,19 @@ const Admin = lazy(() => import('../views/admin/AdminView.vue'))
 const Review = lazy(() => import('../views/student/practice/ReviewView.vue'))
 const Practice = lazy(() => import('../views/student/practice/PracticeView.vue'))
 const PracticeResults = lazy(() => import('../views/student/practice/PracticeResults.vue'))
+const Classrooms = lazy(() => import('../views/live/ClassroomsView.vue'))
+const Classroom = lazy(() => import('../views/live/ClassroomView.vue'))
+const AiGenerate = lazy(() => import('../views/ai/GenerateView.vue'))
+const AiGeneration = lazy(() => import('../views/ai/GenerationView.vue'))
+const AiLearn = lazy(() => import('../views/ai/LearningView.vue'))
+const AiConversation = lazy(() => import('../views/ai/ConversationView.vue'))
+const Exports = lazy(() => import('../views/teacher/ExportsView.vue'))
 const nativeForms = new Set([
   'teacher-drafts', 'teacher-editor', 'teacher-bank', 'teacher-bank-item', 'teacher-schedule', 'teacher-supplement',
   'admin-home', 'student-review', 'student-practice', 'student-practice-history', 'student-practice-result',
+  'student-live', 'student-live-room', 'teacher-live', 'teacher-live-room', 'teacher-live-projection',
+  'student-learn', 'student-learn-session', 'teacher-ai', 'teacher-ai-generation',
+  'teacher-exports',
 ])
 
 const props = defineProps<{ controller: UiController; choose?: (role: SchoolRole) => unknown }>()
@@ -49,8 +59,8 @@ const { run, pending, error } = useOperation(props.controller)
 
 const navigation = {
   admin: ['admin-home', 'settings'],
-  teacher: ['teacher-home', 'teacher-classes', 'teacher-templates', 'teacher-publish', 'teacher-submissions', 'teacher-analytics', 'settings'],
-  student: ['student-assignments', 'student-grades', 'student-review', 'settings'],
+  teacher: ['teacher-home', 'teacher-classes', 'teacher-templates', 'teacher-publish', 'teacher-submissions', 'teacher-analytics', 'teacher-live', 'settings'],
+  student: ['student-assignments', 'student-grades', 'student-review', 'student-live', 'settings'],
 }
 
 const views: Record<string, Component> = {
@@ -67,6 +77,13 @@ const views: Record<string, Component> = {
   'student-practice': Practice,
   'student-practice-history': PracticeResults,
   'student-practice-result': PracticeResults,
+  'student-live': Classrooms,
+  'student-live-room': Classroom,
+  'student-learn': AiLearn,
+  'student-learn-session': AiConversation,
+  'teacher-live': Classrooms,
+  'teacher-live-room': Classroom,
+  'teacher-live-projection': Classroom,
   'teacher-home': LitePublications,
   'teacher-classes': LiteClasses,
   'teacher-class': LiteClasses,
@@ -74,6 +91,8 @@ const views: Record<string, Component> = {
   'teacher-template': LiteTemplates,
   'teacher-drafts': AuthorDrafts,
   'teacher-editor': AuthorEditor,
+  'teacher-ai': AiGenerate,
+  'teacher-ai-generation': AiGeneration,
   'teacher-bank': BankView,
   'teacher-bank-item': BankItem,
   'teacher-publish': LitePublications,
@@ -83,6 +102,7 @@ const views: Record<string, Component> = {
   'teacher-submissions': LiteReview,
   'teacher-grade': LiteReview,
   'teacher-analytics': LiteReview,
+  'teacher-exports': Exports,
 }
 
 const canRead = computed(() => route.meta.bare || Boolean(viewer.value && !viewer.value.mustChangePassword
@@ -125,7 +145,7 @@ async function logout() {
 
 <template>
   <div data-ui-engine="html" data-motion="reduced">
-    <header>
+    <header v-if="route.name !== 'teacher-live-projection'">
       <p><strong>Banira</strong> · 极简 HTML</p>
       <p v-if="choose">
         前端演示（虚构数据）

@@ -10,6 +10,7 @@ const navigation = {
     { name: 'student-assignments', label: '我的作业', icon: BookOpen },
     { name: 'student-grades', label: '成绩记录', icon: ClipboardCheck },
     { name: 'student-review', label: '复习', icon: LibraryBig },
+    { name: 'student-live', label: '课堂', icon: Users },
     settings,
   ],
   teacher: [
@@ -19,6 +20,7 @@ const navigation = {
     { name: 'teacher-publish', label: '发布作业', icon: Send },
     { name: 'teacher-submissions', label: '提交与批改', icon: ClipboardList },
     { name: 'teacher-analytics', label: '学情分析', icon: ChartNoAxesCombined },
+    { name: 'teacher-live', label: '实时课堂', icon: Users },
     settings,
   ],
 }

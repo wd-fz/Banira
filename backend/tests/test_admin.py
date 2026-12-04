@@ -4,7 +4,8 @@ from sqlalchemy import select
 from werkzeug.security import generate_password_hash
 
 from banira import auth
-from banira.jobs import claim, run_job
+from banira.jobs import claim, heartbeat_path, run_job
+from banira.maintenance import hash_file
 from banira.models import AuditLog, BackgroundJob, ClassMember, ClassRoom, User, db, identifier
 
 AUTH = {"password": TEST_PASSWORD, "reason": "合成数据运维测试"}
@@ -34,6 +35,7 @@ def test_admin_reauth_roles_locks_and_backup(app):
     result = change(admin, "PATCH", "/admin/settings", json={**state, **AUTH, "schoolName": "测试学校"})
     assert result.status_code == 200 and result.json["revision"] == 1
     assert change(admin, "PATCH", "/admin/settings", json={**state, **AUTH}).status_code == 409
+    assert admin.get("/api/v1/admin/overview").json["workerLastSeen"] is None
     backup = change(admin, "POST", "/admin/backups", json=AUTH)
     assert backup.status_code == 202
     assert change(admin, "POST", "/admin/backups", json=AUTH).json["id"] == backup.json["id"]
@@ -41,10 +43,19 @@ def test_admin_reauth_roles_locks_and_backup(app):
         assert run_job(claim(("backup",)), app.extensions["banira_job_handlers"]["backup"])
         job = db.session.get(BackgroundJob, backup.json["id"])
         assert job.state == "SUCCEEDED"
-        assert len(list(app.config["MANAGED_BACKUP_DIR"].glob("banira-*.zip"))) == 1
+        (archive,) = app.config["MANAGED_BACKUP_DIR"].glob("banira-*.zip")
+        checksum = hash_file(archive)
+        heartbeat = heartbeat_path()
+        heartbeat.parent.mkdir(parents=True, exist_ok=True)
+        heartbeat.touch()
         audit = db.session.scalar(select(AuditLog).where(AuditLog.action == "admin_update_settings"))
         assert audit.detail == {"reason": AUTH["reason"], "fields": ["schoolName"]}
     assert TEST_PASSWORD not in admin.get("/api/v1/admin/audit").get_data(as_text=True)
+    metadata = admin.get("/api/v1/admin/backups").json["items"][0]
+    assert metadata["cleanupAfter"] and metadata["sha256"] == checksum
+    overview = admin.get("/api/v1/admin/overview").json
+    assert overview["workerOnline"] and overview["workerLastSeen"]
+    assert overview["lastBackupAt"] == metadata["updatedAt"]
 
 
 def test_reauthentication_has_its_own_limit(app):

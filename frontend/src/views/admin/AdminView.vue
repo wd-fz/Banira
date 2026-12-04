@@ -99,11 +99,19 @@ async function confirm() {
       <h2>系统概况</h2>
       <dl>
         <dt>数据库</dt><dd>{{ model.data.database }} · 迁移 {{ model.data.migration }}</dd>
+        <dt>发布版本</dt><dd>{{ model.data.releaseVersion ?? '源码构建' }}</dd>
+        <dt>主站</dt><dd>已响应 · {{ formatDate(model.data.serverNow) }}</dd>
+        <dt>后台任务进程</dt><dd>{{ model.data.workerOnline ? '已收到心跳' : '暂无近期心跳' }}
+          <template v-if="model.data.workerLastSeen"> · {{ formatDate(model.data.workerLastSeen) }}</template></dd>
         <dt>用户数</dt><dd>教师 {{ model.data.users.teacher ?? 0 }} · 学生 {{ model.data.users.student ?? 0 }} · 管理员 {{ model.data.users.admin ?? 0 }}</dd>
         <dt>班级</dt><dd>{{ model.data.classCount }}</dd>
         <dt>等待及执行中任务</dt><dd>{{ (model.data.jobs.QUEUED ?? 0) + (model.data.jobs.RUNNING ?? 0) }}</dd>
+        <dt>AI 服务</dt><dd>{{ model.data.ai.enabled ? '已启用' : model.data.ai.configured ? '已配置，当前关闭' : '未配置' }}</dd>
+        <dt>学生 AI 学习</dt><dd>{{ model.data.ai.learningEnabled ? '已启用' : '未启用' }}</dd>
+        <dt>本月 AI 请求</dt><dd>{{ model.data.ai.monthRequests }} / {{ model.data.ai.monthLimit }}</dd>
         <dt>判分运行时</dt><dd>{{ model.data.sandboxInstalled ? '文件已安装' : '未安装' }}</dd>
         <dt>可用磁盘</dt><dd>{{ (model.data.freeBytes / 1024 ** 3).toFixed(1) }} GiB</dd>
+        <dt>最近一次后台备份</dt><dd>{{ model.data.lastBackupAt ? formatDate(model.data.lastBackupAt) : '暂无' }}</dd>
       </dl>
     </section>
     <template v-else-if="model.tab === 'users'">
@@ -141,6 +149,10 @@ async function confirm() {
         <li v-for="item in model.data.items" :key="item.id">
           {{ item.kind }} · {{ item.state }} · {{ formatDate(item.updatedAt) }} · {{ item.attempts }} / {{ item.maxAttempts }} 次
           <span v-if="item.errorCode"> · {{ item.errorCode }}</span>
+          <p v-if="item.cleanupAfter">清理日期 {{ formatDate(item.cleanupAfter) }}</p>
+          <details v-if="item.sha256"><summary>SHA-256 校验值</summary>
+            <code><template v-for="(part, index) in item.sha256.match(/.{1,16}/g)" :key="index">{{ part }}<wbr></template></code>
+          </details>
           <EditorButton v-if="item.kind === 'backup' && item.state === 'FAILED'" :lite="lite" @click="choose('重试备份', { type: 'admin:backup', retryId: item.id })">重试</EditorButton>
         </li>
       </ul>

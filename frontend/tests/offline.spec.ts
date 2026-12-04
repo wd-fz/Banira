@@ -60,7 +60,25 @@ test('offline shell and personal drafts keep private API out of the service work
   await expect(page.getByRole('radio', { name: '正确', exact: true })).toBeChecked()
   await context.setOffline(true)
   await page.getByRole('radio', { name: '错误', exact: true }).check()
-  await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).some(db => db.name === 'banira-personal-drafts'))).toBe(true)
+  const storedDrafts = (tab: typeof page) => tab.evaluate(async () => {
+    const name = 'banira-personal-drafts'
+    if (!(await indexedDB.databases()).some(db => db.name === name)) return []
+    return new Promise<unknown[]>((resolve, reject) => {
+      const request = indexedDB.open(name, 1)
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const database = request.result
+        const tx = database.transaction('drafts', 'readonly')
+        const entries = tx.objectStore('drafts').getAll()
+        tx.oncomplete = () => {
+          database.close()
+          resolve(entries.result.map(row => row.answers.sample))
+        }
+        tx.onerror = () => reject(tx.error)
+      }
+    })
+  })
+  await expect.poll(() => storedDrafts(page)).toEqual([false])
   const cached = await page.evaluate(async () => (await Promise.all((await caches.keys()).map(async key =>
     (await (await caches.open(key)).keys()).map(request => request.url),
   ))).flat())
@@ -69,6 +87,18 @@ test('offline shell and personal drafts keep private API out of the service work
   await shell.goto('/student/assignments')
   await expect(shell.getByRole('heading', { name: 'Banira 暂时离线' })).toBeVisible()
   await shell.close()
+  await page.close()
   await context.setOffline(false)
-  await expect(page.locator('.draft-state')).toContainText('已保存')
+  const reopened = await context.newPage()
+  await reopened.goto('/student/assignments/' + published.id + '/work')
+  await expect(reopened.getByRole('radio', { name: '错误', exact: true })).toBeChecked()
+  await reopened.getByRole('button', { name: '退出登录', exact: true }).click()
+  await reopened.getByRole('dialog', { name: '退出登录？' }).getByRole('button', { name: '退出登录', exact: true }).click()
+  await reopened.getByLabel('账号', { exact: true }).fill('ai-browser-student')
+  await reopened.getByLabel('密码', { exact: true }).fill('classroom-initial-2026')
+  await reopened.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(reopened.getByRole('heading', { name: '我的作业' })).toBeVisible()
+  expect(await storedDrafts(reopened)).toEqual([])
+  await reopened.goto('/student/assignments/' + published.id + '/work')
+  await expect(reopened.getByRole('radio', { name: '错误', exact: true })).toHaveCount(0)
 })
