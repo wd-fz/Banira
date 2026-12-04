@@ -4,7 +4,7 @@ import type { ListPage } from './models'
 export type LearningContext = 'study' | 'review' | 'practice'
 export type LearningMode = 'hint' | 'explain' | 'code' | 'variation'
 export interface ConversationInput { context: LearningContext; contextId?: string }
-export interface LearningInput { mode: LearningMode; text: string; consent: boolean }
+export interface LearningInput { mode: LearningMode; text: string; consent: boolean; useHistory: boolean }
 export interface GenerationInput {
   topic: string
   scope: string

@@ -109,6 +109,8 @@ def config(overrides=None):
         "AI_LOCAL": os.getenv("BANIRA_AI_LOCAL") == "1",
         "AI_MODEL": os.getenv("BANIRA_AI_MODEL", ""),
         "AI_API_KEY": os.getenv("BANIRA_AI_API_KEY", ""),
+        "AI_STUDENT_APPROVED": os.getenv("BANIRA_AI_STUDENT_APPROVED") == "1",
+        "AI_MODERATION_MODEL": os.getenv("BANIRA_AI_MODERATION_MODEL", "").strip(),
         "AI_DAILY_PER_USER": max(1, int(os.getenv("BANIRA_AI_DAILY_PER_USER", "12"))),
         "AI_MONTHLY_REQUESTS": max(1, int(os.getenv("BANIRA_AI_MONTHLY_REQUESTS", "1000"))),
         "AI_PENDING_LIMIT": max(1, int(os.getenv("BANIRA_AI_PENDING_LIMIT", "3"))),

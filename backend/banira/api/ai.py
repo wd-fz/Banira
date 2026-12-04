@@ -8,8 +8,8 @@ from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select
 
-from ..ai.provider import provider, usable
-from ..ai.teaching import checked_text, generate, learning_context, materials, study
+from ..ai.provider import provider, student_usable, usable
+from ..ai.teaching import checked_learning_text, checked_text, generate, learning_context, materials, study
 from ..common import (
     ApiError,
     Input,
@@ -70,6 +70,7 @@ class LearningInput(Input):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1600)]
     mode: Literal["hint", "explain", "code", "variation"] = "hint"
     consent: bool
+    useHistory: bool = False
 
 
 class LearningSettings(Input):
@@ -78,6 +79,10 @@ class LearningSettings(Input):
 
 def enabled():
     return current_settings()["aiEnabled"] and usable()
+
+
+def learning_enabled():
+    return current_settings()["aiEnabled"] and student_usable()
 
 
 def learning_allowed(owner_id):
@@ -91,7 +96,8 @@ def require_enabled():
 
 
 def require_learning():
-    require_enabled()
+    if not learning_enabled():
+        raise ApiError(503, "AI_DISABLED", "学习助手暂未启用。仍可使用普通解析和个人练习。")
     if not learning_allowed(current_user.id):
         raise ApiError(403, "AI_LEARNING_DISABLED", "你已关闭 AI 学习助手，可从学习设置重新开启。")
 
@@ -217,8 +223,9 @@ def owned_generation(task_id):
 @bp.get("/ai/status")
 @role_required()
 def status():
-    available = current_user.role in {"teacher", "student"} and enabled()
-    return {"enabled": available and (current_user.role != "student" or learning_allowed(current_user.id))}
+    if current_user.role == "student":
+        return {"enabled": learning_enabled() and learning_allowed(current_user.id)}
+    return {"enabled": current_user.role == "teacher" and enabled()}
 
 
 @bp.get(TEACHER)
@@ -306,7 +313,7 @@ def conversations():
     query = select(AiConversation).where(
         AiConversation.owner_id == current_user.id, AiConversation.expires_at > now(),
     ).order_by(AiConversation.created_at.desc(), AiConversation.id)
-    return {"enabled": enabled(), "allowed": learning_allowed(current_user.id),
+    return {"enabled": learning_enabled(), "allowed": learning_allowed(current_user.id),
             "items": page_of(query, conversation_summary)}
 
 
@@ -361,7 +368,7 @@ def get_conversation(conversation_id):
     query = select(AiRequest).where(
         AiRequest.conversation_id == item.id, AiRequest.expires_at > now(),
     ).order_by(AiRequest.created_at.desc(), AiRequest.id)
-    return {**conversation_summary(item), "enabled": enabled() and learning_allowed(item.owner_id),
+    return {**conversation_summary(item), "enabled": learning_enabled() and learning_allowed(item.owner_id),
             "messages": page_of(query, message)}
 
 
@@ -379,11 +386,11 @@ def delete_conversation(conversation_id):
     return {"message": "学习记录已清除。"}
 
 
-def add_learning(item, mode, text):
+def add_learning(item, mode, text, use_history):
     require_learning()
     learning_context(item.owner_id, item.context, item.context_id)
-    checked_text(text)
-    return queue("learning", {"text": text, "mode": mode}, item)
+    checked_learning_text(text)
+    return queue("learning", {"text": text, "mode": mode, "useHistory": use_history}, item)
 
 
 @bp.post(STUDENT + "/<conversation_id>/messages")
@@ -392,7 +399,7 @@ def add_learning(item, mode, text):
 def ask(conversation_id):
     body = payload(LearningInput)
     require_consent(body.consent)
-    task = add_learning(owned_conversation(conversation_id), body.mode, body.text)
+    task = add_learning(owned_conversation(conversation_id), body.mode, body.text, body.useHistory)
     return message(task), 202
 
 
@@ -402,7 +409,7 @@ def ask(conversation_id):
 def practice_draft(conversation_id):
     body = payload(LearningInput)
     require_consent(body.consent)
-    task = add_learning(owned_conversation(conversation_id), "variation", body.text)
+    task = add_learning(owned_conversation(conversation_id), "variation", body.text, body.useHistory)
     return message(task), 202
 
 
@@ -429,16 +436,43 @@ def confirm_owner(item):
             and (expected != "student" or learning_allowed(owner.id)))
 
 
+def can_process(item):
+    available = enabled() if item.kind == "generation" else learning_enabled()
+    return available and confirm_owner(item)
+
+
+def recent_turns(item):
+    if not item.request.get("useHistory"):
+        return []
+    previous = db.session.scalars(select(AiRequest).where(
+        AiRequest.owner_id == item.owner_id,
+        AiRequest.conversation_id == item.conversation_id,
+        AiRequest.kind == "learning",
+        AiRequest.state == "SUCCEEDED",
+        AiRequest.created_at < item.created_at,
+        AiRequest.expires_at > now(),
+    ).order_by(AiRequest.created_at.desc(), AiRequest.id).limit(2)).all()
+    history = []
+    for row in reversed(previous):
+        try:
+            question, reply = checked_learning_text(row.request["text"]), checked_learning_text(row.result["text"])
+        except ApiError:
+            continue
+        history.append({"question": question[:600], "reply": reply[:600]})
+    return history
+
+
 def process(content):
     task_id = content["requestId"]
     item = db.session.get(AiRequest, task_id)
     if item is None or item.state != "PENDING" or item.expires_at <= now():
         return None
-    if not enabled() or not confirm_owner(item):
+    if not can_process(item):
         raise JobError("AI_DISABLED", retryable=False)
     generation_request = item.kind == "generation"
     params = dict(item.request)
     params.pop("sessionVersion")
+    history = []
     try:
         if generation_request:
             context = materials(item.owner_id, params.pop("materialIds"))
@@ -447,14 +481,16 @@ def process(content):
             if convo is None:
                 not_found()
             context = learning_context(convo.owner_id, convo.context, convo.context_id)
+            checked_learning_text(params["text"])
+            history = recent_turns(item)
     except ApiError:
         raise JobError("AI_CONTEXT_DENIED", retryable=False) from None
     db.session.remove()
     model = provider()
-    try:
-        result, usage = generate(model, params, context) if generation_request else study(model, params["text"], params["mode"], context)
-    except JobError as error:
-        raise JobError(error.code, retryable=False) from None
+    if generation_request:
+        result, usage = generate(model, params, context)
+    else:
+        result, usage = study(model, params["text"], params["mode"], context, history)
     return lambda: save_result(task_id, result, usage)
 
 
@@ -462,7 +498,7 @@ def save_result(task_id, result, usage):
     item = db.session.get(AiRequest, task_id)
     if item is None or item.state != "PENDING" or item.expires_at <= now():
         return
-    if not enabled() or not confirm_owner(item):
+    if not can_process(item):
         fail_task({"requestId": task_id}, "AI_DISABLED")
         return
     if item.kind == "learning":

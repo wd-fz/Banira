@@ -22,6 +22,9 @@ resource_port = int(os.getenv("BANIRA_TEST_RESOURCE_PORT", "4362"))
 
 
 class BrowserTeachingProvider:
+    def flagged(self, text):
+        return False
+
     def complete(self, system, content, *, structured):
         if not structured:
             return Completion("先用两个不同的值检查条件。")
@@ -41,6 +44,8 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
         "APP_ORIGIN": f"http://localhost:{main_port}",
         "RESOURCE_ORIGIN": f"http://127.0.0.1:{resource_port}",
         "WEBDAV_URL": None,
+        "AI_STUDENT_APPROVED": True,
+        "AI_MODERATION_MODEL": "browser-fixture",
     }
     app = create_app(settings)
     upgrade = app.test_cli_runner().invoke(args=["db", "upgrade"])

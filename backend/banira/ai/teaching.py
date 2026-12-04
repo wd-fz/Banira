@@ -1,7 +1,9 @@
 """Project authorized teaching context and validate model output before use."""
 
+import json
 import re
 from time import monotonic
+from unicodedata import normalize
 
 from sqlalchemy import select
 
@@ -16,8 +18,10 @@ PRIVATE_TEXT = re.compile(
     r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|"
     r"(?<!\d)(?:1[3-9]\d{9}|\d{17}[\dX])(?!\d)|"
     r"\b(?:sk-[A-Za-z0-9_-]{10,}|bearer\s+[A-Za-z0-9._-]{10,})\b|"
-    r"(?:密码|password|api[_ -]?key)\s*[:=]\s*\S{4,}"
+    r"(?:密码|password|api[_ -]?key)\s*[:=]\s*\S{4,}|"
+    r"(?:姓名|真实姓名|联系方式|家庭住址|学号|身份证号|student[_ -]?id|home[_ -]?address)\s*[:=]\s*\S"
 )
+LINKS = re.compile(r"(?:https?://|mailto:|www\.)", re.IGNORECASE)
 
 GENERATION_PROMPT = (
     "你是高中信息技术课的出题助手。仅生成适龄教学练习。"
@@ -43,8 +47,15 @@ STUDY_PROMPT = (
 
 
 def checked_text(value):
-    if PRIVATE_TEXT.search(value):
+    if PRIVATE_TEXT.search(normalize("NFKC", value)):
         raise ApiError(422, "AI_PRIVATE_TEXT", "请移除联系方式、证件号或账号凭据后再试。")
+    return value
+
+
+def checked_learning_text(value):
+    checked_text(value)
+    if LINKS.search(normalize("NFKC", value)):
+        raise ApiError(422, "AI_PRIVATE_TEXT", "请移除链接，并只填写本次学习相关的内容。")
     return value
 
 
@@ -75,9 +86,8 @@ def learning_context(owner_id, context, context_id):
             not_found()
         question = row[1]
         return {
-            "topic": [checked_text(value) for value in question.knowledge or []],
+            "topic": [checked_learning_text(value) for value in (question.knowledge or [])[:8]],
             "questionType": question.kind,
-            "explanation": checked_text((question.explanation or "")[:600]),
         }
     practice = db.session.get(PracticeSet, context_id)
     if practice is None or practice.student_id != owner_id:
@@ -87,7 +97,7 @@ def learning_context(owner_id, context, context_id):
     if {row[0].id for row in rows} != ids:
         raise ApiError(403, "AI_CONTEXT_DENIED", "该练习含目前暂不可使用的题目。")
     labels = list(dict.fromkeys(value for _, question, *_ in rows for value in question.knowledge or []))
-    return {"topic": [checked_text(label) for label in labels[:8]]}
+    return {"topic": [checked_learning_text(label) for label in labels[:8]]}
 
 
 def validated(content, expected):
@@ -137,11 +147,20 @@ def generate(provider, expected, reference):
     raise AssertionError("generation attempts exhausted")
 
 
-def study(provider, question, mode, context):
-    result = provider.complete(
-        STUDY_PROMPT, {"request": question, "mode": mode, "releasedContext": context}, structured=False,
-    )
+def study(provider, question, mode, context, history):
+    content = {"request": question, "mode": mode, "releasedContext": context}
+    if history:
+        content["recentTurns"] = history
+    if provider.flagged(json.dumps(content, ensure_ascii=False)):
+        raise JobError("AI_CONTENT_RESTRICTED", retryable=False)
+    result = provider.complete(STUDY_PROMPT, content, structured=False)
     text = result.text.strip()
-    if not text or len(text) > 6000 or PRIVATE_TEXT.search(text) or re.search(r"https?://", text, re.IGNORECASE):
+    if not text or len(text) > 6000:
         raise JobError("AI_OUTPUT_INVALID", retryable=False)
+    try:
+        checked_learning_text(text)
+    except ApiError:
+        raise JobError("AI_OUTPUT_INVALID", retryable=False) from None
+    if provider.flagged(text):
+        raise JobError("AI_CONTENT_RESTRICTED", retryable=False)
     return {"text": text, "unverifiedExample": mode == "variation"}, result

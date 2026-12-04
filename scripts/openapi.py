@@ -232,7 +232,7 @@ def specification():
     count_map = {"type": "object", "additionalProperties": I}
     add("GET", "/admin/overview", "系统运行概况", obj(database=S, migration=S, users=count_map,
         classCount=I, jobs=count_map, sandboxInstalled=B, freeBytes=I,
-        ai=obj(configured=B, enabled=B, monthRequests=I, monthLimit=I)), **admin)
+        ai=obj(configured=B, enabled=B, learningEnabled=B, monthRequests=I, monthLimit=I)), **admin)
     add("GET", "/admin/users", "查询账号", page(admin_user),
         parameters=(*pg, ("q", S, "query"), ("role", S, "query")), **admin)
     add("POST", "/admin/users", "创建教师账号", ref("Credentials"), body="NewTeacher", status=201, **admin)

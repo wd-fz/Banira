@@ -582,6 +582,9 @@
                         "enabled": {
                           "type": "boolean"
                         },
+                        "learningEnabled": {
+                          "type": "boolean"
+                        },
                         "monthRequests": {
                           "type": "integer"
                         },
@@ -592,6 +595,7 @@
                       "required": [
                         "configured",
                         "enabled",
+                        "learningEnabled",
                         "monthRequests",
                         "monthLimit"
                       ]
@@ -14234,6 +14238,11 @@
           },
           "consent": {
             "title": "Consent",
+            "type": "boolean"
+          },
+          "useHistory": {
+            "default": false,
+            "title": "Usehistory",
             "type": "boolean"
           }
         },

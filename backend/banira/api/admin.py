@@ -13,6 +13,7 @@ from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import func, select, text
 
+from ..ai.provider import student_usable
 from ..ai.provider import usable as ai_configured
 from ..auth import (
     hash_password,
@@ -111,6 +112,7 @@ def overview():
         "freeBytes": usage.free,
         "ai": {
             "configured": ai_configured(), "enabled": current_settings()["aiEnabled"] and ai_configured(),
+            "learningEnabled": current_settings()["aiEnabled"] and student_usable(),
             "monthRequests": db.session.scalar(select(func.coalesce(func.sum(AiUsage.requests), 0)).where(
                 AiUsage.day >= now().date().isoformat()[:7] + "-01",
             )),
