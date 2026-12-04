@@ -1,9 +1,9 @@
-// The exported analysis report: one self-contained HTML file (opens offline, prints to PDF)
-// plus CSV tables, all built from the same dashboard the page shows.
+// The analysis HTML and CSV tables use the same dashboard data.
 import {
   assignmentDetail, assignmentInsights, dashboardInsights, knowledgeDetail, knowledgeInsights, level, levelNames, percent,
 } from '../../../app/analytics'
 import type { Dashboard, Level } from '../../../app/analytics'
+import { downloadBlob } from '../../../app/download'
 import { formatDate } from '../../../app/format'
 
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
@@ -188,21 +188,11 @@ export function buildCsv(board: Dashboard, kind: CsvKind) {
     ['作业', '发布日期', '题号', '题型', '知识点', '题干', '满分(分)', '作答', '得分率', '满分率'],
     ...[...board.questions].sort((a, b) => a.publishedAt.localeCompare(b.publishedAt) || a.number - b.number).map(item => [
       item.assignmentTitle, item.publishedAt.slice(0, 10), item.number, item.typeLabel, item.knowledge.join('、'), item.content,
-      item.maxUnits / 1000, item.answers, item.rate, item.fullRate,
+      item.maxUnits / 100, item.answers, item.rate, item.fullRate,
     ]),
   ])
 }
 
 export function download(name: string, content: string, type: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  document.body.append(link)
-  link.click()
-  // Removing the link or URL in the same task can cancel the download or drop its name.
-  setTimeout(() => {
-    link.remove()
-    URL.revokeObjectURL(url)
-  }, 1000)
+  downloadBlob(name, new Blob([content], { type }))
 }

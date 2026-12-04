@@ -16,26 +16,32 @@ x-origins: &origins
   BANIRA_RESOURCE_KEY: ${BANIRA_RESOURCE_KEY:?Set BANIRA_RESOURCE_KEY in .env}
   BANIRA_PROXY_HOPS: "1"
 
+x-app-environment: &app-environment
+  <<: *origins
+  BANIRA_SECRET_KEY: ${BANIRA_SECRET_KEY:?Set BANIRA_SECRET_KEY in .env}
+  BANIRA_TIME_ZONE: ${BANIRA_TIME_ZONE:-Asia/Shanghai}
+  BANIRA_DATA_DIR: /var/lib/banira
+  BANIRA_DATABASE: /var/lib/banira/private/db.sqlite3
+  BANIRA_DATABASE_URL: ${BANIRA_DATABASE_URL:-}
+
+x-app-config: &app-config
+  <<: *server
+  environment: *app-environment
+  env_file:
+    - path: ./.env.app
+      required: false
+  volumes:
+    - data:/var/lib/banira
+  networks: [main]
+
 services:
   app:
-    <<: *server
+    <<: *app-config
     build:
       context: ..
       dockerfile: deploy/Dockerfile
       args:
         POSTGRES_CLIENT_MAJOR: ${BANIRA_PG_MAJOR:-}
-    environment:
-      <<: *origins
-      BANIRA_SECRET_KEY: ${BANIRA_SECRET_KEY:?Set BANIRA_SECRET_KEY in .env}
-      BANIRA_TIME_ZONE: ${BANIRA_TIME_ZONE:-Asia/Shanghai}
-      BANIRA_DATA_DIR: /var/lib/banira
-      BANIRA_DATABASE: /var/lib/banira/private/db.sqlite3
-      BANIRA_DATABASE_URL: ${BANIRA_DATABASE_URL:-}
-    env_file:
-      - path: ./.env.app
-        required: false
-    volumes:
-      - data:/var/lib/banira
     command:
       - /bin/sh
       - -ec
@@ -58,7 +64,27 @@ services:
       timeout: 4s
       retries: 12
       start_period: 10s
-    networks: [main]
+  worker:
+    <<: *app-config
+    user: "10001:10001"
+    mem_limit: ${BANIRA_WORKER_MEMORY:-2g}
+    cpus: ${BANIRA_WORKER_CPUS:-2.0}
+    pids_limit: ${BANIRA_WORKER_PIDS:-256}
+    depends_on:
+      app:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -ec
+      - umask 027; exec python /opt/banira/scripts/manage.py worker run
+    stop_grace_period: 2m
+    healthcheck:
+      test: [CMD, python, /opt/banira/scripts/manage.py, worker, status]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_interval: 2s
+      start_period: 10s
 
   resources:
     <<: *server

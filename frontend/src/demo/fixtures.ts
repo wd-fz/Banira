@@ -1,8 +1,8 @@
 import sample from '../../../examples/native-hwf.json'
-import type { Answer, Answers, AnswerReview, ClassSummary, Grade, GradeReview, ProgramTest, Question, Student, Viewer } from '../app/models'
+import type { Answer, Answers, AnswerReview, ClassSummary, Grade, GradeReview, ProgramTest, Question, SchoolRole, Student, Viewer } from '../app/models'
 
 export const studentId = 'demo-student'
-export const personas: Record<Viewer['role'], Viewer> = {
+export const personas: Record<SchoolRole, Viewer> = {
   student: { id: studentId, role: 'student', displayName: '林小满', username: 'demo-student' },
   teacher: { id: 'demo-teacher', role: 'teacher', displayName: '林老师', username: 'demo-teacher' },
 }

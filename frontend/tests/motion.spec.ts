@@ -354,6 +354,12 @@ test('a sheet follows a drag, springs back from a short one and closes on a long
 test('a quick attempt opens without holding a loading card, and focused titles draw no ring', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await setup(page, 'md3e')
+  const attempt = page.locator('.assignment-action').first()
+  // Warm the lazy route so this checks navigation without Vite compilation time.
+  await attempt.click()
+  await expect(page.locator('#question-title')).toBeVisible()
+  await page.goBack()
+  await expect(page.locator('.attempt-loader, .route-outgoing')).toHaveCount(0)
   const seen = await page.evaluateHandle(() => {
     const log = { loader: false }
     new MutationObserver(() => { if (document.querySelector('.attempt-loader')) log.loader = true })
@@ -361,7 +367,7 @@ test('a quick attempt opens without holding a loading card, and focused titles d
     return log
   })
   const started = Date.now()
-  await page.locator('.assignment-action').first().click()
+  await attempt.click()
   await expect(page.locator('#question-title')).toBeVisible()
   expect(Date.now() - started).toBeLessThan(1500)
   // The card is only for slow loads; a quick open goes straight to the attempt.

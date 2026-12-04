@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import type { RouteLocationNormalized } from 'vue-router'
 import type { Viewer } from '../app/models'
+import { roleHome, roleLabel } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import AppButton from '../ui/components/AppButton.vue'
 import AppDialog from '../ui/components/AppDialog.vue'
@@ -24,7 +25,7 @@ const drawer = ref(false)
 const appearanceOpen = ref(false)
 const leave = ref(false)
 const mainContent = ref<HTMLElement>()
-const home = computed(() => props.viewer?.role === 'teacher' ? 'teacher-home' : 'student-assignments')
+const home = computed(() => props.viewer ? roleHome[props.viewer.role] : 'login')
 const leavingPage = computed(() => Boolean(props.destination && props.destination.path !== route.path))
 const { pending, error, run, clear } = useOperation()
 
@@ -49,14 +50,14 @@ async function logout() {
     <a href="#main-content" class="skip-link" @click.prevent="mainContent?.focus()">跳到主要内容</a>
     <aside v-glass class="sidebar">
       <RouterLink :to="{ name: home }" class="sidebar-brand" aria-label="Banira 工作台"><BrandMark /></RouterLink>
-      <div class="sidebar-role">{{ viewer.role === 'teacher' ? '教师工作台' : '学生工作台' }}</div>
+      <div class="sidebar-role">{{ roleLabel[viewer.role] }}工作台</div>
       <SideNav :viewer="viewer" :pending-section="destination?.meta.section" />
       <div class="sidebar-account">
         <RouterLink :to="{ name: 'settings' }" class="account-link">
           <UserAvatar :name="viewer.displayName" :url="viewer.avatarUrl" />
           <span class="account-name">
             <strong>{{ viewer.displayName }}</strong>
-            <small>{{ viewer.role === 'teacher' ? '教师' : '学生' }}</small>
+            <small>{{ roleLabel[viewer.role] }}</small>
           </span>
         </RouterLink>
         <button type="button" class="app-icon-button" aria-label="退出登录" @click="askLogout">

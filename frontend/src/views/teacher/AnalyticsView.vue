@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ArrowLeft, ChevronDown, Download, FileText, RotateCcw } from '@lucide/vue'
 import { computed, defineAsyncComponent, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { assignmentDetail, dashboard, knowledgeDetail, studentDetail } from '../../app/analytics'
+import { useUiController } from '../../app/controller'
 import { formatDate } from '../../app/format'
 import type { Analytics } from '../../app/models'
 import { useQuery } from '../../app/useQuery'
@@ -16,6 +18,7 @@ import type { CsvKind } from './analytics/report'
 import type { Target } from './analytics/target'
 
 const props = defineProps<{ model: Analytics }>()
+const { demo } = useUiController()
 // The panels pull in ECharts; loading them on demand keeps it out of every other page.
 const OverviewPanel = defineAsyncComponent(() => import('./analytics/OverviewPanel.vue'))
 const KnowledgePanel = defineAsyncComponent(() => import('./analytics/KnowledgePanel.vue'))
@@ -90,6 +93,7 @@ function exportCsv(kind: CsvKind) {
             <div class="an-menu-panel" role="group" aria-label="导出数据">
               <button v-for="kind in (['students', 'knowledge', 'questions'] as const)" :key="kind" type="button" :disabled="!board" @click="exportCsv(kind)">{{ csvNames[kind] }} CSV</button>
               <a v-if="gradesUrl" :href="gradesUrl" download>导出成绩 CSV</a>
+              <RouterLink v-if="!demo" :to="{ name: 'teacher-exports', query: { kind: 'analytics', class: group || undefined, from: from || undefined, to: to || undefined } }">生成 Excel 工作簿</RouterLink>
             </div>
           </details>
         </div>

@@ -1,16 +1,28 @@
 import { ref, shallowRef, watch } from 'vue'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded, Router } from 'vue-router'
+import { adminTabs, type AdminPage, type AdminTab } from './admin'
 import { ApiFailure, createApi } from './api'
 import type { Outcome, Pages, Resource, UiAction, UiController } from './controller'
-import { createDraftSession, removeDraft, retainDrafts } from './draftSession'
+import { createDraftSession, removeDraft } from './draftSession'
+import { clearPersonalDrafts, retainSessionDrafts, setPersonalDrafts } from './draftPersistence'
 import type { ServerDraft } from './draftSession'
 import { configureSchoolTimeZone } from './format'
 import { createHtmlBridge } from './htmlBridge'
-import type { Attempt, SourceFiles, TemplateDetail, Viewer } from './models'
+import type { AssemblyPreview, BankQuestion, TeacherDraft } from './homeworkEditor'
+import type { Attempt, SourceFiles, StudentResult, TemplateDetail, Viewer } from './models'
+import type { SpreadsheetPreview } from './publications'
+import type { PracticeResult, PracticeSet, Recommendation, ReviewItem } from './practice'
+import type { ListPage } from './models'
+import type { LiveReceipt } from './live'
 
 type PageName = keyof Pages
 type PageData = Pages[PageName]
-type Payload = { message?: string; audienceCount?: number; credentials?: { username: string; temporaryPassword: string }[] }
+type Payload = Omit<Extract<Outcome, { ok: true }>, 'ok'>
+const refreshablePages = new Set<PageName>([
+  'teacher-live-room', 'teacher-live-projection', 'student-live', 'student-live-room',
+  'teacher-ai-generation', 'student-learn-session',
+  'teacher-exports',
+])
 
 function param(route: RouteLocationNormalized) {
   return encodeURIComponent(String(route.params.id ?? ''))
@@ -25,21 +37,46 @@ function query(route: RouteLocationNormalized, names: string[]) {
 }
 
 const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = {
+  'admin-home': route => `/admin/${adminTab(route)}${query(route, ['page', 'q', 'role', 'state'])}`,
   'student-assignments': route => `/student/assignments${query(route, ['page', 'status', 'q'])}`,
   'student-attempt': route => `/student/assignments/${param(route)}`,
   'student-grades': route => `/student/grades${query(route, ['page'])}`,
   'student-result': route => `/student/assignments/${param(route)}/result`,
+  'student-review': route => `/student/review-items${query(route, ['page', 'knowledge', 'kind', 'assignment', 'status'])}`,
+  'student-practice': route => `/student/practice/sets/${param(route)}`,
+  'student-practice-result': route => `/student/practice/attempts/${param(route)}`,
+  'student-practice-history': route => `/student/practice/attempts${query(route, ['page'])}`,
+  'student-live': route => `/student/live-quizzes${query(route, ['page'])}`,
+  'student-live-room': route => `/student/live-quizzes/${param(route)}/state`,
+  'student-learn': route => `/student/ai/conversations${query(route, ['page'])}`,
+  'student-learn-session': route => `/student/ai/conversations/${param(route)}${query(route, ['page'])}`,
+  'teacher-live': route => `/teacher/live-quizzes${query(route, ['page'])}`,
+  'teacher-live-room': route => `/teacher/live-quizzes/${param(route)}`,
+  'teacher-live-projection': route => `/teacher/live-quizzes/${param(route)}/projection`,
   'teacher-home': () => '/teacher/dashboard',
   'teacher-classes': route => `/teacher/classes${query(route, ['page'])}`,
   'teacher-class': route => `/teacher/classes/${param(route)}${query(route, ['page'])}`,
   'teacher-templates': route => `/teacher/homeworks${query(route, ['page'])}`,
   'teacher-template': route => `/teacher/homeworks/${param(route)}/versions`,
+  'teacher-drafts': route => `/teacher/homework-drafts${query(route, ['page'])}`,
+  'teacher-editor': route => `/teacher/homework-drafts/${param(route)}`,
+  'teacher-ai': route => `/teacher/ai/generations${query(route, ['page'])}`,
+  'teacher-ai-generation': route => `/teacher/ai/generations/${param(route)}`,
+  'teacher-bank': route => `/teacher/question-bank${query(route, ['page', 'q', 'kind', 'chapter', 'knowledge', 'difficulty', 'status'])}`,
+  'teacher-bank-item': route => `/teacher/question-bank/${param(route)}${query(route, ['page'])}`,
   'teacher-publish': route => `/teacher/assignments${query(route, ['page'])}`,
   'teacher-publication': route => `/teacher/assignments/${param(route)}`,
+  'teacher-schedule': route => `/teacher/scheduled-publications${query(route, ['page'])}`,
+  'teacher-supplement': route => `/teacher/assignments/${param(route)}/supplement${query(route, ['page'])}`,
   'teacher-submissions': route => `/teacher/submissions${query(route, ['page', 'assignment', 'status'])}`,
   'teacher-grade': route => `/teacher/submissions/${param(route)}`,
   // One dataset serves every analytics view and filter, which the page computes itself.
   'teacher-analytics': () => '/teacher/analytics',
+  'teacher-exports': route => `/teacher/exports${query(route, ['page'])}`,
+}
+
+function adminTab(route: RouteLocationNormalized): AdminTab {
+  return adminTabs.find(tab => tab === route.query.tab) ?? 'overview'
 }
 
 /** The lite interface has no client-side analytics: it reads each assignment's or student's figures from the server. */
@@ -68,7 +105,7 @@ export function createServiceController(router: Router, options: { lite?: boolea
   let loading: AbortController | undefined
   type Preparation = { route: RouteLocationNormalized; result?: Awaited<ReturnType<typeof readPage>> }
   let prepared: Preparation | undefined
-  let draft: ReturnType<typeof createDraftSession> | undefined
+  let draft: Awaited<ReturnType<typeof createDraftSession>> | undefined
   let attemptId: string | undefined
   let previewId: string | undefined
   let sourceFiles: SourceFiles | undefined
@@ -93,11 +130,15 @@ export function createServiceController(router: Router, options: { lite?: boolea
   const bridge = createHtmlBridge({
     content() {
       const current = attempt()
-      if (current?.editable) return {
-        questions: current.questions, answers: current.answers, deadlineAt: current.assignment.deadlineAt,
+      if (current?.editable && current.assignment.renderer === 'html') return {
+        questions: current.questions.filter(question => question.type !== 'programming_full'),
+        answers: current.answers, deadlineAt: current.assignment.deadlineAt,
       }
-      const version = previewId && templateDetails()?.data.versions.find(item => item.id === previewId)
-      if (version) return { questions: version.questions, answers: {}, deadlineAt: '', readOnly: true }
+      const version = previewId ? templateDetails()?.data.versions.find(item => item.id === previewId) : undefined
+      if (version?.renderer === 'html') return {
+        questions: version.questions.filter(question => question.type !== 'programming_full'),
+        answers: {}, deadlineAt: '', readOnly: true,
+      }
     },
     answer(questionId, value) { draft?.edit(questionId, value) },
     status(status) {
@@ -121,9 +162,12 @@ export function createServiceController(router: Router, options: { lite?: boolea
       sourceFiles = undefined
       active.value = undefined
     }
-    retainDrafts(account?.id)
+    retainSessionDrafts(account?.id)
+    const clearing = account?.personalDraftsAllowed ? clearPersonalDrafts(account.id, undefined, true) : clearPersonalDrafts()
+    api.setAccount(account?.id)
     configureSchoolTimeZone(account?.schoolTimeZone)
     viewer.value = account
+    return clearing.catch(() => undefined)
   }
 
   function disposeAttempt() {
@@ -154,6 +198,29 @@ export function createServiceController(router: Router, options: { lite?: boolea
           api.get<ServerDraft>(`${url}/draft`, { signal }),
         ])
         return { kind: 'attempt' as const, data, server }
+      }
+      if (name === 'teacher-bank-item') {
+        const root = `/teacher/question-bank/${param(route)}`
+        const [item, revisions] = await Promise.all([
+          api.get<BankQuestion>(root, { signal }),
+          api.get<Pages['teacher-bank-item']['revisions']>(`${root}/revisions${query(route, ['page'])}`, { signal }),
+        ])
+        return { kind: 'page' as const, data: { item, revisions } satisfies Pages['teacher-bank-item'] }
+      }
+      if (name === 'student-review') {
+        const [items, recommendations] = await Promise.all([
+          api.get<ListPage<ReviewItem>>(url, { signal }),
+          api.get<{ items: Recommendation[] }>('/student/practice/recommendations', { signal }),
+        ])
+        return { kind: 'page' as const, data: { items, recommendations: recommendations.items } satisfies Pages['student-review'] }
+      }
+      if (name === 'student-live') {
+        const quizzes = await api.get<Pages['student-live']['quizzes']>(url, { signal })
+        return { kind: 'page' as const, data: { quizzes } satisfies Pages['student-live'] }
+      }
+      if (name === 'admin-home') {
+        const data = await api.get<AdminPage['data']>(url, { signal })
+        return { kind: 'page' as const, data: { tab: adminTab(route), data } as AdminPage }
       }
       return { kind: 'page' as const, data: await api.get<PageData>(url, { signal }) }
     } catch (error) {
@@ -212,21 +279,39 @@ export function createServiceController(router: Router, options: { lite?: boolea
         const id = data.assignment.id
         if (!data.editable) {
           removeDraft(account.id, id)
-          if (['PENDING_REVIEW', 'GRADED'].includes(data.assignment.status)) {
+          if (['PENDING_JUDGE', 'PENDING_REVIEW', 'GRADED'].includes(data.assignment.status)) {
             await router.replace({ name: 'student-result', params: { id } })
             return
           }
         }
-        storePage(name, path, { ...data, answers: server.answers, draft: { status: 'idle' } })
-        attemptId = id
-        if (data.editable) {
-          draft = createDraftSession(api, account.id, id, server, (answers, state, submissionRetry) => {
+        const nextDraft = data.editable
+          ? await createDraftSession(api, account.id, id, {
+            versionId: data.assignment.versionId ?? id,
+            allowPersonal: Boolean(account.personalDraftsAllowed),
+            recheck: async () => {
+              const identity = await api.get<Viewer | { viewer: null }>('/auth/me')
+              if ('viewer' in identity || identity.id !== account.id || identity.mustChangePassword) {
+                setIdentity(null)
+                void router.replace({ name: 'login' })
+                return false
+              }
+              if (!identity.personalDraftsAllowed) await setPersonalDrafts(account.id, false).catch(() => undefined)
+              return true
+            },
+          }, server, (answers, state, submissionRetry) => {
             if (attemptId !== id) return
             patchAttempt({ answers, draft: state, submissionRetry })
-            bridge.send('DRAFT_STATUS', { status: state.status })
+            bridge.send('DRAFT_STATUS', { status: state.status === 'local-conflict' ? 'conflict' : state.status })
           })
-          draft.report()
+          : undefined
+        if (signal.aborted) {
+          nextDraft?.dispose()
+          return
         }
+        storePage(name, path, { ...data, answers: server.answers, draft: { status: 'idle' } })
+        attemptId = id
+        draft = nextDraft
+        draft?.report()
       } else {
         storePage(name, path, result.data)
         active.value = { ...active.value!, url: endpoint(name, route) }
@@ -234,7 +319,7 @@ export function createServiceController(router: Router, options: { lite?: boolea
     } catch (error) {
       if (signal.aborted) return
       if (error instanceof ApiFailure && error.status === 401) {
-        setIdentity(null)
+        await setIdentity(null)
         return
       }
       active.value = { name, path, resource: { status: 'error', message: error instanceof Error ? error.message : '无法加载页面。' } }
@@ -288,6 +373,17 @@ export function createServiceController(router: Router, options: { lite?: boolea
       case 'page:reload':
         await load(true)
         return {}
+      case 'result:refresh': {
+        const route = router.currentRoute.value
+        if ((route.name !== 'student-result' && route.name !== 'student-practice-result') || route.fullPath !== action.path) return {}
+        const account = viewer.value?.id
+        const result = await api.get<StudentResult | PracticeResult>(endpoints[route.name](route))
+        if (viewer.value?.id === account && router.currentRoute.value === route && active.value?.path === action.path) {
+          const current = active.value
+          active.value = { ...current, resource: { status: 'ready', data: result } }
+        }
+        return {}
+      }
       case 'draft:save':
         await currentDraft(action.assignmentId).save()
         return {}
@@ -295,9 +391,18 @@ export function createServiceController(router: Router, options: { lite?: boolea
         await currentDraft(action.assignmentId).resolve(action.choice)
         if (action.choice === 'server') bridge.send('DRAFT_STATUS', { status: 'saved', answers: attempt()?.answers })
         return {}
+      case 'draft:choose-cache': {
+        currentDraft(action.assignmentId).chooseCopy(action.id)
+        const item = attempt()
+        if (item && item.draft.status !== 'local-conflict') {
+          bridge.send('DRAFT_STATUS', { status: item.draft.status, answers: item.answers })
+        }
+        return {}
+      }
       case 'submit': {
         try {
           await currentDraft(action.assignmentId).submit()
+          if (viewer.value) removeDraft(viewer.value.id, action.assignmentId)
           bridge.send('SUBMIT_RESULT', { status: 'success' })
           disposeAttempt()
           return {}
@@ -335,6 +440,50 @@ export function createServiceController(router: Router, options: { lite?: boolea
       case 'template:import':
         return mutate(action.templateId ? `/teacher/homeworks/${action.templateId}/versions/import` : '/teacher/homeworks/import',
           'POST', upload(action.file, action.questionsFile))
+      case 'editor:create':
+        return { draft: await api.change<TeacherDraft>('/teacher/homework-drafts', 'POST', { document: action.document }) }
+      case 'editor:import':
+        return { draft: await api.change<TeacherDraft>('/teacher/homework-drafts/import', 'POST', upload(action.file)) }
+      case 'editor:copy':
+        return { draft: await api.change<TeacherDraft>(`/teacher/homework-drafts/from-version/${action.versionId}`, 'POST') }
+      case 'editor:save':
+        return { draft: await api.change<TeacherDraft>(`/teacher/homework-drafts/${action.id}`, 'PUT', {
+          baseRevision: action.baseRevision, document: action.document,
+        }), message: '草稿已保存。' }
+      case 'editor:validate':
+        return api.change(`/teacher/homework-drafts/${action.id}/validate`, 'POST', {
+          baseRevision: action.baseRevision, document: action.document,
+        })
+      case 'editor:commit':
+        return api.change(`/teacher/homework-drafts/${action.id}/commit`, 'POST', {
+          baseRevision: action.baseRevision, requestId: action.requestId,
+        })
+      case 'editor:archive':
+        return mutate(`/teacher/homework-drafts/${action.id}`, 'DELETE', { baseRevision: action.baseRevision })
+      case 'bank:create': {
+        const { question, difficulty, chapter } = action
+        const bankItem = await api.change<BankQuestion & { message: string }>('/teacher/question-bank', 'POST', { question, difficulty, chapter })
+        await refresh()
+        return { bankItem, message: bankItem.message }
+      }
+      case 'bank:revise': {
+        const { revision, question, difficulty, chapter } = action
+        return mutate(`/teacher/question-bank/${action.id}`, 'PATCH', { revision, question, difficulty, chapter })
+      }
+      case 'bank:archive':
+        return mutate(`/teacher/question-bank/${action.id}`, 'DELETE')
+      case 'bank:tag':
+        return mutate('/teacher/question-bank/tag', 'POST', { ids: action.ids, knowledge: action.knowledge })
+      case 'bank:import-version':
+        return mutate('/teacher/question-bank/import-version', 'POST', { versionId: action.versionId, questionIds: action.questionIds })
+      case 'bank:add-to-draft':
+        return { draft: await api.change<TeacherDraft>('/teacher/question-bank/add-to-draft', 'POST', {
+          draftId: action.draftId, baseRevision: action.baseRevision, revisionId: action.revisionId,
+        }) }
+      case 'assembly:preview':
+        return { assembly: await api.change<AssemblyPreview>('/teacher/assemblies/preview', 'POST', action.input) }
+      case 'assembly:create':
+        return api.change('/teacher/assemblies', 'POST', action.input)
       case 'storage:browse': {
         const params = new URLSearchParams({ path: action.path })
         if (action.cursor) params.set('cursor', action.cursor)
@@ -363,6 +512,128 @@ export function createServiceController(router: Router, options: { lite?: boolea
         return mutate(`/teacher/versions/${action.versionId}/knowledge`, 'PUT', { questions: action.questions })
       case 'grade:save':
         return mutate(`/teacher/submissions/${action.submissionId}/grades`, 'PUT', { revision: action.revision, grades: action.grades })
+      case 'grade:rejudge':
+        return mutate(`/teacher/submissions/${action.submissionId}/rejudge`, 'POST')
+      case 'schedule:create':
+        return mutate('/teacher/scheduled-publications', 'POST', action.input)
+      case 'schedule:edit':
+      case 'schedule:retry':
+        return mutate(`/teacher/scheduled-publications/${action.id}${action.type === 'schedule:retry' ? '/retry' : ''}`,
+          action.type === 'schedule:retry' ? 'POST' : 'PATCH', { ...action.input, revision: action.revision })
+      case 'schedule:cancel':
+      case 'schedule:publish':
+        return mutate(`/teacher/scheduled-publications/${action.id}/${action.type === 'schedule:cancel' ? 'cancel' : 'publish-now'}`,
+          'POST', { revision: action.revision })
+      case 'supplement:preview':
+        return api.change(`/teacher/assignments/${action.id}/supplement/preview`, 'POST', { studentIds: action.studentIds })
+      case 'supplement:confirm':
+        return mutate(`/teacher/assignments/${action.id}/supplement`, 'POST', {
+          studentIds: action.studentIds, requestId: action.requestId,
+        })
+      case 'excel:preview': {
+        const form = upload(action.file)
+        form.set('kind', action.kind)
+        if (action.classId) form.set('classId', action.classId)
+        return { spreadsheet: await api.change<SpreadsheetPreview>('/teacher/imports/preview', 'POST', form) }
+      }
+      case 'excel:commit':
+        return mutate(`/teacher/imports/${action.id}/commit`, 'POST', { validRowsOnly: action.validRowsOnly })
+      case 'admin:create':
+        return mutate('/admin/users', 'POST', { username: action.username, displayName: action.displayName, password: action.password, reason: action.reason })
+      case 'admin:account':
+        return mutate(`/admin/users/${action.id}/${action.operation}`, 'POST', { password: action.password, reason: action.reason })
+      case 'admin:settings':
+        return mutate('/admin/settings', 'PATCH', { ...action.settings, password: action.password, reason: action.reason })
+      case 'excel:export':
+        return mutate('/teacher/exports', 'POST', action.input)
+      case 'excel:download': {
+        const workbook = await api.change<Blob>(`/teacher/exports/${action.id}/download`, 'POST', { password: action.password },
+          response => {
+            if (!response.headers.get('content-type')?.startsWith('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')) {
+              throw new ApiFailure(response.status, 'EXPORT_UNAVAILABLE', '暂时无法读取工作簿。')
+            }
+            return response.blob()
+          })
+        return { workbook }
+      }
+      case 'admin:backup':
+        return mutate(action.retryId ? `/admin/jobs/${action.retryId}/retry` : '/admin/backups',
+          'POST', { password: action.password, reason: action.reason })
+      case 'review:mark':
+        return mutate(`/student/review-items/${action.id}`, 'PATCH', { state: action.state })
+      case 'practice:create':
+        return { practiceSet: await api.change<PracticeSet>('/student/practice/sets', 'POST', {
+          topic: action.topic, count: action.count, reviewId: action.reviewId,
+        }) }
+      case 'practice:submit':
+        return { practiceResult: await api.change<PracticeResult>(`/student/practice/sets/${action.id}/attempts`, 'POST', {
+          requestId: action.requestId, answers: action.answers,
+        }) }
+      case 'page:refresh': {
+        const route = router.currentRoute.value
+        const account = viewer.value
+        const name = route.name as PageName
+        if (route.fullPath !== action.path || !refreshablePages.has(name) || !canRead(route, account)) return {}
+        const result = await readPage(route, new AbortController().signal)
+        const current = active.value
+        if (viewer.value?.id !== account.id || router.currentRoute.value !== route || current?.path !== action.path) return {}
+        if (result.kind === 'error') {
+          if (result.error instanceof ApiFailure && [403, 404].includes(result.error.status)) {
+            active.value = { ...current, resource: { status: 'error', message: result.error.message } }
+          }
+          throw result.error
+        }
+        if (result.kind === 'page') storePage(name, route.fullPath, result.data)
+        return {}
+      }
+      case 'live:questions': {
+        const args = new URLSearchParams({ page: String(action.page ?? 1) })
+        if (action.q) args.set('q', action.q)
+        if (action.version) args.set('version', action.version)
+        return { liveQuestions: await api.get<NonNullable<Payload['liveQuestions']>>(`/teacher/live-quizzes/questions?${args}`) }
+      }
+      case 'live:create': {
+        const { id } = await api.change<{ id: string }>('/teacher/live-quizzes', 'POST', action.input)
+        return { quizId: id }
+      }
+      case 'live:control':
+        await api.change(`/teacher/live-quizzes/${action.id}/control`, 'POST', {
+          revision: action.revision, durationSeconds: action.durationSeconds, action: action.action,
+        })
+        await refresh()
+        return {}
+      case 'live:join':
+        await api.change(`/student/live-quizzes/${action.id}/join`, 'POST')
+        await refresh()
+        return {}
+      case 'live:answer':
+        return { liveReceipt: await api.change<LiveReceipt>(`/student/live-quizzes/${action.id}/rounds/${action.roundId}/response`, 'PUT', {
+          requestId: action.requestId, baseRevision: action.baseRevision, answer: action.answer,
+        }) }
+      case 'ai:generate': {
+        const { id } = await api.change<{ id: string }>('/teacher/ai/generations', 'POST', action.input)
+        return { generationId: id }
+      }
+      case 'ai:cancel-generation':
+        return mutate(`/teacher/ai/generations/${action.id}/cancel`, 'POST')
+      case 'ai:accept':
+        return api.change<{ draftId: string }>(`/teacher/ai/generations/${action.id}/accept`, 'POST', {
+          questionIds: action.questionIds,
+        })
+      case 'ai:conversation': {
+        const { id } = await api.change<{ id: string }>('/student/ai/conversations', 'POST', action.input)
+        return { conversationId: id }
+      }
+      case 'ai:ask': {
+        const endpoint = action.input.mode === 'variation' ? 'practice-drafts' : 'messages'
+        return mutate(`/student/ai/conversations/${action.id}/${endpoint}`, 'POST', action.input)
+      }
+      case 'ai:cancel-message':
+        return mutate(`/student/ai/conversations/${action.id}/messages/${action.messageId}/cancel`, 'POST')
+      case 'ai:delete-conversation':
+        return api.change<{ message: string }>(`/student/ai/conversations/${action.id}`, 'DELETE')
+      case 'ai:learning-settings':
+        return mutate('/student/ai/settings', 'PATCH', { allowed: action.allowed })
     }
   }
 
@@ -404,7 +675,8 @@ export function createServiceController(router: Router, options: { lite?: boolea
             api.resetToken()
             void router.replace({ name: 'login' })
           }
-          return { ok: false, message: error.message, code: error.code, issues: error.details.issues }
+          return { ok: false, message: error.message, code: error.code, issues: error.details.issues,
+            currentDraft: error.details.current as TeacherDraft | undefined }
         }
         return { ok: false, message: '操作暂时无法完成，请重试。' }
       }

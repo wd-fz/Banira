@@ -50,6 +50,7 @@ def resource_settings(overrides=None):
         "PROXY_HOPS": int(os.getenv("BANIRA_PROXY_HOPS", "0")),
         "RESOURCE_TTL": 7200,
         "SDK_FILE": ROOT / "sdk" / "dist" / "banira.js",
+        "UI_DIR": ROOT / "frontend" / "dist",
     }
     settings.update({name: given[name] for name in settings if name in given})
     settings["RESOURCE_KEY"] = resource_key({**given, **settings})
@@ -95,11 +96,27 @@ def config(overrides=None):
         "PYTHON_TIMEOUT": float(os.getenv("BANIRA_PYTHON_TIMEOUT", "2")),
         "PYTHON_MEMORY_MB": int(os.getenv("BANIRA_PYTHON_MEMORY_MB", "64")),
         "PYTHON_OUTPUT_LIMIT": 64 * 1024,
+        "JUDGE_SECONDS": min(110, max(2, float(os.getenv("BANIRA_JUDGE_SECONDS", "60")))),
+        "JUDGE_PENDING_PER_STUDENT": max(1, int(os.getenv("BANIRA_JUDGE_PENDING_PER_STUDENT", "6"))),
         "BUSY_TIMEOUT_MS": 15_000,
         "LOGIN_ATTEMPTS": 8,
         "LOGIN_IP_ATTEMPTS": 300,
+        "REAUTH_ATTEMPTS": 20,
         "LOG_LEVEL": os.getenv("BANIRA_LOG_LEVEL", "INFO"),
         "AUDIT_RETENTION_DAYS": int(os.getenv("BANIRA_AUDIT_RETENTION_DAYS", "180")),
+        "AI_BASE_URL": os.getenv("BANIRA_AI_BASE_URL", ""),
+        "AI_ALLOWED_HOSTS": os.getenv("BANIRA_AI_ALLOWED_HOSTS", ""),
+        "AI_LOCAL": os.getenv("BANIRA_AI_LOCAL") == "1",
+        "AI_MODEL": os.getenv("BANIRA_AI_MODEL", ""),
+        "AI_API_KEY": os.getenv("BANIRA_AI_API_KEY", ""),
+        "AI_STUDENT_APPROVED": os.getenv("BANIRA_AI_STUDENT_APPROVED") == "1",
+        "AI_MODERATION_MODEL": os.getenv("BANIRA_AI_MODERATION_MODEL", "").strip(),
+        "AI_DAILY_PER_USER": max(1, int(os.getenv("BANIRA_AI_DAILY_PER_USER", "12"))),
+        "AI_MONTHLY_REQUESTS": max(1, int(os.getenv("BANIRA_AI_MONTHLY_REQUESTS", "1000"))),
+        "AI_PENDING_LIMIT": max(1, int(os.getenv("BANIRA_AI_PENDING_LIMIT", "3"))),
+        "AI_RETENTION_HOURS": max(1, min(168, int(os.getenv("BANIRA_AI_RETENTION_HOURS", "24")))),
+        "AI_MAX_OUTPUT_TOKENS": max(256, min(8000, int(os.getenv("BANIRA_AI_MAX_OUTPUT_TOKENS", "2500")))),
+        "AI_TIMEOUT_SECONDS": max(2, min(30, int(os.getenv("BANIRA_AI_TIMEOUT_SECONDS", "20")))),
         "WEBDAV_URL": os.getenv("BANIRA_WEBDAV_URL"),
         "WEBDAV_HOSTS": os.getenv("BANIRA_WEBDAV_HOSTS", ""),
         "WEBDAV_IPS": os.getenv("BANIRA_WEBDAV_IPS", ""),
@@ -122,6 +139,9 @@ def config(overrides=None):
     settings["RESOURCE_KEY"] = resource_key(settings)
     settings["ZONE"] = ZoneInfo(settings["SCHOOL_ZONE"])
     settings["DATA_DIR"] = Path(settings["DATA_DIR"]).resolve()
+    settings["MANAGED_BACKUP_DIR"] = Path(
+        os.getenv("BANIRA_MANAGED_BACKUP_DIR") or settings["DATA_DIR"] / "private" / "backups"
+    ).resolve()
     settings["DATABASE"] = Path(settings["DATABASE"]).resolve()
     settings["DATA_DIR"].mkdir(parents=True, exist_ok=True)
     if url := settings["DATABASE_URL"]:

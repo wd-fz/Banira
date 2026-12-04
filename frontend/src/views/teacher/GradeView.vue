@@ -2,14 +2,15 @@
 import { Save } from '@lucide/vue'
 import { nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { answerText, formatDate, formatScore, questionTypes } from '../../app/format'
-import type { Grade, ProgramCheck } from '../../app/models'
+import { answerText, formatDate, formatScore, programTestLabel, questionTypes } from '../../app/format'
+import type { Grade } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppChip from '../../ui/components/AppChip.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
+import RichContent from '../../ui/components/RichContent.vue'
 import ScoreSummary from '../../ui/components/ScoreSummary.vue'
 import ProgramInput from '../student/ProgramInput.vue'
 
@@ -40,23 +41,26 @@ async function save() {
   }
 }
 
-function testLabel(check?: ProgramCheck['tests'][number]) {
-  if (!check) return '未运行'
-  return { ok: check.passed ? '通过' : '输出不符', error: '运行出错', timeout: '超时', skipped: '未运行（有空未填）' }[check.status]
-}
-
 async function reload() {
   if (await run({ type: 'page:reload', path: route.fullPath })) {
     await nextTick()
     loadEditor()
   }
 }
+
+async function rejudge() {
+  if (await run({ type: 'grade:rejudge', submissionId: props.model.id })) loadEditor()
+}
 </script>
 
 <template>
   <div class="page-stack">
     <PageHeading :title="`批改 · ${model.studentName}`" :description="`${model.assignmentTitle} · ${formatDate(model.submittedAt)} 提交`"
-      :back="{ to: { name: 'teacher-submissions', query: { assignment: model.assignmentId } }, label: '提交与批改' }" />
+      :back="{ to: { name: 'teacher-submissions', query: { assignment: model.assignmentId } }, label: '提交与批改' }">
+      <template v-if="model.answers.some(entry => entry.question.type === 'programming_full')" #actions>
+        <AppButton variant="outlined" :loading="pending" @click="rejudge">重新判分</AppButton>
+      </template>
+    </PageHeading>
     <ScoreSummary :score="model.score" />
     <form class="section-stack" @submit.prevent="save">
       <article v-for="(entry, index) in model.answers" :key="entry.question.id" class="surface-card stack">
@@ -64,11 +68,13 @@ async function reload() {
           <AppChip tone="primary">第 {{ index + 1 }} 题 · {{ questionTypes[entry.question.type] }}</AppChip>
           <span class="muted">{{ entry.editable && entry.question.type !== 'programming' ? '满分 ' + formatScore(entry.question.maxScoreUnits) : formatScore(entry.scoreUnits) + ' / ' + formatScore(entry.question.maxScoreUnits) }} 分</span>
         </div>
-        <h2>{{ entry.question.content }}</h2>
-        <template v-if="entry.question.type === 'programming'">
-          <ProgramInput :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples"
+        <RichContent v-if="entry.question.contentFormat === 'markdown'" :value="entry.question.content" format="markdown" role="heading" aria-level="2" />
+        <h2 v-else>{{ entry.question.content }}</h2>
+        <template v-if="entry.question.type === 'programming' || entry.question.type === 'programming_full'">
+          <ProgramInput v-if="entry.question.type === 'programming'" :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples"
             :value="entry.answer" :checks="entry.detail?.blanks" disabled />
-          <p v-if="entry.detail?.unavailable" class="review-answer">服务器未安装 Python 沙箱，测试用例没有运行，请人工评分。</p>
+          <pre v-else>{{ entry.answer || '未作答' }}</pre>
+          <p v-if="entry.detail?.unavailable" class="review-answer">判分无法完成，请人工评分或在检查运行环境后重判。</p>
           <div v-else-if="entry.tests?.length" class="table-scroll">
             <table class="app-table program-tests">
               <caption class="sr-only">第 {{ index + 1 }} 题测试用例</caption>
@@ -77,7 +83,7 @@ async function reload() {
                 <tr v-for="(test, at) in entry.tests" :key="at">
                   <td><pre>{{ test.input || '（无）' }}</pre></td>
                   <td><pre>{{ test.output }}</pre></td>
-                  <td><AppChip :tone="entry.detail?.tests[at]?.passed ? 'success' : 'error'">{{ testLabel(entry.detail?.tests[at]) }}</AppChip></td>
+                  <td><AppChip :tone="entry.detail?.tests[at]?.passed ? 'success' : 'error'">{{ programTestLabel(entry.detail?.tests[at]) }}</AppChip></td>
                   <td>{{ formatScore(test.scoreUnits) }}</td>
                 </tr>
               </tbody>

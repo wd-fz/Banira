@@ -46,11 +46,33 @@ async function importAndPublish(teacher: Page, format: 'json' | 'zip', file: str
     await action(teacher, '保存知识点').click()
     await expect(teacher.getByRole('status').filter({ hasText: '知识点已保存' })).toBeVisible()
   }
-  await teacher.getByLabel('高一 1 班', { exact: true }).check()
+  const chosenClass = teacher.getByLabel('高一 1 班', { exact: true })
+  const deadlineInput = teacher.getByLabel('截止时间', { exact: true })
+  await chosenClass.check()
   const deadline = new Date(Date.now() + 2 * 86_400_000 + 8 * 3_600_000).toISOString().slice(0, 16)
-  await teacher.getByLabel('截止时间', { exact: true }).fill(deadline)
+  await deadlineInput.fill(deadline)
+  if (format === 'json') {
+    await action(teacher, '外观').click()
+    const settings = teacher.getByRole('dialog', { name: '外观' })
+    await settings.getByText('Miuix', { exact: true }).click()
+    await expect(teacher.locator('.banira')).toHaveAttribute('data-ui-engine', 'miuix')
+    await expect(settings).toBeVisible()
+    await settings.getByText('MD3E', { exact: true }).click()
+    await expect(teacher.locator('.banira')).toHaveAttribute('data-ui-engine', 'md3e')
+    await teacher.keyboard.press('Escape')
+    await expect(deadlineInput).toHaveValue(deadline)
+    await expect(chosenClass).toBeChecked()
+  }
   await action(teacher, '预览发布').click()
-  await expect(teacher.getByRole('dialog', { name: '确认发布作业' })).toContainText('1 名学生')
+  const confirmation = teacher.getByRole('dialog', { name: '确认发布作业' })
+  await expect(confirmation).toContainText('1 名学生')
+  if (format === 'json') {
+    await teacher.emulateMedia({ colorScheme: 'dark' })
+    await expect(teacher.locator('.banira')).toHaveAttribute('data-color-mode', 'dark')
+    await expect(confirmation).toBeVisible()
+    await expect(confirmation.getByRole('button', { name: '确认发布' })).toBeEnabled()
+    await teacher.emulateMedia({ colorScheme: 'light' })
+  }
   await action(teacher, '确认发布').click()
   await expect(teacher.getByRole('link', { name: title, exact: true })).toBeVisible()
 }

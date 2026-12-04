@@ -18,7 +18,7 @@ docker compose up -d --build --wait
 docker compose exec app python /opt/banira/scripts/manage.py teacher create teacher
 ```
 
-启动时会自动执行数据库迁移。默认使用 SQLite，数据和 HTTPS 证书保存在 Docker 命名卷中。主站和独立资源站各有一个容器，资源站只读挂载公开作业目录。创建老师时按提示输入姓名和临时密码，再通过主站域名登录。
+启动时会自动执行数据库迁移，迁移完成后启动后台 worker。默认使用 SQLite，数据和 HTTPS 证书保存在 Docker 命名卷中。主站和独立资源站各有一个容器，资源站只读挂载公开作业目录。创建老师时按提示输入姓名和临时密码，再通过主站域名登录。
 
 ```sh
 curl -fsS https://banira.example.edu.cn/api/v1/health
@@ -34,7 +34,7 @@ curl -fsSI https://banira-res.example.net/sdk/banira.js
 
 ```sh
 umask 077
-docker compose stop app resources
+docker compose stop
 docker compose run --rm --no-deps -T app /bin/sh -ec \
   'python /opt/banira/scripts/manage.py backup /tmp/banira.zip >&2
    cat /tmp/banira.zip' > "$HOME/banira-before-upgrade-$(date +%Y%m%d-%H%M%S).zip"
@@ -42,10 +42,10 @@ docker compose run --rm --no-deps -T app /bin/sh -ec \
 
 校验并解压新版本，把原来的 `.env`、可选的 `.env.app` 和自定义证书配置复制到新版 `deploy/`。进入该目录执行 `docker compose up -d --build --wait`。Compose 项目名为 `banira`，新旧版本共用持久卷。保留升级前的发布包和数据备份。
 
-确认要用指定的备份替换当前数据后，在备份对应版本的 `deploy/` 执行恢复。恢复前先停止 `app` 和 `resources`。`--yes` 用于从标准输入传入 ZIP 时确认恢复。
+确认要用指定的备份替换当前数据后，在备份对应版本的 `deploy/` 执行恢复。`--yes` 用于从标准输入传入 ZIP 时确认恢复。
 
 ```sh
-docker compose stop app resources
+docker compose stop worker app resources
 docker compose run --rm --no-deps -T app /bin/sh -ec \
   'cat > /tmp/banira.zip
    umask 027
@@ -53,6 +53,8 @@ docker compose run --rm --no-deps -T app /bin/sh -ec \
 docker compose up -d --build --wait
 docker compose exec app python /opt/banira/scripts/manage.py check-data
 ```
+
+跨版本回退时，用升级前的发布包把备份恢复到独立数据目录和空库。检查后再为旧版本切换生产配置。PostgreSQL 可新建目标库并在旧版 `.env` 指向它。SQLite 的试恢复可以使用单独的 Compose 项目名，以建立独立数据卷。 [升级和恢复说明](../docs/deployment.md#备份恢复与账号维护)
 
 ## 发布新版本
 
@@ -75,6 +77,7 @@ git push origin v0.1.0
 | [resource.env.example](resource.env.example) | `/etc/banira/resource.env` | 资源站配置 |
 | [banira.service](banira.service) | `/etc/systemd/system/` | 主站服务 |
 | [banira-resource.service](banira-resource.service) | `/etc/systemd/system/` | 资源站服务 |
+| [banira-worker.service](banira-worker.service) | `/etc/systemd/system/` | 后台任务 |
 | [banira-backup.service](banira-backup.service)、[banira-backup.timer](banira-backup.timer) | `/etc/systemd/system/` | 每日自动备份 |
 | [Caddyfile](Caddyfile) | `/etc/caddy/Caddyfile` | HTTPS 反向代理 |
 
@@ -209,13 +212,14 @@ banira-manage teacher create teacher      # 创建老师账号，按提示输入
 
 ```sh
 sudo cp /opt/banira/deploy/banira.service /opt/banira/deploy/banira-resource.service \
+        /opt/banira/deploy/banira-worker.service \
         /opt/banira/deploy/banira-backup.service /opt/banira/deploy/banira-backup.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now banira banira-resource banira-backup.timer
-systemctl status banira banira-resource --no-pager
+sudo systemctl enable --now banira banira-resource banira-worker banira-backup.timer
+systemctl status banira banira-resource banira-worker --no-pager
 ```
 
-两个服务都显示 `active (running)` 即可。它们只监听本机的 5000 和 5001 端口，外面通过 Caddy 访问。
+三个服务都应显示 `active (running)`。Caddy 访问主站的 5000 端口和资源站的 5001 端口，worker 无需监听端口。
 
 ## 7. 配置 HTTPS
 
@@ -257,6 +261,9 @@ sudo chown -R banira:banira /opt/banira
 sudo -u banira env UV_PYTHON_INSTALL_DIR=/opt/banira/.python uv sync --project /opt/banira/backend --locked --no-dev --python 3.12
 banira-manage db upgrade
 sudo systemctl start banira banira-resource
+sudo cp /opt/banira/deploy/banira-worker.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now banira-worker
 ```
 
 **备份**：`banira-backup.timer` 每天 02:30 把数据库和附件打包到 `/var/backups/banira/`，保留 30 天。SQLite 和 PostgreSQL 都用同一条命令：SQLite 打包数据库文件快照，PostgreSQL 打包 `pg_dump` 的导出；备份期间写操作会短暂等待，保证数据库和附件一致。请再把这个目录定期复制到另一台机器或学校的存储上。手动备份：`banira-manage backup /var/backups/banira/手动.zip`。
@@ -264,9 +271,9 @@ sudo systemctl start banira banira-resource
 **恢复**：
 
 ```sh
-sudo systemctl stop banira banira-resource
+sudo systemctl stop banira-worker banira banira-resource
 banira-manage restore /var/backups/banira/banira-20261203-0230.zip
-sudo systemctl start banira banira-resource
+sudo systemctl start banira banira-resource banira-worker
 banira-manage check-data
 ```
 

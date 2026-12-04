@@ -1,0 +1,30 @@
+[Unit]
+Description=Banira background worker
+After=banira.service
+Requires=banira.service
+PartOf=banira.service
+
+[Service]
+User=banira
+Group=banira
+WorkingDirectory=/opt/banira
+EnvironmentFile=/etc/banira/banira.env
+UMask=0027
+ExecStart=/opt/banira/backend/.venv/bin/python scripts/manage.py worker run
+Restart=on-failure
+TimeoutStopSec=120
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+MemoryMax=2G
+CPUQuota=200%
+TasksMax=256
+LimitCORE=0
+ReadWritePaths=/var/lib/banira -/opt/banira/runtime
+
+[Install]
+WantedBy=multi-user.target

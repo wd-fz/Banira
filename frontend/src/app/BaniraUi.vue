@@ -8,12 +8,14 @@ import AppButton from '../ui/components/AppButton.vue'
 import AppEmpty from '../ui/components/AppEmpty.vue'
 import AppNotice from '../ui/components/AppNotice.vue'
 import AttemptLoader from '../ui/components/AttemptLoader.vue'
+import OfflineStatus from '../ui/components/OfflineStatus.vue'
 import { useAppearance } from '../stores/appearance'
 import { engineInfo, useUiEngine } from '../ui/engines'
 import { liquid, useLiquidGlass } from '../ui/liquid'
 import { uiControllerKey } from './controller'
 import type { Pages, UiController } from './controller'
 import { switchInterface } from './interfaceMode'
+import { roleHome } from './models'
 import { useOperation } from './useOperation'
 import { usePageNavigation } from './usePageNavigation'
 import { beginMotion, trackScroll } from '../ui/motion/activity'
@@ -109,7 +111,7 @@ watchEffect(() => {
   if (viewer.value?.mustChangePassword && route.name !== 'change-password' && route.name !== 'appearance') {
     void router.replace({ name: 'change-password' })
   } else if (viewer.value && !viewer.value.mustChangePassword && ['login', 'change-password'].includes(String(route.name))) {
-    void router.replace({ name: viewer.value.role === 'student' ? 'student-assignments' : 'teacher-home' })
+    void router.replace({ name: roleHome[viewer.value.role] })
   } else if (!viewer.value && route.name === 'change-password') {
     void router.replace({ name: 'login' })
   }
@@ -144,9 +146,10 @@ function retry() {
       :data-accent="paintedAccent"
       :data-motion="appearance.motionEnabled ? 'full' : 'reduced'"
     >
-      <AppLayout :viewer="route.meta.bare || !access ? null : viewer" :destination="destination">
+      <AppLayout :viewer="route.meta.bare || !access || route.name === 'teacher-live-projection' ? null : viewer" :destination="destination">
         <template v-if="$slots.toolbar" #toolbar><slot name="toolbar" /></template>
         <RouterView v-slot="{ Component, route: current }">
+          <OfflineStatus />
           <div ref="stage" class="route-stage">
             <Transition name="loading">
               <div v-if="page?.status === 'loading'" class="page-loading" role="status" aria-busy="true">
@@ -156,7 +159,7 @@ function retry() {
             <Transition :css="false" @enter="pageMotion.enter" @leave="pageMotion.leave">
               <div v-if="page?.status !== 'loading'" :key="current.path" class="route-surface">
                 <AppEmpty v-if="!access" :title="viewer ? '此页面需要相应的角色' : '请先登录'">
-                  <AppButton :to="{ name: viewer?.role === 'teacher' ? 'teacher-home' : viewer ? 'student-assignments' : 'login' }">
+                  <AppButton :to="{ name: viewer ? roleHome[viewer.role] : 'login' }">
                     {{ viewer ? '返回工作台' : '去登录' }}
                   </AppButton>
                 </AppEmpty>

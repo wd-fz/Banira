@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { UiAction } from '../app/controller'
+import { useUiController } from '../app/controller'
 import { formatDate, localDateTime, timeZoneLabel } from '../app/format'
 import type { Publication, Publications, TeacherDashboard } from '../app/models'
 import { useOperation } from '../app/useOperation'
@@ -11,6 +12,7 @@ import LiteNotice from './LiteNotice.vue'
 import LitePagination from './LitePagination.vue'
 
 const props = defineProps<{ model: Publication | Publications | TeacherDashboard }>()
+const { demo } = useUiController()
 const { run, pending, error, notice, issues } = useOperation()
 const { field } = useQuery()
 const version = field('version')
@@ -54,6 +56,7 @@ function deadline(event: Event) {
     <h2>最近发布</h2>
   </template>
   <template v-if="'assignments' in model">
+    <p><RouterLink :to="{ name: 'teacher-schedule' }">定时发布</RouterLink></p>
     <form :hidden="Boolean(confirm)" @submit.prevent="preview">
       <p><label>作业版本<br>
         <select name="version" required :value="version">
@@ -86,7 +89,9 @@ function deadline(event: Event) {
       <p><label>延长截止时间<br><input type="datetime-local" name="deadline" :value="localDateTime(model.deadlineAt)" required></label><br>{{ timeZoneLabel() }}</p>
       <button :disabled="pending">更新截止时间</button>
     </form>
-    <p><RouterLink :to="{ name: 'teacher-submissions', query: { assignment: model.id } }">查看提交</RouterLink></p>
+    <p><RouterLink :to="{ name: 'teacher-submissions', query: { assignment: model.id } }">查看提交</RouterLink>
+      · <RouterLink :to="{ name: 'teacher-supplement', params: { id: model.id } }">补发学生</RouterLink></p>
+    <p v-if="!demo"><RouterLink :to="{ name: 'teacher-exports', query: { kind: 'grades', assignment: model.id } }">导出成绩 Excel</RouterLink></p>
   </template>
   <template v-else>
     <ul v-if="('recent' in model ? model.recent : model.assignments.items).length">

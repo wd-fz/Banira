@@ -14,14 +14,15 @@
 
 ## 课堂功能
 
-- **教师端**可管理班级和学生、导入并发布 JSON 或 HTML 作业、批改答卷、按需为题目标注知识点，并在学情分析仪表盘中按班级、作业、学生和知识点分析成绩，导出完整的分析报告。
-- **学生端**可作答、同步草稿、正式交卷和查看成绩。
+- **教师端**可在可视化编辑器和私人题库中组卷，导入 JSON、HTML 和 Excel，定时发布或为新增学生补发作业。学情分析可导出报告与工作簿，实时课堂提供匿名投影。
+- **学生端**可用 CodeMirror 编辑完整 Python 程序，交卷后由后台判分。错题本和专项练习独立记录，已打开的原生作业支持断网编辑。
+- **学校管理**可在 Web 后台管理账号、会话、任务与备份。教师出题和学生学习助手默认关闭，使用需由学校配置。 [师生使用指南](docs/usage.md) · [部署配置](docs/deployment.md#可选-ai-服务)
 - **界面**可在 Material 3 Expressive（默认）、Miuix、Konsta UI · iOS（Liquid Glass）和极简 HTML 之间切换。三套样式界面使用各自的组件库渲染主要按钮、设置选项、开关、分段筛选和进度条。极简 HTML 使用浏览器原生控件，工作台零 CSS，适合低性能设备。 [组件覆盖与交接](docs/claude-handoff.md#组件覆盖) · [Miuix Vue](https://github.com/YuKongA/miuix-vue) · [Konsta UI](https://konstaui.com/vue)
 - 正式服务使用 Flask，数据库默认 SQLite，也可设置 `BANIRA_DATABASE_URL` 改用 PostgreSQL。交互 HTML 作业由独立资源端提供，通过 SDK 接入作答流程。
 
 ## GitHub Pages 演示
 
-在线演示无需登录，可切换学生和教师身份，体验发布样例作业、作答、交卷和批改。演示使用虚构数据，改动保存在当前标签页，刷新会恢复样例。 [在线演示](https://wd-fz.github.io/Banira/)
+在线演示无需登录，可切换学生和教师身份，体验样例作业、作答、批改、组卷和课堂测验。演示使用虚构数据，改动保存在当前标签页，刷新会恢复样例。 [在线演示](https://wd-fz.github.io/Banira/)
 
 低性能设备可直接打开极简入口。正式服务和本地构建使用 `/lite.html`。 [极简 HTML 演示](https://wd-fz.github.io/Banira/lite.html)
 
@@ -93,6 +94,7 @@ npm --prefix frontend test
 - 师生操作流程见 [使用指南](docs/usage.md)。
 - Docker Compose 和 systemd 部署教程见 [deploy/README.md](deploy/README.md)。配置模板位于 `deploy/`。
 - 两个 Origin、存储权限和恢复流程见 [部署与运维](docs/deployment.md)。
-- 作业格式与浏览器桥接见 [HWF v1](specifications/hwf-v1.md) 和 [Homework SDK](sdk/README.md)。
+- 作业格式与浏览器桥接见 [HWF v1](specifications/hwf-v1.md)、[HWF v2](specifications/hwf-v2.md) 和 [Homework SDK](sdk/README.md)。
 - HTTP 契约见 [OpenAPI](specifications/openapi.json)，验证结果见 [实现报告](docs/implementation-report.md)。
 - 多引擎接入点和后续开发候选见 [Claude 交接](docs/claude-handoff.md)。
+- 分阶段验收见 [下一阶段开发计划](docs/next-stage-plan.md)。
