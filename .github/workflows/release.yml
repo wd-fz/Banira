@@ -72,6 +72,7 @@ jobs:
           umask 077
           tar -xzf "banira-$VERSION.tar.gz"
           cd "banira-$VERSION/deploy"
+          test "$(cat ../release-version)" = "$VERSION"
           export BANIRA_SECRET_KEY="$(openssl rand -hex 32)"
           export BANIRA_RESOURCE_KEY="$(openssl rand -hex 32)"
           sed -i '/^{\$BANIRA_.*HOST} {/a\    tls internal' compose.Caddyfile
@@ -96,6 +97,39 @@ jobs:
           [[ "$mount_mode" == false ]]
           "${compose[@]}" exec -T resources sh -ec 'test -r /srv/homeworks && test ! -e /var/lib/banira/private/db.sqlite3 && test -z "${BANIRA_SECRET_KEY:-}"'
           "${compose[@]}" exec -T worker python /opt/banira/scripts/manage.py worker status
+          worker=$("${compose[@]}" ps -q worker)
+          worker_limits=$(docker inspect --format '{{.Config.User}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$worker")
+          [[ "$worker_limits" == '10001:10001 2147483648 256' ]]
+          "${compose[@]}" exec -T worker python - <<'PY'
+          from time import monotonic
+
+          from banira import create_app
+          from banira.sandbox import isolated_batch
+
+          with create_app().app_context():
+              result, = isolated_batch("print(int(input()) * 2)", ["3\n"], monotonic() + 45)
+              assert result.status == "ok" and result.stdout.strip() == "6"
+          PY
+          "${compose[@]}" stop worker
+          "${compose[@]}" exec -T app python - <<'PY'
+          from banira import create_app
+          from banira.common import begin_write
+          from banira.jobs import enqueue
+          from banira.models import db
+
+          with create_app().app_context():
+              begin_write()
+              enqueue("spreadsheet_expiry", "release-worker-restart", {})
+              db.session.commit()
+          PY
+          "${compose[@]}" start worker
+          for attempt in {1..15}; do
+            worker_status=$("${compose[@]}" exec -T worker python /opt/banira/scripts/manage.py worker status)
+            if grep -Fq '"SUCCEEDED": 1' <<< "$worker_status"; then break; fi
+            sleep 1
+          done
+          grep -Fq '"SUCCEEDED": 1' <<< "$worker_status"
+          grep -Fq '"lastHeartbeatAt": "' <<< "$worker_status"
 
           endpoint=$("${compose[@]}" port caddy 443)
           port="${endpoint##*:}"
@@ -109,6 +143,8 @@ jobs:
           "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/api/v1/health"
           "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/" -o "$RUNNER_TEMP/banira-main.html"
           "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/lite.html" -o "$RUNNER_TEMP/banira-lite.html"
+          "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/manifest.webmanifest" -o "$RUNNER_TEMP/banira.webmanifest"
+          "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/sw.js" -o "$RUNNER_TEMP/banira-sw.js"
           grep -q '/assets/' "$RUNNER_TEMP/banira-main.html"
           grep -q '/assets/' "$RUNNER_TEMP/banira-lite.html"
           "${curl_tls[@]}" "https://$BANIRA_RESOURCE_HOST:$port/sdk/banira.js" -o "$RUNNER_TEMP/banira-sdk.js"

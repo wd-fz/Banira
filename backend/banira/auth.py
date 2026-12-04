@@ -9,6 +9,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from .common import ApiError, begin_write, digest, now
 from .models import AuthSession, LoginWindow, Preference, User, db
+from .settings import current_settings
 
 UI_ENGINES = ("md3e", "miuix", "konsta", "html")
 UI_MATERIALS = ("frost", "liquid")
@@ -174,4 +175,5 @@ def user_info(user):
         "appearance": preferences(user.id),
         "avatarUrl": f"/api/v1/me/avatar/{user.avatar_id}" if user.avatar_id else None,
         "schoolTimeZone": current_app.config["SCHOOL_ZONE"],
+        "personalDraftsAllowed": user.role == "student" and current_settings()["personalDrafts"],
     }

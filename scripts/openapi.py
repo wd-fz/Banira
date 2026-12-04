@@ -43,11 +43,34 @@ def content(schema, mime="application/json"):
 def specification():
     from banira.api.account import Appearance, Login, PasswordChange, Profile
     from banira.api.admin import Authorize, NewTeacher, SettingsInput
-    from banira.api.bank import AddToDraft, AssemblyInput, BankEdit, BankInput, ImportVersion, TagQuestions
+    from banira.api.ai import (
+        AcceptInput,
+        ConversationInput,
+        GenerationInput,
+        LearningInput,
+        LearningSettings,
+    )
+    from banira.api.bank import (
+        AddToDraft,
+        AssemblyInput,
+        BankEdit,
+        BankInput,
+        ImportVersion,
+        TagQuestions,
+    )
     from banira.api.classes import ClassInput, ClassUpdate, StudentInput
     from banira.api.editor import CommitDraft, CreateDraft, DraftRevision, EditDraft
+    from banira.api.exports import ExportAuthorization, ExportInput
     from banira.api.homework import CloudImport, CreateHomework, KnowledgeInput
-    from banira.api.schedule import ScheduleEdit, ScheduleInput, ScheduleRevision, SupplementInput, SupplementPreview
+    from banira.api.live import LiveAnswerInput, LiveQuizControl, LiveQuizInput
+    from banira.api.practice import PracticeAnswers, PracticeInput, ReviewStatus
+    from banira.api.schedule import (
+        ScheduleEdit,
+        ScheduleInput,
+        ScheduleRevision,
+        SupplementInput,
+        SupplementPreview,
+    )
     from banira.api.spreadsheet import CommitImport
     from banira.api.student import DraftInput, SubmitInput
     from banira.api.teacher import Deadline, GradeSet, PublishInput
@@ -57,7 +80,9 @@ def specification():
                   CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput, KnowledgeInput,
                   CommitDraft, CreateDraft, DraftRevision, EditDraft, AddToDraft, AssemblyInput, BankEdit,
                   BankInput, ImportVersion, TagQuestions, ScheduleEdit, ScheduleInput, ScheduleRevision,
-                  SupplementInput, SupplementPreview, CommitImport, Authorize, NewTeacher, SettingsInput):
+                  SupplementInput, SupplementPreview, CommitImport, Authorize, NewTeacher, SettingsInput,
+                  PracticeAnswers, PracticeInput, ReviewStatus, LiveAnswerInput, LiveQuizControl, LiveQuizInput,
+                  AcceptInput, ConversationInput, GenerationInput, LearningInput, LearningSettings, ExportAuthorization, ExportInput):
         schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
         schemas.update(schema.pop("$defs", {}))
         schemas[model.__name__] = schema
@@ -80,7 +105,8 @@ def specification():
         "Error": obj(error=obj(code=S, message=S, details={"type": "object"}, requestId=S)),
         "Message": obj(message=S),
         "Viewer": obj(id=S, username=S, role={"enum": ["teacher", "student", "admin"]}, displayName=S,
-                      avatarUrl=nullable(S), mustChangePassword=B, appearance=ref("Appearance"), schoolTimeZone=S),
+                      avatarUrl=nullable(S), mustChangePassword=B, appearance=ref("Appearance"), schoolTimeZone=S,
+                      personalDraftsAllowed=B),
         "Renderer": {"enum": ["native", "html"]},
         "ContentFormat": {"enum": ["plain", "markdown"]},
         "Option": obj(("textFormat",), id=S, text=S, textFormat=ref("ContentFormat")),
@@ -91,7 +117,7 @@ def specification():
                               type={"enum": ["single_choice", "multiple_choice", "true_false", "fill_blank", "programming", "programming_full", "short_answer", "essay"]},
                               options=array(ref("Option")), blanks=array(obj(("label",), id=S, label=S)),
                               code=S, samples=array(sample), language={"const": "python"}, starterCode=S),
-        "StudentAssignment": obj(id=S, title=S, description=S, descriptionFormat=ref("ContentFormat"),
+        "StudentAssignment": obj(id=S, versionId=S, title=S, description=S, descriptionFormat=ref("ContentFormat"),
                                  classLabel=nullable(S), renderer=ref("Renderer"),
                                  status=status, deadlineAt=D, questionCount=I, answeredCount=NULL_INT, maxScoreUnits=I),
         "HtmlResource": obj(url=token, status={"enum": ["loading", "ready"]}),
@@ -206,7 +232,9 @@ def specification():
     admin_job = obj(id=S, kind=S, state=S, attempts=I, maxAttempts=I, availableAt=D, updatedAt=D, errorCode=nullable(S))
     count_map = {"type": "object", "additionalProperties": I}
     add("GET", "/admin/overview", "系统运行概况", obj(database=S, migration=S, users=count_map,
-        classCount=I, jobs=count_map, sandboxInstalled=B, freeBytes=I), **admin)
+        classCount=I, jobs=count_map, sandboxInstalled=B, freeBytes=I,
+        releaseVersion=nullable(S), serverNow=D, workerLastSeen=nullable(D), workerOnline=B, lastBackupAt=nullable(D),
+        ai=obj(configured=B, enabled=B, learningEnabled=B, monthRequests=I, monthLimit=I)), **admin)
     add("GET", "/admin/users", "查询账号", page(admin_user),
         parameters=(*pg, ("q", S, "query"), ("role", S, "query")), **admin)
     add("POST", "/admin/users", "创建教师账号", ref("Credentials"), body="NewTeacher", status=201, **admin)
@@ -219,7 +247,8 @@ def specification():
     add("GET", "/admin/audit", "分页查看操作日志",
         page(obj(id=S, actorId=nullable(S), action=S, targetType=S, targetId=S, createdAt=D, detail=nullable({"type": "object"}))),
         parameters=pg, **admin)
-    add("GET", "/admin/backups", "查看备份记录", page(admin_job), parameters=pg, **admin)
+    add("GET", "/admin/backups", "查看备份记录与校验值",
+        page(merge(admin_job, cleanupAfter=nullable(D), sha256=nullable(S))), parameters=pg, **admin)
     add("POST", "/admin/backups", "排队执行受控备份", obj(id=S, message=S), body="Authorize", status=202, **admin)
 
     classes = "/teacher/classes"
@@ -346,6 +375,14 @@ def specification():
     }
     add("GET", "/teacher/imports/{import_id}/errors", "下载 Excel 校验报告", file_schema, mime=xlsx, **teacher)
     add("GET", "/teacher/classes/{class_id}/students.xlsx", "导出班级名单", file_schema, mime=xlsx, **teacher)
+    exports = "/teacher/exports"
+    workbook = obj(id=S, kind=S, state=S, errorCode=nullable(S), createdAt=D, expiresAt=D)
+    add("GET", exports, "查看本人的导出任务", obj(items=page(workbook), classes=array(ref("Option")),
+        assignments=array(ref("Option"))), parameters=pg, **teacher)
+    add("POST", exports, "排队生成 Excel 工作簿", workbook, body="ExportInput", status=202, **teacher)
+    add("GET", exports + "/{export_id}", "读取导出状态", workbook, **teacher)
+    add("POST", exports + "/{export_id}/download", "用当前密码下载工作簿", file_schema, mime=xlsx,
+        body="ExportAuthorization", **teacher)
     add("GET", assign + "/{assignment_id}/export.xlsx", "导出作业成绩与题目得分", file_schema,
         parameters=scope, mime=xlsx, **teacher)
     add("GET", assign + "/{assignment_id}/submissions", "本作业提交记录", ref("Submissions"), parameters=pg + state, **teacher)
@@ -374,6 +411,82 @@ def specification():
     }
     add("GET", work + "/{assignment_id}/result", "个人答卷与成绩", ref("StudentResult"), **student)
     add("GET", "/student/grades", "历史成绩与完成率", merge(page(ref("History")), metrics=array(ref("Metric"))), parameters=pg, **student)
+    review_items = "/student/review-items"
+    review_item = obj(id=S, assignmentId=S, assignmentTitle=S, question=ref("PublicQuestion"), knowledge=array(S),
+        answer=ref("AnswerValue"), scoreUnits=I, solution=ref("AnswerValue"), explanation=nullable(S),
+        explanationFormat=ref("ContentFormat"), state=S, reviewCount=I, reviewedAt=nullable(D))
+    add("GET", review_items, "读取已公开的个人错题", page(review_item), parameters=(
+        *pg, *((field, S, "query") for field in ("knowledge", "kind", "assignment", "status")),
+    ), **student)
+    add("PATCH", review_items + "/{answer_id}", "更新个人复习状态",
+        obj(message=S, state=S, reviewCount=I), body="ReviewStatus", **student)
+    add("GET", "/student/practice/recommendations", "按已判分样本推荐知识点",
+        obj(items=array(obj(topic=S, sampleSize=I, missed=I))), **student)
+    sets = "/student/practice/sets"
+    practice_set = obj(("questions",), id=S, title=S, createdAt=D, questionCount=I, questions=array(ref("PublicQuestion")))
+    attempt = obj(("answers",), id=S, setId=S, title=S, state=status, submittedAt=D,
+                  scoreUnits=NULL_INT, maxScoreUnits=I, answers=array(graded))
+    add("GET", sets, "个人练习集", page(practice_set), parameters=pg, **student)
+    add("POST", sets, "生成授权题目的练习集", practice_set, body="PracticeInput", status=201, **student)
+    add("GET", sets + "/{set_id}", "读取练习题目快照", practice_set, **student)
+    add("POST", sets + "/{set_id}/attempts", "提交练习", attempt, body="PracticeAnswers", status=201, **student)
+    for status_code, description in (("200", "幂等重试"), ("202", "已接收，程序判分中")):
+        paths["/api/v1" + sets + "/{set_id}/attempts"]["post"]["responses"][status_code] = {
+            "description": description, "content": content(attempt),
+        }
+    add("GET", "/student/practice/attempts", "个人练习记录", page(attempt), parameters=pg, **student)
+    add("GET", "/student/practice/attempts/{attempt_id}", "个人练习结果", attempt, **student)
+
+    live = "/teacher/live-quizzes"
+    classroom = "/student/live-quizzes"
+    quiz_item = obj(id=S, title=S, state={"enum": ["LOBBY", "ACTIVE", "ENDED", "CANCELLED"]},
+        revision=I, createdAt=D, startedAt=nullable(D), endedAt=nullable(D))
+    live_receipt = obj(revision=I, answer=ref("AnswerValue"), receivedAt=D)
+    live_round = obj(("solution", "distribution", "receipt", "scoreUnits"), id=S, number=I,
+        state={"enum": ["OPEN", "CLOSED", "REVEALED"]}, question=ref("PublicQuestion"), closesAt=D,
+        responseCount=I, solution=ref("AnswerValue"), distribution=nullable(array(obj(id=S, label=S, count=I))),
+        receipt=live_receipt, scoreUnits=I)
+    live_state = obj(("results",), **quiz_item["properties"], round=nullable(live_round), serverNow=D,
+        roundCount=I, unrevealedCount=I, joinedCount=I, audienceCount=I, allowChanges=B, joined=B,
+        results=array(obj(number=I, question=ref("PublicQuestion"), answer=ref("AnswerValue"),
+                          scoreUnits=I, solution=ref("AnswerValue"))))
+    add("GET", live, "教师课堂列表", obj(quizzes=page(quiz_item), classes=array(ref("Option")), versions=array(ref("Option"))),
+        parameters=pg, **teacher)
+    add("GET", live + "/questions", "可用于课堂的客观题", page(obj(id=S, text=S, kind=S)),
+        parameters=(*pg, ("q", S, "query"), ("version", S, "query")), **teacher)
+    add("POST", live, "从已授权题目创建课堂", quiz_item, body="LiveQuizInput", status=201, **teacher)
+    add("GET", live + "/{quiz_id}", "读取课堂控制台", live_state, **teacher)
+    add("GET", live + "/{quiz_id}/projection", "读取匿名投影结果", live_state, **teacher)
+    add("POST", live + "/{quiz_id}/control", "变更课堂轮次状态", live_state, body="LiveQuizControl", **teacher)
+    add("GET", classroom, "学生参加的课堂", page(quiz_item), parameters=pg + state, **student)
+    add("POST", classroom + "/{quiz_id}/join", "加入班级课堂", live_state, **student)
+    add("GET", classroom + "/{quiz_id}/state", "读取学生课堂状态", live_state, **student)
+    add("PUT", classroom + "/{quiz_id}/rounds/{round_id}/response", "按修订提交课堂作答",
+        live_receipt, body="LiveAnswerInput", **student)
+    add("GET", "/ai/status", "当前账号的 AI 服务状态", obj(enabled=B), **account)
+    generation = "/teacher/ai/generations"
+    conversation = "/student/ai/conversations"
+    ai_job = obj(id=S, state=S, createdAt=D, expiresAt=D, errorCode=nullable(S))
+    ai_generation = merge(ai_job, topic=S, draftId=nullable(S))
+    ai_conversation = obj(id=S, context=S, contextId=nullable(S), createdAt=D, expiresAt=D)
+    ai_message = merge(ai_job, text=nullable(S), mode=nullable(S), reply=nullable(obj(text=S, unverifiedExample=B)))
+    add("GET", generation, "教师私有生成任务", obj(enabled=B, items=page(ai_generation)), parameters=pg, **teacher)
+    add("POST", generation, "排队生成作业候选", ai_generation, body="GenerationInput", status=202, **teacher)
+    add("GET", generation + "/{task_id}", "预览生成结果", merge(ai_generation, document=nullable({"type": "object"})), **teacher)
+    add("POST", generation + "/{task_id}/cancel", "取消生成", ai_generation, **teacher)
+    add("POST", generation + "/{task_id}/accept", "审核选题并创建草稿", obj(draftId=S), body="AcceptInput", **teacher)
+    add("PATCH", "/student/ai/settings", "开启或关闭个人 AI 学习助手", obj(allowed=B),
+        body="LearningSettings", **student)
+    add("GET", conversation, "本人的学习记录", obj(enabled=B, allowed=B, items=page(ai_conversation)),
+        parameters=pg, **student)
+    add("POST", conversation, "开启指定上下文的学习会话", ai_conversation, body="ConversationInput", status=201, **student)
+    add("GET", conversation + "/{conversation_id}", "读取本人学习会话",
+        merge(ai_conversation, enabled=B, messages=page(ai_message)), parameters=pg, **student)
+    add("DELETE", conversation + "/{conversation_id}", "清除会话内容", ref("Message"), **student)
+    add("POST", conversation + "/{conversation_id}/messages", "请求学习提示", ai_message, body="LearningInput", status=202, **student)
+    add("POST", conversation + "/{conversation_id}/practice-drafts", "请求未判分的变式练习", ai_message,
+        body="LearningInput", status=202, **student)
+    add("POST", conversation + "/{conversation_id}/messages/{task_id}/cancel", "取消学习请求", ai_message, **student)
 
     return {
         "openapi": "3.1.0",

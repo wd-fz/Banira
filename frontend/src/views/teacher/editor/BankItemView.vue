@@ -56,6 +56,8 @@ function archive() {
       <div class="button-row">
         <EditorButton v-if="!model.item.archivedAt" :lite="lite" :disabled="pending" primary @click="save">保存新版本</EditorButton>
         <EditorButton :lite="lite" :disabled="pending" @click="copy">复制题目</EditorButton>
+        <RouterLink v-if="!model.item.archivedAt"
+          :to="{ name: 'teacher-ai', query: { reference: model.item.revisionId } }">以已保存版本为参考出题</RouterLink>
         <EditorButton v-if="!model.item.archivedAt" :lite="lite" :disabled="pending" @click="archive">归档</EditorButton>
       </div>
     </section>
@@ -64,6 +66,8 @@ function archive() {
       <details v-for="item in model.revisions.items" :key="item.revisionId">
         <summary>版本 {{ item.revision }} · {{ formatDate(item.createdAt) }}</summary>
         <QuestionFields :model-value="item.question" :lite="lite" disabled />
+        <RouterLink v-if="!model.item.archivedAt"
+          :to="{ name: 'teacher-ai', query: { reference: item.revisionId } }">以此版本为参考出题</RouterLink>
       </details>
       <LitePagination v-if="lite" :rows="model.revisions" />
       <Pagination v-else :total="model.revisions.total" :page-size="model.revisions.pageSize" :page="model.revisions.page" @page="page" />

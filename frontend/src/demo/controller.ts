@@ -8,7 +8,9 @@ import type {
   ClassSummary, Metric, Publication, SchoolRole, Student, StudentResult, TemplateSummary, Viewer,
 } from '../app/models'
 import type { Plan, SupplementReceipt } from '../app/publications'
+import type { PracticeResult, PracticeSet, ReviewItem, ReviewState } from '../app/practice'
 import { demoFacts, liteAnalytics } from './analytics'
+import { demoLive } from './live'
 import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleKnowledge, sampleTitle, score, studentId, studentView } from './fixtures'
 
 interface DemoAssignment {
@@ -34,6 +36,10 @@ interface DemoState {
   authorDrafts?: TeacherDraft[]
   questionBank?: BankQuestion[]
   plans?: Plan[]
+  practiceSets?: PracticeSet[]
+  practiceResults?: PracticeResult[]
+  reviewStates?: Record<string, ReviewState>
+  quizzes?: ReturnType<typeof demoLive>['quizzes']
 }
 
 const transferKey = 'banira.demo.interface-transfer'
@@ -104,6 +110,7 @@ export function createDemoController(router: Router) {
   const classInfo = reactive(previous?.classInfo ?? structuredClone(sampleClasses))
   const rosters = reactive(previous?.rosters ?? structuredClone(sampleRosters))
   const classOptions = computed(() => classInfo.map(item => ({ id: item.id, text: item.name })))
+  const live = demoLive(() => classOptions.value, previous?.quizzes)
   const work = reactive(previous?.work ?? [
     sampleAssignment('python-basics', sampleTitle, 4),
     sampleAssignment('python-practice', 'Python 巩固练习', 7),
@@ -115,6 +122,9 @@ export function createDemoController(router: Router) {
   const authorDrafts = reactive<TeacherDraft[]>(previous?.authorDrafts ?? [])
   const questionBank = reactive<BankQuestion[]>(previous?.questionBank ?? [])
   const plans = reactive<Plan[]>(previous?.plans ?? [])
+  const practiceSets = reactive<PracticeSet[]>(previous?.practiceSets ?? [])
+  const practiceResults = reactive<PracticeResult[]>(previous?.practiceResults ?? [])
+  const reviewStates = reactive<Record<string, ReviewState>>(previous?.reviewStates ?? {})
   const priorRevisions = reactive<Record<string, BankRevision[]>>({})
   function addDraft(document?: HomeworkDocument, baseVersionId: string | null = null) {
     const draft: TeacherDraft = {
@@ -159,6 +169,16 @@ export function createDemoController(router: Router) {
       .filter(student => student.active && !used.has(student.id))
   }
   const visibleById = (id: unknown) => work.find(item => item.id === id && visibleWork(item))
+  const reviewItems = (): ReviewItem[] => work.flatMap(item => {
+    if (!item.review || Date.parse(item.deadlineAt) > Date.now()) return []
+    return item.review.answers.filter(entry => entry.scoreUnits != null && entry.scoreUnits < entry.question.maxScoreUnits)
+      .map(entry => {
+        const id = item.id + ':' + entry.question.id
+        return { ...studentView(entry, true), id, assignmentId: item.id, assignmentTitle: item.title,
+          scoreUnits: entry.scoreUnits ?? 0, state: reviewStates[id] ?? 'NEW', reviewCount: 0,
+          knowledge: knowledge[entry.question.id] ?? [] }
+      })
+  })
   const reviewById = (id: unknown) => work.find(item => item.review?.id === id)
   const assignmentOptions = () => work.map(item => ({ id: item.id, text: item.title }))
   const studentOption = () => ({ id: studentId, text: users.student.displayName })
@@ -192,6 +212,47 @@ export function createDemoController(router: Router) {
   }
 
   const pages: NonNullable<UiController['pages']> = {
+    'student-live': () => ready(live.list(false)),
+    'student-learn': () => ready({ enabled: false, allowed: false, items: list([]) }),
+    'student-learn-session': () => ({ status: 'error', message: '前端演示未启用 AI 学习助手。' }),
+    'teacher-ai': () => ready({ enabled: false, items: list([]) }),
+    'teacher-ai-generation': () => ({ status: 'error', message: '前端演示未启用 AI 出题服务。' }),
+    'teacher-exports': () => ready({ items: list([]), classes: [], assignments: [] }),
+    'teacher-live': () => ready(live.list(true)),
+    'student-live-room': route => {
+      const state = live.room(route.params.id, false)
+      return state ? ready(state) : missing
+    },
+    'teacher-live-room': route => {
+      const state = live.room(route.params.id, true)
+      return state ? ready(state) : missing
+    },
+    'teacher-live-projection': route => {
+      const state = live.room(route.params.id, true, true)
+      return state ? ready(state) : missing
+    },
+    'student-review': route => {
+      const items = reviewItems()
+      const topics = items.flatMap(item => item.knowledge)
+      return ready({
+        items: list(items.filter(item => (!query(route, 'knowledge') || item.knowledge.includes(query(route, 'knowledge')))
+          && (!query(route, 'kind') || item.question.type === query(route, 'kind'))
+          && (!query(route, 'status') || item.state === query(route, 'status')))),
+        recommendations: [...new Set(topics)].map(topic => ({
+          topic, missed: topics.filter(label => label === topic).length,
+          sampleSize: questions.filter(question => knowledge[question.id]?.includes(topic)).length || 1,
+        })),
+      })
+    },
+    'student-practice': route => {
+      const item = practiceSets.find(item => item.id === route.params.id)
+      return item ? ready(item) : missing
+    },
+    'student-practice-history': () => ready(list(practiceResults)),
+    'student-practice-result': route => {
+      const item = practiceResults.find(item => item.id === route.params.id)
+      return item ? ready(item) : missing
+    },
     'student-assignments': route => {
       const items = work.filter(visibleWork).map(assignment)
       const status = query(route, 'status')
@@ -308,7 +369,8 @@ export function createDemoController(router: Router) {
     demo: true,
     transferDemo() {
       try {
-        sessionStorage.setItem(transferKey, JSON.stringify({ users, role: role.value, classInfo, rosters, work, authorDrafts, questionBank, plans } satisfies DemoState))
+        sessionStorage.setItem(transferKey, JSON.stringify({ users, role: role.value, classInfo, rosters, work, authorDrafts, questionBank, plans,
+          practiceSets, practiceResults, reviewStates, quizzes: live.quizzes } satisfies DemoState))
       } catch { /* The browser may disallow session storage. */ }
     },
     setAnswer(id, questionId, answer) {
@@ -319,12 +381,44 @@ export function createDemoController(router: Router) {
     },
     async execute(action) {
       switch (action.type) {
+        case 'page:refresh': return { ok: true }
+        case 'live:questions': case 'live:create':
+        case 'live:control': case 'live:join': case 'live:answer':
+          return live.execute(action)
         case 'logout':
         case 'page:reload':
           return { ok: true }
         case 'profile:appearance':
           users[role.value].appearance = { ...action.appearance }
           return { ok: true, message: '已保存当前演示的外观。' }
+        case 'review:mark':
+          reviewStates[action.id] = action.state
+          return { ok: true, message: '已更新演示状态。' }
+        case 'practice:create': {
+          const chosen = action.reviewId ? reviewItems().filter(item => item.id === action.reviewId).map(item => item.question)
+            : questions.filter(item => !action.topic || knowledge[item.id]?.includes(action.topic)).slice(0, action.count ?? 5)
+          if (!chosen.length) return { ok: false, message: '没有符合条件的演示题目。' }
+          const practiceSet = { id: crypto.randomUUID(), title: action.topic ? action.topic + ' · 演示练习' : '演示错题练习',
+            createdAt: day(0), questionCount: chosen.length, questions: chosen }
+          practiceSets.unshift(practiceSet)
+          return { ok: true, practiceSet }
+        }
+        case 'practice:submit': {
+          const item = practiceSets.find(item => item.id === action.id)
+          if (!item) return { ok: false, message: '找不到演示练习。' }
+          const prior = practiceResults.find(result => result.id === action.requestId)
+          if (prior) return { ok: true, practiceResult: prior }
+          const graded = buildReview(item.id, item.title, action.answers, day(0)).answers
+            .filter(answer => item.questions.some(question => question.id === answer.question.id))
+          const totals = score(graded)
+          const practiceResult: PracticeResult = {
+            id: action.requestId, setId: item.id, title: item.title, state: totals.totalScoreUnits == null ? 'PENDING_REVIEW' : 'GRADED',
+            scoreUnits: totals.totalScoreUnits, maxScoreUnits: totals.maxScoreUnits, submittedAt: day(0),
+            answers: graded.map(answer => studentView(answer, true)),
+          }
+          practiceResults.unshift(practiceResult)
+          return { ok: true, practiceResult }
+        }
         case 'editor:create':
           return { ok: true, draft: addDraft(action.document) }
         case 'editor:copy':

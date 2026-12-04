@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'postcss'
 import { defineConfig } from 'vite'
 import type { Plugin as VitePlugin } from 'vite'
+import { VitePWA } from 'vite-plugin-pwa'
 
 // Full Python (Pyodide) loads these from <base>pyodide/ at run time, only when
 // a student or teacher picks it. They are served in development and copied
@@ -49,10 +50,59 @@ const scopeEngineUtilities: Plugin = {
 export default defineConfig(({ mode }) => {
   const pages = mode === 'pages'
   const pagesBase = process.env.BANIRA_PAGES_BASE ?? '/Banira/'
+  const base = pages ? `${pagesBase.replace(/\/$/, '')}/` : '/'
 
   return {
-    base: pages ? `${pagesBase.replace(/\/$/, '')}/` : '/',
-    plugins: [vue(), tailwindcss(), pyodideAssets()],
+    base,
+    plugins: [
+      vue(), tailwindcss(), pyodideAssets(),
+      VitePWA({
+        injectRegister: null,
+        registerType: 'prompt',
+        manifest: {
+          name: 'Banira 信息技术作业',
+          short_name: 'Banira',
+          lang: 'zh-CN',
+          start_url: base,
+          scope: base,
+          display: 'standalone',
+          background_color: '#f9f5ff',
+          theme_color: '#5d4897',
+          icons: [192, 512].map(size => ({ src: `icons/banira-${size}.png`, sizes: `${size}x${size}`, type: 'image/png' })),
+        },
+        workbox: {
+          globPatterns: ['offline.html', 'icons/*.png'],
+          navigateFallback: null,
+          cleanupOutdatedCaches: true,
+          runtimeCaching: [
+            {
+              urlPattern: ({ request, sameOrigin }) => sameOrigin && request.mode === 'navigate',
+              handler: 'NetworkOnly',
+              options: { precacheFallback: { fallbackURL: 'offline.html' } },
+            },
+            {
+              urlPattern: ({ url, sameOrigin }) => {
+                const scope = self.location.pathname.replace(/sw\.js$/, '')
+                return sameOrigin && url.pathname.startsWith(scope + 'assets/')
+                  && /-[A-Za-z0-9_\-]{8,}\.(?:js|mjs|css|woff2?|wasm|webp)$/.test(url.pathname)
+              },
+              handler: 'CacheFirst',
+              options: {
+                cacheName: `banira-static:${base}`,
+                plugins: [{
+                  cacheWillUpdate: async ({ response }) => {
+                    if (response.status !== 200 || response.redirected
+                      || /no-store|private/i.test(response.headers.get('Cache-Control') ?? '')) return null
+                    return response
+                  },
+                }],
+                expiration: { maxEntries: 450, maxAgeSeconds: 31 * 24 * 60 * 60, purgeOnQuotaError: true },
+              },
+            },
+          ],
+        },
+      }),
+    ],
     worker: { format: 'es' },
     resolve: {
       alias: pages ? [{ find: /^\/src\/main\.ts$/, replacement: fileURLToPath(new URL('./src/demo/main.ts', import.meta.url)) }] : [],

@@ -24,6 +24,11 @@ def public_question(question):
     }
 
 
+def question_from_public(snapshot):
+    structure = {key: value for key, value in snapshot.items() if key not in {"id", "type", "maxScoreUnits"}}
+    return Question(key=snapshot["id"], kind=snapshot["type"], max_units=snapshot["maxScoreUnits"], public=structure)
+
+
 def solution(question, rule):
     """The standard answer, in the same shape as a student's answer, or None when there is none."""
     rule = rule or {}

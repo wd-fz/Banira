@@ -8,6 +8,7 @@ import AppButton from '../ui/components/AppButton.vue'
 import AppEmpty from '../ui/components/AppEmpty.vue'
 import AppNotice from '../ui/components/AppNotice.vue'
 import AttemptLoader from '../ui/components/AttemptLoader.vue'
+import OfflineStatus from '../ui/components/OfflineStatus.vue'
 import { useAppearance } from '../stores/appearance'
 import { engineInfo, useUiEngine } from '../ui/engines'
 import { liquid, useLiquidGlass } from '../ui/liquid'
@@ -145,9 +146,10 @@ function retry() {
       :data-accent="paintedAccent"
       :data-motion="appearance.motionEnabled ? 'full' : 'reduced'"
     >
-      <AppLayout :viewer="route.meta.bare || !access ? null : viewer" :destination="destination">
+      <AppLayout :viewer="route.meta.bare || !access || route.name === 'teacher-live-projection' ? null : viewer" :destination="destination">
         <template v-if="$slots.toolbar" #toolbar><slot name="toolbar" /></template>
         <RouterView v-slot="{ Component, route: current }">
+          <OfflineStatus />
           <div ref="stage" class="route-stage">
             <Transition name="loading">
               <div v-if="page?.status === 'loading'" class="page-loading" role="status" aria-busy="true">

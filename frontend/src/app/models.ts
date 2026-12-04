@@ -31,6 +31,7 @@ export interface Viewer {
   appearance?: Appearance
   mustChangePassword?: boolean
   schoolTimeZone?: string
+  personalDraftsAllowed?: boolean
 }
 
 export interface ListPage<T> {
@@ -71,6 +72,7 @@ export type Answers = Record<string, Answer>
 
 export interface Assignment {
   id: string
+  versionId?: string
   title: string
   description?: string
   descriptionFormat?: ContentFormat
@@ -100,6 +102,7 @@ export type DraftState =
   | { status: 'saved'; savedAt?: string }
   | { status: 'error'; message: string }
   | { status: 'conflict'; message: string; remoteAnswers: Answers }
+  | { status: 'local-conflict'; choices: { id: string; editedAt: number; answers: Answers; submitted: boolean }[] }
 
 export interface Attempt {
   assignment: Assignment
