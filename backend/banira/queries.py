@@ -52,6 +52,7 @@ def public_assignment(assignment, version, label, question_count, max_units, sta
         "id": assignment.id,
         "title": assignment.title,
         "description": version.description,
+        "descriptionFormat": version.description_format or "plain",
         "classLabel": label,
         "renderer": version.renderer,
         "status": state,

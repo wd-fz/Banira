@@ -2,6 +2,7 @@ import { computed, reactive, ref } from 'vue'
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
 import type { Pages, Resource, UiController } from '../app/controller'
 import { formatScore, hasAnswer } from '../app/format'
+import type { AuthorQuestion, BankQuestion, BankRevision, HomeworkDocument, TeacherDraft } from '../app/homeworkEditor'
 import type {
   Answers, Assignment, AssignmentStatus, DraftState, Grade, HomeworkVersion, ListPage,
   ClassSummary, Metric, Publication, Role, Student, StudentResult, TemplateSummary, Viewer,
@@ -28,6 +29,8 @@ interface DemoState {
   classInfo: ClassSummary[]
   rosters: Record<string, Student[]>
   work: DemoAssignment[]
+  authorDrafts?: TeacherDraft[]
+  questionBank?: BankQuestion[]
 }
 
 const transferKey = 'banira.demo.interface-transfer'
@@ -106,10 +109,37 @@ export function createDemoController(router: Router) {
     sampleAssignment('previous-practice', '程序设计 · 课后练习', -8, undefined, true),
   ])
   const knowledge = reactive(structuredClone(sampleKnowledge))
+  const authorDrafts = reactive<TeacherDraft[]>(previous?.authorDrafts ?? [])
+  const questionBank = reactive<BankQuestion[]>(previous?.questionBank ?? [])
+  const priorRevisions = reactive<Record<string, BankRevision[]>>({})
+  function addDraft(document?: HomeworkDocument, baseVersionId: string | null = null) {
+    const draft: TeacherDraft = {
+      id: crypto.randomUUID(), revision: 0, updatedAt: day(0), templateId: null, baseVersionId, versionId: null,
+      title: document?.title ?? '',
+      document: document ? JSON.parse(JSON.stringify(document)) : { schemaVersion: 2, renderer: 'native', title: '', questions: [] },
+    }
+    authorDrafts.unshift(draft)
+    return draft
+  }
   const version = reactive<HomeworkVersion>({
     id: 'python-v1', version: 1, title: sampleTitle, createdAt: day(-21),
     renderer: 'native', questions, grading: sampleGrades, explanations: sampleExplanations, knowledge,
   })
+  function sampleQuestion(questionId: string) {
+    const question = questions.find(item => item.id === questionId && item.type !== 'short_answer' && item.type !== 'essay')
+    return question && {
+      ...question, explanation: sampleExplanations[question.id], grading: sampleGrades[question.id] ?? {},
+      knowledgePoints: knowledge[question.id],
+    } as AuthorQuestion
+  }
+  function addBankItem(question: AuthorQuestion, difficulty: number, chapter: string) {
+    const item = {
+      id: crypto.randomUUID(), revisionId: crypto.randomUUID(), revision: 1, createdAt: day(0),
+      question: JSON.parse(JSON.stringify(question)) as AuthorQuestion, difficulty, chapter, archivedAt: null,
+    }
+    questionBank.unshift(item)
+    return item
+  }
   const suggestions = () => {
     const counts = new Map<string, number>()
     for (const list of Object.values(knowledge)) for (const name of list) counts.set(name, (counts.get(name) ?? 0) + 1)
@@ -197,6 +227,23 @@ export function createDemoController(router: Router) {
     },
     'teacher-templates': () => ready({ templates: list([template]), sources: [] }),
     'teacher-template': route => route.params.id === template.id ? ready({ template, versions: [version], sources: [] }) : missing,
+    'teacher-drafts': () => ready(list(authorDrafts)),
+    'teacher-editor': route => {
+      const draft = authorDrafts.find(item => item.id === route.params.id)
+      return draft ? ready(draft) : missing
+    },
+    'teacher-bank': route => ready(list(questionBank.filter(item => {
+      const status = query(route, 'status')
+      return (status === 'all' || Boolean(item.archivedAt) === (status === 'archived'))
+        && (!query(route, 'kind') || item.question.type === query(route, 'kind'))
+        && (!query(route, 'difficulty') || item.difficulty === Number(query(route, 'difficulty')))
+        && (!query(route, 'knowledge') || item.question.knowledgePoints?.includes(query(route, 'knowledge')))
+        && item.chapter.includes(query(route, 'chapter')) && item.question.content.includes(query(route, 'q'))
+    }))),
+    'teacher-bank-item': route => {
+      const item = questionBank.find(item => item.id === route.params.id)
+      return item ? ready({ item, revisions: list([item, ...(priorRevisions[item.id] ?? [])]) }) : missing
+    },
     'teacher-publish': () => ready({
       assignments: list(work.map(publication)), versions, classes: classOptions.value, knowledgeSuggestions: suggestions(),
       versionQuestions: { [version.id]: questions.map(question => ({ id: question.id, type: question.type, content: question.content, knowledge: [...(knowledge[question.id] ?? [])] })) },
@@ -241,9 +288,10 @@ export function createDemoController(router: Router) {
   const controller: UiController = {
     viewer,
     pages,
+    demo: true,
     transferDemo() {
       try {
-        sessionStorage.setItem(transferKey, JSON.stringify({ users, role: role.value, classInfo, rosters, work } satisfies DemoState))
+        sessionStorage.setItem(transferKey, JSON.stringify({ users, role: role.value, classInfo, rosters, work, authorDrafts, questionBank } satisfies DemoState))
       } catch { /* The browser may disallow session storage. */ }
     },
     setAnswer(id, questionId, answer) {
@@ -260,6 +308,66 @@ export function createDemoController(router: Router) {
         case 'profile:appearance':
           users[role.value].appearance = { ...action.appearance }
           return { ok: true, message: '已保存当前演示的外观。' }
+        case 'editor:create':
+          return { ok: true, draft: addDraft(action.document) }
+        case 'editor:copy':
+          if (action.versionId !== version.id) return { ok: false, message: '找不到这个作业版本。' }
+          return { ok: true, draft: addDraft({
+            schemaVersion: 2, renderer: 'native', title: version.title, description: sampleDescription,
+            questions: questions.map(question => sampleQuestion(question.id)).filter(item => item !== undefined),
+          }, version.id) }
+        case 'editor:save':
+        case 'editor:archive': {
+          const index = authorDrafts.findIndex(item => item.id === action.id)
+          const draft = authorDrafts[index]
+          if (!draft) return { ok: false, message: '找不到这个草稿。' }
+          if (draft.revision !== action.baseRevision) return { ok: false, code: 'DRAFT_CONFLICT', message: '草稿已有更新。', currentDraft: draft }
+          if (action.type === 'editor:archive') {
+            authorDrafts.splice(index, 1)
+            return { ok: true, message: '演示草稿已归档。' }
+          }
+          const saved = { ...draft, title: action.document.title, revision: draft.revision + 1, updatedAt: day(0),
+            document: JSON.parse(JSON.stringify(action.document)) }
+          authorDrafts[index] = saved
+          return { ok: true, draft: saved, message: '草稿已保存在本次演示。' }
+        }
+        case 'editor:validate':
+          return action.document.title.trim() && action.document.questions.length
+            && action.document.questions.every(question => question.content.trim() && question.maxScoreUnits > 0)
+            ? { ok: true, message: '演示检查通过。正式版还会验证完整判分规则。' }
+            : { ok: false, message: '请填写作业标题、题干和正整数分值。' }
+        case 'bank:create':
+          if (!action.question.content.trim()) return { ok: false, message: '请填写题干。' }
+          return { ok: true, bankItem: addBankItem(action.question, action.difficulty, action.chapter), message: '题目已收录到演示题库。' }
+        case 'bank:import-version':
+          if (action.versionId !== version.id) return { ok: false, message: '找不到演示版本。' }
+          for (const id of action.questionIds) {
+            const question = sampleQuestion(id)
+            if (question) addBankItem(question, 3, '')
+          }
+          return { ok: true, message: '题目已收录到演示题库。' }
+        case 'bank:add-to-draft': {
+          const draft = authorDrafts.find(item => item.id === action.draftId)
+          const question = questionBank.find(item => item.revisionId === action.revisionId && !item.archivedAt)
+          if (!draft || !question || draft.revision !== action.baseRevision) return { ok: false, message: '请重新打开草稿。' }
+          draft.document.questions.push({ ...JSON.parse(JSON.stringify(question.question)), id: crypto.randomUUID() })
+          draft.revision += 1
+          return { ok: true, draft }
+        }
+        case 'bank:revise':
+        case 'bank:archive': {
+          const item = questionBank.find(item => item.id === action.id)
+          if (!item || item.archivedAt) return { ok: false, message: '该题目已归档。' }
+          if (action.type === 'bank:archive') {
+            item.archivedAt = day(0)
+            return { ok: true, message: '题目已归档。' }
+          }
+          if (action.revision !== item.revision) return { ok: false, message: '请重新打开题目。' }
+          priorRevisions[item.id] = [{ ...item }, ...(priorRevisions[item.id] ?? [])]
+          Object.assign(item, { revision: item.revision + 1, revisionId: crypto.randomUUID(), createdAt: day(0),
+            question: JSON.parse(JSON.stringify(action.question)), difficulty: action.difficulty, chapter: action.chapter })
+          return { ok: true, message: '演示题目已保存。' }
+        }
         case 'draft:save':
         case 'submit': {
           const item = visibleById(action.assignmentId)

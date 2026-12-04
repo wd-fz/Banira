@@ -370,6 +370,7 @@ def result(assignment_id):
                 entry["solution"] = standard
             if question.explanation:
                 entry["explanation"] = question.explanation
+                entry["explanationFormat"] = question.explanation_format or "plain"
             if question.kind == "programming":
                 # The score and how many tests passed, never the hidden tests themselves.
                 tests = (grade.detail or {}).get("tests", [])

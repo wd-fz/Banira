@@ -93,6 +93,7 @@ npm --prefix frontend test
 - 师生操作流程见 [使用指南](docs/usage.md)。
 - Docker Compose 和 systemd 部署教程见 [deploy/README.md](deploy/README.md)。配置模板位于 `deploy/`。
 - 两个 Origin、存储权限和恢复流程见 [部署与运维](docs/deployment.md)。
-- 作业格式与浏览器桥接见 [HWF v1](specifications/hwf-v1.md) 和 [Homework SDK](sdk/README.md)。
+- 作业格式与浏览器桥接见 [HWF v1](specifications/hwf-v1.md)、[HWF v2](specifications/hwf-v2.md) 和 [Homework SDK](sdk/README.md)。
 - HTTP 契约见 [OpenAPI](specifications/openapi.json)，验证结果见 [实现报告](docs/implementation-report.md)。
 - 多引擎接入点和后续开发候选见 [Claude 交接](docs/claude-handoff.md)。
+- 分阶段验收见 [下一阶段开发计划](docs/next-stage-plan.md)。

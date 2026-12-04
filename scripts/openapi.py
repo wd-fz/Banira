@@ -42,14 +42,18 @@ def content(schema, mime="application/json"):
 
 def specification():
     from banira.api.account import Appearance, Login, PasswordChange, Profile
+    from banira.api.bank import AddToDraft, AssemblyInput, BankEdit, BankInput, ImportVersion, TagQuestions
     from banira.api.classes import ClassInput, ClassUpdate, StudentInput
+    from banira.api.editor import CommitDraft, CreateDraft, DraftRevision, EditDraft
     from banira.api.homework import CloudImport, CreateHomework, KnowledgeInput
     from banira.api.student import DraftInput, SubmitInput
     from banira.api.teacher import Deadline, GradeSet, PublishInput
 
     schemas = {}
     for model in (Appearance, Login, PasswordChange, Profile, ClassInput, ClassUpdate, StudentInput, CloudImport,
-                  CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput, KnowledgeInput):
+                  CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput, KnowledgeInput,
+                  CommitDraft, CreateDraft, DraftRevision, EditDraft, AddToDraft, AssemblyInput, BankEdit,
+                  BankInput, ImportVersion, TagQuestions):
         schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
         schemas.update(schema.pop("$defs", {}))
         schemas[model.__name__] = schema
@@ -60,9 +64,9 @@ def specification():
 
     status = {"type": "string", "enum": ["NOT_STARTED", "IN_PROGRESS", "PENDING_REVIEW", "GRADED", "EXPIRED"]}
     score = obj(objectiveScoreUnits=I, objectiveMaxUnits=I, totalScoreUnits=NULL_INT, maxScoreUnits=I)
-    graded = obj(("scoreUnits", "feedback", "tests", "solution", "explanation"), question=ref("PublicQuestion"),
+    graded = obj(("scoreUnits", "feedback", "tests", "solution", "explanation", "explanationFormat"), question=ref("PublicQuestion"),
                  answer=ref("AnswerValue"), scoreUnits=NULL_INT, feedback=S, tests=obj(passed=I, total=I),
-                 solution=ref("AnswerValue"), explanation=S)
+                 solution=ref("AnswerValue"), explanation=S, explanationFormat=ref("ContentFormat"))
     sample = obj(input=S, output=S)
     check = obj(passed=B, status={"enum": ["ok", "error", "timeout", "skipped"]})
     token = {"type": "string", "format": "uri"}
@@ -73,14 +77,17 @@ def specification():
         "Viewer": obj(id=S, username=S, role={"enum": ["teacher", "student"]}, displayName=S,
                       avatarUrl=nullable(S), mustChangePassword=B, appearance=ref("Appearance"), schoolTimeZone=S),
         "Renderer": {"enum": ["native", "html"]},
-        "Option": obj(id=S, text=S),
+        "ContentFormat": {"enum": ["plain", "markdown"]},
+        "Option": obj(("textFormat",), id=S, text=S, textFormat=ref("ContentFormat")),
         "AssignmentStatus": status,
         "AnswerValue": {"oneOf": [S, B, array(S), {"type": "object", "additionalProperties": S}, {"type": "null"}]},
-        "PublicQuestion": obj(("options", "blanks", "code", "samples"), id=S, content=S, maxScoreUnits=I,
+        "PublicQuestion": obj(("options", "blanks", "code", "samples", "contentFormat"), id=S, content=S, maxScoreUnits=I,
+                              contentFormat=ref("ContentFormat"),
                               type={"enum": ["single_choice", "multiple_choice", "true_false", "fill_blank", "programming"]},
                               options=array(ref("Option")), blanks=array(obj(("label",), id=S, label=S)),
                               code=S, samples=array(sample)),
-        "StudentAssignment": obj(id=S, title=S, description=S, classLabel=nullable(S), renderer=ref("Renderer"),
+        "StudentAssignment": obj(id=S, title=S, description=S, descriptionFormat=ref("ContentFormat"),
+                                 classLabel=nullable(S), renderer=ref("Renderer"),
                                  status=status, deadlineAt=D, questionCount=I, answeredCount=NULL_INT, maxScoreUnits=I),
         "HtmlResource": obj(url=token, status={"enum": ["loading", "ready"]}),
         "Draft": obj(answers=answers, revision=I, updatedAt=nullable(D)),
@@ -95,7 +102,9 @@ def specification():
         "Source": obj(id=S, name=S),
         "SourceFiles": obj(sourceId=S, path=S, files=array(obj(id=S, name=S, directory=B)), nextCursor=nullable(S)),
         "TeacherVersion": obj(id=S, version=I, title=S, renderer=ref("Renderer"), createdAt=D,
+                              description=S, descriptionFormat=ref("ContentFormat"),
                               questions=array(ref("PublicQuestion")), grading={"type": "object"}, explanations={"type": "object", "additionalProperties": S},
+                              explanationFormats={"type": "object", "additionalProperties": ref("ContentFormat")},
                               knowledge={"type": "object", "additionalProperties": array(S)}, html=nullable(ref("HtmlResource"))),
         "Publication": obj(id=S, title=S, publishedAt=D, deadlineAt=D, classLabel=S,
                            audienceCount=I, submittedCount=I, reviewCount=I),
@@ -205,6 +214,54 @@ def specification():
         add("POST", path, "上传并校验作业版本", ref("ImportResult"), upload=("file", "questionsFile"), status=201, **teacher)
     add("GET", templates + "/{homework_id}/versions", "模板历史与教师预览", obj(
         template=ref("Template"), versions=array(ref("TeacherVersion")), sources=array(ref("Source"))), **teacher)
+    draft_summary = obj(id=S, title=S, revision=I, updatedAt=D, templateId=nullable(S),
+                        baseVersionId=nullable(S), versionId=nullable(S))
+    draft_detail = merge(draft_summary, document={"type": "object"})
+    author = "/teacher/homework-drafts"
+    draft_route = author + "/{draft_id}"
+    add("GET", author, "教师作业草稿", page(draft_summary), parameters=pg, **teacher)
+    add("POST", author, "创建作业草稿", draft_detail, body="CreateDraft", status=201, **teacher)
+    add("POST", author + "/import", "导入原生作业草稿", draft_detail, upload=("file",), status=201, **teacher)
+    add("POST", author + "/from-version/{version_id}", "复制原生版本为草稿", draft_detail, status=201, **teacher)
+    add("GET", draft_route, "读取作业草稿", draft_detail, **teacher)
+    add("PUT", draft_route, "按修订保存作业草稿", draft_detail, body="EditDraft", **teacher)
+    add("DELETE", draft_route, "归档作业草稿", ref("Message"), body="DraftRevision", **teacher)
+    add("POST", draft_route + "/validate", "验证完整作业草稿",
+        obj(message=S, totalScoreUnits=I), body="EditDraft", **teacher)
+    add("POST", draft_route + "/commit", "冻结为正式模板版本", ref("ImportResult"), body="CommitDraft", status=201, **teacher)
+    paths["/api/v1" + draft_route + "/commit"]["post"]["responses"]["200"] = {
+        "description": "幂等重试", "content": content(ref("ImportResult")),
+    }
+    add("GET", draft_route + "/export", "导出 HWF 草稿", {"type": "object"}, **teacher)
+    version_export = "/teacher/versions/{version_id}/export"
+    add("GET", version_export, "导出原生 JSON 或 HTML ZIP", {"type": "object"}, **teacher)
+    paths["/api/v1" + version_export]["get"]["responses"]["200"]["content"].update(
+        content({"type": "string", "format": "binary"}, "application/zip")
+    )
+    bank = "/teacher/question-bank"
+    bank_item = bank + "/{question_id}"
+    bank_revision = obj(revisionId=S, revision=I, question={"type": "object"}, chapter=S, difficulty=I, createdAt=D)
+    bank_card = merge(bank_revision, id=S, archivedAt=nullable(D))
+    add("GET", bank, "检索私人题库", page(bank_card),
+        parameters=(*pg, *((field, S, "query") for field in ("q", "kind", "knowledge", "chapter", "difficulty", "status"))),
+        **teacher)
+    add("POST", bank, "收录题目", merge(bank_card, duplicate=B, message=S), body="BankInput", status=201, **teacher)
+    add("GET", bank_item, "读取题库题目", bank_card, **teacher)
+    add("PATCH", bank_item, "保存题目新版本", merge(bank_card, message=S), body="BankEdit", **teacher)
+    add("DELETE", bank_item, "归档题库题目", ref("Message"), **teacher)
+    add("GET", bank_item + "/revisions", "题目版本历史", page(bank_revision), parameters=pg, **teacher)
+    add("POST", bank + "/tag", "批量追加知识点", ref("Message"), body="TagQuestions", **teacher)
+    add("POST", bank + "/import-version", "从原生版本批量收录题目",
+        obj(items=array(bank_card), message=S), body="ImportVersion", status=201, **teacher)
+    add("POST", bank + "/add-to-draft", "向编辑草稿加入题目快照", draft_detail, body="AddToDraft", **teacher)
+    assemblies = "/teacher/assemblies"
+    add("POST", assemblies + "/preview", "预览随机组卷",
+        obj(seed=S, algorithmVersion=I, groups=array(array(bank_revision))), body="AssemblyInput", **teacher)
+    add("POST", assemblies, "保存组卷为编辑草稿", obj(id=S, seed=S, draft=draft_detail),
+        body="AssemblyInput", status=201, **teacher)
+    add("GET", assemblies + "/{assembly_id}", "查询组卷来源",
+        obj(id=S, draftId=S, seed=S, algorithmVersion=I, rules={"type": "object"},
+            selectedRevisionIds=array(S), createdAt=D), **teacher)
     add("GET", sources + "/providers", "已配置的来源", obj(items=array(ref("Source"))), **teacher)
     add("GET", sources + "/{source_id}/files", "云端列表", ref("SourceFiles"), parameters=(("path", S, "query"), ("cursor", S, "query")), **teacher)
     add("POST", sources + "/{source_id}/import", "导入云端作业", ref("ImportResult"), body="CloudImport", status=201, **teacher)

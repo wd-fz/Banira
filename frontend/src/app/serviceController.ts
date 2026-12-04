@@ -6,11 +6,12 @@ import { createDraftSession, removeDraft, retainDrafts } from './draftSession'
 import type { ServerDraft } from './draftSession'
 import { configureSchoolTimeZone } from './format'
 import { createHtmlBridge } from './htmlBridge'
+import type { AssemblyPreview, BankQuestion, TeacherDraft } from './homeworkEditor'
 import type { Attempt, SourceFiles, TemplateDetail, Viewer } from './models'
 
 type PageName = keyof Pages
 type PageData = Pages[PageName]
-type Payload = { message?: string; audienceCount?: number; credentials?: { username: string; temporaryPassword: string }[] }
+type Payload = Omit<Extract<Outcome, { ok: true }>, 'ok'>
 
 function param(route: RouteLocationNormalized) {
   return encodeURIComponent(String(route.params.id ?? ''))
@@ -34,6 +35,10 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'teacher-class': route => `/teacher/classes/${param(route)}${query(route, ['page'])}`,
   'teacher-templates': route => `/teacher/homeworks${query(route, ['page'])}`,
   'teacher-template': route => `/teacher/homeworks/${param(route)}/versions`,
+  'teacher-drafts': route => `/teacher/homework-drafts${query(route, ['page'])}`,
+  'teacher-editor': route => `/teacher/homework-drafts/${param(route)}`,
+  'teacher-bank': route => `/teacher/question-bank${query(route, ['page', 'q', 'kind', 'chapter', 'knowledge', 'difficulty', 'status'])}`,
+  'teacher-bank-item': route => `/teacher/question-bank/${param(route)}${query(route, ['page'])}`,
   'teacher-publish': route => `/teacher/assignments${query(route, ['page'])}`,
   'teacher-publication': route => `/teacher/assignments/${param(route)}`,
   'teacher-submissions': route => `/teacher/submissions${query(route, ['page', 'assignment', 'status'])}`,
@@ -154,6 +159,14 @@ export function createServiceController(router: Router, options: { lite?: boolea
           api.get<ServerDraft>(`${url}/draft`, { signal }),
         ])
         return { kind: 'attempt' as const, data, server }
+      }
+      if (name === 'teacher-bank-item') {
+        const root = `/teacher/question-bank/${param(route)}`
+        const [item, revisions] = await Promise.all([
+          api.get<BankQuestion>(root, { signal }),
+          api.get<Pages['teacher-bank-item']['revisions']>(`${root}/revisions${query(route, ['page'])}`, { signal }),
+        ])
+        return { kind: 'page' as const, data: { item, revisions } satisfies Pages['teacher-bank-item'] }
       }
       return { kind: 'page' as const, data: await api.get<PageData>(url, { signal }) }
     } catch (error) {
@@ -335,6 +348,50 @@ export function createServiceController(router: Router, options: { lite?: boolea
       case 'template:import':
         return mutate(action.templateId ? `/teacher/homeworks/${action.templateId}/versions/import` : '/teacher/homeworks/import',
           'POST', upload(action.file, action.questionsFile))
+      case 'editor:create':
+        return { draft: await api.change<TeacherDraft>('/teacher/homework-drafts', 'POST', { document: action.document }) }
+      case 'editor:import':
+        return { draft: await api.change<TeacherDraft>('/teacher/homework-drafts/import', 'POST', upload(action.file)) }
+      case 'editor:copy':
+        return { draft: await api.change<TeacherDraft>(`/teacher/homework-drafts/from-version/${action.versionId}`, 'POST') }
+      case 'editor:save':
+        return { draft: await api.change<TeacherDraft>(`/teacher/homework-drafts/${action.id}`, 'PUT', {
+          baseRevision: action.baseRevision, document: action.document,
+        }), message: '草稿已保存。' }
+      case 'editor:validate':
+        return api.change(`/teacher/homework-drafts/${action.id}/validate`, 'POST', {
+          baseRevision: action.baseRevision, document: action.document,
+        })
+      case 'editor:commit':
+        return api.change(`/teacher/homework-drafts/${action.id}/commit`, 'POST', {
+          baseRevision: action.baseRevision, requestId: action.requestId,
+        })
+      case 'editor:archive':
+        return mutate(`/teacher/homework-drafts/${action.id}`, 'DELETE', { baseRevision: action.baseRevision })
+      case 'bank:create': {
+        const { question, difficulty, chapter } = action
+        const bankItem = await api.change<BankQuestion & { message: string }>('/teacher/question-bank', 'POST', { question, difficulty, chapter })
+        await refresh()
+        return { bankItem, message: bankItem.message }
+      }
+      case 'bank:revise': {
+        const { revision, question, difficulty, chapter } = action
+        return mutate(`/teacher/question-bank/${action.id}`, 'PATCH', { revision, question, difficulty, chapter })
+      }
+      case 'bank:archive':
+        return mutate(`/teacher/question-bank/${action.id}`, 'DELETE')
+      case 'bank:tag':
+        return mutate('/teacher/question-bank/tag', 'POST', { ids: action.ids, knowledge: action.knowledge })
+      case 'bank:import-version':
+        return mutate('/teacher/question-bank/import-version', 'POST', { versionId: action.versionId, questionIds: action.questionIds })
+      case 'bank:add-to-draft':
+        return { draft: await api.change<TeacherDraft>('/teacher/question-bank/add-to-draft', 'POST', {
+          draftId: action.draftId, baseRevision: action.baseRevision, revisionId: action.revisionId,
+        }) }
+      case 'assembly:preview':
+        return { assembly: await api.change<AssemblyPreview>('/teacher/assemblies/preview', 'POST', action.input) }
+      case 'assembly:create':
+        return api.change('/teacher/assemblies', 'POST', action.input)
       case 'storage:browse': {
         const params = new URLSearchParams({ path: action.path })
         if (action.cursor) params.set('cursor', action.cursor)
@@ -404,7 +461,8 @@ export function createServiceController(router: Router, options: { lite?: boolea
             api.resetToken()
             void router.replace({ name: 'login' })
           }
-          return { ok: false, message: error.message, code: error.code, issues: error.details.issues }
+          return { ok: false, message: error.message, code: error.code, issues: error.details.issues,
+            currentDraft: error.details.current as TeacherDraft | undefined }
         }
         return { ok: false, message: '操作暂时无法完成，请重试。' }
       }

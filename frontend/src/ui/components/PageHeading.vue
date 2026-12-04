@@ -2,9 +2,11 @@
 import { BookOpenText, ChevronLeft, CodeXml } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
+import type { ContentFormat } from '../../app/models'
 import { vGlass } from '../liquid'
+import RichContent from './RichContent.vue'
 
-defineProps<{ title: string; assignment?: { id: string; renderer?: string }; description?: string; back?: { to: RouteLocationRaw; label: string } }>()
+defineProps<{ title: string; assignment?: { id: string; renderer?: string }; description?: string; descriptionFormat?: ContentFormat; back?: { to: RouteLocationRaw; label: string } }>()
 </script>
 
 <template>
@@ -17,7 +19,8 @@ defineProps<{ title: string; assignment?: { id: string; renderer?: string }; des
         </span>
         <h1 id="page-title" tabindex="-1"><span :data-assignment="assignment?.id" :data-share="assignment ? 'title' : undefined">{{ title }}</span></h1>
       </div>
-      <p v-if="description">{{ description }}</p>
+      <RichContent v-if="description && descriptionFormat === 'markdown'" :value="description" format="markdown" />
+      <p v-else-if="description">{{ description }}</p>
       <slot name="summary" />
     </div>
     <div v-if="$slots.actions" class="button-row"><slot name="actions" /></div>

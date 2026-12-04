@@ -30,7 +30,9 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
     if upgrade.exit_code != 0:
         raise RuntimeError(upgrade.output) from upgrade.exception
     with app.app_context():
-        for username, display_name in [("sample-teacher", "林老师"), ("lite-teacher", "陈老师")]:
+        for username, display_name in [
+            ("sample-teacher", "林老师"), ("lite-teacher", "陈老师"), ("authoring-teacher", "周老师")
+        ]:
             db.session.add(
                 User(
                     username=username,

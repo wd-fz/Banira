@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { MCheckbox, MRadio } from '@m3ui-vue/m3ui-vue'
 import { computed, useId } from 'vue'
+import type { ContentFormat } from '../../app/models'
 import { useUiEngine } from '../engines'
+import RichContent from './RichContent.vue'
 
 type ChoiceValue = string | boolean
 const props = defineProps<{
-  options: { value: ChoiceValue; label: string }[]
+  options: { value: ChoiceValue; label: string; format?: ContentFormat }[]
   selected: ChoiceValue[]
   multiple?: boolean
   disabled?: boolean
@@ -18,12 +20,13 @@ const currentRadio = computed(() => Math.max(0, props.options.findIndex(option =
 const radioSteps: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
 
 // MRadio renders a native input but its API lacks a shared name for arrow-key navigation.
-const vRadioName = {
-  mounted(row: HTMLElement) {
-    const input = row.querySelector('input')
-    if (input) input.name = name
-  },
+function bindRadio(row: HTMLElement, { value: label }: { value?: string }) {
+  const input = row.querySelector('input')
+  if (!input) return
+  input.name = name
+  if (label) input.setAttribute('aria-labelledby', label)
 }
+const vRadioName = { mounted: bindRadio, updated: bindRadio }
 
 function moveRadio(event: KeyboardEvent) {
   if (engine.applied !== 'miuix' || props.multiple || props.disabled) return
@@ -44,7 +47,7 @@ function moveRadio(event: KeyboardEvent) {
 function selectRow(event: MouseEvent, value: ChoiceValue) {
   if (props.disabled) return
   const row = event.currentTarget as HTMLElement
-  row.querySelector<HTMLElement>('[role]')?.focus({ preventScroll: true })
+  row.querySelector<HTMLElement>('input, [role]')?.focus({ preventScroll: true })
   emit('select', value, !props.multiple || !props.selected.includes(value))
 }
 </script>
@@ -55,7 +58,15 @@ function selectRow(event: MouseEvent, value: ChoiceValue) {
     <template v-for="(option, index) in options" :key="String(option.value)">
       <MCheckbox v-if="engine.applied === 'md3e' && multiple" class="choice"
         :data-checked="selected.includes(option.value)" :model-value="selected.includes(option.value)"
-        :label="option.label" :disabled="disabled" @update:model-value="emit('select', option.value, $event)" />
+        :label="option.label" :disabled="disabled" @update:model-value="emit('select', option.value, $event)">
+        <template v-if="option.format === 'markdown'" #default><RichContent :value="option.label" format="markdown" inline /></template>
+      </MCheckbox>
+      <div v-else-if="engine.applied === 'md3e' && option.format === 'markdown'" class="choice"
+        :data-checked="selected.includes(option.value)" @click="selectRow($event, option.value)">
+        <MRadio v-radio-name="`${name}-${index}`" class="choice-control" :model-value="selected.includes(option.value)" :value="true"
+          :disabled="disabled" @click.stop @update:model-value="emit('select', option.value, true)" />
+        <RichContent :id="`${name}-${index}`" :value="option.label" format="markdown" inline />
+      </div>
       <MRadio v-else-if="engine.applied === 'md3e'" v-radio-name class="choice"
         :data-checked="selected.includes(option.value)" :model-value="selected.includes(option.value)" :value="true"
         :label="option.label" :disabled="disabled" @update:model-value="emit('select', option.value, true)" />
@@ -64,7 +75,8 @@ function selectRow(event: MouseEvent, value: ChoiceValue) {
         :data-checked="selected.includes(option.value)" :checked="selected.includes(option.value)"
         :name="multiple ? undefined : name" :value="String(option.value)" :disabled="disabled"
         @change="emit('select', option.value, ($event.target as HTMLInputElement).checked)">
-        <span>{{ option.label }}</span>
+        <RichContent v-if="option.format === 'markdown'" :value="option.label" format="markdown" inline />
+        <span v-else>{{ option.label }}</span>
       </component>
       <div v-else-if="engine.miuix" class="choice" :data-checked="selected.includes(option.value)" @click="selectRow($event, option.value)">
         <span class="choice-control" @click.stop>
@@ -73,7 +85,8 @@ function selectRow(event: MouseEvent, value: ChoiceValue) {
             :aria-labelledby="`${name}-${index}`" :tabindex="disabled || (!multiple && index !== currentRadio) ? -1 : 0"
             @update:model-value="emit('select', option.value, $event)" />
         </span>
-        <span :id="`${name}-${index}`">{{ option.label }}</span>
+        <RichContent v-if="option.format === 'markdown'" :id="`${name}-${index}`" :value="option.label" format="markdown" inline />
+        <span v-else :id="`${name}-${index}`">{{ option.label }}</span>
       </div>
     </template>
   </div>

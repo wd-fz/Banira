@@ -6,6 +6,7 @@ import AppChip from '../../ui/components/AppChip.vue'
 import AppEmpty from '../../ui/components/AppEmpty.vue'
 import AssignmentChip from '../../ui/components/AssignmentChip.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
+import RichContent from '../../ui/components/RichContent.vue'
 import ScoreSummary from '../../ui/components/ScoreSummary.vue'
 import ProgramInput from './ProgramInput.vue'
 
@@ -30,7 +31,8 @@ const waiting = computed(() => Date.parse(props.model.assignment.deadlineAt) > D
           <AppChip tone="primary">第 {{ index + 1 }} 题 · {{ questionTypes[entry.question.type] }}</AppChip>
           <span v-if="entry.scoreUnits != null" class="muted">{{ formatScore(entry.scoreUnits) }} / {{ formatScore(entry.question.maxScoreUnits) }} 分</span>
         </div>
-        <h2>{{ entry.question.content }}</h2>
+        <RichContent v-if="entry.question.contentFormat === 'markdown'" :value="entry.question.content" format="markdown" role="heading" aria-level="2" />
+        <h2 v-else>{{ entry.question.content }}</h2>
         <template v-if="entry.question.type === 'programming'">
           <ProgramInput :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples"
             :value="entry.answer" disabled />
@@ -44,7 +46,9 @@ const waiting = computed(() => Date.parse(props.model.assignment.deadlineAt) > D
           </div>
           <div v-else class="answer-review answer-solution"><strong>标准答案</strong><p>{{ answerText(entry.question, entry.solution) }}</p></div>
         </template>
-        <div v-if="entry.explanation" class="answer-review answer-explanation"><strong>解析</strong><p>{{ entry.explanation }}</p></div>
+        <div v-if="entry.explanation" class="answer-review answer-explanation">
+          <strong>解析</strong><RichContent :value="entry.explanation" :format="entry.explanationFormat" />
+        </div>
         <div v-if="entry.feedback" class="answer-review"><strong>教师评语</strong><p>{{ entry.feedback }}</p></div>
       </article>
     </section>

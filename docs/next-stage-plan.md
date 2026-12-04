@@ -2,6 +2,10 @@
 
 > 建议存放于仓库 `docs/next-stage-plan.md`，供 Codex Cloud / Claude Code 分阶段实施。本文是拟实施规范，不代表功能已实现。基线：2026-12-04 核查的 `main`，提交 `bc156c54b7a5b834065d9174e6f694b047bf4cc8b796bfde4de54dd8863983fd`。所有新增表名、路由、配置名、版本号与性能指标均为设计提案；实施前核对现有命名、依赖 API 和迁移头。
 
+## 实施记录
+
+P0 的 SQLite、PostgreSQL、Playwright 和双 Origin Release 试部署已通过。迁移 `24b174a75db3` 增加任务表，降级会移除该表。worker 通过短事务认领任务，租约到期可接管。 [P0 PR](https://github.com/wd-fz/Banira/pull/13) · [Release 试部署](https://github.com/wd-fz/Banira/actions/runs/47259831453)
+
 ## 0. 开发目标与决策
 
 将 Banira 从高中信息技术作业平台扩展为兼具出题、练习、编程、随堂互动与可选 AI 的校内部署教学平台。不是通用 LMS，不重写现有前后端，不要求外部云服务。
@@ -499,7 +503,7 @@ specifications/
 
 ### 21.1 分阶段任务
 
-- [ ] P0：读 AGENTS.md、锁文件、现有测试/迁移；建立基线，补三引擎回归；确认 HWF v2、任务状态、权限契约。
+- [x] P0：读 AGENTS.md、锁文件、现有测试/迁移；建立基线，补三引擎回归；确认 HWF v2、任务状态、权限契约。
 - [ ] P1a：安全 Markdown/LaTeX、plain 兼容、SDK/报告/lite。
 - [ ] P1b：可视化草稿、HWF 校验与版本提交、导入导出、预览。
 - [ ] P1c：题库版本化、检索、收录、可复现随机组卷。

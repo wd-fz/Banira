@@ -1,0 +1,201 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { questionTypes } from '../../../app/format'
+import { newQuestion, textFormats, type AuthorQuestion, type AuthorQuestionType, type BlankRule } from '../../../app/homeworkEditor'
+import type { ContentFormat, ProgramTest, Sample } from '../../../app/models'
+import EditorButton from './EditorButton.vue'
+import EditorField from './EditorField.vue'
+
+const props = defineProps<{ lite?: boolean; disabled?: boolean }>()
+const question = defineModel<AuthorQuestion>({ required: true })
+const types: AuthorQuestionType[] = ['single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'programming']
+const kinds = types.map(id => ({ id, text: questionTypes[id] }))
+const truth = [{ id: 'true', text: '正确' }, { id: 'false', text: '错误' }]
+const optionFormats = [{ id: '', text: '跟随题干' }, ...textFormats]
+const answerOptions = computed(() => (question.value.options ?? []).map(option => ({
+  id: option.id, text: option.text || option.id,
+})))
+const selectedType = ref<string>(question.value.type)
+watch(() => question.value.type, value => { selectedType.value = value })
+
+async function chooseType(type: string) {
+  const source = question.value
+  if (source.type === type) return
+  selectedType.value = type
+  if (!window.confirm('切换题型会重置选项、填空及判分规则。继续切换？')) {
+    await nextTick()
+    selectedType.value = source.type
+    return
+  }
+  const target = newQuestion(type as AuthorQuestionType, source.id)
+  question.value = {
+    ...target,
+    content: source.content, contentFormat: source.contentFormat, maxScoreUnits: source.maxScoreUnits,
+    explanation: source.explanation, explanationFormat: source.explanationFormat,
+    knowledgePoints: source.knowledgePoints,
+  }
+}
+
+function units(value: string) {
+  const amount = Number(value)
+  return Number.isSafeInteger(amount) ? amount : 0
+}
+
+function nextId(items: { id: string }[], prefix: string) {
+  const ids = new Set(items.map(item => item.id))
+  let index = items.length + 1
+  while (ids.has(prefix + index)) index += 1
+  return prefix + index
+}
+
+function addOption() {
+  const options = question.value.options ??= []
+  options.push({ id: nextId(options, 'option'), text: '' })
+}
+
+function removeOption(index: number) {
+  const options = question.value.options
+  const removed = options?.splice(index, 1)[0]
+  if (!removed) return
+  const rule = question.value.grading
+  if (rule.answer === removed.id) rule.answer = options?.[0]?.id ?? ''
+  if (rule.answers) rule.answers = rule.answers.filter(value => value !== removed.id)
+}
+
+function selectOption(id: string, event: Event) {
+  const selected = question.value.grading.answers ?? []
+  question.value.grading.answers = (event.target as HTMLInputElement).checked
+    ? [...selected, id] : selected.filter(value => value !== id)
+}
+
+function blankRule(id: string): BlankRule {
+  return question.value.grading.blanks?.[id] ?? { accepted: [], scoreUnits: 0 }
+}
+
+function setBlankRule(id: string, field: Partial<BlankRule>) {
+  const entries = question.value.grading.blanks ??= {}
+  entries[id] = { ...blankRule(id), ...field }
+}
+
+function addBlank() {
+  const blanks = question.value.blanks ??= []
+  const id = nextId(blanks, 'part')
+  blanks.push({ id, label: '' })
+  setBlankRule(id, { accepted: [''], scoreUnits: 100 })
+  if (question.value.type === 'programming') question.value.code = (question.value.code ?? '') + '\n{{' + id + '}}'
+}
+
+function removeBlank(index: number) {
+  const removed = question.value.blanks?.splice(index, 1)[0]
+  if (!removed) return
+  delete question.value.grading.blanks?.[removed.id]
+  if (question.value.type === 'programming') question.value.code = question.value.code?.replaceAll('{{' + removed.id + '}}', '')
+}
+
+function setAccepted(id: string, index: number, value?: string) {
+  const accepted = [...blankRule(id).accepted]
+  if (value === undefined) accepted.splice(index, 1)
+  else accepted[index] = value
+  setBlankRule(id, { accepted })
+}
+
+function addSample() {
+  const samples: Sample[] = question.value.samples ??= []
+  samples.push({ input: '', output: '' })
+}
+
+function addTest() {
+  const tests: ProgramTest[] = question.value.grading.tests ??= []
+  tests.push({ input: '', output: '', scoreUnits: 100 })
+}
+
+function trimKnowledge() {
+  if (question.value.knowledgePoints) {
+    question.value.knowledgePoints = [...new Set(question.value.knowledgePoints.map(value => value.trim()).filter(Boolean))]
+  }
+}
+</script>
+
+<template>
+  <div class="stack">
+    <div class="form-grid">
+      <EditorField :lite="props.lite" :disabled="disabled" label="题型" :options="kinds" :model-value="selectedType" @update:model-value="chooseType" />
+      <EditorField :lite="lite" :disabled="disabled" label="满分（100 单位等于 1 分）" type="number"
+        :model-value="String(question.maxScoreUnits)" @update:model-value="question.maxScoreUnits = units($event)" />
+    </div>
+    <EditorField :lite="lite" :disabled="disabled" label="题干格式" :options="textFormats" :model-value="question.contentFormat ?? 'plain'"
+      @update:model-value="question.contentFormat = $event as ContentFormat" />
+    <EditorField v-model="question.content" :lite="lite" :disabled="disabled" label="题干" :rows="5" :maxlength="20000" />
+    <div v-if="question.options" class="stack">
+      <h3>选项与答案</h3>
+      <div v-for="(option, index) in question.options" :key="option.id" class="stack">
+        <EditorField v-model="option.text" :lite="lite" :disabled="disabled" :label="'选项 ' + (index + 1)" :maxlength="12000" />
+        <EditorField :lite="lite" :disabled="disabled" :label="'选项 ' + (index + 1) + ' 格式'" :options="optionFormats"
+          :model-value="option.textFormat ?? ''" @update:model-value="option.textFormat = ($event || undefined) as ContentFormat | undefined" />
+        <label v-if="question.type === 'multiple_choice'">
+          <input type="checkbox" :checked="question.grading.answers?.includes(option.id)" :disabled="disabled" @change="selectOption(option.id, $event)">
+          选项 {{ index + 1 }} 正确
+        </label>
+        <EditorButton :lite="lite" :disabled="disabled || question.options.length <= 2" @click="removeOption(index)">删除选项 {{ index + 1 }}</EditorButton>
+      </div>
+      <div><EditorButton :lite="lite" :disabled="disabled || question.options.length >= 100" @click="addOption">添加选项</EditorButton></div>
+      <EditorField v-if="question.type === 'single_choice'" :lite="lite" :disabled="disabled" label="正确选项" :options="answerOptions"
+        :model-value="String(question.grading.answer ?? '')" @update:model-value="question.grading.answer = $event" />
+    </div>
+    <EditorField v-if="question.type === 'true_false'" :lite="lite" :disabled="disabled" label="正确答案" :options="truth"
+      :model-value="String(question.grading.answer)" @update:model-value="question.grading.answer = $event === 'true'" />
+    <template v-if="question.blanks">
+      <h3>填空与判分</h3>
+      <fieldset v-for="(blank, index) in question.blanks" :key="blank.id" class="stack" :disabled="disabled">
+        <legend>第 {{ index + 1 }} 空 · {{ blank.id }}</legend>
+        <EditorField :lite="lite" label="提示文字" :model-value="blank.label ?? ''" @update:model-value="blank.label = $event" />
+        <EditorField :lite="lite" label="本空分值单位" type="number" :model-value="String(blankRule(blank.id).scoreUnits)"
+          @update:model-value="setBlankRule(blank.id, { scoreUnits: units($event) })" />
+        <div v-for="(value, number) in blankRule(blank.id).accepted" :key="number">
+          <EditorField :lite="lite" :label="'可接受答案 ' + (number + 1)" :model-value="value" :rows="2"
+            @update:model-value="setAccepted(blank.id, number, $event)" />
+          <EditorButton :lite="lite" :disabled="blankRule(blank.id).accepted.length <= 1" @click="setAccepted(blank.id, number)">删除此答案</EditorButton>
+        </div>
+        <div class="button-row">
+          <EditorButton :lite="lite" :disabled="blankRule(blank.id).accepted.length >= 100"
+            @click="setAccepted(blank.id, blankRule(blank.id).accepted.length, '')">添加可接受答案</EditorButton>
+          <EditorButton :lite="lite" :disabled="question.blanks.length <= 1" @click="removeBlank(index)">删除此填空</EditorButton>
+        </div>
+        <label><input type="checkbox" :checked="blankRule(blank.id).trim ?? true"
+          @change="setBlankRule(blank.id, { trim: ($event.target as HTMLInputElement).checked })"> 去除首尾空白</label>
+        <label><input type="checkbox" :checked="blankRule(blank.id).caseSensitive ?? true"
+          @change="setBlankRule(blank.id, { caseSensitive: ($event.target as HTMLInputElement).checked })"> 区分大小写</label>
+        <label v-if="question.type === 'programming'"><input type="checkbox" :checked="blankRule(blank.id).ignoreSpaces ?? false"
+          @change="setBlankRule(blank.id, { ignoreSpaces: ($event.target as HTMLInputElement).checked })"> 忽略代码空格</label>
+      </fieldset>
+      <div><EditorButton :lite="lite" :disabled="disabled || question.blanks.length >= 100" @click="addBlank">添加填空</EditorButton></div>
+    </template>
+    <template v-if="question.type === 'programming'">
+      <EditorField :lite="lite" :disabled="disabled" label="代码模板" :rows="8"
+        :model-value="question.code ?? ''" @update:model-value="question.code = $event" />
+      <h3>公开样例</h3>
+      <fieldset v-for="(sample, index) in question.samples ?? []" :key="index" :disabled="disabled">
+        <legend>样例 {{ index + 1 }}</legend>
+        <EditorField v-model="sample.input" :lite="lite" label="样例输入" :rows="2" />
+        <EditorField v-model="sample.output" :lite="lite" label="样例输出" :rows="2" />
+        <EditorButton :lite="lite" @click="question.samples?.splice(index, 1)">删除样例</EditorButton>
+      </fieldset>
+      <div><EditorButton :lite="lite" :disabled="disabled || (question.samples?.length ?? 0) >= 10" @click="addSample">添加样例</EditorButton></div>
+      <h3>隐藏用例</h3>
+      <fieldset v-for="(test, index) in question.grading.tests ?? []" :key="index" :disabled="disabled">
+        <legend>隐藏用例 {{ index + 1 }}</legend>
+        <EditorField :lite="lite" :model-value="test.input ?? ''" label="用例输入" :rows="2" @update:model-value="test.input = $event" />
+        <EditorField v-model="test.output" :lite="lite" label="期望输出" :rows="2" />
+        <EditorField :lite="lite" label="用例分值单位" type="number" :model-value="String(test.scoreUnits)" @update:model-value="test.scoreUnits = units($event)" />
+        <EditorButton :lite="lite" @click="question.grading.tests?.splice(index, 1)">删除用例</EditorButton>
+      </fieldset>
+      <div><EditorButton :lite="lite" :disabled="disabled || (question.grading.tests?.length ?? 0) >= 20" @click="addTest">添加隐藏用例</EditorButton></div>
+    </template>
+    <EditorField :lite="lite" :disabled="disabled" label="知识点（每行一个）" :rows="3" :model-value="question.knowledgePoints?.join('\n') ?? ''"
+      @update:model-value="question.knowledgePoints = $event.split('\n')" @focusout="trimKnowledge" />
+    <EditorField :lite="lite" :disabled="disabled" label="解析格式" :options="textFormats" :model-value="question.explanationFormat ?? 'plain'"
+      @update:model-value="question.explanationFormat = $event as ContentFormat" />
+    <EditorField :lite="lite" :disabled="disabled" label="截止后公开的解析" :rows="4" :maxlength="20000"
+      :model-value="question.explanation ?? ''" @update:model-value="question.explanation = $event" />
+  </div>
+</template>

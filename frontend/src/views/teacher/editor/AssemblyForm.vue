@@ -1,0 +1,89 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { useRouter } from 'vue-router'
+import type { AssemblyGroup, AssemblyPreview, AuthorQuestionType } from '../../../app/homeworkEditor'
+import { formatScore, questionTypes } from '../../../app/format'
+import { useOperation } from '../../../app/useOperation'
+import EditorButton from './EditorButton.vue'
+import EditorField from './EditorField.vue'
+
+defineProps<{ lite?: boolean }>()
+const router = useRouter()
+const { error, issues, pending, run } = useOperation()
+const title = ref('')
+const seed = ref('')
+const result = ref<AssemblyPreview>()
+const kinds = [
+  { id: '', text: '全部题型' },
+  ...(['single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'programming'] as const).map(id => ({ id, text: questionTypes[id] })),
+]
+const matches = [{ id: 'all', text: '包含全部知识点' }, { id: 'any', text: '包含任一知识点' }]
+function group(): AssemblyGroup {
+  return { kind: null, knowledge: [], match: 'all', minDifficulty: 1, maxDifficulty: 5, count: 1, scoreUnits: null, locked: [] }
+}
+const groups = ref([group()])
+
+function lock(index: number, revisionId: string, checked: boolean) {
+  const rule = groups.value[index]
+  if (rule) rule.locked = checked ? [...rule.locked, revisionId] : rule.locked.filter(id => id !== revisionId)
+}
+
+async function assemble(mode: 'preview' | 'create') {
+  const response = await run({ type: mode === 'preview' ? 'assembly:preview' : 'assembly:create',
+    input: { title: title.value, seed: seed.value || null, groups: groups.value.map(rule => ({
+      ...rule, knowledge: rule.knowledge.filter(Boolean),
+    })) },
+  })
+  if (response?.assembly) {
+    result.value = response.assembly
+    seed.value = response.assembly.seed
+  }
+  if (response?.draft) await router.push({ name: 'teacher-editor', params: { id: response.draft.id } })
+}
+
+function resample() {
+  seed.value = ''
+  return assemble('preview')
+}
+</script>
+
+<template>
+  <details class="surface-card stack">
+    <summary>随机组卷</summary>
+    <EditorField v-model="title" :lite="lite" label="试卷名称" :maxlength="160" />
+    <EditorField v-model="seed" :lite="lite" label="随机种子（可留空）" :maxlength="80" />
+    <fieldset v-for="(rule, index) in groups" :key="index" class="stack" :disabled="pending">
+      <legend>抽题组 {{ index + 1 }}</legend>
+      <EditorField :lite="lite" :options="kinds" label="题型" :model-value="rule.kind ?? ''"
+        @update:model-value="rule.kind = ($event || null) as AuthorQuestionType | null; rule.locked = []" />
+      <EditorField :lite="lite" :options="matches" label="知识点匹配" :model-value="rule.match" @update:model-value="rule.match = $event === 'all' ? 'all' : 'any'" />
+      <EditorField :lite="lite" label="知识点（逗号分隔）" :model-value="rule.knowledge.join(',')"
+        @update:model-value="rule.knowledge = $event.split(/[,，]/).map(value => value.trim()); rule.locked = []" />
+      <div class="form-grid">
+        <EditorField :lite="lite" type="number" label="题数" :model-value="String(rule.count)" @update:model-value="rule.count = Number($event)" />
+        <EditorField :lite="lite" type="number" label="最低难度" :model-value="String(rule.minDifficulty)"
+          @update:model-value="rule.minDifficulty = Number($event); rule.locked = []" />
+        <EditorField :lite="lite" type="number" label="最高难度" :model-value="String(rule.maxDifficulty)"
+          @update:model-value="rule.maxDifficulty = Number($event); rule.locked = []" />
+        <EditorField :lite="lite" type="number" label="每题分值单位（可留空）" :model-value="rule.scoreUnits?.toString() ?? ''"
+          @update:model-value="rule.scoreUnits = $event ? Number($event) : null" />
+      </div>
+      <ul v-if="result?.groups[index]">
+        <li v-for="item in result.groups[index]" :key="item.revisionId">
+          <label><input type="checkbox" :checked="rule.locked.includes(item.revisionId)" @change="lock(index, item.revisionId, ($event.target as HTMLInputElement).checked)">
+            锁定 {{ item.question.content }} · {{ formatScore(item.question.maxScoreUnits) }} 分
+          </label>
+        </li>
+      </ul>
+      <EditorButton :lite="lite" :disabled="groups.length === 1" @click="groups.splice(index, 1); result = undefined">删除本组</EditorButton>
+    </fieldset>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <ul v-if="issues.length"><li v-for="(issue, index) in issues" :key="index">{{ issue.message }}</li></ul>
+    <div class="button-row">
+      <EditorButton :lite="lite" :disabled="pending || groups.length >= 30" @click="groups.push(group())">添加抽题组</EditorButton>
+      <EditorButton :lite="lite" :disabled="pending" @click="assemble('preview')">预览组卷</EditorButton>
+      <EditorButton v-if="result" :lite="lite" :disabled="pending" @click="resample">重抽未锁定题</EditorButton>
+      <EditorButton v-if="result" :lite="lite" :disabled="pending" primary @click="assemble('create')">生成作业草稿</EditorButton>
+    </div>
+  </details>
+</template>

@@ -92,6 +92,23 @@ class Homework(db.Model):
     updated_at: Mapped[datetime] = mapped_column(index=True)
 
 
+class HomeworkDraft(db.Model):
+    __tablename__ = "homework_drafts"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    homework_id: Mapped[str | None] = mapped_column(ForeignKey("homeworks.id"))
+    base_version_id: Mapped[str | None] = mapped_column(ForeignKey("homework_versions.id"))
+    committed_version_id: Mapped[str | None] = mapped_column(ForeignKey("homework_versions.id"))
+    commit_request_id: Mapped[str | None] = mapped_column(db.String(128))
+    document: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    bank_origins: Mapped[dict[str, str] | None] = mapped_column(db.JSON)
+    revision: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+    archived_at: Mapped[datetime | None]
+    __table_args__ = (Index("ix_homework_drafts_owner_archived_updated", "owner_id", "archived_at", "updated_at"),)
+
+
 class Version(db.Model):
     __tablename__ = "homework_versions"
     id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
@@ -102,6 +119,7 @@ class Version(db.Model):
     content_hash: Mapped[str]
     title: Mapped[str]
     description: Mapped[str]
+    description_format: Mapped[str | None] = mapped_column(db.String(8))
     entry: Mapped[str | None]
     created_at: Mapped[datetime]
     __table_args__ = (
@@ -121,6 +139,7 @@ class Question(db.Model):
     max_units: Mapped[int]
     # The teacher's explanation: shown to students only once the deadline has passed.
     explanation: Mapped[str | None]
+    explanation_format: Mapped[str | None] = mapped_column(db.String(8))
     # Knowledge points the teacher tagged: questions sharing one are compared in analytics.
     knowledge: Mapped[list[str] | None] = mapped_column(db.JSON)
     __table_args__ = (UniqueConstraint("version_id", "key", name="uq_question_key"),)
@@ -293,3 +312,50 @@ class BackgroundJob(db.Model):
         Index("ix_background_jobs_kind_state_available", "kind", "state", "available_at"),
         Index("ix_background_jobs_state_lease", "state", "lease_until"),
     )
+
+
+class BankQuestion(db.Model):
+    __tablename__ = "bank_questions"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    revision_number: Mapped[int]
+    archived_at: Mapped[datetime | None]
+    updated_at: Mapped[datetime]
+
+
+class BankRevision(db.Model):
+    __tablename__ = "bank_question_revisions"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    question_id: Mapped[str] = mapped_column(ForeignKey("bank_questions.id"))
+    number: Mapped[int]
+    document: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    kind: Mapped[str]
+    difficulty: Mapped[int]
+    chapter: Mapped[str]
+    content_hash: Mapped[str]
+    created_at: Mapped[datetime]
+    __table_args__ = (UniqueConstraint("question_id", "number", name="uq_bank_question_revision"),)
+
+
+class BankTag(db.Model):
+    __tablename__ = "bank_question_tags"
+    revision_id: Mapped[str] = mapped_column(ForeignKey("bank_question_revisions.id"), primary_key=True)
+    label: Mapped[str] = mapped_column(db.String(40), primary_key=True, index=True)
+
+
+class QuestionOrigin(db.Model):
+    __tablename__ = "question_origins"
+    question_id: Mapped[str] = mapped_column(ForeignKey("questions.id"), primary_key=True)
+    bank_revision_id: Mapped[str] = mapped_column(ForeignKey("bank_question_revisions.id"))
+
+
+class AssemblyRun(db.Model):
+    __tablename__ = "assembly_runs"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    draft_id: Mapped[str] = mapped_column(ForeignKey("homework_drafts.id"), unique=True)
+    seed: Mapped[str]
+    algorithm_version: Mapped[int]
+    rules: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    selected_revision_ids: Mapped[list[str]] = mapped_column(db.JSON)
+    created_at: Mapped[datetime]

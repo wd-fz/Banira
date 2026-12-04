@@ -20,6 +20,7 @@ import AssignmentChip from '../../ui/components/AssignmentChip.vue'
 import HtmlFrame from '../../ui/components/HtmlFrame.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import QuestionInput from './QuestionInput.vue'
+import RichContent from '../../ui/components/RichContent.vue'
 
 const props = defineProps<{ model: Attempt }>()
 const router = useRouter()
@@ -172,7 +173,7 @@ function setFrame(frame: HTMLIFrameElement | null) {
 
 <template>
   <div class="page-stack">
-    <PageHeading :assignment="assignment" :title="assignment.title" :description="assignment.description"
+    <PageHeading :assignment="assignment" :title="assignment.title" :description="assignment.description" :description-format="assignment.descriptionFormat"
       :back="{ to: { name: 'student-assignments' }, label: '我的作业' }">
       <template #summary>
         <div class="attempt-meta"><AssignmentChip :status="assignment.status" /> <span>{{ formatDate(assignment.deadlineAt) }} 截止 · {{ timeZoneLabel() }}</span></div>
@@ -201,7 +202,10 @@ function setFrame(frame: HTMLIFrameElement | null) {
                 <div class="button-row"><AppChip tone="primary">{{ questionTypes[question.type] }}</AppChip><span class="muted">{{ questionIndex + 1 }} / {{ model.questions.length }}</span></div>
                 <span class="muted">{{ formatScore(question.maxScoreUnits) }} 分</span>
               </div>
-              <h2 id="question-title" ref="questionHeading" tabindex="-1">{{ question.content }}</h2>
+              <div v-if="question.contentFormat === 'markdown'" id="question-title" ref="questionHeading" role="heading" aria-level="2" tabindex="-1">
+                <RichContent :value="question.content" format="markdown" />
+              </div>
+              <h2 v-else id="question-title" ref="questionHeading" tabindex="-1">{{ question.content }}</h2>
               <QuestionInput v-if="editable" :question="question" :value="model.answers[question.id]"
                 :disabled="pending || model.submissionRetry" label-id="question-title" @change="change" />
               <p v-else class="saved-answer">{{ answerText(question, model.answers[question.id]) }}</p>

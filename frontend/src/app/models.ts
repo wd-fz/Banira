@@ -8,6 +8,7 @@ export type AssignmentStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'PENDING_REVIEW' 
 export type ColorMode = 'system' | 'light' | 'dark'
 export type Accent = 'violet' | 'teal' | 'blue'
 export type Material = 'frost' | 'liquid'
+export type ContentFormat = 'plain' | 'markdown'
 
 export interface Appearance {
   uiEngine: UiEngine
@@ -38,11 +39,13 @@ export interface ListPage<T> {
 export interface Option {
   id: string
   text: string
+  textFormat?: ContentFormat
 }
 
 interface QuestionBase {
   id: string
   content: string
+  contentFormat?: ContentFormat
   maxScoreUnits: number
 }
 
@@ -65,6 +68,7 @@ export interface Assignment {
   id: string
   title: string
   description?: string
+  descriptionFormat?: ContentFormat
   classLabel?: string
   renderer: Renderer
   status: AssignmentStatus
@@ -120,6 +124,7 @@ export interface AnswerReview {
   solution?: Answer
   /** After the deadline: the teacher's explanation, if the homework has one. */
   explanation?: string
+  explanationFormat?: ContentFormat
 }
 
 /** How a programming answer was scored, for the teacher. */
@@ -181,12 +186,15 @@ export interface HomeworkVersion {
   id: string
   version: number
   title: string
+  description?: string
+  descriptionFormat?: ContentFormat
   renderer: Renderer
   createdAt: string
   questions: Question[]
   grading?: Record<string, unknown>
   /** Teacher-only: each question's explanation, shown to students after the deadline. */
   explanations?: Record<string, string>
+  explanationFormats?: Record<string, ContentFormat>
   /** Teacher-only: each question's knowledge points. */
   knowledge?: Record<string, string[] | null>
   html?: HtmlResource

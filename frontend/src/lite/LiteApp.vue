@@ -24,6 +24,10 @@ const LitePublications = lazy(() => import('./LitePublications.vue'))
 const LiteReview = lazy(() => import('./LiteReview.vue'))
 const LiteStudent = lazy(() => import('./LiteStudent.vue'))
 const LiteTemplates = lazy(() => import('./LiteTemplates.vue'))
+const AuthorDrafts = lazy(() => import('../views/teacher/editor/DraftsView.vue'))
+const AuthorEditor = lazy(() => import('../views/teacher/editor/EditorWorkspace.vue'))
+const BankView = lazy(() => import('../views/teacher/editor/BankView.vue'))
+const BankItem = lazy(() => import('../views/teacher/editor/BankItemView.vue'))
 
 const props = defineProps<{ controller: UiController; choose?: (role: Role) => unknown }>()
 const { viewer, pages } = props.controller
@@ -52,6 +56,10 @@ const views: Record<string, Component> = {
   'teacher-class': LiteClasses,
   'teacher-templates': LiteTemplates,
   'teacher-template': LiteTemplates,
+  'teacher-drafts': AuthorDrafts,
+  'teacher-editor': AuthorEditor,
+  'teacher-bank': BankView,
+  'teacher-bank-item': BankItem,
   'teacher-publish': LitePublications,
   'teacher-publication': LitePublications,
   'teacher-submissions': LiteReview,
@@ -129,7 +137,8 @@ async function logout() {
         <button type="button" :disabled="pending" @click="run({ type: 'page:reload', path: route.fullPath })">重新加载</button>
       </template>
       <RouterView v-else v-slot="{ route: current }">
-        <component :is="views[String(current.name)]" :key="current.path" :model="page?.data" />
+        <component :is="views[String(current.name)]" :key="current.path" :model="page?.data"
+          v-bind="['teacher-drafts', 'teacher-editor', 'teacher-bank', 'teacher-bank-item'].includes(String(current.name)) ? { lite: true } : {}" />
       </RouterView>
     </main>
   </div>

@@ -10,6 +10,7 @@ import AppChip from '../../ui/components/AppChip.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
+import RichContent from '../../ui/components/RichContent.vue'
 import ScoreSummary from '../../ui/components/ScoreSummary.vue'
 import ProgramInput from '../student/ProgramInput.vue'
 
@@ -64,7 +65,8 @@ async function reload() {
           <AppChip tone="primary">第 {{ index + 1 }} 题 · {{ questionTypes[entry.question.type] }}</AppChip>
           <span class="muted">{{ entry.editable && entry.question.type !== 'programming' ? '满分 ' + formatScore(entry.question.maxScoreUnits) : formatScore(entry.scoreUnits) + ' / ' + formatScore(entry.question.maxScoreUnits) }} 分</span>
         </div>
-        <h2>{{ entry.question.content }}</h2>
+        <RichContent v-if="entry.question.contentFormat === 'markdown'" :value="entry.question.content" format="markdown" role="heading" aria-level="2" />
+        <h2 v-else>{{ entry.question.content }}</h2>
         <template v-if="entry.question.type === 'programming'">
           <ProgramInput :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples"
             :value="entry.answer" :checks="entry.detail?.blanks" disabled />

@@ -18,7 +18,9 @@ const choices = computed(() => {
   const question = props.question
   if (question.type === 'true_false') return [{ value: true, label: '正确' }, { value: false, label: '错误' }]
   if (question.type === 'single_choice' || question.type === 'multiple_choice') {
-    return question.options.map(option => ({ value: option.id, label: option.text }))
+    return question.options.map(option => ({
+      value: option.id, label: option.text, format: option.textFormat ?? question.contentFormat,
+    }))
   }
   return null
 })

@@ -3,6 +3,9 @@ import type { Theme } from '../../../sdk/src/protocol'
 import type { InjectionKey, Ref } from 'vue'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded } from 'vue-router'
 import type {
+  AssemblyInput, AssemblyPreview, AuthorQuestion, BankQuestion, BankRevision, HomeworkDocument, TeacherDraft, TeacherDraftSummary,
+} from './homeworkEditor'
+import type {
   Analytics, Answer, Appearance, Attempt, ClassDetail, ClassSummary, Grade, StudentHistory,
   ListPage, Publication, Publications, StudentAssignments, StudentResult, Submissions,
   TeacherDashboard, TemplateDetail, Templates, Viewer,
@@ -18,6 +21,10 @@ export interface Pages {
   'teacher-class': ClassDetail
   'teacher-templates': Templates
   'teacher-template': TemplateDetail
+  'teacher-drafts': ListPage<TeacherDraftSummary>
+  'teacher-editor': TeacherDraft
+  'teacher-bank': ListPage<BankQuestion>
+  'teacher-bank-item': { item: BankQuestion; revisions: ListPage<BankRevision> }
   'teacher-publish': Publications
   'teacher-publication': Publication
   'teacher-submissions': Submissions
@@ -59,6 +66,19 @@ export type UiAction =
   | { type: 'student:remove'; classId: string; studentId: string }
   | { type: 'student:reset-password' | 'student:deactivate'; studentId: string }
   | { type: 'template:import'; templateId?: string; file: File; questionsFile?: File }
+  | { type: 'editor:create'; document?: HomeworkDocument }
+  | { type: 'editor:import'; file: File }
+  | { type: 'editor:copy'; versionId: string }
+  | { type: 'editor:save' | 'editor:validate'; id: string; baseRevision: number; document: HomeworkDocument }
+  | { type: 'editor:commit'; id: string; baseRevision: number; requestId: string }
+  | { type: 'editor:archive'; id: string; baseRevision: number }
+  | { type: 'bank:create'; question: AuthorQuestion; difficulty: number; chapter: string }
+  | { type: 'bank:revise'; id: string; revision: number; question: AuthorQuestion; difficulty: number; chapter: string }
+  | { type: 'bank:archive'; id: string }
+  | { type: 'bank:tag'; ids: string[]; knowledge: string[] }
+  | { type: 'bank:import-version'; versionId: string; questionIds: string[] }
+  | { type: 'bank:add-to-draft'; draftId: string; baseRevision: number; revisionId: string }
+  | { type: 'assembly:preview' | 'assembly:create'; input: AssemblyInput }
   | { type: 'storage:browse'; sourceId: string; path: string; cursor?: string }
   | { type: 'storage:import'; sourceId: string; fileId: string; templateId?: string }
   | ({ type: 'publish:preview' } & PublicationInput)
@@ -82,11 +102,13 @@ export interface TemporaryCredential {
 }
 
 export type Outcome =
-  | { ok: true; message?: string; audienceCount?: number; credentials?: TemporaryCredential[] }
-  | { ok: false; message: string; code?: string; issues?: FieldIssue[] }
+  | { ok: true; message?: string; audienceCount?: number; credentials?: TemporaryCredential[]; draft?: TeacherDraft;
+      templateId?: string; versionId?: string; bankItem?: BankQuestion; assembly?: AssemblyPreview }
+  | { ok: false; message: string; code?: string; issues?: FieldIssue[]; currentDraft?: TeacherDraft }
 
 export interface UiController {
   viewer: Readonly<Ref<Viewer | null>>
+  demo?: boolean
   /** Read destination data without changing the displayed page until the router confirms it. */
   preparePage?: (to: RouteLocationNormalized, signal: AbortSignal) => Promise<void>
   pages?: { [K in keyof Pages]?: (route: RouteLocationNormalizedLoaded) => Resource<Pages[K]> }
