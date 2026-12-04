@@ -113,6 +113,8 @@ jobs:
           grep -q '/assets/' "$RUNNER_TEMP/banira-lite.html"
           "${curl_tls[@]}" "https://$BANIRA_RESOURCE_HOST:$port/sdk/banira.js" -o "$RUNNER_TEMP/banira-sdk.js"
           grep -Fq "BANIRA_PARENT_ORIGIN__=\"https://$BANIRA_APP_HOST\"" "$RUNNER_TEMP/banira-sdk.js"
+          "${curl_tls[@]}" "https://$BANIRA_RESOURCE_HOST:$port/python-runner.html" -o "$RUNNER_TEMP/python-runner.html"
+          grep -q '/assets/python-' "$RUNNER_TEMP/python-runner.html"
       - uses: actions/upload-artifact@v7
         with:
           name: banira-server

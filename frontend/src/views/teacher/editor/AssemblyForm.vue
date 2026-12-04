@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import type { AssemblyGroup, AssemblyPreview, AuthorQuestionType } from '../../../app/homeworkEditor'
+import { authorQuestionTypes, type AssemblyGroup, type AssemblyPreview, type AuthorQuestionType } from '../../../app/homeworkEditor'
 import { formatScore, questionTypes } from '../../../app/format'
 import { useOperation } from '../../../app/useOperation'
 import EditorButton from './EditorButton.vue'
@@ -15,7 +15,7 @@ const seed = ref('')
 const result = ref<AssemblyPreview>()
 const kinds = [
   { id: '', text: '全部题型' },
-  ...(['single_choice', 'multiple_choice', 'true_false', 'fill_blank', 'programming'] as const).map(id => ({ id, text: questionTypes[id] })),
+  ...authorQuestionTypes.map(id => ({ id, text: questionTypes[id] })),
 ]
 const matches = [{ id: 'all', text: '包含全部知识点' }, { id: 'any', text: '包含任一知识点' }]
 function group(): AssemblyGroup {

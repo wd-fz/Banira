@@ -4,7 +4,8 @@ import type { AnalyticsFacts } from './analytics'
 export type { UiEngine }
 export type Role = 'student' | 'teacher'
 export type Renderer = 'native' | 'html'
-export type AssignmentStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'PENDING_REVIEW' | 'GRADED' | 'EXPIRED'
+export type SubmissionStatus = 'PENDING_JUDGE' | 'PENDING_REVIEW' | 'GRADED'
+export type AssignmentStatus = 'NOT_STARTED' | 'IN_PROGRESS' | SubmissionStatus | 'EXPIRED'
 export type ColorMode = 'system' | 'light' | 'dark'
 export type Accent = 'violet' | 'teal' | 'blue'
 export type Material = 'frost' | 'liquid'
@@ -57,6 +58,7 @@ export type Question = QuestionBase & (
   | { type: 'fill_blank'; blanks: Blank[] }
   /** A Python program to complete: each blank is written {{blank id}} in `code`. */
   | { type: 'programming'; code: string; blanks: Blank[]; samples?: Sample[] }
+  | { type: 'programming_full'; language: 'python'; starterCode: string; samples?: Sample[] }
   /** short_answer and essay remain only in versions imported before they were removed. */
   | { type: 'true_false' | 'short_answer' | 'essay' }
 )
@@ -129,8 +131,8 @@ export interface AnswerReview {
 
 /** How a programming answer was scored, for the teacher. */
 export interface ProgramCheck {
-  blanks: Record<string, boolean>
-  tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'skipped' }[]
+  blanks?: Record<string, boolean>
+  tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'skipped'; verdict?: 'AC' | 'WA' | 'CE' | 'RE' | 'TLE' }[]
   unavailable?: boolean
 }
 export interface ProgramTest { input: string; output: string; scoreUnits: number }
@@ -146,7 +148,7 @@ export interface HistoryRow extends Score {
   title: string
   classLabel?: string
   submittedAt: string
-  status: 'PENDING_REVIEW' | 'GRADED'
+  status: SubmissionStatus
 }
 
 export interface StudentHistory extends ListPage<HistoryRow> {

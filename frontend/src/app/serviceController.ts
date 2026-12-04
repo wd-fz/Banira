@@ -7,7 +7,7 @@ import type { ServerDraft } from './draftSession'
 import { configureSchoolTimeZone } from './format'
 import { createHtmlBridge } from './htmlBridge'
 import type { AssemblyPreview, BankQuestion, TeacherDraft } from './homeworkEditor'
-import type { Attempt, SourceFiles, TemplateDetail, Viewer } from './models'
+import type { Attempt, SourceFiles, StudentResult, TemplateDetail, Viewer } from './models'
 
 type PageName = keyof Pages
 type PageData = Pages[PageName]
@@ -98,11 +98,15 @@ export function createServiceController(router: Router, options: { lite?: boolea
   const bridge = createHtmlBridge({
     content() {
       const current = attempt()
-      if (current?.editable) return {
-        questions: current.questions, answers: current.answers, deadlineAt: current.assignment.deadlineAt,
+      if (current?.editable && current.assignment.renderer === 'html') return {
+        questions: current.questions.filter(question => question.type !== 'programming_full'),
+        answers: current.answers, deadlineAt: current.assignment.deadlineAt,
       }
-      const version = previewId && templateDetails()?.data.versions.find(item => item.id === previewId)
-      if (version) return { questions: version.questions, answers: {}, deadlineAt: '', readOnly: true }
+      const version = previewId ? templateDetails()?.data.versions.find(item => item.id === previewId) : undefined
+      if (version?.renderer === 'html') return {
+        questions: version.questions.filter(question => question.type !== 'programming_full'),
+        answers: {}, deadlineAt: '', readOnly: true,
+      }
     },
     answer(questionId, value) { draft?.edit(questionId, value) },
     status(status) {
@@ -225,7 +229,7 @@ export function createServiceController(router: Router, options: { lite?: boolea
         const id = data.assignment.id
         if (!data.editable) {
           removeDraft(account.id, id)
-          if (['PENDING_REVIEW', 'GRADED'].includes(data.assignment.status)) {
+          if (['PENDING_JUDGE', 'PENDING_REVIEW', 'GRADED'].includes(data.assignment.status)) {
             await router.replace({ name: 'student-result', params: { id } })
             return
           }
@@ -301,6 +305,16 @@ export function createServiceController(router: Router, options: { lite?: boolea
       case 'page:reload':
         await load(true)
         return {}
+      case 'result:refresh': {
+        const route = router.currentRoute.value
+        if (route.name !== 'student-result' || route.fullPath !== action.path) return {}
+        const result = await api.get<StudentResult>(endpoints['student-result'](route))
+        if (router.currentRoute.value === route && active.value?.path === action.path) {
+          const current = active.value
+          active.value = { ...current, resource: { status: 'ready', data: result } }
+        }
+        return {}
+      }
       case 'draft:save':
         await currentDraft(action.assignmentId).save()
         return {}
@@ -420,6 +434,8 @@ export function createServiceController(router: Router, options: { lite?: boolea
         return mutate(`/teacher/versions/${action.versionId}/knowledge`, 'PUT', { questions: action.questions })
       case 'grade:save':
         return mutate(`/teacher/submissions/${action.submissionId}/grades`, 'PUT', { revision: action.revision, grades: action.grades })
+      case 'grade:rejudge':
+        return mutate(`/teacher/submissions/${action.submissionId}/rejudge`, 'POST')
     }
   }
 

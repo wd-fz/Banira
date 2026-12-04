@@ -109,8 +109,9 @@ async function reload() {
       <ol>
         <li v-for="(entry, index) in model.answers" :key="entry.question.id">
           <p><strong><LiteText :value="entry.question.content" /></strong></p>
-          <template v-if="entry.question.type === 'programming'">
-            <LiteProgram :question="entry.question" :value="entry.answer" :checks="entry.detail?.blanks" />
+          <template v-if="entry.question.type === 'programming' || entry.question.type === 'programming_full'">
+            <LiteProgram v-if="entry.question.type === 'programming'" :question="entry.question" :value="entry.answer" :checks="entry.detail?.blanks" />
+            <pre v-else>{{ entry.answer || '未作答' }}</pre>
             <p v-if="entry.detail?.unavailable">服务器未安装 Python 沙箱，测试用例没有运行，请人工评分。</p>
             <details v-else-if="entry.tests?.length">
               <summary>测试用例</summary>

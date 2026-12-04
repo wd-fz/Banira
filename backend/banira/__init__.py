@@ -11,7 +11,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash
 
 from .auth import login_manager
-from .common import ApiError, error_response, handle_db_error
+from .common import ApiError, error_response, handle_db_error, role_required
 from .config import ROOT, config
 from .models import db
 from .storage import inspect_settings
@@ -109,15 +109,21 @@ def create_app(overrides=None):
             raise ApiError(503, "DATABASE_NOT_READY", "作业数据库尚未完成迁移。")
         return jsonify(status="ok")
 
+    @app.get("/api/v1/python-runner")
+    @role_required()
+    def python_runner():
+        return {"url": f"{app.config['RESOURCE_ORIGIN']}/python-runner.html"}
+
     from .analytics import bp as analytics_bp
     from .api import account, bank, classes, editor, homework, student, teacher
     from .cli import register_cli
     from .jobs import install_cli
+    from .judging import handler as judge_handler
 
     for blueprint in (account.bp, bank.bp, classes.bp, editor.bp, homework.bp, teacher.bp, student.bp, analytics_bp):
         app.register_blueprint(blueprint, url_prefix="/api/v1")
     register_cli(app)
-    app.extensions["banira_job_handlers"] = {}
+    app.extensions["banira_job_handlers"] = {"judge": judge_handler}
     install_cli(app)
 
     @app.get("/", defaults={"path": ""})

@@ -45,6 +45,50 @@
         }
       }
     },
+    "/api/v1/python-runner": {
+      "get": {
+        "summary": "独立资源端 Python 运行入口",
+        "tags": [
+          "account"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/csrf": {
       "get": {
         "summary": "获取 CSRF 令牌",
@@ -4483,6 +4527,7 @@
                       "enum": [
                         "NOT_STARTED",
                         "IN_PROGRESS",
+                        "PENDING_JUDGE",
                         "PENDING_REVIEW",
                         "GRADED",
                         "EXPIRED"
@@ -4533,6 +4578,73 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/teacher/submissions/{submission_id}/rejudge": {
+      "post": {
+        "summary": "完整程序重判",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "NOT_STARTED",
+                        "IN_PROGRESS",
+                        "PENDING_JUDGE",
+                        "PENDING_REVIEW",
+                        "GRADED",
+                        "EXPIRED"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/v1/teacher/analytics": {
@@ -5131,6 +5243,16 @@
           },
           "200": {
             "description": "幂等重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "答卷已持久保存并加入判分队列",
             "content": {
               "application/json": {
                 "schema": {
@@ -5894,7 +6016,8 @@
                   "multiple_choice",
                   "true_false",
                   "fill_blank",
-                  "programming"
+                  "programming",
+                  "programming_full"
                 ],
                 "type": "string"
               },
@@ -6284,6 +6407,7 @@
         "enum": [
           "NOT_STARTED",
           "IN_PROGRESS",
+          "PENDING_JUDGE",
           "PENDING_REVIEW",
           "GRADED",
           "EXPIRED"
@@ -6335,7 +6459,10 @@
               "multiple_choice",
               "true_false",
               "fill_blank",
-              "programming"
+              "programming",
+              "programming_full",
+              "short_answer",
+              "essay"
             ]
           },
           "options": {
@@ -6381,6 +6508,12 @@
                 "output"
               ]
             }
+          },
+          "language": {
+            "const": "python"
+          },
+          "starterCode": {
+            "type": "string"
           }
         },
         "required": [
@@ -6423,6 +6556,7 @@
             "enum": [
               "NOT_STARTED",
               "IN_PROGRESS",
+              "PENDING_JUDGE",
               "PENDING_REVIEW",
               "GRADED",
               "EXPIRED"
@@ -6535,6 +6669,7 @@
           },
           "status": {
             "enum": [
+              "PENDING_JUDGE",
               "PENDING_REVIEW",
               "GRADED"
             ]
@@ -6680,6 +6815,7 @@
             "enum": [
               "NOT_STARTED",
               "IN_PROGRESS",
+              "PENDING_JUDGE",
               "PENDING_REVIEW",
               "GRADED",
               "EXPIRED"
@@ -7068,6 +7204,7 @@
                       "enum": [
                         "NOT_STARTED",
                         "IN_PROGRESS",
+                        "PENDING_JUDGE",
                         "PENDING_REVIEW",
                         "GRADED",
                         "EXPIRED"
@@ -7225,6 +7362,15 @@
                                   "timeout",
                                   "skipped"
                                 ]
+                              },
+                              "verdict": {
+                                "enum": [
+                                  "AC",
+                                  "WA",
+                                  "CE",
+                                  "RE",
+                                  "TLE"
+                                ]
                               }
                             },
                             "required": [
@@ -7235,10 +7381,15 @@
                         },
                         "unavailable": {
                           "type": "boolean"
+                        },
+                        "error": {
+                          "type": "string"
+                        },
+                        "autoScoreUnits": {
+                          "type": "integer"
                         }
                       },
                       "required": [
-                        "blanks",
                         "tests"
                       ]
                     },

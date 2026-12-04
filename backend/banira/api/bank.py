@@ -22,7 +22,7 @@ PREFIX = "/teacher/question-bank"
 ASSEMBLIES = "/teacher/assemblies"
 Key = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 Difficulty = Annotated[int, Field(ge=1, le=5)]
-Kinds = Literal["single_choice", "multiple_choice", "true_false", "fill_blank", "programming"]
+Kinds = Literal["single_choice", "multiple_choice", "true_false", "fill_blank", "programming", "programming_full"]
 Chapter = Annotated[str, StringConstraints(max_length=120, strip_whitespace=True)]
 
 
@@ -300,7 +300,7 @@ def assembly(body):
         for _, revision in db.session.execute(query):
             if (
                 group.scoreUnits is not None
-                and revision.kind in ("fill_blank", "programming")
+                and revision.kind in ("fill_blank", "programming", "programming_full")
                 and group.scoreUnits != revision.document["maxScoreUnits"]
             ):
                 continue

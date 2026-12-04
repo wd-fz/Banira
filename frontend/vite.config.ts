@@ -73,6 +73,7 @@ export default defineConfig(({ mode }) => {
         input: {
           main: fileURLToPath(new URL('./index.html', import.meta.url)),
           lite: fileURLToPath(new URL('./lite.html', import.meta.url)),
+          python: fileURLToPath(new URL('./python-runner.html', import.meta.url)),
         },
         output: { manualChunks: id => id.includes('/node_modules/zrender/') ? 'chart-renderer' : undefined },
       },

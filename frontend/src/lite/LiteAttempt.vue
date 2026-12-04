@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useUiController } from '../app/controller'
 import { answerText, assignmentStates, formatDate, formatScore, hasAnswer, questionTypes, timeZoneLabel } from '../app/format'
@@ -11,6 +11,7 @@ import LiteSandbox from './LiteSandbox.vue'
 import LiteText from './LiteText.vue'
 
 const props = defineProps<{ model: Attempt }>()
+const FullProgram = defineAsyncComponent(() => import('../views/student/FullProgram.vue'))
 const controller = useUiController()
 const router = useRouter()
 const { run, pending, error, notice, clear } = useOperation(controller)
@@ -134,6 +135,8 @@ async function submit() {
           </p>
         </template>
         <LiteProgram v-else-if="question.type === 'programming'" :question="question" :value="value" editable @change="change" />
+        <FullProgram v-else-if="question.type === 'programming_full'" :question="question" lite
+          :model-value="typeof value === 'string' ? value : undefined" @update:model-value="change($event ?? '')" />
         <label v-else>作答内容<br><textarea v-model="written" cols="25" :rows="question.type === 'essay' ? 8 : 4" maxlength="20000"></textarea></label>
         <p v-if="value != null"><button type="button" @click="change(null)">清空作答</button></p>
       </fieldset>

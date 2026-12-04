@@ -56,6 +56,7 @@ export type UiAction =
   | { type: 'profile:password'; currentPassword: string; newPassword: string }
   | { type: 'profile:appearance'; appearance: Appearance }
   | { type: 'page:reload'; path: string }
+  | { type: 'result:refresh'; path: string }
   | { type: 'draft:save' | 'submit' | 'html:reload'; assignmentId: string }
   | { type: 'draft:resolve'; assignmentId: string; choice: 'local' | 'server' }
   | ({ type: 'class:create' } & ClassInput)
@@ -72,6 +73,7 @@ export type UiAction =
   | { type: 'editor:save' | 'editor:validate'; id: string; baseRevision: number; document: HomeworkDocument }
   | { type: 'editor:commit'; id: string; baseRevision: number; requestId: string }
   | { type: 'editor:archive'; id: string; baseRevision: number }
+  | { type: 'grade:rejudge'; submissionId: string }
   | { type: 'bank:create'; question: AuthorQuestion; difficulty: number; chapter: string }
   | { type: 'bank:revise'; id: string; revision: number; question: AuthorQuestion; difficulty: number; chapter: string }
   | { type: 'bank:archive'; id: string }

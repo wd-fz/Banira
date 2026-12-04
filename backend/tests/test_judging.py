@@ -1,0 +1,116 @@
+import json
+from datetime import timedelta
+
+from conftest import account, change, sign_in
+from sqlalchemy import func, select
+from test_flows import STUDENT, create_class, enroll, local_import, publish
+
+from banira.common import now
+from banira.jobs import claim, finish, run_job
+from banira.judging import handler
+from banira.models import Assignment, BackgroundJob, JudgeRun, Submission, db
+
+FULL = {
+    "id": "program", "type": "programming_full", "content": "输出输入的整数的两倍。",
+    "maxScoreUnits": 500, "starterCode": "", "language": "python",
+    "samples": [{"input": "2\n", "output": "4\n"}],
+    "grading": {
+        "tests": [
+            {"input": "7\n", "output": "14\n", "scoreUnits": 200},
+            {"input": "31\n", "output": "62\n", "scoreUnits": 300},
+        ],
+        "referenceCode": "print(int(input()) * 2)  # HIDDEN_REFERENCE",
+        "releaseReference": False,
+    },
+}
+
+
+def prepare(app):
+    owner = account(app, "judge-teacher", "teacher")
+    pupil = account(app, "judge-student", "student", owner)
+    teacher, student = sign_in(app, "judge-teacher"), sign_in(app, "judge-student")
+    class_id = create_class(teacher, "判分测试班")
+    enroll(app, class_id, pupil)
+    document = {"schemaVersion": 2, "renderer": "native", "title": "编程", "questions": [FULL]}
+    imported = local_import(teacher, json.dumps(document).encode())
+    assert imported.status_code == 201, imported.json
+    assignment = publish(teacher, imported.json["versionId"], [class_id])
+    return teacher, student, assignment["id"]
+
+
+def test_full_python_receipt_partial_score_and_private_tests(app):
+    teacher, student, assignment_id = prepare(app)
+    path = f"{STUDENT}/{assignment_id}"
+    attempt = student.get(f"/api/v1{path}")
+    assert attempt.json["questions"][0]["starterCode"] == ""
+    assert b"HIDDEN_REFERENCE" not in attempt.data and b"grading" not in attempt.data
+    body = {"baseRevision": 0, "requestId": "test-async-accept-1", "answers": {"program": "print(14)"}}
+    response = change(student, "POST", f"{path}/submit", json=body)
+    assert response.status_code == 202, response.json
+    receipt = response.json
+    assert receipt["status"] == "PENDING_JUDGE" and receipt["totalScoreUnits"] is None
+    assert change(student, "POST", f"{path}/submit", json=body).json["id"] == receipt["id"]
+    changed = change(student, "POST", f"{path}/submit", json={**body, "answers": {"program": "print(62)"}})
+    assert changed.status_code == 409
+    with app.app_context():
+        assert db.session.scalar(select(func.count()).select_from(BackgroundJob)) == 1
+        assignment = db.session.get(Assignment, assignment_id)
+        assignment.deadline_at = now() - timedelta(seconds=2)
+        db.session.commit()
+        assert run_job(claim(("judge",)), handler)
+        stored = db.session.get(Submission, receipt["id"])
+        assert stored.status == "GRADED" and not stored.judge_pending
+        assert stored.total_units == 200 and stored.objective_units == 200
+        run = db.session.scalar(select(JudgeRun))
+        assert run.state == "SUCCEEDED"
+        assert [test["verdict"] for outcome in run.results.values() for test in outcome["tests"]] == ["AC", "WA"]
+    result = student.get(f"/api/v1{path}/result")
+    answer = result.json["answers"][0]
+    assert answer["tests"] == {"passed": 1, "total": 2}
+    assert "solution" not in answer and b"HIDDEN_REFERENCE" not in result.data
+    assert "input" not in answer["tests"]
+    detail = teacher.get(f"/api/v1/teacher/submissions/{receipt['id']}").json
+    assert len(detail["answers"][0]["tests"]) == 2
+
+
+def test_manual_grade_wins_over_outstanding_job(app):
+    teacher, student, assignment_id = prepare(app)
+    receipt = change(student, "POST", f"{STUDENT}/{assignment_id}/submit", json={
+        "baseRevision": 0, "requestId": "test-async-manual-1", "answers": {"program": "print(int(input()) * 2)"},
+    }).json
+    with app.app_context():
+        lease = claim(("judge",))
+        result = handler.run(lease.payload)
+    changed = change(teacher, "PUT", f"/teacher/submissions/{receipt['id']}/grades", json={
+        "revision": 0, "grades": [{"questionId": "program", "scoreUnits": 400, "feedback": "人工复核"}],
+    })
+    assert changed.status_code == 200 and changed.json["status"] == "GRADED", changed.json
+    with app.app_context():
+        assert finish(lease, handler, result)
+        saved = db.session.get(Submission, receipt["id"])
+        assert saved.total_units == 400 and saved.status == "GRADED" and not saved.judge_pending
+
+
+def test_missing_runtime_enters_review_and_can_be_retried(app, tmp_path):
+    teacher, student, assignment_id = prepare(app)
+    receipt = change(student, "POST", f"{STUDENT}/{assignment_id}/submit", json={
+        "baseRevision": 0, "requestId": "test-async-unavailable", "answers": {"program": "print(int(input()) * 2)"},
+    }).json
+    original = app.config["PYTHON_WASM"]
+    app.config["PYTHON_WASM"] = tmp_path / "missing.wasm"
+    with app.app_context():
+        clock = now()
+        for advance in (0, 2, 4):
+            clock += timedelta(seconds=advance)
+            assert run_job(claim(("judge",), clock=lambda: clock), handler, clock=lambda: clock)
+        failed = db.session.get(Submission, receipt["id"])
+        assert (failed.status, failed.total_units, failed.judge_pending) == ("PENDING_REVIEW", None, False)
+    app.config["PYTHON_WASM"] = original
+    path = f"/teacher/submissions/{receipt['id']}/rejudge"
+    assert change(teacher, "POST", path).status_code == 202
+    assert change(teacher, "POST", path).status_code == 202
+    with app.app_context():
+        assert run_job(claim(("judge",)), handler)
+        graded = db.session.get(Submission, receipt["id"])
+        assert (graded.status, graded.total_units, graded.judge_pending) == ("GRADED", 500, False)
+        assert db.session.scalars(select(JudgeRun.state).order_by(JudgeRun.generation)).all() == ["FAILED", "SUCCEEDED"]

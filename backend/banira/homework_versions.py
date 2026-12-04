@@ -44,7 +44,7 @@ def add_version(package, owner_id, homework=None, *, origins=None):
             position=position,
             public={
                 key: definition[key]
-                for key in ("content", "contentFormat", "options", "blanks", "code", "samples")
+                for key in ("content", "contentFormat", "options", "blanks", "code", "samples", "language", "starterCode")
                 if key in definition
             },
             max_units=definition["maxScoreUnits"],

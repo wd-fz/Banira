@@ -62,13 +62,14 @@ def specification():
     for name in ("DraftInput", "SubmitInput"):
         schemas[name]["properties"]["answers"] = answers
 
-    status = {"type": "string", "enum": ["NOT_STARTED", "IN_PROGRESS", "PENDING_REVIEW", "GRADED", "EXPIRED"]}
+    status = {"type": "string", "enum": ["NOT_STARTED", "IN_PROGRESS", "PENDING_JUDGE", "PENDING_REVIEW", "GRADED", "EXPIRED"]}
     score = obj(objectiveScoreUnits=I, objectiveMaxUnits=I, totalScoreUnits=NULL_INT, maxScoreUnits=I)
     graded = obj(("scoreUnits", "feedback", "tests", "solution", "explanation", "explanationFormat"), question=ref("PublicQuestion"),
                  answer=ref("AnswerValue"), scoreUnits=NULL_INT, feedback=S, tests=obj(passed=I, total=I),
                  solution=ref("AnswerValue"), explanation=S, explanationFormat=ref("ContentFormat"))
     sample = obj(input=S, output=S)
-    check = obj(passed=B, status={"enum": ["ok", "error", "timeout", "skipped"]})
+    check = obj(("verdict",), passed=B, status={"enum": ["ok", "error", "timeout", "skipped"]},
+                verdict={"enum": ["AC", "WA", "CE", "RE", "TLE"]})
     token = {"type": "string", "format": "uri"}
     summaries = obj(id=S, title=S, renderer=ref("Renderer"), versionCount=I, updatedAt=D)
     schemas.update({
@@ -81,17 +82,17 @@ def specification():
         "Option": obj(("textFormat",), id=S, text=S, textFormat=ref("ContentFormat")),
         "AssignmentStatus": status,
         "AnswerValue": {"oneOf": [S, B, array(S), {"type": "object", "additionalProperties": S}, {"type": "null"}]},
-        "PublicQuestion": obj(("options", "blanks", "code", "samples", "contentFormat"), id=S, content=S, maxScoreUnits=I,
+        "PublicQuestion": obj(("options", "blanks", "code", "samples", "contentFormat", "language", "starterCode"), id=S, content=S, maxScoreUnits=I,
                               contentFormat=ref("ContentFormat"),
-                              type={"enum": ["single_choice", "multiple_choice", "true_false", "fill_blank", "programming"]},
+                              type={"enum": ["single_choice", "multiple_choice", "true_false", "fill_blank", "programming", "programming_full", "short_answer", "essay"]},
                               options=array(ref("Option")), blanks=array(obj(("label",), id=S, label=S)),
-                              code=S, samples=array(sample)),
+                              code=S, samples=array(sample), language={"const": "python"}, starterCode=S),
         "StudentAssignment": obj(id=S, title=S, description=S, descriptionFormat=ref("ContentFormat"),
                                  classLabel=nullable(S), renderer=ref("Renderer"),
                                  status=status, deadlineAt=D, questionCount=I, answeredCount=NULL_INT, maxScoreUnits=I),
         "HtmlResource": obj(url=token, status={"enum": ["loading", "ready"]}),
         "Draft": obj(answers=answers, revision=I, updatedAt=nullable(D)),
-        "Receipt": merge(score, id=S, submittedAt=D, status={"enum": ["PENDING_REVIEW", "GRADED"]}),
+        "Receipt": merge(score, id=S, submittedAt=D, status={"enum": ["PENDING_JUDGE", "PENDING_REVIEW", "GRADED"]}),
         "StudentResult": merge(score, assignment=ref("StudentAssignment"), submittedAt=D, answers=array(graded)),
         "History": merge(score, id=S, title=S, classLabel=nullable(S), submittedAt=D, status=status),
         "Class": obj(id=S, name=S, grade=nullable(S), memberCount=I, archivedAt=nullable(D)),
@@ -115,8 +116,9 @@ def specification():
                       score=score, answers=array(obj(
                           ("scoreUnits", "feedback", "detail", "tests"), question=ref("PublicQuestion"),
                           answer=ref("AnswerValue"), scoreUnits=NULL_INT, feedback=S, editable=B,
-                          detail=nullable(obj(("unavailable",), blanks={"type": "object", "additionalProperties": B},
-                                              tests=array(check), unavailable=B)),
+                          detail=nullable(obj(("unavailable", "blanks", "error", "autoScoreUnits"),
+                                              blanks={"type": "object", "additionalProperties": B},
+                                              tests=array(check), unavailable=B, error=S, autoScoreUnits=I)),
                           tests=array(obj(input=S, output=S, scoreUnits=I))))),
         "Metric": obj(("description",), label=S, value=nullable(S), description=S),
         "AnalyticsFacts": obj(
@@ -182,6 +184,7 @@ def specification():
     student = {"role": "student"}
     account = {"role": "account"}
     add("GET", "/health", "服务健康状态", obj(status={"const": "ok"}))
+    add("GET", "/python-runner", "独立资源端 Python 运行入口", obj(url=token), role="account")
     add("GET", "/auth/csrf", "获取 CSRF 令牌", obj(csrfToken=S))
     add("POST", "/auth/login", "登录并轮换会话", ref("Viewer"), body="Login")
     add("POST", "/auth/logout", "撤销当前会话", ref("Message"), **account)
@@ -282,6 +285,7 @@ def specification():
     add("GET", "/teacher/submissions", "提交记录", ref("Submissions"), parameters=pg + state + (("assignment", S, "query"),), **teacher)
     add("GET", "/teacher/submissions/{submission_id}", "查阅答卷", ref("Review"), **teacher)
     add("PUT", "/teacher/submissions/{submission_id}/grades", "原子保存主观评分", obj(message=S, status=status, revision=I), body="GradeSet", **teacher)
+    add("POST", "/teacher/submissions/{submission_id}/rejudge", "完整程序重判", obj(message=S, status=status), status=202, **teacher)
     add("GET", "/teacher/analytics", "学情总览", ref("Analytics"), **teacher)
     add("GET", "/teacher/analytics/assignments/{assignment_id}", "作业学情", ref("Analytics"), parameters=scope, **teacher)
     add("GET", "/teacher/analytics/students/{student_id}", "学生学情", ref("Analytics"), parameters=scope, **teacher)
@@ -297,6 +301,9 @@ def specification():
     add("POST", work + "/{assignment_id}/submit", "正式交卷；相同请求重试返回原收据", ref("Receipt"), body="SubmitInput", status=201, **student)
     paths["/api/v1" + work + "/{assignment_id}/submit"]["post"]["responses"]["200"] = {
         "description": "幂等重试", "content": content(ref("Receipt")),
+    }
+    paths["/api/v1" + work + "/{assignment_id}/submit"]["post"]["responses"]["202"] = {
+        "description": "答卷已持久保存并加入判分队列", "content": content(ref("Receipt")),
     }
     add("GET", work + "/{assignment_id}/result", "个人答卷与成绩", ref("StudentResult"), **student)
     add("GET", "/student/grades", "历史成绩与完成率", merge(page(ref("History")), metrics=array(ref("Metric"))), parameters=pg, **student)

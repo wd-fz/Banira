@@ -227,6 +227,7 @@ class Submission(db.Model):
     objective_units: Mapped[int]
     total_units: Mapped[int | None]
     revision: Mapped[int] = mapped_column(default=0)
+    judge_pending: Mapped[bool] = mapped_column(default=False, server_default=db.false())
     __table_args__ = (
         db.ForeignKeyConstraint(
             ["assignment_id", "student_id"],
@@ -257,6 +258,17 @@ class Grade(db.Model):
     revision: Mapped[int] = mapped_column(default=0)
     # How an automatically scored programming answer earned its score: blanks matched, tests passed.
     detail: Mapped[dict[str, Any] | None] = mapped_column(db.JSON)
+
+
+class JudgeRun(db.Model):
+    __tablename__ = "judge_runs"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    submission_id: Mapped[str] = mapped_column(ForeignKey("submissions.id"), index=True)
+    generation: Mapped[int]
+    state: Mapped[str]
+    created_at: Mapped[datetime]
+    results: Mapped[dict[str, Any] | None] = mapped_column(db.JSON)
+    __table_args__ = (UniqueConstraint("submission_id", "generation", name="uq_judge_generation"),)
 
 
 class GradingLog(db.Model):

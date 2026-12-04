@@ -27,12 +27,13 @@ const filters = [
   { value: '', label: '全部' },
   { value: 'todo', label: '待完成' },
   { value: 'PENDING_REVIEW', label: '待批改' },
+  { value: 'PENDING_JUDGE', label: '判分中' },
   { value: 'GRADED', label: '已批改' },
   { value: 'EXPIRED', label: '已截止' },
 ]
 
 function destination(item: Assignment) {
-  const completed = item.status === 'PENDING_REVIEW' || item.status === 'GRADED'
+  const completed = ['PENDING_JUDGE', 'PENDING_REVIEW', 'GRADED'].includes(item.status)
   return { name: completed ? 'student-result' : 'student-attempt', params: { id: item.id } }
 }
 

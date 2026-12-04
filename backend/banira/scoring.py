@@ -34,6 +34,8 @@ def solution(question, rule):
     if question.kind in ("fill_blank", "programming"):
         parts = rule.get("blanks") or {}
         return {key: part["accepted"][0] for key, part in parts.items() if part.get("accepted")} or None
+    if question.kind == "programming_full" and rule.get("releaseReference"):
+        return rule.get("referenceCode")
     return None
 
 
@@ -71,8 +73,11 @@ def normalize_answers(questions, answers):
                 and set(value) <= {blank["id"] for blank in question.public["blanks"]}
                 and all(isinstance(item, str) and len(item) <= limit for item in value.values())
             )
-        elif kind in SUBJECTIVE:
-            valid = isinstance(value, str) and len(value) <= limit
+        elif kind in SUBJECTIVE or kind == "programming_full":
+            valid = (
+                isinstance(value, str) and len(value) <= limit
+                and (kind != "programming_full" or "\0" not in value)
+            )
         else:
             valid = False
         if not valid:

@@ -35,7 +35,7 @@ def main():
     if not VERSION.fullmatch(args.version):
         parser.error("Use a version tag such as v0.1.0 or v0.1.0-rc.1.")
 
-    for name in ("frontend/dist/index.html", "frontend/dist/lite.html", "sdk/dist/banira.js",
+    for name in ("frontend/dist/index.html", "frontend/dist/lite.html", "frontend/dist/python-runner.html", "sdk/dist/banira.js",
                  "examples/conditional-branches.zip"):
         if not (ROOT / name).is_file():
             parser.error(f"Missing {name}. Build the production frontend, SDK and sample ZIP first.")

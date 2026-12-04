@@ -50,6 +50,7 @@ export function formatScore(units: number | null | undefined) {
 export const assignmentStates: Record<AssignmentStatus, { label: string; tone: string }> = {
   NOT_STARTED: { label: '未开始', tone: 'neutral' },
   IN_PROGRESS: { label: '作答中', tone: 'primary' },
+  PENDING_JUDGE: { label: '判分中', tone: 'tertiary' },
   PENDING_REVIEW: { label: '待批改', tone: 'tertiary' },
   GRADED: { label: '已批改', tone: 'success' },
   EXPIRED: { label: '已截止', tone: 'error' },
@@ -61,6 +62,7 @@ export const questionTypes: Record<Question['type'], string> = {
   true_false: '判断题',
   fill_blank: '填空题',
   programming: '编程题',
+  programming_full: '完整 Python',
   short_answer: '简答题',
   essay: '论述题',
 }

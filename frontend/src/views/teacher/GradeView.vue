@@ -43,6 +43,7 @@ async function save() {
 
 function testLabel(check?: ProgramCheck['tests'][number]) {
   if (!check) return '未运行'
+  if (check.verdict) return { AC: '通过', WA: '输出不符', CE: '语法错误', RE: '运行出错', TLE: '超时' }[check.verdict]
   return { ok: check.passed ? '通过' : '输出不符', error: '运行出错', timeout: '超时', skipped: '未运行（有空未填）' }[check.status]
 }
 
@@ -52,12 +53,20 @@ async function reload() {
     loadEditor()
   }
 }
+
+async function rejudge() {
+  if (await run({ type: 'grade:rejudge', submissionId: props.model.id })) loadEditor()
+}
 </script>
 
 <template>
   <div class="page-stack">
     <PageHeading :title="`批改 · ${model.studentName}`" :description="`${model.assignmentTitle} · ${formatDate(model.submittedAt)} 提交`"
-      :back="{ to: { name: 'teacher-submissions', query: { assignment: model.assignmentId } }, label: '提交与批改' }" />
+      :back="{ to: { name: 'teacher-submissions', query: { assignment: model.assignmentId } }, label: '提交与批改' }">
+      <template v-if="model.answers.some(entry => entry.question.type === 'programming_full')" #actions>
+        <AppButton variant="outlined" :loading="pending" @click="rejudge">重新判分</AppButton>
+      </template>
+    </PageHeading>
     <ScoreSummary :score="model.score" />
     <form class="section-stack" @submit.prevent="save">
       <article v-for="(entry, index) in model.answers" :key="entry.question.id" class="surface-card stack">
@@ -67,10 +76,11 @@ async function reload() {
         </div>
         <RichContent v-if="entry.question.contentFormat === 'markdown'" :value="entry.question.content" format="markdown" role="heading" aria-level="2" />
         <h2 v-else>{{ entry.question.content }}</h2>
-        <template v-if="entry.question.type === 'programming'">
-          <ProgramInput :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples"
+        <template v-if="entry.question.type === 'programming' || entry.question.type === 'programming_full'">
+          <ProgramInput v-if="entry.question.type === 'programming'" :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples"
             :value="entry.answer" :checks="entry.detail?.blanks" disabled />
-          <p v-if="entry.detail?.unavailable" class="review-answer">服务器未安装 Python 沙箱，测试用例没有运行，请人工评分。</p>
+          <pre v-else>{{ entry.answer || '未作答' }}</pre>
+          <p v-if="entry.detail?.unavailable" class="review-answer">判分无法完成，请人工评分或在检查运行环境后重判。</p>
           <div v-else-if="entry.tests?.length" class="table-scroll">
             <table class="app-table program-tests">
               <caption class="sr-only">第 {{ index + 1 }} 题测试用例</caption>

@@ -23,11 +23,13 @@ sdk = [NPM, "--prefix", "sdk"]
 frontend = [NPM, "--prefix", "frontend"]
 
 subprocess.run([*sdk, "run", "build"], check=True, **options)
+subprocess.run([*frontend, "run", "build"], check=True, **options)
 subprocess.run([*backend, "flask", "--app", "banira:create_app", "db", "upgrade"], check=True, **options)
 processes = []
 try:
     processes.append(subprocess.Popen([*backend, "waitress-serve", "--listen=127.0.0.1:5000", "wsgi:app"], **options))
     processes.append(subprocess.Popen([*backend, "waitress-serve", "--listen=127.0.0.1:5001", "resource_wsgi:app"], **options))
+    processes.append(subprocess.Popen([*backend, "python", "../scripts/manage.py", "worker", "run"], **options))
     processes.append(subprocess.Popen([*frontend, "run", "dev", "--", "--port", "3000", "--strictPort"], **options))
     print("Banira http://localhost:3000", flush=True)
     while all(process.poll() is None for process in processes):

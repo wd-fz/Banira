@@ -21,6 +21,8 @@ from ..common import (
     write,
 )
 from ..hwf import SUBJECTIVE
+from ..judging import KIND as FULL_PYTHON
+from ..judging import queue as queue_judge
 from ..models import (
     Answer,
     AnswerKey,
@@ -41,12 +43,12 @@ from ..models import (
     db,
     identifier,
 )
-from ..queries import assignment_labels, attempt_status, filter_status, version_stats
+from ..queries import assignment_labels, attempt_status, filter_status, receipt_status, version_stats
 from ..scoring import public_question, score_summary
 
 # A teacher may score these: legacy subjective kinds, and programs, whose
 # automatic score they can review or give when the sandbox could not run.
-REVIEWABLE = SUBJECTIVE | {"programming"}
+REVIEWABLE = SUBJECTIVE | {"programming", FULL_PYTHON}
 
 bp = Blueprint("teacher", __name__)
 PREFIX = "/teacher/assignments"
@@ -141,7 +143,7 @@ def publication_query():
         select(
             Submission.assignment_id,
             func.count().label("count"),
-            func.sum(case((Submission.status == "PENDING_REVIEW", 1), else_=0)).label("pending"),
+            func.sum(case(((Submission.status == "PENDING_REVIEW") & ~Submission.judge_pending, 1), else_=0)).label("pending"),
         )
         .group_by(Submission.assignment_id)
         .subquery()
@@ -256,7 +258,7 @@ def dashboard():
             Assignment,
             Assignment.id == Submission.assignment_id,
         )
-        .where(Assignment.owner_id == owner, Submission.status == "PENDING_REVIEW")
+        .where(Assignment.owner_id == owner, Submission.status == "PENDING_REVIEW", ~Submission.judge_pending)
     )
     return {
         "counts": {
@@ -471,7 +473,7 @@ def review_record(submission_id):
 @role_required("teacher")
 def review(submission_id):
     submission, assignment, rows = review_record(submission_id)
-    programs = [question.id for question, _, _ in rows if question.kind == "programming"]
+    programs = [question.id for question, _, _ in rows if question.kind in {"programming", FULL_PYTHON}]
     rules = {}
     if programs:
         query = select(AnswerKey.question_id, AnswerKey.rule).where(AnswerKey.question_id.in_(programs))
@@ -550,10 +552,36 @@ def save_scores(submission_id):
         grade.revision += 1
     if changed:
         pending = any(grade.units is None for _, _, grade in rows)
+        if not any(question.kind == FULL_PYTHON and grade.grader_id is None for question, _, grade in rows):
+            submission.judge_pending = False
         submission.status = "PENDING_REVIEW" if pending else "GRADED"
         submission.total_units = None if pending else sum(grade.units for _, _, grade in rows)
         submission.revision += 1
-    return {"message": "评分已保存。", "status": submission.status, "revision": submission.revision}
+    return {"message": "评分已保存。", "status": receipt_status(submission), "revision": submission.revision}
+
+
+@bp.post("/teacher/submissions/<submission_id>/rejudge")
+@write
+@role_required("teacher")
+def rejudge(submission_id):
+    submission, _, rows = review_record(submission_id)
+    if submission.judge_pending:
+        return {"message": "答卷正在判分。", "status": "PENDING_JUDGE"}, 202
+    candidates = [grade for question, _, grade in rows if question.kind == FULL_PYTHON and grade.grader_id is None]
+    if not candidates:
+        raise ApiError(422, "NO_JUDGE_ANSWERS", "没有可自动重判的题目。")
+    for grade in candidates:
+        prior = (grade.detail or {}).get("autoScoreUnits") or 0
+        submission.objective_units -= prior
+        grade.units = None
+        grade.detail = None
+        grade.revision += 1
+    submission.status = "PENDING_REVIEW"
+    submission.total_units = None
+    submission.revision += 1
+    queue_judge(submission)
+    audit("rejudge", "submission", submission.id)
+    return {"message": "已加入判分队列。", "status": "PENDING_JUDGE"}, 202
 
 
 def csv_cell(value):
@@ -595,7 +623,7 @@ def export(assignment_id):
             [
                 csv_cell(username),
                 csv_cell(name),
-                submission.status if submission else "未提交",
+                receipt_status(submission) if submission else "未提交",
                 iso(submission.submitted_at) if submission else "",
                 submission.objective_units / 100 if submission else "",
                 submission.total_units / 100 if submission and submission.total_units is not None else "",

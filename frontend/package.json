@@ -17,12 +17,16 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "@codemirror/lang-python": "6.2.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
     "@fontsource-variable/dm-sans": "5.3.0",
     "@fontsource-variable/noto-sans-sc": "5.3.1",
     "@lucide/vue": "1.86.0",
     "@m3ui-vue/m3ui-vue": "1.10.1",
     "@mdit/plugin-katex": "1.2.1",
     "@micropython/micropython-webassembly-pyscript": "1.29.0-6",
+    "codemirror": "6.0.2",
     "dompurify": "3.5.1",
     "echarts": "6.1.0",
     "konsta": "5.5.0",

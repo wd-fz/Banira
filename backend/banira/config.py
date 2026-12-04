@@ -50,6 +50,7 @@ def resource_settings(overrides=None):
         "PROXY_HOPS": int(os.getenv("BANIRA_PROXY_HOPS", "0")),
         "RESOURCE_TTL": 7200,
         "SDK_FILE": ROOT / "sdk" / "dist" / "banira.js",
+        "UI_DIR": ROOT / "frontend" / "dist",
     }
     settings.update({name: given[name] for name in settings if name in given})
     settings["RESOURCE_KEY"] = resource_key({**given, **settings})
@@ -95,6 +96,8 @@ def config(overrides=None):
         "PYTHON_TIMEOUT": float(os.getenv("BANIRA_PYTHON_TIMEOUT", "2")),
         "PYTHON_MEMORY_MB": int(os.getenv("BANIRA_PYTHON_MEMORY_MB", "64")),
         "PYTHON_OUTPUT_LIMIT": 64 * 1024,
+        "JUDGE_SECONDS": min(110, max(2, float(os.getenv("BANIRA_JUDGE_SECONDS", "60")))),
+        "JUDGE_PENDING_PER_STUDENT": max(1, int(os.getenv("BANIRA_JUDGE_PENDING_PER_STUDENT", "6"))),
         "BUSY_TIMEOUT_MS": 15_000,
         "LOGIN_ATTEMPTS": 8,
         "LOGIN_IP_ATTEMPTS": 300,

@@ -27,7 +27,7 @@ from .models import (
     User,
     db,
 )
-from .queries import version_stats
+from .queries import submission_status, version_stats
 
 bp = Blueprint("analytics", __name__)
 
@@ -74,7 +74,7 @@ def overview():
     mine = Assignment.owner_id == teacher
     graded = Submission.total_units.is_not(None)
     share = case((graded & (stats.c.max_units > 0), Submission.total_units * 100.0 / stats.c.max_units))
-    pending = func.coalesce(func.sum(case((Submission.status == "PENDING_REVIEW", 1), else_=0)), 0)
+    pending = func.coalesce(func.sum(case((submission_status() == "PENDING_REVIEW", 1), else_=0)), 0)
     done = (
         select(
             Submission.student_id.label("student_id"),
@@ -235,7 +235,7 @@ def facts():
     ).all()
     submissions = db.session.execute(
         select(Submission.id, Submission.assignment_id, Submission.student_id, Submission.submitted_at,
-               Submission.status, Submission.total_units)
+               submission_status().label("status"), Submission.total_units)
         .join(Assignment, Assignment.id == Submission.assignment_id)
         .where(Assignment.owner_id == teacher)
         .order_by(Submission.submitted_at, Submission.id)
@@ -322,7 +322,7 @@ def by_assignment(assignment_id):
             func.avg(Submission.total_units),
             func.count(),
             func.count(Submission.total_units),
-            func.coalesce(func.sum(case((Submission.status == "PENDING_REVIEW", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((submission_status() == "PENDING_REVIEW", 1), else_=0)), 0),
         ).where(*included)
     ).one()
 

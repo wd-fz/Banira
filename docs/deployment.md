@@ -8,7 +8,7 @@
 
 将 `BANIRA_ENV` 设为 `production`。分别生成两个随机密钥，配置 HTTPS 的 `BANIRA_APP_ORIGIN` 和 `BANIRA_RESOURCE_ORIGIN`。密钥、账户、上传目录和数据库属于部署环境。Compose 在启动 Gunicorn 前运行 `scripts/manage.py db upgrade`。systemd 部署在启动前手动运行迁移。首次迁移和后续迁移均由单个进程执行。
 
-运行 `scripts/manage.py python install` 可验证发布包中的判分沙箱，或在源码部署时下载并校验固定版本的 WebAssembly 版 CPython 3.12。学生程序在沙箱中没有文件系统和网络，单次运行的时间、内存和输出分别受 `BANIRA_PYTHON_TIMEOUT`（默认 2 秒）、`BANIRA_PYTHON_MEMORY_MB`（默认 64）和 64 KB 限制。未安装沙箱时，带测试用例的编程题交卷后等待教师评分。测试用例在交卷请求中、数据库写锁之外运行，一份答卷的判分时间最多约为测试用例组数乘以时限。
+运行 `scripts/manage.py python install` 可验证发布包中的判分沙箱，或在源码部署时下载并校验固定版本的 WebAssembly 版 CPython 3.12。学生程序在 WASI 沙箱中没有宿主文件和网络访问。单用例的时间、内存和输出分别受 `BANIRA_PYTHON_TIMEOUT`（默认 2 秒）、`BANIRA_PYTHON_MEMORY_MB`（默认 64）和 64 KB 限制。补全题保持同步兼容。完整 Python 题先持久接收答卷，再由 worker 判分，单份答卷的判分预算由 `BANIRA_JUDGE_SECONDS` 设置（默认 60 秒）。运行时故障重试后转人工复核。
 
 ## 启动服务
 
@@ -25,6 +25,8 @@
 worker 使用主站配置，迁移完成后独立运行。默认每个进程一次执行一项任务，可用 `BANIRA_WORKER_CONCURRENCY` 调整为 1 至 8 项。用 `worker status` 查看各状态的任务数和最早到期时间。SIGTERM 会结束当前任务后退出。进程中断时，到期的数据库租约会由其他 worker 接管。
 
 通过受信任的 HTTPS 反向代理将两个不同站点的主机名分别路由到这两个进程。优先为资源 Origin 分配独立站点域名，使用学校内部 DNS 和受信任的证书。向进程转发原始的 `Host` 与代理计算的 `X-Forwarded-Proto`。如果仅有一层受信反代，将 `BANIRA_PROXY_HOPS` 设为 `1`，并让反代覆盖来自客户端的相关头。主站会话 Cookie 的作用域为主站主机。资源端的 `/work/` 路由含临时访问能力，反代应避免记录完整路径。为学校的数据保留条款配置日志期限和备份访问权限。
+
+完整 Python 的浏览器试运行从资源站加载 `/python-runner.html`、公开构建资源和 Python WASM。使用自定义代理路径规则时，资源站需要提供 `/assets/`、`/pyodide/` 和 `/python-runner.html`。
 
 ## 存储与 WebDAV
 
