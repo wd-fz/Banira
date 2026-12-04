@@ -7,7 +7,14 @@ export interface CachedDraft {
   answers: Answers
   revision: number
   expiresAt: number
+  editedAt?: number
+  writeId?: string
   submission?: SubmitSnapshot
+}
+
+export interface CachedCopy {
+  key: string
+  entry: CachedDraft
 }
 
 interface StoredDraft extends CachedDraft { owner: string; schema: 1 }
@@ -17,6 +24,9 @@ interface DraftDatabase extends DBSchema {
 const prefix = 'banira.draft.'
 const preference = 'banira.personal-drafts.'
 const databaseName = 'banira-personal-drafts'
+const ttl = 8 * 60 * 60 * 1000
+const newId = () => crypto.getRandomValues(new Uint32Array(4)).join('-')
+const writer = newId()
 let connection: ReturnType<typeof openDB<DraftDatabase>> | undefined
 let writes: Promise<unknown> = Promise.resolve()
 const storage = () => connection ??= openDB<DraftDatabase>(databaseName, 1, {
@@ -79,26 +89,38 @@ export function retainSessionDrafts(user?: string) {
 
 export function sessionDraftKey(owner: string, assignment: string) { return prefix + owner + '.' + assignment }
 
+export function editedTime(entry: CachedDraft) {
+  return entry.editedAt != null && Number.isSafeInteger(entry.editedAt) ? entry.editedAt : entry.expiresAt - ttl
+}
+
 export function draftPersistence(owner: string, assignment: string, version: string, allowPersonal: boolean) {
   const sessionKey = sessionDraftKey(owner, assignment)
   const idbKey = owner + '.' + assignment + '.' + version
+  // A newly opened document writes its own slot, even if the browser cloned sessionStorage.
+  const ownKey = idbKey + '.' + writer
   return {
     async load() {
-      let current: CachedDraft | undefined
+      const copies: CachedCopy[] = []
       try {
         const entry = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null') as CachedDraft | null
-        if (valid(entry)) current = entry
+        if (valid(entry)) copies.push({ key: sessionKey, entry })
         else sessionStorage.removeItem(sessionKey)
       } catch { /* Cache is optional. */ }
-      if (!allowPersonal || !personalDrafts(owner)) return { entry: current, failure: false }
+      if (!allowPersonal || !personalDrafts(owner)) return { copies, failure: false }
       try {
-        const personal = await queue(async () => (await storage()).get('drafts', idbKey))
-        if (personal?.owner === owner && personal.schema === 1 && valid(personal)
-          && (!current || current.expiresAt < personal.expiresAt)) current = personal
-        return { entry: current, failure: false }
-      } catch { return { entry: current, failure: true } }
+        await writes
+        const range = IDBKeyRange.bound(idbKey, idbKey + '.\uffff')
+        const tx = (await storage()).transaction('drafts')
+        for (let cursor = await tx.store.openCursor(range); cursor; cursor = await cursor.continue()) {
+          if (cursor.value.owner === owner && cursor.value.schema === 1 && valid(cursor.value)) {
+            copies.push({ key: cursor.key, entry: cursor.value })
+          }
+        }
+        return { copies, failure: false }
+      } catch { return { copies, failure: true } }
     },
-    async save(entry?: CachedDraft) {
+    async save(draft?: Omit<CachedDraft, 'expiresAt' | 'writeId'>, replaced: CachedCopy[] = []) {
+      const entry = draft && { ...draft, expiresAt: Date.now() + ttl, writeId: newId() }
       let failure = false
       try {
         if (entry) sessionStorage.setItem(sessionKey, JSON.stringify(entry))
@@ -107,10 +129,17 @@ export function draftPersistence(owner: string, assignment: string, version: str
       if (!allowPersonal || !personalDrafts(owner)) return !failure
       try {
         await queue(async () => {
-          const db = await storage()
-          // Opt-out may have happened while this write was waiting.
-          if (entry && personalDrafts(owner)) await db.put('drafts', { ...entry, owner, schema: 1 }, idbKey)
-          else await db.delete('drafts', idbKey)
+          const tx = (await storage()).transaction('drafts', 'readwrite')
+          for (const previous of replaced) {
+            if (previous.key === sessionKey || previous.key === ownKey) continue
+            const current = await tx.store.get(previous.key)
+            // A live tab may have edited its copy after this page displayed it.
+            if (current && (current.writeId ? current.writeId === previous.entry.writeId
+              : JSON.stringify(current) === JSON.stringify(previous.entry))) await tx.store.delete(previous.key)
+          }
+          if (entry && personalDrafts(owner)) await tx.store.put({ ...entry, owner, schema: 1 }, ownKey)
+          else await tx.store.delete(ownKey)
+          await tx.done
         })
         return true
       } catch { return false }

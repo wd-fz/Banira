@@ -6,6 +6,7 @@ import { answerText, assignmentStates, formatDate, formatScore, hasAnswer, quest
 import type { Answer, Attempt } from '../app/models'
 import { online } from '../app/offline'
 import { useOperation } from '../app/useOperation'
+import DraftRecovery from '../views/student/DraftRecovery.vue'
 import LiteNotice from './LiteNotice.vue'
 import LiteProgram from './LiteProgram.vue'
 import LiteSandbox from './LiteSandbox.vue'
@@ -102,7 +103,8 @@ async function submit() {
   <p v-if="model.questions.length">已答 {{ answered }} / {{ model.questions.length }} 题</p>
   <p v-if="model.submissionRetry" role="status">提交结果待核对，重试会使用同一份答卷。</p>
   <LiteNotice :error="error || (draft.status === 'error' ? draft.message : '')" :notice="notice" />
-  <LiteSandbox v-if="html" :id="assignment.id" :resource="model.html" :title="assignment.title" can-retry
+  <DraftRecovery v-if="draft.status === 'local-conflict'" :assignment-id="assignment.id" :draft="draft" :questions="model.questions" lite />
+  <LiteSandbox v-else-if="html" :id="assignment.id" :resource="model.html" :title="assignment.title" can-retry
     :inert="pending || model.submissionRetry || confirmSubmit" @retry="run({ type: 'html:reload', assignmentId: assignment.id })" />
   <template v-else-if="question">
     <label>题号
@@ -150,7 +152,7 @@ async function submit() {
     </p>
   </template>
   <p v-else>暂无题目。</p>
-  <template v-if="editable">
+  <template v-if="editable && draft.status !== 'local-conflict'">
     <fieldset v-if="draft.status === 'conflict'">
       <legend>草稿冲突</legend>
       <p role="alert">{{ draft.message }}</p>

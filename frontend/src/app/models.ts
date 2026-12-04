@@ -102,6 +102,7 @@ export type DraftState =
   | { status: 'saved'; savedAt?: string }
   | { status: 'error'; message: string }
   | { status: 'conflict'; message: string; remoteAnswers: Answers }
+  | { status: 'local-conflict'; choices: { id: string; editedAt: number; answers: Answers; submitted: boolean }[] }
 
 export interface Attempt {
   assignment: Assignment
