@@ -8,7 +8,7 @@
 
 将 `BANIRA_ENV` 设为 `production`。分别生成两个随机密钥，配置 HTTPS 的 `BANIRA_APP_ORIGIN` 和 `BANIRA_RESOURCE_ORIGIN`。密钥、账户、上传目录和数据库属于部署环境。Compose 在启动 Gunicorn 前运行 `scripts/manage.py db upgrade`。systemd 部署在启动前手动运行迁移。首次迁移和后续迁移均由单个进程执行。
 
-运行 `scripts/manage.py python install` 可验证发布包中的判分沙箱，或在源码部署时下载并校验固定版本的 WebAssembly 版 CPython 3.12。学生程序在 WASI 沙箱中没有宿主文件和网络访问。单用例的时间、内存和输出分别受 `BANIRA_PYTHON_TIMEOUT`（默认 2 秒）、`BANIRA_PYTHON_MEMORY_MB`（默认 64）和 64 KB 限制。补全题保持同步兼容。完整 Python 题先持久接收答卷，再由 worker 判分，单份答卷的判分预算由 `BANIRA_JUDGE_SECONDS` 设置（默认 60 秒）。运行时故障重试后转人工复核。
+运行 `scripts/manage.py python install` 可验证发布包中的判分沙箱，或在源码部署时下载并校验固定版本的 WebAssembly 版 CPython 3.12。学生程序在 WASI 沙箱中没有宿主文件和网络访问。单用例的时间、内存和输出分别受 `BANIRA_PYTHON_TIMEOUT`（默认 2 秒）、`BANIRA_PYTHON_MEMORY_MB`（默认 64）和 64 KB 限制。补全题沿用同步判分。完整 Python 题先持久接收答卷，再由 worker 启动独立子进程。子进程收到代码、用例输入和运行限额，使用独立工作目录和最小环境。父进程比对期望输出。单份答卷的判分预算由 `BANIRA_JUDGE_SECONDS` 设置（默认 60 秒）。运行时故障重试后转人工复核。
 
 ## 启动服务
 
@@ -53,6 +53,10 @@ uv run --project backend --env-file .env python scripts/manage.py check-data
 uv run --project backend --env-file .env python scripts/manage.py restore ./school-2026-12.zip
 uv run --project backend --env-file .env python scripts/manage.py check-data
 ```
+
+升级前用旧版备份。演练时先把 ZIP 恢复到同版本的新数据目录和空库，再运行新版本的 `db upgrade`。检查旧班级、冻结名单、版本哈希、成绩和附件后再切换服务。回退时在独立目标用旧应用恢复升级前的备份，再切换主站与资源站。PostgreSQL 回退请选择新库，SQLite 回退请选择独立的数据目录和数据库文件。
+
+后台 Excel 工作簿保存在业务数据库中，下载限于本人并要求当前密码。工作簿最多 8 MiB，每张表最多 30,000 行。私人题库单次最多导出 1,000 题。临时结果 24 小时后不可下载，由 worker 按小时清理。备份使用学校配置的留存期限。
 
 `teacher deactivate` 停用教师，`reset-password` 交互式恢复账号，`add-class-member` 由维护者添加现有学生，`prune-audit` 清理超期操作日志与过期会话。学校场地的硬件、备份保管和内部证书需由维护者根据实际环境配置。
 

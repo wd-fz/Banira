@@ -60,6 +60,7 @@ def specification():
     )
     from banira.api.classes import ClassInput, ClassUpdate, StudentInput
     from banira.api.editor import CommitDraft, CreateDraft, DraftRevision, EditDraft
+    from banira.api.exports import ExportAuthorization, ExportInput
     from banira.api.homework import CloudImport, CreateHomework, KnowledgeInput
     from banira.api.live import LiveAnswerInput, LiveQuizControl, LiveQuizInput
     from banira.api.practice import PracticeAnswers, PracticeInput, ReviewStatus
@@ -81,7 +82,7 @@ def specification():
                   BankInput, ImportVersion, TagQuestions, ScheduleEdit, ScheduleInput, ScheduleRevision,
                   SupplementInput, SupplementPreview, CommitImport, Authorize, NewTeacher, SettingsInput,
                   PracticeAnswers, PracticeInput, ReviewStatus, LiveAnswerInput, LiveQuizControl, LiveQuizInput,
-                  AcceptInput, ConversationInput, GenerationInput, LearningInput, LearningSettings):
+                  AcceptInput, ConversationInput, GenerationInput, LearningInput, LearningSettings, ExportAuthorization, ExportInput):
         schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
         schemas.update(schema.pop("$defs", {}))
         schemas[model.__name__] = schema
@@ -372,6 +373,14 @@ def specification():
     }
     add("GET", "/teacher/imports/{import_id}/errors", "下载 Excel 校验报告", file_schema, mime=xlsx, **teacher)
     add("GET", "/teacher/classes/{class_id}/students.xlsx", "导出班级名单", file_schema, mime=xlsx, **teacher)
+    exports = "/teacher/exports"
+    workbook = obj(id=S, kind=S, state=S, errorCode=nullable(S), createdAt=D, expiresAt=D)
+    add("GET", exports, "查看本人的导出任务", obj(items=page(workbook), classes=array(ref("Option")),
+        assignments=array(ref("Option"))), parameters=pg, **teacher)
+    add("POST", exports, "排队生成 Excel 工作簿", workbook, body="ExportInput", status=202, **teacher)
+    add("GET", exports + "/{export_id}", "读取导出状态", workbook, **teacher)
+    add("POST", exports + "/{export_id}/download", "用当前密码下载工作簿", file_schema, mime=xlsx,
+        body="ExportAuthorization", **teacher)
     add("GET", assign + "/{assignment_id}/export.xlsx", "导出作业成绩与题目得分", file_schema,
         parameters=scope, mime=xlsx, **teacher)
     add("GET", assign + "/{assignment_id}/submissions", "本作业提交记录", ref("Submissions"), parameters=pg + state, **teacher)

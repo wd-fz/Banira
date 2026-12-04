@@ -47,6 +47,7 @@ const routes = [
   { path: '/teacher/submissions', name: 'teacher-submissions', component: () => import('../views/teacher/SubmissionsView.vue'), meta: { title: '提交与批改', role: 'teacher', section: 'teacher-submissions' } },
   { path: '/teacher/submissions/:id', name: 'teacher-grade', component: () => import('../views/teacher/GradeView.vue'), meta: { title: '批改答卷', role: 'teacher', section: 'teacher-submissions' } },
   { path: '/teacher/analytics', name: 'teacher-analytics', component: () => import('../views/teacher/AnalyticsView.vue'), meta: { title: '学情分析', role: 'teacher', section: 'teacher-analytics' } },
+  { path: '/teacher/exports', name: 'teacher-exports', component: () => import('../views/teacher/ExportsView.vue'), meta: { title: 'Excel 导出', role: 'teacher', section: 'teacher-analytics' } },
   { path: '/teacher/live', name: 'teacher-live', component: () => import('../views/live/ClassroomsView.vue'), meta: { title: '实时课堂', role: 'teacher', section: 'teacher-live' } },
   { path: '/teacher/live/:id', name: 'teacher-live-room', component: () => import('../views/live/ClassroomView.vue'), meta: { title: '课堂控制台', role: 'teacher', section: 'teacher-live' } },
   { path: '/teacher/live/:id/projection', name: 'teacher-live-projection', component: () => import('../views/live/ClassroomView.vue'), meta: { title: '课堂投影', role: 'teacher', section: 'teacher-live' } },

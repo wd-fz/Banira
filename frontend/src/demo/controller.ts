@@ -217,6 +217,7 @@ export function createDemoController(router: Router) {
     'student-learn-session': () => ({ status: 'error', message: '前端演示未启用 AI 学习助手。' }),
     'teacher-ai': () => ready({ enabled: false, items: list([]) }),
     'teacher-ai-generation': () => ({ status: 'error', message: '前端演示未启用 AI 出题服务。' }),
+    'teacher-exports': () => ready({ items: list([]), classes: [], assignments: [] }),
     'teacher-live': () => ready(live.list(true)),
     'student-live-room': route => {
       const state = live.room(route.params.id, false)

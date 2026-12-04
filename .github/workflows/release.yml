@@ -96,6 +96,25 @@ jobs:
           [[ "$mount_mode" == false ]]
           "${compose[@]}" exec -T resources sh -ec 'test -r /srv/homeworks && test ! -e /var/lib/banira/private/db.sqlite3 && test -z "${BANIRA_SECRET_KEY:-}"'
           "${compose[@]}" exec -T worker python /opt/banira/scripts/manage.py worker status
+          "${compose[@]}" stop worker
+          "${compose[@]}" exec -T app python - <<'PY'
+          from banira import create_app
+          from banira.common import begin_write
+          from banira.jobs import enqueue
+          from banira.models import db
+
+          with create_app().app_context():
+              begin_write()
+              enqueue("spreadsheet_expiry", "release-worker-restart", {})
+              db.session.commit()
+          PY
+          "${compose[@]}" start worker
+          for attempt in {1..15}; do
+            worker_status=$("${compose[@]}" exec -T worker python /opt/banira/scripts/manage.py worker status)
+            if grep -Fq '"SUCCEEDED": 1' <<< "$worker_status"; then break; fi
+            sleep 1
+          done
+          grep -Fq '"SUCCEEDED": 1' <<< "$worker_status"
 
           endpoint=$("${compose[@]}" port caddy 443)
           port="${endpoint##*:}"

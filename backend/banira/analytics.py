@@ -12,7 +12,7 @@ from .api.teacher import (
     selected_class,
     snapshot_filter,
 )
-from .common import iso, not_found, now, role_required, time_range
+from .common import ApiError, iso, not_found, now, role_required, time_range
 from .hwf import SUBJECTIVE
 from .models import (
     Answer,
@@ -181,7 +181,7 @@ def overview():
     }
 
 
-def facts():
+def facts(teacher_id=None, *, class_id=None, start=None, end=None, max_rows=None):
     """Everything the analytics dashboard needs, as compact rows the browser aggregates.
 
     One request feeds every view (overview, knowledge points, assignments, students) and the
@@ -190,18 +190,31 @@ def facts():
     submission [assignment, student, submittedAt, status, totalUnits], an answer
     [submission, question, units] where units is null until graded.
     """
-    teacher = current_user.id
-    assignments = list(
-        db.session.execute(
-            select(Assignment.id, Assignment.title, Assignment.version_id, Assignment.published_at, Assignment.deadline_at)
-            .where(Assignment.owner_id == teacher)
-            .order_by(Assignment.published_at, Assignment.id)
-        )
+    teacher = current_user.id if teacher_id is None else teacher_id
+    conditions = [Assignment.owner_id == teacher]
+    if start:
+        conditions.append(Assignment.published_at >= start)
+    if end:
+        conditions.append(Assignment.published_at <= end)
+    if class_id:
+        conditions.append(exists().correlate(Assignment).where(
+            AssignmentStudentClass.assignment_id == Assignment.id, AssignmentStudentClass.class_id == class_id,
+        ))
+
+    def rows(query):
+        page = db.session.execute(query.limit(max_rows + 1) if max_rows else query).all()
+        if max_rows and len(page) > max_rows:
+            raise ApiError(413, "EXPORT_LIMIT", "当前范围的导出数据过多，请缩小筛选范围。")
+        return page
+
+    assignments = rows(
+        select(Assignment.id, Assignment.title, Assignment.version_id, Assignment.published_at, Assignment.deadline_at)
+        .where(*conditions).order_by(Assignment.published_at, Assignment.id)
     )
     assignment_index = {row.id: index for index, row in enumerate(assignments)}
     version_ids = {row.version_id for row in assignments}
     questions, question_index, by_version = [], {}, {}
-    for question in db.session.scalars(
+    for (question,) in rows(
         select(Question).where(Question.version_id.in_(version_ids)).order_by(Question.version_id, Question.position)
     ):
         question_index[question.id] = len(questions)
@@ -215,49 +228,50 @@ def facts():
             "content": content[:120] + ("…" if len(content) > 120 else ""),
         })
 
-    classes = list(
-        db.session.execute(
-            select(ClassRoom.id, ClassRoom.name, ClassRoom.archived_at)
-            .where(ClassRoom.owner_id == teacher)
-            .order_by(ClassRoom.name, ClassRoom.id)
-        )
+    classes_query = (
+        select(ClassRoom.id, ClassRoom.name, ClassRoom.archived_at)
+        .where(ClassRoom.owner_id == teacher).order_by(ClassRoom.name, ClassRoom.id)
     )
+    classes = rows(classes_query.where(ClassRoom.id == class_id) if class_id else classes_query)
     class_index = {row.id: index for index, row in enumerate(classes)}
-    recipients = db.session.execute(
+    recipient_query = (
         select(AssignmentStudentClass.assignment_id, AssignmentStudentClass.student_id, AssignmentStudentClass.class_id)
         .join(Assignment, Assignment.id == AssignmentStudentClass.assignment_id)
-        .where(Assignment.owner_id == teacher)
-    ).all()
-    members = db.session.execute(
+        .where(*conditions)
+    )
+    recipients = rows(recipient_query.where(AssignmentStudentClass.class_id == class_id) if class_id else recipient_query)
+    members = rows(
         select(ClassMember.class_id, ClassMember.student_id)
-        .join(ClassRoom, ClassRoom.id == ClassMember.class_id)
-        .where(ClassRoom.owner_id == teacher)
-    ).all()
-    submissions = db.session.execute(
+        .where(ClassMember.class_id.in_(class_index))
+    )
+    if class_id:
+        conditions.append(exists().correlate(Submission).where(
+            AssignmentStudentClass.class_id == class_id, AssignmentStudentClass.assignment_id == Submission.assignment_id,
+            AssignmentStudentClass.student_id == Submission.student_id,
+        ))
+    submissions = rows(
         select(Submission.id, Submission.assignment_id, Submission.student_id, Submission.submitted_at,
                submission_status().label("status"), Submission.total_units)
         .join(Assignment, Assignment.id == Submission.assignment_id)
-        .where(Assignment.owner_id == teacher)
+        .where(*conditions)
         .order_by(Submission.submitted_at, Submission.id)
-    ).all()
+    )
     student_ids = {row.student_id for row in recipients} | {row.student_id for row in members}
-    students = list(
-        db.session.execute(
-            select(User.id, User.display_name, User.username, User.active)
-            .where(User.id.in_(student_ids))
-            .order_by(User.username_key)
-        )
+    students = rows(
+        select(User.id, User.display_name, User.username, User.active)
+        .where(User.id.in_(student_ids))
+        .order_by(User.username_key)
     )
     student_index = {row.id: index for index, row in enumerate(students)}
     submissions = [row for row in submissions if row.student_id in student_index]
     submission_index = {row.id: index for index, row in enumerate(submissions)}
-    answers = db.session.execute(
+    answers = rows(
         select(Answer.submission_id, Answer.question_id, Grade.units)
         .join(Grade, Grade.answer_id == Answer.id)
         .join(Submission, Submission.id == Answer.submission_id)
         .join(Assignment, Assignment.id == Submission.assignment_id)
-        .where(Assignment.owner_id == teacher)
-    ).all()
+        .where(*conditions)
+    )
     return {
         "generatedAt": iso(now()),
         "classes": [{"id": row.id, "name": row.name, "archived": row.archived_at is not None} for row in classes],

@@ -12,13 +12,16 @@ Its compiled form is cached next to it, so a run starts in tens of milliseconds.
 """
 
 import hashlib
+import json
+import os
+import subprocess
+import sys
 import tempfile
 import threading
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
-
-from flask import current_app
+from time import monotonic
 
 RUNTIME_URL = (
     "https://github.com/vmware-labs/webassembly-language-runtimes/releases/download/"
@@ -39,6 +42,8 @@ class Result:
 
 
 def runtime_path():
+    from flask import current_app
+
     return Path(current_app.config["PYTHON_WASM"])
 
 
@@ -83,7 +88,14 @@ def _engine(path):
                 raise RuntimeError("Python 运行时文件与固定版本不符。")
             module = wasmtime.Module.from_file(engine, str(path))
             try:
-                cache.write_bytes(module.serialize())
+                with tempfile.NamedTemporaryFile(dir=cache.parent, delete=False) as staged:
+                    temporary = Path(staged.name)
+                    try:
+                        staged.write(module.serialize())
+                        staged.close()
+                        temporary.replace(cache)
+                    finally:
+                        temporary.unlink(missing_ok=True)
             except OSError:
                 pass
         # One clock for every run: each store's deadline counts these ticks.
@@ -106,14 +118,18 @@ def available():
 
 
 def run(code, stdin="", *, seconds=None, memory_mb=None, output_limit=None):
-    import wasmtime
+    from flask import current_app
 
     config = current_app.config
-    seconds = seconds or config["PYTHON_TIMEOUT"]
-    memory_mb = memory_mb or config["PYTHON_MEMORY_MB"]
-    output_limit = output_limit or config["PYTHON_OUTPUT_LIMIT"]
+    return execute(runtime_path(), code, stdin, seconds or config["PYTHON_TIMEOUT"],
+                   memory_mb or config["PYTHON_MEMORY_MB"], output_limit or config["PYTHON_OUTPUT_LIMIT"])
+
+
+def execute(path, code, stdin, seconds, memory_mb, output_limit):
+    import wasmtime
+
     try:
-        loaded = _engine(runtime_path())
+        loaded = _engine(path)
     except RuntimeError:
         loaded = None
     if loaded is None:
@@ -158,6 +174,36 @@ def run(code, stdin="", *, seconds=None, memory_mb=None, output_limit=None):
     return Result(status, text["stdout"], text["stderr"])
 
 
+def isolated_batch(code, inputs, deadline):
+    from flask import current_app
+
+    config = current_app.config
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError
+    request = json.dumps({
+        "code": code, "inputs": inputs, "seconds": config["PYTHON_TIMEOUT"],
+        "memory": config["PYTHON_MEMORY_MB"], "output": config["PYTHON_OUTPUT_LIMIT"],
+    }).encode()
+    # No application settings, database connection or expected test output go to the runner.
+    environment = {name: os.environ[name] for name in ("SystemRoot", "WINDIR") if name in os.environ}
+    environment["RAYON_NUM_THREADS"] = "1"
+    with tempfile.TemporaryDirectory(prefix="banira-judge-") as folder:
+        result = subprocess.run(
+            [sys.executable, "-I", str(Path(__file__).resolve()), str(runtime_path().resolve())],
+            input=request, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            env=environment, cwd=folder, timeout=remaining, check=False,
+        )
+    if result.returncode != 0:
+        current_app.logger.warning("Judge sandbox child exited with status %s", result.returncode)
+        return [Result("unavailable")] * len(inputs)
+    try:
+        output = [Result(**item) for item in json.loads(result.stdout)]
+    except (ValueError, TypeError):
+        return [Result("unavailable")] * len(inputs)
+    return output if len(output) == len(inputs) else [Result("unavailable")] * len(inputs)
+
+
 def same_output(actual, expected):
     """Compares program output as a judge does: line by line, ignoring trailing spaces and blank lines at the end."""
 
@@ -168,3 +214,12 @@ def same_output(actual, expected):
         return rows
 
     return lines(actual) == lines(expected)
+
+
+if __name__ == "__main__":
+    config = json.load(sys.stdin.buffer)
+    runtime = Path(sys.argv[1])
+    print(json.dumps([
+        asdict(execute(runtime, config["code"], data, config["seconds"], config["memory"], config["output"]))
+        for data in config["inputs"]
+    ]))

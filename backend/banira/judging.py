@@ -1,5 +1,6 @@
 """Asynchronous marking of immutable full-code answers."""
 
+from subprocess import TimeoutExpired
 from time import monotonic
 
 from flask import current_app
@@ -8,7 +9,7 @@ from sqlalchemy import func, select
 from .common import now
 from .jobs import Handler, JobError, enqueue
 from .models import Answer, AnswerKey, Grade, JudgeRun, Question, Submission, db, identifier
-from .sandbox import run, same_output
+from .sandbox import isolated_batch, same_output
 
 KIND = "programming_full"
 
@@ -71,11 +72,13 @@ def grade_tests(code, tests, deadline):
     units, checks = 0, []
     if not code or not code.strip():
         return units, [{"passed": False, "status": "skipped", "verdict": "WA"} for _ in tests]
-    for test in tests:
-        remaining = deadline - monotonic()
-        if remaining <= 0:
-            raise JobError("JUDGE_BUDGET", retryable=False)
-        result = run(code, test["input"], seconds=min(remaining, current_app.config["PYTHON_TIMEOUT"]))
+    try:
+        results = isolated_batch(code, [test["input"] for test in tests], deadline)
+    except (TimeoutError, TimeoutExpired):
+        raise JobError("JUDGE_BUDGET", retryable=False) from None
+    except OSError:
+        raise JobError("PYTHON_UNAVAILABLE") from None
+    for test, result in zip(tests, results, strict=True):
         passed = result.status == "ok" and same_output(result.stdout, test["output"])
         if result.status == "unavailable":
             raise JobError("PYTHON_UNAVAILABLE")

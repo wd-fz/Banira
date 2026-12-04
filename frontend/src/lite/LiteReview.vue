@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import { useUiController } from '../app/controller'
 import { answerText, assignmentStates, formatDate, formatScore } from '../app/format'
 import type { Analytics, Grade, ProgramCheck, Submissions } from '../app/models'
 import { useOperation } from '../app/useOperation'
@@ -13,6 +14,7 @@ import LiteText from './LiteText.vue'
 
 defineProps<{ model: Analytics | Grade | Submissions }>()
 const route = useRoute()
+const { demo } = useUiController()
 const { field, update } = useQuery()
 const assignment = field('assignment')
 const status = field('status')
@@ -72,6 +74,9 @@ async function reload() {
 
 <template>
   <LiteNotice :notice="notice" :error="error" :issues="issues" />
+  <p v-if="route.name === 'teacher-analytics' && !demo">
+    <RouterLink :to="{ name: 'teacher-exports', query: { kind: 'analytics', class: group || undefined, from: from || undefined, to: to || undefined } }">生成 Excel 工作簿</RouterLink>
+  </p>
   <template v-if="'rows' in model">
     <form @submit.prevent="filter">
       <p><label>作业<br>
