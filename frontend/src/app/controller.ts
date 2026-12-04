@@ -4,11 +4,12 @@ import type { InjectionKey, Ref } from 'vue'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded } from 'vue-router'
 import type { AccountOperation, AdminPage, AdminSettings, Authorization } from './admin'
 import type { ImportKind, ScheduleInput, SchedulePage, SpreadsheetPreview, SupplementPage } from './publications'
+import type { PracticeResult, PracticeSet, ReviewPage, ReviewState } from './practice'
 import type {
   AssemblyInput, AssemblyPreview, AuthorQuestion, BankQuestion, BankRevision, HomeworkDocument, TeacherDraft, TeacherDraftSummary,
 } from './homeworkEditor'
 import type {
-  Analytics, Answer, Appearance, Attempt, ClassDetail, ClassSummary, Grade, StudentHistory,
+  Analytics, Answer, Answers, Appearance, Attempt, ClassDetail, ClassSummary, Grade, StudentHistory,
   ListPage, Publication, Publications, StudentAssignments, StudentResult, Submissions,
   TeacherDashboard, TemplateDetail, Templates, Viewer,
 } from './models'
@@ -19,6 +20,10 @@ export interface Pages {
   'student-attempt': Attempt
   'student-grades': StudentHistory
   'student-result': StudentResult
+  'student-review': ReviewPage
+  'student-practice': PracticeSet
+  'student-practice-result': PracticeResult
+  'student-practice-history': ListPage<PracticeResult>
   'teacher-home': TeacherDashboard
   'teacher-classes': ListPage<ClassSummary>
   'teacher-class': ClassDetail
@@ -90,6 +95,9 @@ export type UiAction =
   | ({ type: 'admin:account'; id: string; operation: AccountOperation } & Authorization)
   | ({ type: 'admin:settings'; settings: AdminSettings } & Authorization)
   | ({ type: 'admin:backup'; retryId?: string } & Authorization)
+  | { type: 'review:mark'; id: string; state: ReviewState }
+  | { type: 'practice:create'; topic?: string; count?: 1 | 5 | 10 | 20; reviewId?: string }
+  | { type: 'practice:submit'; id: string; requestId: string; answers: Answers }
   | { type: 'bank:create'; question: AuthorQuestion; difficulty: number; chapter: string }
   | { type: 'bank:revise'; id: string; revision: number; question: AuthorQuestion; difficulty: number; chapter: string }
   | { type: 'bank:archive'; id: string }
@@ -122,7 +130,7 @@ export interface TemporaryCredential {
 export type Outcome =
   | { ok: true; message?: string; audienceCount?: number; credentials?: TemporaryCredential[]; draft?: TeacherDraft;
       templateId?: string; versionId?: string; bankItem?: BankQuestion; assembly?: AssemblyPreview; addedCount?: number;
-      spreadsheet?: SpreadsheetPreview; draftId?: string }
+      spreadsheet?: SpreadsheetPreview; draftId?: string; practiceSet?: PracticeSet; practiceResult?: PracticeResult }
   | { ok: false; message: string; code?: string; issues?: FieldIssue[]; currentDraft?: TeacherDraft }
 
 export interface UiController {

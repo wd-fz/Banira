@@ -3,13 +3,16 @@ import type { RouteLocationNormalized, RouteLocationNormalizedLoaded, Router } f
 import { adminTabs, type AdminPage, type AdminTab } from './admin'
 import { ApiFailure, createApi } from './api'
 import type { Outcome, Pages, Resource, UiAction, UiController } from './controller'
-import { createDraftSession, removeDraft, retainDrafts } from './draftSession'
+import { createDraftSession, removeDraft } from './draftSession'
+import { clearPersonalDrafts, retainSessionDrafts, setPersonalDrafts } from './draftPersistence'
 import type { ServerDraft } from './draftSession'
 import { configureSchoolTimeZone } from './format'
 import { createHtmlBridge } from './htmlBridge'
 import type { AssemblyPreview, BankQuestion, TeacherDraft } from './homeworkEditor'
 import type { Attempt, SourceFiles, StudentResult, TemplateDetail, Viewer } from './models'
 import type { SpreadsheetPreview } from './publications'
+import type { PracticeResult, PracticeSet, Recommendation, ReviewItem } from './practice'
+import type { ListPage } from './models'
 
 type PageName = keyof Pages
 type PageData = Pages[PageName]
@@ -33,6 +36,10 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'student-attempt': route => `/student/assignments/${param(route)}`,
   'student-grades': route => `/student/grades${query(route, ['page'])}`,
   'student-result': route => `/student/assignments/${param(route)}/result`,
+  'student-review': route => `/student/review-items${query(route, ['page', 'knowledge', 'kind', 'assignment', 'status'])}`,
+  'student-practice': route => `/student/practice/sets/${param(route)}`,
+  'student-practice-result': route => `/student/practice/attempts/${param(route)}`,
+  'student-practice-history': route => `/student/practice/attempts${query(route, ['page'])}`,
   'teacher-home': () => '/teacher/dashboard',
   'teacher-classes': route => `/teacher/classes${query(route, ['page'])}`,
   'teacher-class': route => `/teacher/classes/${param(route)}${query(route, ['page'])}`,
@@ -82,7 +89,7 @@ export function createServiceController(router: Router, options: { lite?: boolea
   let loading: AbortController | undefined
   type Preparation = { route: RouteLocationNormalized; result?: Awaited<ReturnType<typeof readPage>> }
   let prepared: Preparation | undefined
-  let draft: ReturnType<typeof createDraftSession> | undefined
+  let draft: Awaited<ReturnType<typeof createDraftSession>> | undefined
   let attemptId: string | undefined
   let previewId: string | undefined
   let sourceFiles: SourceFiles | undefined
@@ -139,7 +146,13 @@ export function createServiceController(router: Router, options: { lite?: boolea
       sourceFiles = undefined
       active.value = undefined
     }
-    retainDrafts(account?.id)
+    retainSessionDrafts(account?.id)
+    if (account?.personalDraftsAllowed) {
+      void clearPersonalDrafts(account.id, undefined, true).catch(() => undefined)
+    } else {
+      void clearPersonalDrafts().catch(() => undefined)
+    }
+    api.setAccount(account?.id)
     configureSchoolTimeZone(account?.schoolTimeZone)
     viewer.value = account
   }
@@ -180,6 +193,13 @@ export function createServiceController(router: Router, options: { lite?: boolea
           api.get<Pages['teacher-bank-item']['revisions']>(`${root}/revisions${query(route, ['page'])}`, { signal }),
         ])
         return { kind: 'page' as const, data: { item, revisions } satisfies Pages['teacher-bank-item'] }
+      }
+      if (name === 'student-review') {
+        const [items, recommendations] = await Promise.all([
+          api.get<ListPage<ReviewItem>>(url, { signal }),
+          api.get<{ items: Recommendation[] }>('/student/practice/recommendations', { signal }),
+        ])
+        return { kind: 'page' as const, data: { items, recommendations: recommendations.items } satisfies Pages['student-review'] }
       }
       if (name === 'admin-home') {
         const data = await api.get<AdminPage['data']>(url, { signal })
@@ -247,16 +267,34 @@ export function createServiceController(router: Router, options: { lite?: boolea
             return
           }
         }
-        storePage(name, path, { ...data, answers: server.answers, draft: { status: 'idle' } })
-        attemptId = id
-        if (data.editable) {
-          draft = createDraftSession(api, account.id, id, server, (answers, state, submissionRetry) => {
+        const nextDraft = data.editable
+          ? await createDraftSession(api, account.id, id, {
+            versionId: data.assignment.versionId ?? id,
+            allowPersonal: Boolean(account.personalDraftsAllowed),
+            recheck: async () => {
+              const identity = await api.get<Viewer | { viewer: null }>('/auth/me')
+              if ('viewer' in identity || identity.id !== account.id || identity.mustChangePassword) {
+                setIdentity(null)
+                void router.replace({ name: 'login' })
+                return false
+              }
+              if (!identity.personalDraftsAllowed) await setPersonalDrafts(account.id, false).catch(() => undefined)
+              return true
+            },
+          }, server, (answers, state, submissionRetry) => {
             if (attemptId !== id) return
             patchAttempt({ answers, draft: state, submissionRetry })
             bridge.send('DRAFT_STATUS', { status: state.status })
           })
-          draft.report()
+          : undefined
+        if (signal.aborted) {
+          nextDraft?.dispose()
+          return
         }
+        storePage(name, path, { ...data, answers: server.answers, draft: { status: 'idle' } })
+        attemptId = id
+        draft = nextDraft
+        draft?.report()
       } else {
         storePage(name, path, result.data)
         active.value = { ...active.value!, url: endpoint(name, route) }
@@ -320,8 +358,8 @@ export function createServiceController(router: Router, options: { lite?: boolea
         return {}
       case 'result:refresh': {
         const route = router.currentRoute.value
-        if (route.name !== 'student-result' || route.fullPath !== action.path) return {}
-        const result = await api.get<StudentResult>(endpoints['student-result'](route))
+        if ((route.name !== 'student-result' && route.name !== 'student-practice-result') || route.fullPath !== action.path) return {}
+        const result = await api.get<StudentResult | PracticeResult>(endpoints[route.name](route))
         if (router.currentRoute.value === route && active.value?.path === action.path) {
           const current = active.value
           active.value = { ...current, resource: { status: 'ready', data: result } }
@@ -482,6 +520,16 @@ export function createServiceController(router: Router, options: { lite?: boolea
       case 'admin:backup':
         return mutate(action.retryId ? `/admin/jobs/${action.retryId}/retry` : '/admin/backups',
           'POST', { password: action.password, reason: action.reason })
+      case 'review:mark':
+        return mutate(`/student/review-items/${action.id}`, 'PATCH', { state: action.state })
+      case 'practice:create':
+        return { practiceSet: await api.change<PracticeSet>('/student/practice/sets', 'POST', {
+          topic: action.topic, count: action.count, reviewId: action.reviewId,
+        }) }
+      case 'practice:submit':
+        return { practiceResult: await api.change<PracticeResult>(`/student/practice/sets/${action.id}/attempts`, 'POST', {
+          requestId: action.requestId, answers: action.answers,
+        }) }
     }
   }
 

@@ -10,7 +10,7 @@ from werkzeug.serving import make_server
 
 from banira import create_app
 from banira.auth import hash_password
-from banira.models import User, db
+from banira.models import SystemSettings, User, db
 from banira.resources import create_resource_app
 
 main_port = int(os.getenv("BANIRA_TEST_APP_PORT", "4361"))
@@ -31,7 +31,8 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
         raise RuntimeError(upgrade.output) from upgrade.exception
     with app.app_context():
         for username, display_name in [
-            ("sample-teacher", "林老师"), ("lite-teacher", "陈老师"), ("authoring-teacher", "周老师")
+            ("sample-teacher", "林老师"), ("lite-teacher", "陈老师"), ("authoring-teacher", "周老师"),
+            ("offline-teacher", "许老师"),
         ]:
             db.session.add(
                 User(
@@ -40,9 +41,10 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
                     role="teacher",
                     display_name=display_name,
                     password_hash=hash_password("classroom-initial-2026"),
-                    must_change_password=True,
+                    must_change_password=username != "offline-teacher",
                 )
             )
+        db.session.add(SystemSettings(id=1, revision=1, values={"personalDrafts": True}))
         db.session.commit()
     resources = make_server("127.0.0.1", resource_port, create_resource_app(settings), threaded=True)
     Thread(target=resources.serve_forever, daemon=True).start()

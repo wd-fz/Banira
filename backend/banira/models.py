@@ -431,3 +431,36 @@ class SpreadsheetImport(db.Model):
     expires_at: Mapped[datetime] = mapped_column(index=True)
     committed_at: Mapped[datetime | None]
     result_id: Mapped[str | None]
+
+
+class ReviewNote(db.Model):
+    __tablename__ = "student_review_notes"
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    answer_id: Mapped[str] = mapped_column(ForeignKey("answers.id"), primary_key=True)
+    state: Mapped[str]
+    review_count: Mapped[int]
+    updated_at: Mapped[datetime]
+
+
+class PracticeSet(db.Model):
+    __tablename__ = "practice_sets"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str]
+    snapshots: Mapped[list[dict[str, Any]]] = mapped_column(db.JSON)
+    created_at: Mapped[datetime]
+
+
+class PracticeAttempt(db.Model):
+    __tablename__ = "practice_attempts"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    set_id: Mapped[str] = mapped_column(ForeignKey("practice_sets.id"), index=True)
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    request_id: Mapped[str] = mapped_column(db.String(128))
+    payload_hash: Mapped[str] = mapped_column(db.String(64))
+    answers: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    marks: Mapped[dict[str, Any] | None] = mapped_column(db.JSON)
+    submitted_at: Mapped[datetime]
+    state: Mapped[str]
+    error_code: Mapped[str | None]
+    __table_args__ = (UniqueConstraint("set_id", "request_id", name="uq_practice_request"),)

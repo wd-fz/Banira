@@ -109,6 +109,8 @@ jobs:
           "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/api/v1/health"
           "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/" -o "$RUNNER_TEMP/banira-main.html"
           "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/lite.html" -o "$RUNNER_TEMP/banira-lite.html"
+          "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/manifest.webmanifest" -o "$RUNNER_TEMP/banira.webmanifest"
+          "${curl_tls[@]}" "https://$BANIRA_APP_HOST:$port/sw.js" -o "$RUNNER_TEMP/banira-sw.js"
           grep -q '/assets/' "$RUNNER_TEMP/banira-main.html"
           grep -q '/assets/' "$RUNNER_TEMP/banira-lite.html"
           "${curl_tls[@]}" "https://$BANIRA_RESOURCE_HOST:$port/sdk/banira.js" -o "$RUNNER_TEMP/banira-sdk.js"

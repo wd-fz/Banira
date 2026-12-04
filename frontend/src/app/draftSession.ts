@@ -1,6 +1,8 @@
 import { bounded, maxAnswerBytes } from '../../../sdk/src/protocol'
 import { ApiFailure } from './api'
 import type { BaniraApi } from './api'
+import { clearPersonalDrafts, draftPersistence, sessionDraftKey } from './draftPersistence'
+import type { SubmitSnapshot } from './draftPersistence'
 import type { Answer, Answers, DraftState } from './models'
 
 export interface ServerDraft {
@@ -9,27 +11,7 @@ export interface ServerDraft {
   updatedAt?: string
 }
 
-interface SubmitSnapshot {
-  requestId: string
-  baseRevision: number
-  answers: Answers
-}
-
-interface CachedDraft extends ServerDraft {
-  expiresAt: number
-  submission?: SubmitSnapshot
-}
-
-const prefix = 'banira.draft.'
 const ttl = 8 * 60 * 60 * 1000
-
-export function retainDrafts(userId?: string) {
-  try {
-    for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith(prefix) && (!userId || !key.startsWith(`${prefix}${userId}.`))) sessionStorage.removeItem(key)
-    }
-  } catch { /* Browser storage is optional. */ }
-}
 
 function serialized(value: Answers) {
   return JSON.stringify(value, (_key, item) => {
@@ -40,14 +22,15 @@ function serialized(value: Answers) {
   })
 }
 
-export function createDraftSession(
+export async function createDraftSession(
   api: BaniraApi,
   userId: string,
   assignmentId: string,
+  options: { versionId: string; allowPersonal: boolean; recheck: () => Promise<boolean> },
   server: ServerDraft,
   update: (answers: Answers, state: DraftState, retry: boolean) => void,
 ) {
-  const key = `${prefix}${userId}.${assignmentId}`
+  const store = draftPersistence(userId, assignmentId, options.versionId, options.allowPersonal)
   const path = `/student/assignments/${encodeURIComponent(assignmentId)}`
   let state: DraftState = server.revision ? { status: 'saved', savedAt: server.updatedAt } : { status: 'idle' }
   let revision = server.revision
@@ -66,12 +49,13 @@ export function createDraftSession(
 
   function cache() {
     if (disposed) return
-    try {
-      if (!dirty && !submission) sessionStorage.removeItem(key)
-      else sessionStorage.setItem(key, JSON.stringify({
-        answers, revision, submission, expiresAt: Date.now() + ttl,
-      } satisfies CachedDraft))
-    } catch { /* A full or disabled browser cache does not prevent server saves. */ }
+    const snapshot = dirty || submission ? { answers, revision, submission, expiresAt: Date.now() + ttl } : undefined
+    void store.save(snapshot).then(saved => {
+      if (!saved && !disposed && dirty && !remote && !navigator.onLine) {
+        state = { status: 'error', message: '草稿仅保留在此窗口，请联网同步后再关闭。' }
+        report()
+      }
+    })
   }
 
   function cancelTimer() {
@@ -80,7 +64,7 @@ export function createDraftSession(
   }
 
   function schedule() {
-    if (timer !== undefined || !dirty || remote || submission || submitting || disposed) return
+    if (timer !== undefined || !dirty || remote || submission || submitting || disposed || !navigator.onLine) return
     timer = window.setTimeout(() => {
       timer = undefined
       void save().catch(() => undefined)
@@ -98,34 +82,32 @@ export function createDraftSession(
     report()
   }
 
-  function restore() {
-    try {
-      const entry = JSON.parse(sessionStorage.getItem(key) ?? 'null') as CachedDraft | null
-      if (!entry || entry.expiresAt <= Date.now() || !bounded(entry.answers, maxAnswerBytes)) {
-        sessionStorage.removeItem(key)
-        return
-      }
-      if (entry.submission) {
-        answers = entry.answers
-        revision = entry.revision
-        submission = entry.submission
-        return
-      }
-      if (serialized(entry.answers) === serialized(server.answers)) {
-        sessionStorage.removeItem(key)
-        return
-      }
+  async function restore() {
+    const { entry, failure } = await store.load()
+    if (!entry) {
+      if (failure) state = { status: 'error', message: '无法读取个人设备的本地草稿。' }
+      return
+    }
+    if (entry.submission) {
       answers = entry.answers
-      dirty = true
-      if (server.revision !== entry.revision) {
-        remote = server
-        revision = entry.revision
-        state = { status: 'conflict', message: '设备缓存与服务端草稿不同，请选择要保留的内容。', remoteAnswers: server.answers }
-      } else {
-        state = { status: 'dirty' }
-        schedule()
-      }
-    } catch { /* Invalid or inaccessible cache is ignored. */ }
+      revision = entry.revision
+      submission = entry.submission
+      return
+    }
+    if (serialized(entry.answers) === serialized(server.answers)) {
+      void store.save()
+      return
+    }
+    answers = entry.answers
+    dirty = true
+    if (server.revision !== entry.revision) {
+      remote = server
+      revision = entry.revision
+      state = { status: 'conflict', message: '设备缓存与服务端草稿不同，请选择要保留的内容。', remoteAnswers: server.answers }
+    } else {
+      state = { status: 'dirty' }
+      schedule()
+    }
   }
 
   function edit(questionId: string, value: Answer) {
@@ -168,7 +150,7 @@ export function createDraftSession(
   function save() {
     cancelTimer()
     if (flight) return flight
-    if (remote || !dirty || submitting || submission || disposed) return Promise.resolve()
+    if (remote || !dirty || submitting || submission || disposed || !navigator.onLine) return Promise.resolve()
     flight = sync().finally(() => { flight = undefined })
     return flight
   }
@@ -190,6 +172,7 @@ export function createDraftSession(
   }
 
   async function submit() {
+    if (!navigator.onLine) throw new ApiFailure(0, 'OFFLINE', '恢复网络后才能确认交卷。')
     if (remote) throw new ApiFailure(409, 'DRAFT_CONFLICT', '请先处理草稿冲突。')
     cancelTimer()
     submitting = true
@@ -218,8 +201,11 @@ export function createDraftSession(
     }
   }
 
-  function resume() {
-    if (dirty && !remote && !submission && !disposed) void save().catch(() => undefined)
+  async function resume() {
+    if (!dirty || remote || submission || disposed) return
+    try {
+      if (await options.recheck() && !disposed) await save()
+    } catch { /* An interrupted resync can be retried from the same draft. */ }
   }
 
   function dispose() {
@@ -228,11 +214,12 @@ export function createDraftSession(
     window.removeEventListener('online', resume)
   }
 
-  restore()
+  await restore()
   window.addEventListener('online', resume)
   return { edit, save, resolve, submit, report, dispose }
 }
 
 export function removeDraft(userId: string, assignmentId: string) {
-  try { sessionStorage.removeItem(`${prefix}${userId}.${assignmentId}`) } catch { /* Optional cache. */ }
+  try { sessionStorage.removeItem(sessionDraftKey(userId, assignmentId)) } catch { /* Optional cache. */ }
+  void clearPersonalDrafts(userId, assignmentId).catch(() => undefined)
 }

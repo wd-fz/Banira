@@ -58,6 +58,7 @@ def receipt_status(submission):
 def public_assignment(assignment, version, label, question_count, max_units, state, answered_count=None):
     return {
         "id": assignment.id,
+        "versionId": version.id,
         "title": assignment.title,
         "description": version.description,
         "descriptionFormat": version.description_format or "plain",

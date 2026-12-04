@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { online } from '../../app/offline'
 import { CircleCheck, CloudUpload, FileText, Send } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
@@ -139,7 +140,7 @@ function change(answer: Answer) {
 }
 
 function askSubmit() {
-  if (!editable.value || pending.value || finishLeave) return
+  if (!editable.value || pending.value || finishLeave || !online.value) return
   clear()
   dialog.value = draft.value.status === 'conflict' ? 'conflict' : 'submit'
 }
@@ -179,11 +180,11 @@ function setFrame(frame: HTMLIFrameElement | null) {
         <div class="attempt-meta"><AssignmentChip :status="assignment.status" /> <span>{{ formatDate(assignment.deadlineAt) }} 截止 · {{ timeZoneLabel() }}</span></div>
       </template>
       <template v-if="editable" #actions>
-        <AppButton variant="outlined" :loading="pending && !dialog" :disabled="draft.status === 'saving' || model.submissionRetry"
+        <AppButton variant="outlined" :loading="pending && !dialog" :disabled="draft.status === 'saving' || model.submissionRetry || !online"
           @click="draft.status === 'conflict' ? (dialog = 'conflict') : run({ type: 'draft:save', assignmentId: assignment.id })">
           <CloudUpload :size="18" aria-hidden="true" /> {{ draft.status === 'conflict' ? '处理冲突' : '保存草稿' }}
         </AppButton>
-        <AppButton :disabled="pending" @click="askSubmit"><Send :size="18" aria-hidden="true" /> {{ model.submissionRetry ? '重试提交' : '正式提交' }}</AppButton>
+        <AppButton :disabled="pending || !online" @click="askSubmit"><Send :size="18" aria-hidden="true" /> {{ model.submissionRetry ? '重试提交' : '正式提交' }}</AppButton>
       </template>
     </PageHeading>
 
@@ -242,7 +243,7 @@ function setFrame(frame: HTMLIFrameElement | null) {
       <AppNotice :error="error" />
       <div class="dialog-actions">
         <AppButton variant="text" :disabled="pending" @click="close()">继续作答</AppButton>
-        <AppButton :loading="pending" @click="submit">确认提交</AppButton>
+        <AppButton :loading="pending" :disabled="!online" @click="submit">确认提交</AppButton>
       </div>
     </AppDialog>
     <AppDialog :open="dialog === 'conflict'" title="选择保留的草稿" :busy="pending" @close="close()">

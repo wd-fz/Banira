@@ -31,6 +31,7 @@ export interface Viewer {
   appearance?: Appearance
   mustChangePassword?: boolean
   schoolTimeZone?: string
+  personalDraftsAllowed?: boolean
 }
 
 export interface ListPage<T> {
@@ -71,6 +72,7 @@ export type Answers = Record<string, Answer>
 
 export interface Assignment {
   id: string
+  versionId?: string
   title: string
   description?: string
   descriptionFormat?: ContentFormat

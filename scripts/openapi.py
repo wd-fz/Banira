@@ -47,6 +47,7 @@ def specification():
     from banira.api.classes import ClassInput, ClassUpdate, StudentInput
     from banira.api.editor import CommitDraft, CreateDraft, DraftRevision, EditDraft
     from banira.api.homework import CloudImport, CreateHomework, KnowledgeInput
+    from banira.api.practice import PracticeAnswers, PracticeInput, ReviewStatus
     from banira.api.schedule import ScheduleEdit, ScheduleInput, ScheduleRevision, SupplementInput, SupplementPreview
     from banira.api.spreadsheet import CommitImport
     from banira.api.student import DraftInput, SubmitInput
@@ -57,7 +58,8 @@ def specification():
                   CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput, KnowledgeInput,
                   CommitDraft, CreateDraft, DraftRevision, EditDraft, AddToDraft, AssemblyInput, BankEdit,
                   BankInput, ImportVersion, TagQuestions, ScheduleEdit, ScheduleInput, ScheduleRevision,
-                  SupplementInput, SupplementPreview, CommitImport, Authorize, NewTeacher, SettingsInput):
+                  SupplementInput, SupplementPreview, CommitImport, Authorize, NewTeacher, SettingsInput,
+                  PracticeAnswers, PracticeInput, ReviewStatus):
         schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
         schemas.update(schema.pop("$defs", {}))
         schemas[model.__name__] = schema
@@ -80,7 +82,8 @@ def specification():
         "Error": obj(error=obj(code=S, message=S, details={"type": "object"}, requestId=S)),
         "Message": obj(message=S),
         "Viewer": obj(id=S, username=S, role={"enum": ["teacher", "student", "admin"]}, displayName=S,
-                      avatarUrl=nullable(S), mustChangePassword=B, appearance=ref("Appearance"), schoolTimeZone=S),
+                      avatarUrl=nullable(S), mustChangePassword=B, appearance=ref("Appearance"), schoolTimeZone=S,
+                      personalDraftsAllowed=B),
         "Renderer": {"enum": ["native", "html"]},
         "ContentFormat": {"enum": ["plain", "markdown"]},
         "Option": obj(("textFormat",), id=S, text=S, textFormat=ref("ContentFormat")),
@@ -91,7 +94,7 @@ def specification():
                               type={"enum": ["single_choice", "multiple_choice", "true_false", "fill_blank", "programming", "programming_full", "short_answer", "essay"]},
                               options=array(ref("Option")), blanks=array(obj(("label",), id=S, label=S)),
                               code=S, samples=array(sample), language={"const": "python"}, starterCode=S),
-        "StudentAssignment": obj(id=S, title=S, description=S, descriptionFormat=ref("ContentFormat"),
+        "StudentAssignment": obj(id=S, versionId=S, title=S, description=S, descriptionFormat=ref("ContentFormat"),
                                  classLabel=nullable(S), renderer=ref("Renderer"),
                                  status=status, deadlineAt=D, questionCount=I, answeredCount=NULL_INT, maxScoreUnits=I),
         "HtmlResource": obj(url=token, status={"enum": ["loading", "ready"]}),
@@ -374,6 +377,31 @@ def specification():
     }
     add("GET", work + "/{assignment_id}/result", "个人答卷与成绩", ref("StudentResult"), **student)
     add("GET", "/student/grades", "历史成绩与完成率", merge(page(ref("History")), metrics=array(ref("Metric"))), parameters=pg, **student)
+    review_items = "/student/review-items"
+    review_item = obj(id=S, assignmentId=S, assignmentTitle=S, question=ref("PublicQuestion"), knowledge=array(S),
+        answer=ref("AnswerValue"), scoreUnits=I, solution=ref("AnswerValue"), explanation=nullable(S),
+        explanationFormat=ref("ContentFormat"), state=S, reviewCount=I, reviewedAt=nullable(D))
+    add("GET", review_items, "读取已公开的个人错题", page(review_item), parameters=(
+        *pg, *((field, S, "query") for field in ("knowledge", "kind", "assignment", "status")),
+    ), **student)
+    add("PATCH", review_items + "/{answer_id}", "更新个人复习状态",
+        obj(message=S, state=S, reviewCount=I), body="ReviewStatus", **student)
+    add("GET", "/student/practice/recommendations", "按已判分样本推荐知识点",
+        obj(items=array(obj(topic=S, sampleSize=I, missed=I))), **student)
+    sets = "/student/practice/sets"
+    practice_set = obj(("questions",), id=S, title=S, createdAt=D, questionCount=I, questions=array(ref("PublicQuestion")))
+    attempt = obj(("answers",), id=S, setId=S, title=S, state=status, submittedAt=D,
+                  scoreUnits=NULL_INT, maxScoreUnits=I, answers=array(graded))
+    add("GET", sets, "个人练习集", page(practice_set), parameters=pg, **student)
+    add("POST", sets, "生成授权题目的练习集", practice_set, body="PracticeInput", status=201, **student)
+    add("GET", sets + "/{set_id}", "读取练习题目快照", practice_set, **student)
+    add("POST", sets + "/{set_id}/attempts", "提交练习", attempt, body="PracticeAnswers", status=201, **student)
+    for status_code, description in (("200", "幂等重试"), ("202", "已接收，程序判分中")):
+        paths["/api/v1" + sets + "/{set_id}/attempts"]["post"]["responses"][status_code] = {
+            "description": description, "content": content(attempt),
+        }
+    add("GET", "/student/practice/attempts", "个人练习记录", page(attempt), parameters=pg, **student)
+    add("GET", "/student/practice/attempts/{attempt_id}", "个人练习结果", attempt, **student)
 
     return {
         "openapi": "3.1.0",

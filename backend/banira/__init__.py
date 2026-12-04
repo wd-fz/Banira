@@ -122,6 +122,7 @@ def create_app(overrides=None):
         classes,
         editor,
         homework,
+        practice,
         schedule,
         spreadsheet,
         student,
@@ -132,13 +133,14 @@ def create_app(overrides=None):
     from .judging import handler as judge_handler
 
     for blueprint in (
-        account.bp, admin.bp, bank.bp, classes.bp, editor.bp, homework.bp, schedule.bp, spreadsheet.bp,
+        account.bp, admin.bp, bank.bp, classes.bp, editor.bp, homework.bp, practice.bp, schedule.bp, spreadsheet.bp,
         teacher.bp, student.bp, analytics_bp,
     ):
         app.register_blueprint(blueprint, url_prefix="/api/v1")
     register_cli(app)
     app.extensions["banira_job_handlers"] = {
         "judge": judge_handler, "publication": schedule.handler, "backup": admin.backup_handler,
+        "practice": practice.handler,
     }
     install_cli(app)
 

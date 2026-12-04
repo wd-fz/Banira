@@ -8094,6 +8094,1249 @@
           }
         ]
       }
+    },
+    "/api/v1/student/review-items": {
+      "get": {
+        "summary": "读取已公开的个人错题",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "assignmentId": {
+                            "type": "string"
+                          },
+                          "assignmentTitle": {
+                            "type": "string"
+                          },
+                          "question": {
+                            "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "knowledge": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "answer": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "scoreUnits": {
+                            "type": "integer"
+                          },
+                          "solution": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "explanation": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "explanationFormat": {
+                            "$ref": "#/components/schemas/ContentFormat"
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "reviewCount": {
+                            "type": "integer"
+                          },
+                          "reviewedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "assignmentId",
+                          "assignmentTitle",
+                          "question",
+                          "knowledge",
+                          "answer",
+                          "scoreUnits",
+                          "solution",
+                          "explanation",
+                          "explanationFormat",
+                          "state",
+                          "reviewCount",
+                          "reviewedAt"
+                        ]
+                      }
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "pageSize": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize",
+                    "total"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "knowledge",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "assignment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/student/review-items/{answer_id}": {
+      "patch": {
+        "summary": "更新个人复习状态",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "reviewCount": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "state",
+                    "reviewCount"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "parameters": [
+          {
+            "name": "answer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewStatus"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/student/practice/recommendations": {
+      "get": {
+        "summary": "按已判分样本推荐知识点",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "topic": {
+                            "type": "string"
+                          },
+                          "sampleSize": {
+                            "type": "integer"
+                          },
+                          "missed": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "topic",
+                          "sampleSize",
+                          "missed"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student"
+      }
+    },
+    "/api/v1/student/practice/sets": {
+      "get": {
+        "summary": "个人练习集",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "questionCount": {
+                            "type": "integer"
+                          },
+                          "questions": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/components/schemas/PublicQuestion"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "createdAt",
+                          "questionCount"
+                        ]
+                      }
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "pageSize": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize",
+                    "total"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "生成授权题目的练习集",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "questionCount": {
+                      "type": "integer"
+                    },
+                    "questions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PublicQuestion"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "createdAt",
+                    "questionCount"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PracticeInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/student/practice/sets/{set_id}": {
+      "get": {
+        "summary": "读取练习题目快照",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "questionCount": {
+                      "type": "integer"
+                    },
+                    "questions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PublicQuestion"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "createdAt",
+                    "questionCount"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "parameters": [
+          {
+            "name": "set_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/student/practice/sets/{set_id}/attempts": {
+      "post": {
+        "summary": "提交练习",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "setId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "NOT_STARTED",
+                        "IN_PROGRESS",
+                        "PENDING_JUDGE",
+                        "PENDING_REVIEW",
+                        "GRADED",
+                        "EXPIRED"
+                      ]
+                    },
+                    "submittedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "scoreUnits": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "maxScoreUnits": {
+                      "type": "integer"
+                    },
+                    "answers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "question": {
+                            "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "answer": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "scoreUnits": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "feedback": {
+                            "type": "string"
+                          },
+                          "tests": {
+                            "type": "object",
+                            "properties": {
+                              "passed": {
+                                "type": "integer"
+                              },
+                              "total": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "passed",
+                              "total"
+                            ]
+                          },
+                          "solution": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "explanation": {
+                            "type": "string"
+                          },
+                          "explanationFormat": {
+                            "$ref": "#/components/schemas/ContentFormat"
+                          }
+                        },
+                        "required": [
+                          "question",
+                          "answer"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "setId",
+                    "title",
+                    "state",
+                    "submittedAt",
+                    "scoreUnits",
+                    "maxScoreUnits"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "幂等重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "setId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "NOT_STARTED",
+                        "IN_PROGRESS",
+                        "PENDING_JUDGE",
+                        "PENDING_REVIEW",
+                        "GRADED",
+                        "EXPIRED"
+                      ]
+                    },
+                    "submittedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "scoreUnits": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "maxScoreUnits": {
+                      "type": "integer"
+                    },
+                    "answers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "question": {
+                            "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "answer": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "scoreUnits": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "feedback": {
+                            "type": "string"
+                          },
+                          "tests": {
+                            "type": "object",
+                            "properties": {
+                              "passed": {
+                                "type": "integer"
+                              },
+                              "total": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "passed",
+                              "total"
+                            ]
+                          },
+                          "solution": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "explanation": {
+                            "type": "string"
+                          },
+                          "explanationFormat": {
+                            "$ref": "#/components/schemas/ContentFormat"
+                          }
+                        },
+                        "required": [
+                          "question",
+                          "answer"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "setId",
+                    "title",
+                    "state",
+                    "submittedAt",
+                    "scoreUnits",
+                    "maxScoreUnits"
+                  ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "已接收，程序判分中",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "setId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "NOT_STARTED",
+                        "IN_PROGRESS",
+                        "PENDING_JUDGE",
+                        "PENDING_REVIEW",
+                        "GRADED",
+                        "EXPIRED"
+                      ]
+                    },
+                    "submittedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "scoreUnits": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "maxScoreUnits": {
+                      "type": "integer"
+                    },
+                    "answers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "question": {
+                            "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "answer": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "scoreUnits": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "feedback": {
+                            "type": "string"
+                          },
+                          "tests": {
+                            "type": "object",
+                            "properties": {
+                              "passed": {
+                                "type": "integer"
+                              },
+                              "total": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "passed",
+                              "total"
+                            ]
+                          },
+                          "solution": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "explanation": {
+                            "type": "string"
+                          },
+                          "explanationFormat": {
+                            "$ref": "#/components/schemas/ContentFormat"
+                          }
+                        },
+                        "required": [
+                          "question",
+                          "answer"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "setId",
+                    "title",
+                    "state",
+                    "submittedAt",
+                    "scoreUnits",
+                    "maxScoreUnits"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "parameters": [
+          {
+            "name": "set_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PracticeAnswers"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/student/practice/attempts": {
+      "get": {
+        "summary": "个人练习记录",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "setId": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "NOT_STARTED",
+                              "IN_PROGRESS",
+                              "PENDING_JUDGE",
+                              "PENDING_REVIEW",
+                              "GRADED",
+                              "EXPIRED"
+                            ]
+                          },
+                          "submittedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "scoreUnits": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "maxScoreUnits": {
+                            "type": "integer"
+                          },
+                          "answers": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "question": {
+                                  "$ref": "#/components/schemas/PublicQuestion"
+                                },
+                                "answer": {
+                                  "$ref": "#/components/schemas/AnswerValue"
+                                },
+                                "scoreUnits": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "feedback": {
+                                  "type": "string"
+                                },
+                                "tests": {
+                                  "type": "object",
+                                  "properties": {
+                                    "passed": {
+                                      "type": "integer"
+                                    },
+                                    "total": {
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "passed",
+                                    "total"
+                                  ]
+                                },
+                                "solution": {
+                                  "$ref": "#/components/schemas/AnswerValue"
+                                },
+                                "explanation": {
+                                  "type": "string"
+                                },
+                                "explanationFormat": {
+                                  "$ref": "#/components/schemas/ContentFormat"
+                                }
+                              },
+                              "required": [
+                                "question",
+                                "answer"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "setId",
+                          "title",
+                          "state",
+                          "submittedAt",
+                          "scoreUnits",
+                          "maxScoreUnits"
+                        ]
+                      }
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "pageSize": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize",
+                    "total"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/student/practice/attempts/{attempt_id}": {
+      "get": {
+        "summary": "个人练习结果",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "setId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "NOT_STARTED",
+                        "IN_PROGRESS",
+                        "PENDING_JUDGE",
+                        "PENDING_REVIEW",
+                        "GRADED",
+                        "EXPIRED"
+                      ]
+                    },
+                    "submittedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "scoreUnits": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "maxScoreUnits": {
+                      "type": "integer"
+                    },
+                    "answers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "question": {
+                            "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "answer": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "scoreUnits": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "feedback": {
+                            "type": "string"
+                          },
+                          "tests": {
+                            "type": "object",
+                            "properties": {
+                              "passed": {
+                                "type": "integer"
+                              },
+                              "total": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "passed",
+                              "total"
+                            ]
+                          },
+                          "solution": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "explanation": {
+                            "type": "string"
+                          },
+                          "explanationFormat": {
+                            "$ref": "#/components/schemas/ContentFormat"
+                          }
+                        },
+                        "required": [
+                          "question",
+                          "answer"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "setId",
+                    "title",
+                    "state",
+                    "submittedAt",
+                    "scoreUnits",
+                    "maxScoreUnits"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "parameters": [
+          {
+            "name": "attempt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -9249,6 +10492,91 @@
         "title": "SettingsInput",
         "type": "object"
       },
+      "PracticeAnswers": {
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "answers": {
+            "additionalProperties": true,
+            "maxProperties": 20,
+            "propertyNames": {
+              "maxLength": 100000
+            },
+            "title": "Answers",
+            "type": "object"
+          }
+        },
+        "required": [
+          "requestId",
+          "answers"
+        ],
+        "title": "PracticeAnswers",
+        "type": "object"
+      },
+      "PracticeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "topic": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Topic",
+            "type": "string"
+          },
+          "count": {
+            "default": 5,
+            "enum": [
+              1,
+              5,
+              10,
+              20
+            ],
+            "title": "Count",
+            "type": "integer"
+          },
+          "reviewId": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reviewid"
+          }
+        },
+        "title": "PracticeInput",
+        "type": "object"
+      },
+      "ReviewStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "SAVED",
+              "REVIEWED",
+              "MASTERED",
+              "NEW"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "ReviewStatus",
+        "type": "object"
+      },
       "Error": {
         "type": "object",
         "properties": {
@@ -9328,6 +10656,9 @@
           },
           "schoolTimeZone": {
             "type": "string"
+          },
+          "personalDraftsAllowed": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -9338,7 +10669,8 @@
           "avatarUrl",
           "mustChangePassword",
           "appearance",
-          "schoolTimeZone"
+          "schoolTimeZone",
+          "personalDraftsAllowed"
         ]
       },
       "Renderer": {
@@ -9498,6 +10830,9 @@
           "id": {
             "type": "string"
           },
+          "versionId": {
+            "type": "string"
+          },
           "title": {
             "type": "string"
           },
@@ -9550,6 +10885,7 @@
         },
         "required": [
           "id",
+          "versionId",
           "title",
           "description",
           "descriptionFormat",

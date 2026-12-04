@@ -13,6 +13,7 @@ export default defineConfig({
   use: {
     ...devices['Desktop Chrome'],
     baseURL,
+    serviceWorkers: 'block',
     launchOptions: executablePath ? { executablePath } : {},
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',

@@ -4,6 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useUiController } from '../app/controller'
 import { answerText, assignmentStates, formatDate, formatScore, hasAnswer, questionTypes, timeZoneLabel } from '../app/format'
 import type { Answer, Attempt } from '../app/models'
+import { online } from '../app/offline'
 import { useOperation } from '../app/useOperation'
 import LiteNotice from './LiteNotice.vue'
 import LiteProgram from './LiteProgram.vue'
@@ -73,7 +74,7 @@ async function select(next: number) {
 }
 
 function editHelp() {
-  if (!editable.value || pending.value || draft.value.status === 'conflict') return
+  if (!editable.value || pending.value || draft.value.status === 'conflict' || !online.value) return
   clear()
   confirmSubmit.value = true
   void nextTick(() => confirmation.value?.focus())
@@ -169,7 +170,7 @@ async function submit() {
     <fieldset v-else-if="confirmSubmit">
       <legend ref="confirmation" tabindex="-1">确认正式提交</legend>
       <p>还有 {{ model.questions.length - answered }} 题未完成。正式提交后无法修改。</p>
-      <button type="button" :disabled="pending" @click="submit">确认提交</button>
+      <button type="button" :disabled="pending || !online" @click="submit">确认提交</button>
       <button type="button" :disabled="pending" @click="confirmSubmit = false">继续作答</button>
     </fieldset>
     <template v-else>
@@ -177,9 +178,9 @@ async function submit() {
         {{ draft.status === 'saved' ? '草稿已保存' : draft.status === 'saving' ? '正在保存…' : '草稿尚未同步' }}
       </p>
       <p>
-        <button type="button" :disabled="pending || draft.status === 'saving' || model.submissionRetry"
+        <button type="button" :disabled="pending || draft.status === 'saving' || model.submissionRetry || !online"
           @click="run({ type: 'draft:save', assignmentId: assignment.id })">保存草稿</button>
-        <button type="button" :disabled="pending" @click="editHelp">{{ model.submissionRetry ? '重试提交' : '正式提交' }}</button>
+        <button type="button" :disabled="pending || !online" @click="editHelp">{{ model.submissionRetry ? '重试提交' : '正式提交' }}</button>
       </p>
     </template>
   </template>

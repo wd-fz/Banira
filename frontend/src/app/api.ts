@@ -10,6 +10,7 @@ export class ApiFailure extends Error {
 
 export function createApi() {
   let token: Promise<string> | undefined
+  let account: string | undefined
 
   async function send<T>(path: string, init: RequestInit = {}, csrf?: string): Promise<T> {
     const headers = new Headers(init.headers)
@@ -50,7 +51,11 @@ export function createApi() {
   }
 
   async function change<T>(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', data?: object | FormData): Promise<T> {
-    const request = { method, body: data instanceof FormData ? data : data ? JSON.stringify(data) : undefined }
+    const request: RequestInit = {
+      method,
+      headers: account && path !== '/auth/login' ? { 'X-Banira-Account': account } : undefined,
+      body: data instanceof FormData ? data : data ? JSON.stringify(data) : undefined,
+    }
     const current = await csrf()
     try {
       return await send<T>(path, request, current)
@@ -61,7 +66,7 @@ export function createApi() {
     }
   }
 
-  return { get: send, change, resetToken: () => { token = undefined } }
+  return { get: send, change, resetToken: () => { token = undefined }, setAccount: (id?: string) => { account = id } }
 }
 
 export type BaniraApi = ReturnType<typeof createApi>

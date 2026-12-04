@@ -101,6 +101,9 @@ def role_required(role=None, initial=False):
         def view(*args, **kwargs):
             if not current_user.is_authenticated:
                 raise ApiError(401, "LOGIN_REQUIRED", "请先登录。")
+            account = request.headers.get("X-Banira-Account")
+            if account is not None and account != current_user.id:
+                raise ApiError(401, "SESSION_CHANGED", "账号会话已切换，请重新登录。")
             if role and current_user.role != role:
                 raise ApiError(403, "ROLE_REQUIRED", "当前账号无法执行此操作。")
             if not initial and current_user.must_change_password:
