@@ -43,13 +43,33 @@ def content(schema, mime="application/json"):
 def specification():
     from banira.api.account import Appearance, Login, PasswordChange, Profile
     from banira.api.admin import Authorize, NewTeacher, SettingsInput
-    from banira.api.bank import AddToDraft, AssemblyInput, BankEdit, BankInput, ImportVersion, TagQuestions
+    from banira.api.ai import (
+        AcceptInput,
+        ConversationInput,
+        GenerationInput,
+        LearningInput,
+        LearningSettings,
+    )
+    from banira.api.bank import (
+        AddToDraft,
+        AssemblyInput,
+        BankEdit,
+        BankInput,
+        ImportVersion,
+        TagQuestions,
+    )
     from banira.api.classes import ClassInput, ClassUpdate, StudentInput
     from banira.api.editor import CommitDraft, CreateDraft, DraftRevision, EditDraft
     from banira.api.homework import CloudImport, CreateHomework, KnowledgeInput
     from banira.api.live import LiveAnswerInput, LiveQuizControl, LiveQuizInput
     from banira.api.practice import PracticeAnswers, PracticeInput, ReviewStatus
-    from banira.api.schedule import ScheduleEdit, ScheduleInput, ScheduleRevision, SupplementInput, SupplementPreview
+    from banira.api.schedule import (
+        ScheduleEdit,
+        ScheduleInput,
+        ScheduleRevision,
+        SupplementInput,
+        SupplementPreview,
+    )
     from banira.api.spreadsheet import CommitImport
     from banira.api.student import DraftInput, SubmitInput
     from banira.api.teacher import Deadline, GradeSet, PublishInput
@@ -60,7 +80,8 @@ def specification():
                   CommitDraft, CreateDraft, DraftRevision, EditDraft, AddToDraft, AssemblyInput, BankEdit,
                   BankInput, ImportVersion, TagQuestions, ScheduleEdit, ScheduleInput, ScheduleRevision,
                   SupplementInput, SupplementPreview, CommitImport, Authorize, NewTeacher, SettingsInput,
-                  PracticeAnswers, PracticeInput, ReviewStatus, LiveAnswerInput, LiveQuizControl, LiveQuizInput):
+                  PracticeAnswers, PracticeInput, ReviewStatus, LiveAnswerInput, LiveQuizControl, LiveQuizInput,
+                  AcceptInput, ConversationInput, GenerationInput, LearningInput, LearningSettings):
         schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
         schemas.update(schema.pop("$defs", {}))
         schemas[model.__name__] = schema
@@ -210,7 +231,8 @@ def specification():
     admin_job = obj(id=S, kind=S, state=S, attempts=I, maxAttempts=I, availableAt=D, updatedAt=D, errorCode=nullable(S))
     count_map = {"type": "object", "additionalProperties": I}
     add("GET", "/admin/overview", "系统运行概况", obj(database=S, migration=S, users=count_map,
-        classCount=I, jobs=count_map, sandboxInstalled=B, freeBytes=I), **admin)
+        classCount=I, jobs=count_map, sandboxInstalled=B, freeBytes=I,
+        ai=obj(configured=B, enabled=B, monthRequests=I, monthLimit=I)), **admin)
     add("GET", "/admin/users", "查询账号", page(admin_user),
         parameters=(*pg, ("q", S, "query"), ("role", S, "query")), **admin)
     add("POST", "/admin/users", "创建教师账号", ref("Credentials"), body="NewTeacher", status=201, **admin)
@@ -430,6 +452,30 @@ def specification():
     add("GET", classroom + "/{quiz_id}/state", "读取学生课堂状态", live_state, **student)
     add("PUT", classroom + "/{quiz_id}/rounds/{round_id}/response", "按修订提交课堂作答",
         live_receipt, body="LiveAnswerInput", **student)
+    add("GET", "/ai/status", "当前账号的 AI 服务状态", obj(enabled=B), **account)
+    generation = "/teacher/ai/generations"
+    conversation = "/student/ai/conversations"
+    ai_job = obj(id=S, state=S, createdAt=D, expiresAt=D, errorCode=nullable(S))
+    ai_generation = merge(ai_job, topic=S, draftId=nullable(S))
+    ai_conversation = obj(id=S, context=S, contextId=nullable(S), createdAt=D, expiresAt=D)
+    ai_message = merge(ai_job, text=nullable(S), mode=nullable(S), reply=nullable(obj(text=S, unverifiedExample=B)))
+    add("GET", generation, "教师私有生成任务", obj(enabled=B, items=page(ai_generation)), parameters=pg, **teacher)
+    add("POST", generation, "排队生成作业候选", ai_generation, body="GenerationInput", status=202, **teacher)
+    add("GET", generation + "/{task_id}", "预览生成结果", merge(ai_generation, document=nullable({"type": "object"})), **teacher)
+    add("POST", generation + "/{task_id}/cancel", "取消生成", ai_generation, **teacher)
+    add("POST", generation + "/{task_id}/accept", "审核选题并创建草稿", obj(draftId=S), body="AcceptInput", **teacher)
+    add("PATCH", "/student/ai/settings", "开启或关闭个人 AI 学习助手", obj(allowed=B),
+        body="LearningSettings", **student)
+    add("GET", conversation, "本人的学习记录", obj(enabled=B, allowed=B, items=page(ai_conversation)),
+        parameters=pg, **student)
+    add("POST", conversation, "开启指定上下文的学习会话", ai_conversation, body="ConversationInput", status=201, **student)
+    add("GET", conversation + "/{conversation_id}", "读取本人学习会话",
+        merge(ai_conversation, enabled=B, messages=page(ai_message)), parameters=pg, **student)
+    add("DELETE", conversation + "/{conversation_id}", "清除会话内容", ref("Message"), **student)
+    add("POST", conversation + "/{conversation_id}/messages", "请求学习提示", ai_message, body="LearningInput", status=202, **student)
+    add("POST", conversation + "/{conversation_id}/practice-drafts", "请求未判分的变式练习", ai_message,
+        body="LearningInput", status=202, **student)
+    add("POST", conversation + "/{conversation_id}/messages/{task_id}/cancel", "取消学习请求", ai_message, **student)
 
     return {
         "openapi": "3.1.0",

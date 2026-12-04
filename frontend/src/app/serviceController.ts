@@ -18,7 +18,10 @@ import type { LiveReceipt } from './live'
 type PageName = keyof Pages
 type PageData = Pages[PageName]
 type Payload = Omit<Extract<Outcome, { ok: true }>, 'ok'>
-const livePages = new Set<PageName>(['teacher-live-room', 'teacher-live-projection', 'student-live', 'student-live-room'])
+const refreshablePages = new Set<PageName>([
+  'teacher-live-room', 'teacher-live-projection', 'student-live', 'student-live-room',
+  'teacher-ai-generation', 'student-learn-session',
+])
 
 function param(route: RouteLocationNormalized) {
   return encodeURIComponent(String(route.params.id ?? ''))
@@ -44,6 +47,8 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'student-practice-history': route => `/student/practice/attempts${query(route, ['page'])}`,
   'student-live': route => `/student/live-quizzes${query(route, ['page'])}`,
   'student-live-room': route => `/student/live-quizzes/${param(route)}/state`,
+  'student-learn': route => `/student/ai/conversations${query(route, ['page'])}`,
+  'student-learn-session': route => `/student/ai/conversations/${param(route)}${query(route, ['page'])}`,
   'teacher-live': route => `/teacher/live-quizzes${query(route, ['page'])}`,
   'teacher-live-room': route => `/teacher/live-quizzes/${param(route)}`,
   'teacher-live-projection': route => `/teacher/live-quizzes/${param(route)}/projection`,
@@ -54,6 +59,8 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'teacher-template': route => `/teacher/homeworks/${param(route)}/versions`,
   'teacher-drafts': route => `/teacher/homework-drafts${query(route, ['page'])}`,
   'teacher-editor': route => `/teacher/homework-drafts/${param(route)}`,
+  'teacher-ai': route => `/teacher/ai/generations${query(route, ['page'])}`,
+  'teacher-ai-generation': route => `/teacher/ai/generations/${param(route)}`,
   'teacher-bank': route => `/teacher/question-bank${query(route, ['page', 'q', 'kind', 'chapter', 'knowledge', 'difficulty', 'status'])}`,
   'teacher-bank-item': route => `/teacher/question-bank/${param(route)}${query(route, ['page'])}`,
   'teacher-publish': route => `/teacher/assignments${query(route, ['page'])}`,
@@ -542,17 +549,21 @@ export function createServiceController(router: Router, options: { lite?: boolea
         return { practiceResult: await api.change<PracticeResult>(`/student/practice/sets/${action.id}/attempts`, 'POST', {
           requestId: action.requestId, answers: action.answers,
         }) }
-      case 'live:refresh': {
+      case 'page:refresh': {
         const route = router.currentRoute.value
         const account = viewer.value
         const name = route.name as PageName
-        if (route.fullPath !== action.path || !livePages.has(name) || !canRead(route, account)) return {}
+        if (route.fullPath !== action.path || !refreshablePages.has(name) || !canRead(route, account)) return {}
         const result = await readPage(route, new AbortController().signal)
-        if (result.kind === 'error') throw result.error
         const current = active.value
-        if (result.kind === 'page' && viewer.value?.id === account.id && router.currentRoute.value === route && current?.path === action.path) {
-          active.value = { ...current, resource: { status: 'ready', data: result.data } }
+        if (viewer.value?.id !== account.id || router.currentRoute.value !== route || current?.path !== action.path) return {}
+        if (result.kind === 'error') {
+          if (result.error instanceof ApiFailure && [403, 404].includes(result.error.status)) {
+            active.value = { ...current, resource: { status: 'error', message: result.error.message } }
+          }
+          throw result.error
         }
+        if (result.kind === 'page') storePage(name, route.fullPath, result.data)
         return {}
       }
       case 'live:questions': {
@@ -579,6 +590,30 @@ export function createServiceController(router: Router, options: { lite?: boolea
         return { liveReceipt: await api.change<LiveReceipt>(`/student/live-quizzes/${action.id}/rounds/${action.roundId}/response`, 'PUT', {
           requestId: action.requestId, baseRevision: action.baseRevision, answer: action.answer,
         }) }
+      case 'ai:generate': {
+        const { id } = await api.change<{ id: string }>('/teacher/ai/generations', 'POST', action.input)
+        return { generationId: id }
+      }
+      case 'ai:cancel-generation':
+        return mutate(`/teacher/ai/generations/${action.id}/cancel`, 'POST')
+      case 'ai:accept':
+        return api.change<{ draftId: string }>(`/teacher/ai/generations/${action.id}/accept`, 'POST', {
+          questionIds: action.questionIds,
+        })
+      case 'ai:conversation': {
+        const { id } = await api.change<{ id: string }>('/student/ai/conversations', 'POST', action.input)
+        return { conversationId: id }
+      }
+      case 'ai:ask': {
+        const endpoint = action.input.mode === 'variation' ? 'practice-drafts' : 'messages'
+        return mutate(`/student/ai/conversations/${action.id}/${endpoint}`, 'POST', action.input)
+      }
+      case 'ai:cancel-message':
+        return mutate(`/student/ai/conversations/${action.id}/messages/${action.messageId}/cancel`, 'POST')
+      case 'ai:delete-conversation':
+        return api.change<{ message: string }>(`/student/ai/conversations/${action.id}`, 'DELETE')
+      case 'ai:learning-settings':
+        return mutate('/student/ai/settings', 'PATCH', { allowed: action.allowed })
     }
   }
 

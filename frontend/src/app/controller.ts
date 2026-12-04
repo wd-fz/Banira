@@ -3,6 +3,9 @@ import type { Theme } from '../../../sdk/src/protocol'
 import type { InjectionKey, Ref } from 'vue'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded } from 'vue-router'
 import type { AccountOperation, AdminPage, AdminSettings, Authorization } from './admin'
+import type {
+  ConversationDetail, ConversationInput, ConversationList, Generation, GenerationInput, GenerationList, LearningInput,
+} from './ai'
 import type { ImportKind, ScheduleInput, SchedulePage, SpreadsheetPreview, SupplementPage } from './publications'
 import type { PracticeResult, PracticeSet, ReviewPage, ReviewState } from './practice'
 import type { LiveQuizState, LiveReceipt, QuizAction, QuizInput, QuizList } from './live'
@@ -27,6 +30,8 @@ export interface Pages {
   'student-practice-history': ListPage<PracticeResult>
   'student-live': QuizList
   'student-live-room': LiveQuizState
+  'student-learn': ConversationList
+  'student-learn-session': ConversationDetail
   'teacher-live': QuizList
   'teacher-live-room': LiveQuizState
   'teacher-live-projection': LiveQuizState
@@ -37,6 +42,8 @@ export interface Pages {
   'teacher-template': TemplateDetail
   'teacher-drafts': ListPage<TeacherDraftSummary>
   'teacher-editor': TeacherDraft
+  'teacher-ai': GenerationList
+  'teacher-ai-generation': Generation
   'teacher-bank': ListPage<BankQuestion>
   'teacher-bank-item': { item: BankQuestion; revisions: ListPage<BankRevision> }
   'teacher-publish': Publications
@@ -104,12 +111,20 @@ export type UiAction =
   | { type: 'review:mark'; id: string; state: ReviewState }
   | { type: 'practice:create'; topic?: string; count?: 1 | 5 | 10 | 20; reviewId?: string }
   | { type: 'practice:submit'; id: string; requestId: string; answers: Answers }
-  | { type: 'live:refresh'; path: string }
+  | { type: 'page:refresh'; path: string }
   | { type: 'live:questions'; version?: string; q?: string; page?: number }
   | { type: 'live:create'; input: QuizInput }
   | { type: 'live:control'; id: string; action: QuizAction; revision: number; durationSeconds?: number }
   | { type: 'live:join'; id: string }
   | { type: 'live:answer'; id: string; roundId: string; requestId: string; baseRevision: number; answer: Answer }
+  | { type: 'ai:generate'; input: GenerationInput }
+  | { type: 'ai:cancel-generation'; id: string }
+  | { type: 'ai:accept'; id: string; questionIds: string[] }
+  | { type: 'ai:conversation'; input: ConversationInput }
+  | { type: 'ai:ask'; id: string; input: LearningInput }
+  | { type: 'ai:cancel-message'; id: string; messageId: string }
+  | { type: 'ai:delete-conversation'; id: string }
+  | { type: 'ai:learning-settings'; allowed: boolean }
   | { type: 'bank:create'; question: AuthorQuestion; difficulty: number; chapter: string }
   | { type: 'bank:revise'; id: string; revision: number; question: AuthorQuestion; difficulty: number; chapter: string }
   | { type: 'bank:archive'; id: string }
@@ -143,7 +158,8 @@ export type Outcome =
   | { ok: true; message?: string; audienceCount?: number; credentials?: TemporaryCredential[]; draft?: TeacherDraft;
       templateId?: string; versionId?: string; bankItem?: BankQuestion; assembly?: AssemblyPreview; addedCount?: number;
       spreadsheet?: SpreadsheetPreview; draftId?: string; practiceSet?: PracticeSet; practiceResult?: PracticeResult;
-      quizId?: string; liveQuestions?: ListPage<{ id: string; text: string; kind: string }>; liveReceipt?: LiveReceipt }
+      quizId?: string; liveQuestions?: ListPage<{ id: string; text: string; kind: string }>; liveReceipt?: LiveReceipt;
+      generationId?: string; conversationId?: string }
   | { ok: false; message: string; code?: string; issues?: FieldIssue[]; currentDraft?: TeacherDraft }
 
 export interface UiController {

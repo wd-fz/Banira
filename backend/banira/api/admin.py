@@ -13,11 +13,12 @@ from pydantic import Field, StringConstraints
 from sqlalchemy import func, select, text
 from werkzeug.security import check_password_hash
 
+from ..ai.provider import usable as ai_configured
 from ..auth import hash_password, make_password, normalize_username, revoke_sessions
 from ..common import ApiError, Input, audit, iso, not_found, now, page_of, payload, role_required, write
 from ..jobs import Handler, enqueue
 from ..maintenance import backup
-from ..models import AuditLog, BackgroundJob, ClassRoom, SystemSettings, User, db, identifier
+from ..models import AiUsage, AuditLog, BackgroundJob, ClassRoom, SystemSettings, User, db, identifier
 from ..settings import DEFAULTS, current_settings
 
 bp = Blueprint("admin", __name__)
@@ -88,6 +89,13 @@ def overview():
         "users": counts, "classCount": db.session.scalar(select(func.count()).select_from(ClassRoom)),
         "jobs": by_state, "sandboxInstalled": current_app.config["PYTHON_WASM"].is_file(),
         "freeBytes": usage.free,
+        "ai": {
+            "configured": ai_configured(), "enabled": current_settings()["aiEnabled"] and ai_configured(),
+            "monthRequests": db.session.scalar(select(func.coalesce(func.sum(AiUsage.requests), 0)).where(
+                AiUsage.day >= now().date().isoformat()[:7] + "-01",
+            )),
+            "monthLimit": current_app.config["AI_MONTHLY_REQUESTS"],
+        },
     }
 
 
@@ -165,6 +173,12 @@ def set_settings():
         raise ApiError(409, "SETTINGS_CONFLICT", "配置已经更新，请刷新。")
     values = {key: getattr(body, key) for key in DEFAULTS}
     before = current_settings()
+    if values["aiEnabled"] and not ai_configured():
+        raise ApiError(422, "AI_UNAVAILABLE", "请先在部署环境配置模型和允许的服务地址。")
+    if before["aiEnabled"] and not values["aiEnabled"]:
+        from .ai import cancel_pending
+
+        cancel_pending()
     if row is None:
         row = SystemSettings(id=1, values=values, revision=1)
         db.session.add(row)

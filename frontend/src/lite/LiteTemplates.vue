@@ -68,6 +68,7 @@ async function copy() {
   <p v-if="!templateId">
     <RouterLink :to="{ name: 'teacher-drafts' }">作业草稿</RouterLink>
     · <RouterLink :to="{ name: 'teacher-bank' }">私人题库</RouterLink>
+    · <RouterLink :to="{ name: 'teacher-ai' }">AI 出题助手</RouterLink>
   </p>
   <details v-if="!demo">
     <summary>{{ templateId ? '导入新版本' : '导入作业' }}</summary>

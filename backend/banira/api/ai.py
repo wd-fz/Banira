@@ -1,0 +1,487 @@
+"""Optional, expiring teaching AI requests with account and role isolation."""
+
+from datetime import timedelta
+from typing import Annotated, Literal
+
+from flask import Blueprint, current_app
+from flask_login import current_user
+from pydantic import Field, StringConstraints
+from sqlalchemy import delete, func, inspect, select
+
+from ..ai.provider import provider, usable
+from ..ai.teaching import checked_text, generate, learning_context, materials, study
+from ..common import (
+    ApiError,
+    Input,
+    audit,
+    begin_write,
+    iso,
+    not_found,
+    now,
+    page_of,
+    payload,
+    role_required,
+    write,
+)
+from ..jobs import Handler, JobError, enqueue
+from ..models import (
+    AiConversation,
+    AiRequest,
+    AiUsage,
+    BackgroundJob,
+    Preference,
+    SystemSettings,
+    User,
+    db,
+    identifier,
+)
+from ..settings import current_settings
+from .editor import create, validate_size
+
+bp = Blueprint("ai", __name__)
+TEACHER = "/teacher/ai/generations"
+STUDENT = "/student/ai/conversations"
+Key = Annotated[str, StringConstraints(min_length=1, max_length=128)]
+Type = Literal["single_choice", "multiple_choice", "true_false", "fill_blank", "programming", "programming_full"]
+
+
+class GenerationInput(Input):
+    topic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    scope: Annotated[str, StringConstraints(strip_whitespace=True, max_length=600)] = ""
+    language: Literal["zh-CN", "en"] = "zh-CN"
+    questionType: Type
+    count: Annotated[int, Field(ge=1, le=10)] = 3
+    difficulty: Annotated[int, Field(ge=1, le=5)] = 3
+    scoreUnits: Annotated[int, Field(ge=1, le=100_000)] = 100
+    materialIds: Annotated[list[Key], Field(max_length=8)] = []
+    consent: bool
+
+
+class AcceptInput(Input):
+    questionIds: Annotated[list[Key], Field(min_length=1, max_length=10)]
+
+
+class ConversationInput(Input):
+    context: Literal["study", "review", "practice"] = "study"
+    contextId: Key | None = None
+
+
+class LearningInput(Input):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1600)]
+    mode: Literal["hint", "explain", "code", "variation"] = "hint"
+    consent: bool
+
+
+class LearningSettings(Input):
+    allowed: bool
+
+
+def enabled():
+    return current_settings()["aiEnabled"] and usable()
+
+
+def learning_allowed(owner_id):
+    preference = db.session.get(Preference, owner_id)
+    return preference is None or preference.ai_learning_enabled
+
+
+def require_enabled():
+    if not enabled():
+        raise ApiError(503, "AI_DISABLED", "学习助手暂未启用。仍可使用普通解析、个人练习和作业编辑。")
+
+
+def require_learning():
+    require_enabled()
+    if not learning_allowed(current_user.id):
+        raise ApiError(403, "AI_LEARNING_DISABLED", "你已关闭 AI 学习助手，可从学习设置重新开启。")
+
+
+def require_consent(value):
+    if not value:
+        raise ApiError(422, "AI_CONSENT_REQUIRED", "请确认发送的内容范围。")
+
+
+def stop_job(item):
+    if item.job_id and (job := db.session.get(BackgroundJob, item.job_id)):
+        if job.state in {"QUEUED", "RUNNING"}:
+            job.state, job.lease_token, job.lease_until = "CANCELLED", None, None
+            job.updated_at = now()
+
+
+def cancel_pending(owner_id=None):
+    waiting = select(AiRequest).where(AiRequest.state == "PENDING")
+    if owner_id is not None:
+        waiting = waiting.where(AiRequest.owner_id == owner_id, AiRequest.kind == "learning")
+    for item in db.session.scalars(waiting):
+        stop_job(item)
+        item.state, item.request = "CANCELLED", {}
+
+
+def expire():
+    threshold = now()
+    waiting = db.session.scalars(
+        select(AiRequest).where(AiRequest.expires_at <= threshold, AiRequest.state == "PENDING")
+    ).all()
+    for item in waiting:
+        stop_job(item)
+    db.session.execute(delete(AiRequest).where(AiRequest.expires_at <= threshold))
+    db.session.execute(delete(AiConversation).where(AiConversation.expires_at <= threshold))
+    db.session.execute(delete(AiUsage).where(AiUsage.day < (threshold - timedelta(days=62)).date().isoformat()))
+
+
+def suspend_after_restore():
+    if not inspect(db.engine).has_table("ai_requests"):
+        return
+    begin_write()
+    cancel_pending()
+    settings = db.session.get(SystemSettings, 1)
+    if settings is not None and settings.values.get("aiEnabled"):
+        settings.values = {**settings.values, "aiEnabled": False}
+        settings.revision += 1
+    expire()
+    db.session.commit()
+
+
+def reserve(owner_id):
+    today = now().date().isoformat()
+    month = today[:7] + "-01"
+    config = current_app.config
+    usage = db.session.get(AiUsage, (owner_id, today))
+    if usage and usage.requests >= config["AI_DAILY_PER_USER"]:
+        raise ApiError(429, "AI_QUOTA", "今日 AI 请求次数已用完。")
+    school_total = db.session.scalar(
+        select(func.coalesce(func.sum(AiUsage.requests), 0)).where(AiUsage.day >= month)
+    )
+    if school_total >= config["AI_MONTHLY_REQUESTS"]:
+        raise ApiError(429, "AI_QUOTA", "本月学校 AI 请求次数已用完。")
+    count = db.session.scalar(select(func.count()).select_from(AiRequest).where(
+        AiRequest.state == "PENDING", AiRequest.expires_at > now(),
+    ))
+    same_user = db.session.scalar(select(AiRequest.id).where(
+        AiRequest.state == "PENDING", AiRequest.expires_at > now(), AiRequest.owner_id == owner_id,
+    ).limit(1))
+    if same_user or count >= config["AI_PENDING_LIMIT"]:
+        raise ApiError(429, "AI_PENDING_LIMIT", "已有 AI 请求正在处理，请稍后再试。")
+    if usage:
+        usage.requests += 1
+    else:
+        db.session.add(AiUsage(owner_id=owner_id, day=today, requests=1))
+
+
+def deadline():
+    return now() + timedelta(hours=current_app.config["AI_RETENTION_HOURS"])
+
+
+def schedule_expiry(end):
+    cleanup_at = end.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    enqueue("ai_expiry", cleanup_at.strftime("%Y-%m-%dT%H"), {}, available_at=cleanup_at)
+
+
+def queue(kind, document, conversation=None):
+    end = conversation.expires_at if conversation else deadline()
+    if end <= now():
+        not_found()
+    reserve(current_user.id)
+    item = AiRequest(
+        id=identifier(), owner_id=current_user.id, conversation_id=conversation.id if conversation else None,
+        kind=kind, state="PENDING", model=current_app.config["AI_MODEL"] or "configured",
+        request={**document, "sessionVersion": current_user.session_version}, created_at=now(), expires_at=end,
+    )
+    item.job_id = enqueue("ai_request", item.id, {"requestId": item.id}, max_attempts=1)
+    schedule_expiry(end)
+    db.session.add(item)
+    return item
+
+
+def request_summary(item):
+    return {
+        "id": item.id, "state": item.state, "createdAt": iso(item.created_at),
+        "expiresAt": iso(item.expires_at), "errorCode": item.error_code,
+    }
+
+
+def generation(item, *, details=False):
+    info = {**request_summary(item), "topic": item.request.get("topic", ""), "draftId": item.accepted_draft_id}
+    if details:
+        info["document"] = item.result
+    return info
+
+
+def owned_generation(task_id):
+    item = db.session.get(AiRequest, task_id)
+    if item is None or item.owner_id != current_user.id or item.kind != "generation" or item.expires_at <= now():
+        not_found()
+    return item
+
+
+@bp.get("/ai/status")
+@role_required()
+def status():
+    available = current_user.role in {"teacher", "student"} and enabled()
+    return {"enabled": available and (current_user.role != "student" or learning_allowed(current_user.id))}
+
+
+@bp.get(TEACHER)
+@role_required("teacher")
+def generations():
+    query = select(AiRequest).where(
+        AiRequest.owner_id == current_user.id, AiRequest.kind == "generation", AiRequest.expires_at > now(),
+    ).order_by(AiRequest.created_at.desc(), AiRequest.id)
+    return {"enabled": enabled(), "items": page_of(query, generation)}
+
+
+@bp.post(TEACHER)
+@write
+@role_required("teacher")
+def new_generation():
+    require_enabled()
+    body = payload(GenerationInput)
+    require_consent(body.consent)
+    checked_text(body.topic)
+    checked_text(body.scope)
+    materials(current_user.id, body.materialIds)
+    document = body.model_dump(exclude={"consent"})
+    item = queue("generation", document)
+    audit("request_ai_generation", "ai_request", item.id)
+    return generation(item), 202
+
+
+@bp.get(TEACHER + "/<task_id>")
+@role_required("teacher")
+def get_generation(task_id):
+    return generation(owned_generation(task_id), details=True)
+
+
+@bp.post(TEACHER + "/<task_id>/cancel")
+@write
+@role_required("teacher")
+def cancel_generation(task_id):
+    item = owned_generation(task_id)
+    if item.state == "PENDING":
+        stop_job(item)
+        item.state = "CANCELLED"
+        item.request = {"topic": item.request["topic"]}
+    return generation(item)
+
+
+@bp.post(TEACHER + "/<task_id>/accept")
+@write
+@role_required("teacher")
+def accept_generation(task_id):
+    item = owned_generation(task_id)
+    body = payload(AcceptInput)
+    if item.accepted_draft_id:
+        return {"draftId": item.accepted_draft_id}
+    if item.state != "SUCCEEDED":
+        raise ApiError(409, "AI_OUTPUT_PENDING", "请等待生成完成。")
+    selected = set(body.questionIds)
+    questions = [question for question in item.result["questions"] if question["id"] in selected]
+    if len(questions) != len(selected):
+        not_found()
+    document = {**item.result, "questions": questions}
+    validate_size(document)
+    draft = create(document)
+    db.session.flush()
+    item.state = "ACCEPTED"
+    item.accepted_draft_id = draft.id
+    audit("accept_ai_generation", "homework_draft", draft.id)
+    return {"draftId": draft.id}
+
+
+def conversation_summary(item):
+    return {"id": item.id, "context": item.context, "contextId": item.context_id,
+            "createdAt": iso(item.created_at), "expiresAt": iso(item.expires_at)}
+
+
+def owned_conversation(conversation_id):
+    item = db.session.get(AiConversation, conversation_id)
+    if item is None or item.owner_id != current_user.id or item.expires_at <= now():
+        not_found()
+    return item
+
+
+@bp.get(STUDENT)
+@role_required("student")
+def conversations():
+    query = select(AiConversation).where(
+        AiConversation.owner_id == current_user.id, AiConversation.expires_at > now(),
+    ).order_by(AiConversation.created_at.desc(), AiConversation.id)
+    return {"enabled": enabled(), "allowed": learning_allowed(current_user.id),
+            "items": page_of(query, conversation_summary)}
+
+
+@bp.patch("/student/ai/settings")
+@write
+@role_required("student")
+def learning_settings():
+    body = payload(LearningSettings)
+    preference = db.session.get(Preference, current_user.id)
+    if preference is None:
+        preference = Preference(user_id=current_user.id)
+        db.session.add(preference)
+    preference.ai_learning_enabled = body.allowed
+    if not body.allowed:
+        cancel_pending(current_user.id)
+    return {"allowed": body.allowed}
+
+
+@bp.post(STUDENT)
+@write
+@role_required("student")
+def new_conversation():
+    require_learning()
+    body = payload(ConversationInput)
+    learning_context(current_user.id, body.context, body.contextId)
+    expire()
+    if db.session.scalar(select(func.count()).select_from(AiConversation).where(
+        AiConversation.owner_id == current_user.id,
+    )) >= 20:
+        raise ApiError(429, "AI_CONVERSATION_LIMIT", "请先删除不再需要的学习记录。")
+    item = AiConversation(
+        id=identifier(), owner_id=current_user.id, context=body.context, context_id=body.contextId,
+        created_at=now(), expires_at=deadline(),
+    )
+    db.session.add(item)
+    schedule_expiry(item.expires_at)
+    return conversation_summary(item), 201
+
+
+def message(item):
+    return {
+        **request_summary(item), "text": item.request.get("text"),
+        "mode": item.request.get("mode"), "reply": item.result,
+    }
+
+
+@bp.get(STUDENT + "/<conversation_id>")
+@role_required("student")
+def get_conversation(conversation_id):
+    item = owned_conversation(conversation_id)
+    learning_context(item.owner_id, item.context, item.context_id)
+    query = select(AiRequest).where(
+        AiRequest.conversation_id == item.id, AiRequest.expires_at > now(),
+    ).order_by(AiRequest.created_at.desc(), AiRequest.id)
+    return {**conversation_summary(item), "enabled": enabled() and learning_allowed(item.owner_id),
+            "messages": page_of(query, message)}
+
+
+@bp.delete(STUDENT + "/<conversation_id>")
+@write
+@role_required("student")
+def delete_conversation(conversation_id):
+    item = owned_conversation(conversation_id)
+    for task in db.session.scalars(select(AiRequest).where(
+        AiRequest.conversation_id == item.id, AiRequest.state == "PENDING",
+    )):
+        stop_job(task)
+    db.session.execute(delete(AiRequest).where(AiRequest.conversation_id == item.id))
+    db.session.delete(item)
+    return {"message": "学习记录已清除。"}
+
+
+def add_learning(item, mode, text):
+    require_learning()
+    learning_context(item.owner_id, item.context, item.context_id)
+    checked_text(text)
+    return queue("learning", {"text": text, "mode": mode}, item)
+
+
+@bp.post(STUDENT + "/<conversation_id>/messages")
+@role_required("student")
+@write
+def ask(conversation_id):
+    body = payload(LearningInput)
+    require_consent(body.consent)
+    task = add_learning(owned_conversation(conversation_id), body.mode, body.text)
+    return message(task), 202
+
+
+@bp.post(STUDENT + "/<conversation_id>/practice-drafts")
+@role_required("student")
+@write
+def practice_draft(conversation_id):
+    body = payload(LearningInput)
+    require_consent(body.consent)
+    task = add_learning(owned_conversation(conversation_id), "variation", body.text)
+    return message(task), 202
+
+
+@bp.post(STUDENT + "/<conversation_id>/messages/<task_id>/cancel")
+@write
+@role_required("student")
+def cancel_message(conversation_id, task_id):
+    item = owned_conversation(conversation_id)
+    task = db.session.get(AiRequest, task_id)
+    if task is None or task.conversation_id != item.id:
+        not_found()
+    if task.state == "PENDING":
+        stop_job(task)
+        task.state = "CANCELLED"
+        task.request = {}
+    return message(task)
+
+
+def confirm_owner(item):
+    owner = db.session.get(User, item.owner_id)
+    expected = "teacher" if item.kind == "generation" else "student"
+    return (owner is not None and owner.active and owner.role == expected
+            and owner.session_version == item.request["sessionVersion"]
+            and (expected != "student" or learning_allowed(owner.id)))
+
+
+def process(content):
+    task_id = content["requestId"]
+    item = db.session.get(AiRequest, task_id)
+    if item is None or item.state != "PENDING" or item.expires_at <= now():
+        return None
+    if not enabled() or not confirm_owner(item):
+        raise JobError("AI_DISABLED", retryable=False)
+    generation_request = item.kind == "generation"
+    params = dict(item.request)
+    params.pop("sessionVersion")
+    try:
+        if generation_request:
+            context = materials(item.owner_id, params.pop("materialIds"))
+        else:
+            convo = db.session.get(AiConversation, item.conversation_id)
+            if convo is None:
+                not_found()
+            context = learning_context(convo.owner_id, convo.context, convo.context_id)
+    except ApiError:
+        raise JobError("AI_CONTEXT_DENIED", retryable=False) from None
+    db.session.remove()
+    model = provider()
+    try:
+        result, usage = generate(model, params, context) if generation_request else study(model, params["text"], params["mode"], context)
+    except JobError as error:
+        raise JobError(error.code, retryable=False) from None
+    return lambda: save_result(task_id, result, usage)
+
+
+def save_result(task_id, result, usage):
+    item = db.session.get(AiRequest, task_id)
+    if item is None or item.state != "PENDING" or item.expires_at <= now():
+        return
+    if not enabled() or not confirm_owner(item):
+        fail_task({"requestId": task_id}, "AI_DISABLED")
+        return
+    if item.kind == "learning":
+        conversation = db.session.get(AiConversation, item.conversation_id)
+        try:
+            learning_context(item.owner_id, conversation.context, conversation.context_id)
+        except ApiError:
+            fail_task({"requestId": task_id}, "AI_CONTEXT_DENIED")
+            return
+    item.result = result
+    item.state = "SUCCEEDED"
+    item.input_tokens, item.output_tokens = usage.input_tokens, usage.output_tokens
+
+
+def fail_task(content, code):
+    item = db.session.get(AiRequest, content["requestId"])
+    if item and item.state == "PENDING":
+        item.state, item.error_code = "FAILED", code
+
+
+handler = Handler(process, fail_task)
+expiry_handler = Handler(lambda _: expire)

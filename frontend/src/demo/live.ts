@@ -59,7 +59,6 @@ export function demoLive(classOptions: () => Option[], previous?: DemoQuiz[]) {
   }
 
   function execute(action: Extract<UiAction, { type: `live:${string}` }>): Outcome {
-    if (action.type === 'live:refresh') return { ok: true }
     if (action.type === 'live:questions') {
       const items = options.filter(item => !action.q || item.text.includes(action.q))
       return { ok: true, liveQuestions: { items, total: items.length, page: 1, pageSize: Math.max(items.length, 1) } }

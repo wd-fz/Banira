@@ -213,6 +213,10 @@ export function createDemoController(router: Router) {
 
   const pages: NonNullable<UiController['pages']> = {
     'student-live': () => ready(live.list(false)),
+    'student-learn': () => ready({ enabled: false, allowed: false, items: list([]) }),
+    'student-learn-session': () => ({ status: 'error', message: '前端演示未启用 AI 学习助手。' }),
+    'teacher-ai': () => ready({ enabled: false, items: list([]) }),
+    'teacher-ai-generation': () => ({ status: 'error', message: '前端演示未启用 AI 出题服务。' }),
     'teacher-live': () => ready(live.list(true)),
     'student-live-room': route => {
       const state = live.room(route.params.id, false)
@@ -376,7 +380,8 @@ export function createDemoController(router: Router) {
     },
     async execute(action) {
       switch (action.type) {
-        case 'live:refresh': case 'live:questions': case 'live:create':
+        case 'page:refresh': return { ok: true }
+        case 'live:questions': case 'live:create':
         case 'live:control': case 'live:join': case 'live:answer':
           return live.execute(action)
         case 'logout':

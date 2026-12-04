@@ -20,11 +20,11 @@ markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
   return defaultLink?.(tokens, index, options, env, renderer) ?? renderer.renderToken(tokens, index, options)
 }
 
-export function renderMarkdown(value: string, inline: boolean) {
+export function renderMarkdown(value: string, inline: boolean, allowLinks = true) {
   const markup = inline ? markdown.renderInline(value) : markdown.render(value)
   return DOMPurify.sanitize(markup, {
     USE_PROFILES: { html: true, mathMl: true },
-    FORBID_TAGS: ['img', 'video', 'audio', 'source', 'form', 'input', ...(inline ? ['a'] : [])],
+    FORBID_TAGS: ['img', 'video', 'audio', 'source', 'form', 'input', ...(inline || !allowLinks ? ['a'] : [])],
     FORBID_ATTR: ['style', 'src', 'srcset', 'xlink:href'],
   })
 }

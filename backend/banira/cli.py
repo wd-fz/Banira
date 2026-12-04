@@ -143,8 +143,11 @@ def register_cli(app):
     @click.argument("archive", type=click.Path(exists=True, dir_okay=False, path_type=Path))
     @click.confirmation_option(prompt="已停止主站、资源端和后台任务进程，确认从此备份恢复？")
     def restore_data(archive):
+        from .api.ai import suspend_after_restore
+
         try:
             previous = restore(archive.resolve())
+            suspend_after_restore()
         except (ValueError, OSError, DatabaseError) as exc:
             raise click.ClickException(str(exc)) from None
         kept = "数据库和附件" if app.config["DATABASE_KIND"] == "postgresql" else "附件"

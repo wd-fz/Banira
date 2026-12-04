@@ -6,7 +6,7 @@ import { answerText, formatScore, hasAnswer } from '../../app/format'
 import { quizStateName, type LiveQuizState, type QuizAction } from '../../app/live'
 import type { Answer } from '../../app/models'
 import { online } from '../../app/offline'
-import { useLiveRefresh } from '../../app/useLiveRefresh'
+import { usePageRefresh } from '../../app/usePageRefresh'
 import { useOperation } from '../../app/useOperation'
 import LiteQuestionInput from '../../lite/LiteQuestionInput.vue'
 import EditorButton from '../teacher/editor/EditorButton.vue'
@@ -27,7 +27,7 @@ watch(() => props.model.serverNow, next => { offset.value = Date.parse(next) - D
 const round = computed(() => props.model.round)
 const seconds = computed(() => round.value ? Math.max(0, Math.ceil((Date.parse(round.value.closesAt) - ms.value - offset.value) / 1000)) : 0)
 const open = computed(() => round.value?.state === 'OPEN' && seconds.value > 0)
-const { disconnected, refresh } = useLiveRefresh(() => props.model.state !== 'ENDED' && props.model.state !== 'CANCELLED',
+const { disconnected, refresh } = usePageRefresh(() => props.model.state !== 'ENDED' && props.model.state !== 'CANCELLED',
   () => props.model.state === 'ACTIVE')
 const { run, pending, error, code, clear } = useOperation()
 const answer = ref<Answer>(null)

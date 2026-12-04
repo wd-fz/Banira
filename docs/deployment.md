@@ -57,3 +57,18 @@ uv run --project backend --env-file .env python scripts/manage.py check-data
 `teacher deactivate` 停用教师，`reset-password` 交互式恢复账号，`add-class-member` 由维护者添加现有学生，`prune-audit` 清理超期操作日志与过期会话。学校场地的硬件、备份保管和内部证书需由维护者根据实际环境配置。
 
 用 `scripts/manage.py admin create 管理员账号` 创建管理员，按提示输入初始密码。首次登录需修改密码，然后进入管理后台。后台可以管理账号、撤销会话、检查任务和排队备份。备份默认写入数据目录的 `private/backups`，可通过 `BANIRA_MANAGED_BACKUP_DIR` 指定服务器上的固定目录。恢复通过停机后的 CLI 执行。
+
+## 可选 AI 服务
+
+AI 默认关闭。学校完成服务授权和隐私评估后，在主站与 worker 的环境文件中填写 `BANIRA_AI_BASE_URL`（OpenAI 兼容 API 的基础 URL，例如 `https://model.example.test/v1`）、`BANIRA_AI_ALLOWED_HOSTS`（逗号分隔的完整主机名）、`BANIRA_AI_MODEL` 和 `BANIRA_AI_API_KEY`。Compose 使用 `deploy/.env.app`，systemd 使用 `/etc/banira/banira.env`。重启主站与 worker 后，在「管理后台 → 系统设置」启用 AI。对明确受信的校内模型，可配置 `BANIRA_AI_LOCAL=1` 连接该白名单中的私有地址或回环地址。外部服务使用 HTTPS、受信任的证书和公有 IP。
+
+| 环境变量 | 默认值与用途 |
+|---|---|
+| `BANIRA_AI_DAILY_PER_USER` | 每天每账号 12 次排队请求 |
+| `BANIRA_AI_MONTHLY_REQUESTS` | 全校每月 1000 次排队请求 |
+| `BANIRA_AI_PENDING_LIMIT` | 全站最多 3 个待处理请求，每账号同时 1 个 |
+| `BANIRA_AI_RETENTION_HOURS` | 候选题和聊天保留 24 小时，可设 1 至 168 小时。对话清理只能删除本地副本，服务商和备份按各自保留规则处理 |
+| `BANIRA_AI_TIMEOUT_SECONDS` | 每次模型调用默认 20 秒 |
+| `BANIRA_AI_MAX_OUTPUT_TOKENS` | 每次调用默认最多 2500 个输出令牌 |
+
+管理员可查看服务状态和本月请求数。教师出题的格式校验失败最多触发一次额外模型调用，限额按用户请求计算。恢复备份会关闭 AI 并撤销其中的待处理请求。启用前使用合成题验证新旧版本，检查服务商的留存与删除规则。

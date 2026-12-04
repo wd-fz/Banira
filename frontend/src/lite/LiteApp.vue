@@ -37,10 +37,15 @@ const Practice = lazy(() => import('../views/student/practice/PracticeView.vue')
 const PracticeResults = lazy(() => import('../views/student/practice/PracticeResults.vue'))
 const Classrooms = lazy(() => import('../views/live/ClassroomsView.vue'))
 const Classroom = lazy(() => import('../views/live/ClassroomView.vue'))
+const AiGenerate = lazy(() => import('../views/ai/GenerateView.vue'))
+const AiGeneration = lazy(() => import('../views/ai/GenerationView.vue'))
+const AiLearn = lazy(() => import('../views/ai/LearningView.vue'))
+const AiConversation = lazy(() => import('../views/ai/ConversationView.vue'))
 const nativeForms = new Set([
   'teacher-drafts', 'teacher-editor', 'teacher-bank', 'teacher-bank-item', 'teacher-schedule', 'teacher-supplement',
   'admin-home', 'student-review', 'student-practice', 'student-practice-history', 'student-practice-result',
   'student-live', 'student-live-room', 'teacher-live', 'teacher-live-room', 'teacher-live-projection',
+  'student-learn', 'student-learn-session', 'teacher-ai', 'teacher-ai-generation',
 ])
 
 const props = defineProps<{ controller: UiController; choose?: (role: SchoolRole) => unknown }>()
@@ -72,6 +77,8 @@ const views: Record<string, Component> = {
   'student-practice-result': PracticeResults,
   'student-live': Classrooms,
   'student-live-room': Classroom,
+  'student-learn': AiLearn,
+  'student-learn-session': AiConversation,
   'teacher-live': Classrooms,
   'teacher-live-room': Classroom,
   'teacher-live-projection': Classroom,
@@ -82,6 +89,8 @@ const views: Record<string, Component> = {
   'teacher-template': LiteTemplates,
   'teacher-drafts': AuthorDrafts,
   'teacher-editor': AuthorEditor,
+  'teacher-ai': AiGenerate,
+  'teacher-ai-generation': AiGeneration,
   'teacher-bank': BankView,
   'teacher-bank-item': BankItem,
   'teacher-publish': LitePublications,

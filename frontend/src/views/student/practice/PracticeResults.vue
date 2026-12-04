@@ -35,6 +35,7 @@ useResultPoll(() => 'state' in props.model ? props.model.state : undefined)
       <div class="button-row">
         <RouterLink :to="{ name: 'student-practice', params: { id: model.setId } }">再练一次</RouterLink>
         <RouterLink :to="{ name: 'student-practice-history' }">练习记录</RouterLink>
+        <RouterLink :to="{ name: 'student-learn', query: { context: 'practice', id: model.setId } }">AI 专项辅导</RouterLink>
       </div>
       <article v-for="entry in model.answers" :key="entry.question.id" class="surface-card stack">
         <p v-if="lite">{{ entry.question.content }}</p><RichContent v-else :value="entry.question.content" :format="entry.question.contentFormat" />

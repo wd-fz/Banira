@@ -7,7 +7,7 @@ import { quizStateName, type QuizInput, type QuizList } from '../../app/live'
 import type { ListPage, Question } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import { useQuery } from '../../app/useQuery'
-import { useLiveRefresh } from '../../app/useLiveRefresh'
+import { usePageRefresh } from '../../app/usePageRefresh'
 import LitePagination from '../../lite/LitePagination.vue'
 import EditorButton from '../teacher/editor/EditorButton.vue'
 import EditorField from '../teacher/editor/EditorField.vue'
@@ -20,7 +20,7 @@ const teacher = computed(() => route.meta.role === 'teacher')
 const { demo } = useUiController()
 const { page } = useQuery()
 const { run, pending, error, issues } = useOperation()
-const { refresh } = useLiveRefresh(() => !teacher.value, () => false)
+const { refresh } = usePageRefresh(() => !teacher.value)
 const sourceChoices = [{ id: 'version', text: '原生作业版本' }, { id: 'bank', text: '私人题库' }]
 const input = ref<QuizInput>()
 const q = ref('')

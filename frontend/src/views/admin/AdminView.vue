@@ -102,6 +102,8 @@ async function confirm() {
         <dt>用户数</dt><dd>教师 {{ model.data.users.teacher ?? 0 }} · 学生 {{ model.data.users.student ?? 0 }} · 管理员 {{ model.data.users.admin ?? 0 }}</dd>
         <dt>班级</dt><dd>{{ model.data.classCount }}</dd>
         <dt>等待及执行中任务</dt><dd>{{ (model.data.jobs.QUEUED ?? 0) + (model.data.jobs.RUNNING ?? 0) }}</dd>
+        <dt>AI 服务</dt><dd>{{ model.data.ai.enabled ? '已启用' : model.data.ai.configured ? '已配置，当前关闭' : '未配置' }}</dd>
+        <dt>本月 AI 请求</dt><dd>{{ model.data.ai.monthRequests }} / {{ model.data.ai.monthLimit }}</dd>
         <dt>判分运行时</dt><dd>{{ model.data.sandboxInstalled ? '文件已安装' : '未安装' }}</dd>
         <dt>可用磁盘</dt><dd>{{ (model.data.freeBytes / 1024 ** 3).toFixed(1) }} GiB</dd>
       </dl>

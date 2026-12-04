@@ -66,6 +66,7 @@ class Preference(db.Model):
     color_mode: Mapped[str] = mapped_column(default="system")
     accent: Mapped[str] = mapped_column(default="violet")
     animations: Mapped[bool] = mapped_column(default=True)
+    ai_learning_enabled: Mapped[bool] = mapped_column(default=True, server_default=db.true())
 
 
 class ClassRoom(db.Model):
@@ -524,3 +525,39 @@ class LiveResponse(db.Model):
     revision: Mapped[int]
     received_at: Mapped[datetime]
     score_units: Mapped[int]
+
+
+class AiConversation(db.Model):
+    __tablename__ = "ai_conversations"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    context: Mapped[str]
+    context_id: Mapped[str | None]
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class AiRequest(db.Model):
+    __tablename__ = "ai_requests"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    conversation_id: Mapped[str | None] = mapped_column(ForeignKey("ai_conversations.id"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("background_jobs.id"))
+    accepted_draft_id: Mapped[str | None] = mapped_column(ForeignKey("homework_drafts.id"))
+    kind: Mapped[str]
+    state: Mapped[str]
+    request: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    result: Mapped[dict[str, Any] | None] = mapped_column(db.JSON)
+    error_code: Mapped[str | None]
+    model: Mapped[str]
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class AiUsage(db.Model):
+    __tablename__ = "ai_usage"
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    day: Mapped[str] = mapped_column(db.String(10), primary_key=True, index=True)
+    requests: Mapped[int]
