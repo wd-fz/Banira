@@ -54,7 +54,7 @@ class LiveQuizInput(Input):
 
 class LiveQuizControl(Input):
     revision: Annotated[int, Field(ge=0)]
-    action: Literal["start", "close", "reveal", "next", "end", "cancel"]
+    action: Literal["start", "close", "reveal", "next", "end", "cancel", "reveal-all"]
     durationSeconds: Duration | None = None
 
 
@@ -144,6 +144,8 @@ def state(quiz, *, teacher=False, joined=False):
         **summary(quiz), "round": None, "serverNow": iso(stamp),
         "joinedCount": counts[1], "audienceCount": counts[0], "allowChanges": quiz.allow_changes,
         "roundCount": db.session.scalar(select(func.count()).select_from(LiveRound).where(LiveRound.quiz_id == quiz.id)),
+        "unrevealedCount": db.session.scalar(select(func.count()).select_from(closed_rounds(quiz).subquery()))
+        if quiz.state == "ENDED" else 0,
         "joined": joined,
     }
     if not (teacher or joined) or quiz.position < 0:
@@ -292,6 +294,19 @@ def close_round(round_, timestamp):
     round_.closes_at = min(round_.closes_at, timestamp)
 
 
+def closed_rounds(quiz):
+    return select(LiveRound).where(LiveRound.quiz_id == quiz.id, LiveRound.state == "CLOSED")
+
+
+def publish_results(quiz, timestamp):
+    if quiz.state != "ENDED":
+        return False
+    waiting = db.session.scalars(closed_rounds(quiz)).all()
+    for round_ in waiting:
+        round_.state, round_.revealed_at = "REVEALED", timestamp
+    return bool(waiting)
+
+
 def start(quiz, duration, timestamp):
     if quiz.state != "LOBBY":
         return False
@@ -314,6 +329,8 @@ def progress(quiz, action, duration, timestamp):
     if action == "cancel" and quiz.state == "LOBBY":
         quiz.state, quiz.ended_at = "CANCELLED", timestamp
         return True
+    if action == "reveal-all":
+        return publish_results(quiz, timestamp)
     if quiz.state != "ACTIVE":
         return False
     current = round_at(quiz)

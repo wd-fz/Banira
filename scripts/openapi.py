@@ -414,7 +414,7 @@ def specification():
         responseCount=I, solution=ref("AnswerValue"), distribution=nullable(array(obj(id=S, label=S, count=I))),
         receipt=live_receipt, scoreUnits=I)
     live_state = obj(("results",), **quiz_item["properties"], round=nullable(live_round), serverNow=D,
-        roundCount=I, joinedCount=I, audienceCount=I, allowChanges=B, joined=B,
+        roundCount=I, unrevealedCount=I, joinedCount=I, audienceCount=I, allowChanges=B, joined=B,
         results=array(obj(number=I, question=ref("PublicQuestion"), answer=ref("AnswerValue"),
                           scoreUnits=I, solution=ref("AnswerValue"))))
     add("GET", live, "教师课堂列表", obj(quizzes=page(quiz_item), classes=array(ref("Option")), versions=array(ref("Option"))),

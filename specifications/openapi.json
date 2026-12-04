@@ -9866,6 +9866,9 @@
                     "roundCount": {
                       "type": "integer"
                     },
+                    "unrevealedCount": {
+                      "type": "integer"
+                    },
                     "joinedCount": {
                       "type": "integer"
                     },
@@ -9920,6 +9923,7 @@
                     "round",
                     "serverNow",
                     "roundCount",
+                    "unrevealedCount",
                     "joinedCount",
                     "audienceCount",
                     "allowChanges",
@@ -10120,6 +10124,9 @@
                     "roundCount": {
                       "type": "integer"
                     },
+                    "unrevealedCount": {
+                      "type": "integer"
+                    },
                     "joinedCount": {
                       "type": "integer"
                     },
@@ -10174,6 +10181,7 @@
                     "round",
                     "serverNow",
                     "roundCount",
+                    "unrevealedCount",
                     "joinedCount",
                     "audienceCount",
                     "allowChanges",
@@ -10375,6 +10383,9 @@
                     "roundCount": {
                       "type": "integer"
                     },
+                    "unrevealedCount": {
+                      "type": "integer"
+                    },
                     "joinedCount": {
                       "type": "integer"
                     },
@@ -10429,6 +10440,7 @@
                     "round",
                     "serverNow",
                     "roundCount",
+                    "unrevealedCount",
                     "joinedCount",
                     "audienceCount",
                     "allowChanges",
@@ -10779,6 +10791,9 @@
                     "roundCount": {
                       "type": "integer"
                     },
+                    "unrevealedCount": {
+                      "type": "integer"
+                    },
                     "joinedCount": {
                       "type": "integer"
                     },
@@ -10833,6 +10848,7 @@
                     "round",
                     "serverNow",
                     "roundCount",
+                    "unrevealedCount",
                     "joinedCount",
                     "audienceCount",
                     "allowChanges",
@@ -11033,6 +11049,9 @@
                     "roundCount": {
                       "type": "integer"
                     },
+                    "unrevealedCount": {
+                      "type": "integer"
+                    },
                     "joinedCount": {
                       "type": "integer"
                     },
@@ -11087,6 +11106,7 @@
                     "round",
                     "serverNow",
                     "roundCount",
+                    "unrevealedCount",
                     "joinedCount",
                     "audienceCount",
                     "allowChanges",
@@ -12483,7 +12503,8 @@
               "reveal",
               "next",
               "end",
-              "cancel"
+              "cancel",
+              "reveal-all"
             ],
             "title": "Action",
             "type": "string"

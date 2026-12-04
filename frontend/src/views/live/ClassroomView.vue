@@ -91,6 +91,7 @@ async function respond() {
 
 async function control(action: QuizAction) {
   if (['end', 'cancel'].includes(action) && !window.confirm(action === 'end' ? '结束本次测验？' : '取消本次测验？')) return
+  if (action === 'reveal-all' && !window.confirm('向已参加的学生公布所有已作答轮次的结果？')) return
   await run({ type: 'live:control', id: props.model.id, action, revision: props.model.revision,
     durationSeconds: duration.value && (action === 'start' || action === 'next') ? Number(duration.value) : undefined })
   await refresh()
@@ -119,11 +120,17 @@ async function control(action: QuizAction) {
           <EditorButton v-if="!open && round && round.number < model.roundCount" :lite="lite" primary :disabled="pending || !online" @click="control('next')">下一题</EditorButton>
           <EditorButton :lite="lite" :disabled="pending || !online" @click="control('end')">结束课堂</EditorButton>
         </template>
+        <EditorButton v-if="model.state === 'ENDED' && model.unrevealedCount" :lite="lite" :disabled="pending || !online"
+          @click="control('reveal-all')">公布剩余 {{ model.unrevealedCount }} 题结果</EditorButton>
         <RouterLink :to="{ name: 'teacher-live-projection', params: { id: model.id } }" :target="demo ? undefined : '_blank'" rel="noopener">打开匿名投影</RouterLink>
       </div>
     </section>
     <section v-if="!teacher && !model.joined && model.state === 'ACTIVE'" class="surface-card">
       <EditorButton :lite="lite" primary :disabled="pending || !online" @click="run({ type: 'live:join', id: model.id })">加入课堂</EditorButton>
+    </section>
+    <section v-if="!teacher && model.joined && model.state === 'ENDED' && model.unrevealedCount" class="surface-card stack">
+      <p>还有 {{ model.unrevealedCount }} 题待教师公布。</p>
+      <div><EditorButton :lite="lite" :disabled="!online" @click="refresh">刷新个人结果</EditorButton></div>
     </section>
     <article v-if="round" class="surface-card stack">
       <h2>第 {{ round.number }} / {{ model.roundCount }} 题</h2>

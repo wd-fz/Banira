@@ -16,7 +16,7 @@ export interface QuizList {
   versions?: Option[]
 }
 
-export type QuizAction = 'start' | 'close' | 'reveal' | 'next' | 'end' | 'cancel'
+export type QuizAction = 'start' | 'close' | 'reveal' | 'next' | 'end' | 'cancel' | 'reveal-all'
 export interface QuizInput {
   title: string
   classIds: string[]
@@ -38,6 +38,7 @@ export interface LiveQuizState extends QuizSummary {
   joinedCount: number
   audienceCount: number
   roundCount: number
+  unrevealedCount: number
   joined: boolean
   allowChanges: boolean
   round: {
