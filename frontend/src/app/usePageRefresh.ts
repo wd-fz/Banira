@@ -1,9 +1,9 @@
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUiController } from './controller'
 import { online } from './offline'
 
-export function useLiveRefresh(active: () => boolean, fast: () => boolean) {
+export function usePageRefresh(active: () => boolean, fast = () => false) {
   const route = useRoute()
   const { execute } = useUiController()
   const path = route.path
@@ -28,7 +28,7 @@ export function useLiveRefresh(active: () => boolean, fast: () => boolean) {
     }
     running = true
     try {
-      const response = await execute?.({ type: 'live:refresh', path: route.fullPath })
+      const response = await execute?.({ type: 'page:refresh', path: route.fullPath })
       disconnected.value = response?.ok === false
     } finally {
       running = false
@@ -36,8 +36,8 @@ export function useLiveRefresh(active: () => boolean, fast: () => boolean) {
     }
   }
 
+  watch(active, schedule, { immediate: true })
   onMounted(() => {
-    schedule()
     window.addEventListener('online', refresh)
     document.addEventListener('visibilitychange', refresh)
   })

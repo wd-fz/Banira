@@ -1,6 +1,6 @@
 """System operations with administrator-only authorization."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 from shutil import disk_usage
@@ -13,6 +13,8 @@ from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import func, select, text
 
+from ..ai.provider import student_usable
+from ..ai.provider import usable as ai_configured
 from ..auth import (
     hash_password,
     make_password,
@@ -21,13 +23,15 @@ from ..auth import (
     verify_reauthentication,
 )
 from ..common import ApiError, Input, audit, iso, not_found, now, page_of, payload, role_required, write
-from ..jobs import Handler, enqueue
-from ..maintenance import backup
-from ..models import AuditLog, BackgroundJob, ClassRoom, SystemSettings, User, db, identifier
+from ..config import ROOT
+from ..jobs import Handler, enqueue, latest_heartbeat
+from ..maintenance import backup, hash_file
+from ..models import AiUsage, AuditLog, BackgroundJob, ClassRoom, SystemSettings, User, db, identifier
 from ..settings import DEFAULTS, current_settings
 
 bp = Blueprint("admin", __name__)
 PREFIX = "/admin"
+BACKUP_RETENTION = timedelta(days=30)
 
 
 class Authorize(Input):
@@ -103,11 +107,29 @@ def overview():
     revision = db.session.scalar(text("SELECT version_num FROM alembic_version LIMIT 1"))
     counts = dict(db.session.execute(select(User.role, func.count()).group_by(User.role)).all())
     by_state = dict(db.session.execute(select(BackgroundJob.state, func.count()).group_by(BackgroundJob.state)).all())
+    stamp = now()
+    worker = latest_heartbeat()
+    last_backup = db.session.scalar(select(func.max(BackgroundJob.updated_at)).where(
+        BackgroundJob.kind == "backup", BackgroundJob.state == "SUCCEEDED",
+    ))
+    metadata = ROOT / "release-version"
     return {
         "database": current_app.config["DATABASE_KIND"], "migration": revision,
         "users": counts, "classCount": db.session.scalar(select(func.count()).select_from(ClassRoom)),
         "jobs": by_state, "sandboxInstalled": current_app.config["PYTHON_WASM"].is_file(),
         "freeBytes": usage.free,
+        "releaseVersion": metadata.read_text(encoding="ascii").strip() if metadata.is_file() else None,
+        "serverNow": iso(stamp), "workerLastSeen": iso(worker),
+        "workerOnline": bool(worker and stamp - timedelta(seconds=45) <= worker <= stamp + timedelta(seconds=5)),
+        "lastBackupAt": iso(last_backup),
+        "ai": {
+            "configured": ai_configured(), "enabled": current_settings()["aiEnabled"] and ai_configured(),
+            "learningEnabled": current_settings()["aiEnabled"] and student_usable(),
+            "monthRequests": db.session.scalar(select(func.coalesce(func.sum(AiUsage.requests), 0)).where(
+                AiUsage.day >= now().date().isoformat()[:7] + "-01",
+            )),
+            "monthLimit": current_app.config["AI_MONTHLY_REQUESTS"],
+        },
     }
 
 
@@ -179,6 +201,12 @@ def set_settings(body):
         raise ApiError(409, "SETTINGS_CONFLICT", "配置已经更新，请刷新。")
     values = {key: getattr(body, key) for key in DEFAULTS}
     before = current_settings()
+    if values["aiEnabled"] and not ai_configured():
+        raise ApiError(422, "AI_UNAVAILABLE", "请先在部署环境配置模型和允许的服务地址。")
+    if before["aiEnabled"] and not values["aiEnabled"]:
+        from .ai import cancel_pending
+
+        cancel_pending()
     if row is None:
         row = SystemSettings(id=1, values=values, revision=1)
         db.session.add(row)
@@ -216,7 +244,7 @@ def audit_logs():
 def backups():
     return page_of(
         select(BackgroundJob).where(BackgroundJob.kind == "backup")
-        .order_by(BackgroundJob.created_at.desc(), BackgroundJob.id), job_dto,
+        .order_by(BackgroundJob.created_at.desc(), BackgroundJob.id), backup_dto,
     )
 
 
@@ -257,20 +285,44 @@ def retry_backup(job_id, body):
     return {"id": job.id, "message": "备份已重新排队。"}, 202
 
 
+def backup_file(backup_id):
+    return Path(current_app.config["MANAGED_BACKUP_DIR"]) / f"banira-{backup_id}.zip"
+
+
+def backup_dto(job):
+    target = backup_file(job.payload["backupId"])
+    checksum = None
+    cleanup_after = None
+    if job.state == "SUCCEEDED":
+        try:
+            created = datetime.fromtimestamp(target.stat().st_mtime, timezone.utc)
+            cleanup_after = iso(created + BACKUP_RETENTION)
+            checksum = target.with_suffix(".sha256").read_text(encoding="ascii").strip()
+        except (OSError, UnicodeError):
+            pass
+    return {**job_dto(job), "cleanupAfter": cleanup_after, "sha256": checksum}
+
+
 def backup_job(content):
-    folder = Path(current_app.config["MANAGED_BACKUP_DIR"])
+    target = backup_file(content["backupId"])
+    folder = target.parent
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    target = folder / f"banira-{content['backupId']}.zip"
     if not target.is_file():
         with TemporaryDirectory(dir=folder) as directory:
             staged = Path(directory, target.name)
             backup(staged)
             staged.replace(target)
 
-    cutoff = time() - timedelta(days=30).total_seconds()
+    with TemporaryDirectory(dir=folder) as directory:
+        checksum = Path(directory, "sha256")
+        checksum.write_text(hash_file(target) + "\n", encoding="ascii")
+        checksum.chmod(0o600)
+        checksum.replace(target.with_suffix(".sha256"))
+    cutoff = time() - BACKUP_RETENTION.total_seconds()
     for item in folder.glob("banira-*.zip"):
         if item != target and item.is_file() and item.stat().st_mtime < cutoff:
             item.unlink(missing_ok=True)
+            item.with_suffix(".sha256").unlink(missing_ok=True)
     return None
 
 

@@ -260,19 +260,28 @@ def commit(import_id):
 @role_required("teacher")
 def export_class(class_id):
     class_owned(class_id)
+    return spreadsheet_response(class_sheets(class_id), "banira-class.xlsx")
+
+
+def class_sheets(class_id, *, limit=None):
     from ..models import ClassMember
 
-    rows = db.session.execute(
+    query = (
         select(User.username, User.display_name).join(ClassMember, ClassMember.student_id == User.id)
         .where(ClassMember.class_id == class_id).order_by(User.username_key)
     )
-    return spreadsheet_response({"students": (HEADERS["students"], rows)}, "banira-class.xlsx")
+    rows = db.session.execute(query.limit(limit + 1).execution_options(yield_per=128) if limit else query)
+    return {"students": (HEADERS["students"], rows)}
 
 
 @bp.get("/teacher/assignments/<assignment_id>/export.xlsx")
 @role_required("teacher")
 def export_grades(assignment_id):
     assignment, rows = export_roster(assignment_id)
+    return spreadsheet_response(grade_sheets(assignment, rows), "banira-grades.xlsx")
+
+
+def grade_sheets(assignment, rows, *, include_details=True, limit=None):
     summaries, ids = [], []
     for username, display_name, submission in rows:
         summaries.append((
@@ -282,16 +291,19 @@ def export_grades(assignment_id):
         ))
         if submission is not None:
             ids.append(submission.id)
-    details = db.session.execute(
-        select(User.username, Question.key, Question.max_units, Grade.units)
-        .select_from(Answer).join(Submission, Submission.id == Answer.submission_id)
-        .join(User, User.id == Submission.student_id).join(Question, Question.id == Answer.question_id)
-        .join(Grade, Grade.answer_id == Answer.id).where(Answer.submission_id.in_(ids))
-        .order_by(User.username_key, Question.position)
-    )
     version = db.session.get(Version, assignment.version_id)
-    return spreadsheet_response({
+    sheets = {
         "汇总": (("账号", "昵称", "状态", "交卷时间", "客观题分值单位", "总分单位"), summaries),
-        "题目得分": (("账号", "题目 ID", "满分单位", "得分单位"), details),
         "口径": (("作业", "版本", "生成时间", "计分单位"), [(assignment.title, version.number, iso(now()), "100 单位等于 1 分")]),
-    }, "banira-grades.xlsx")
+    }
+    if include_details:
+        query = (
+            select(User.username, Question.key, Question.max_units, Grade.units, Grade.revision)
+            .select_from(Answer).join(Submission, Submission.id == Answer.submission_id)
+            .join(User, User.id == Submission.student_id).join(Question, Question.id == Answer.question_id)
+            .join(Grade, Grade.answer_id == Answer.id).where(Answer.submission_id.in_(ids))
+            .order_by(User.username_key, Question.position)
+        )
+        details = db.session.execute(query.limit(limit + 1).execution_options(yield_per=128) if limit else query)
+        sheets["题目得分"] = (("账号", "题目 ID", "满分单位", "得分单位", "评分修订"), details)
+    return sheets

@@ -2,17 +2,17 @@
 import { ref, watch } from 'vue'
 import type { ContentFormat } from '../../app/models'
 
-const props = defineProps<{ value: string; format?: ContentFormat; inline?: boolean }>()
+const props = defineProps<{ value: string; format?: ContentFormat; inline?: boolean; noLinks?: boolean }>()
 const html = ref<string>()
 
-watch(() => [props.value, props.format, props.inline] as const, async ([value, format, inline], _, onCleanup) => {
+watch(() => [props.value, props.format, props.inline, props.noLinks] as const, async ([value, format, inline, noLinks], _, onCleanup) => {
   html.value = undefined
   if (!value || format !== 'markdown') return
   let current = true
   onCleanup(() => { current = false })
   try {
     const { renderMarkdown } = await import('../richContent')
-    if (current) html.value = renderMarkdown(value, Boolean(inline))
+    if (current) html.value = renderMarkdown(value, Boolean(inline), !noLinks)
   } catch {
     // Leave the original source readable if the optional render chunk is unavailable.
   }

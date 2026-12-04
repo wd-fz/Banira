@@ -28,6 +28,7 @@ const headers = [
       <template #actions>
         <AppButton :to="{ name: 'teacher-bank' }" variant="tonal">私人题库</AppButton>
         <AppButton :to="{ name: 'teacher-drafts' }" variant="tonal">作业草稿</AppButton>
+        <AppButton :to="{ name: 'teacher-ai' }" variant="tonal">AI 出题助手</AppButton>
         <AppButton @click="open = true"><Upload :size="18" aria-hidden="true" /> 导入作业</AppButton>
       </template>
     </PageHeading>

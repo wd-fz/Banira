@@ -38,6 +38,7 @@ async function practice(topic?: string, item?: ReviewItem) {
     <header class="page-heading"><div>
       <h1 v-if="!lite" id="page-title" tabindex="-1">复习</h1>
       <RouterLink :to="{ name: 'student-practice-history' }">练习记录</RouterLink>
+      · <RouterLink :to="{ name: 'student-learn' }">AI 学习助手</RouterLink>
     </div></header>
     <p v-if="error" role="alert">{{ error }}</p>
     <section class="surface-card stack">
@@ -76,6 +77,7 @@ async function practice(topic?: string, item?: ReviewItem) {
           <EditorButton :lite="lite" :disabled="pending" @click="run({ type: 'review:mark', id: item.id, state: 'SAVED' })">收藏</EditorButton>
           <EditorButton :lite="lite" :disabled="pending" @click="run({ type: 'review:mark', id: item.id, state: 'REVIEWED' })">标为已复习</EditorButton>
           <EditorButton :lite="lite" :disabled="pending" @click="run({ type: 'review:mark', id: item.id, state: 'MASTERED' })">标为掌握</EditorButton>
+          <RouterLink :to="{ name: 'student-learn', query: { context: 'review', id: item.id } }">AI 错题讲解</RouterLink>
         </div>
       </article>
     </section>

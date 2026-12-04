@@ -118,9 +118,11 @@ def create_app(overrides=None):
     from .api import (
         account,
         admin,
+        ai,
         bank,
         classes,
         editor,
+        exports,
         homework,
         live,
         practice,
@@ -134,8 +136,8 @@ def create_app(overrides=None):
     from .judging import handler as judge_handler
 
     for blueprint in (
-        account.bp, admin.bp, bank.bp, classes.bp, editor.bp, homework.bp, live.bp, practice.bp,
-        schedule.bp, spreadsheet.bp,
+        account.bp, admin.bp, ai.bp, bank.bp, classes.bp, editor.bp, homework.bp, live.bp, practice.bp,
+        schedule.bp, spreadsheet.bp, exports.bp,
         teacher.bp, student.bp, analytics_bp,
     ):
         app.register_blueprint(blueprint, url_prefix="/api/v1")
@@ -143,6 +145,8 @@ def create_app(overrides=None):
     app.extensions["banira_job_handlers"] = {
         "judge": judge_handler, "publication": schedule.handler, "backup": admin.backup_handler,
         "practice": practice.handler,
+        "ai_request": ai.handler, "ai_expiry": ai.expiry_handler,
+        "spreadsheet_export": exports.handler, "spreadsheet_expiry": exports.expiry_handler,
     }
     install_cli(app)
 
