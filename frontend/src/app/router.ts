@@ -25,6 +25,8 @@ const routes = [
   { path: '/student/practice/:id', name: 'student-practice', component: () => import('../views/student/practice/PracticeView.vue'), meta: { title: '练习作答', role: 'student', section: 'student-review' } },
   { path: '/student/practice/history', name: 'student-practice-history', component: () => import('../views/student/practice/PracticeResults.vue'), meta: { title: '练习记录', role: 'student', section: 'student-review' } },
   { path: '/student/practice/results/:id', name: 'student-practice-result', component: () => import('../views/student/practice/PracticeResults.vue'), meta: { title: '练习结果', role: 'student', section: 'student-review' } },
+  { path: '/student/live', name: 'student-live', component: () => import('../views/live/ClassroomsView.vue'), meta: { title: '实时课堂', role: 'student', section: 'student-live' } },
+  { path: '/student/live/:id', name: 'student-live-room', component: () => import('../views/live/ClassroomView.vue'), meta: { title: '参加课堂', role: 'student', section: 'student-live' } },
   { path: '/teacher', name: 'teacher-home', component: () => import('../views/teacher/DashboardView.vue'), meta: { title: '教师工作台', role: 'teacher', section: 'teacher-home' } },
   { path: '/teacher/classes', name: 'teacher-classes', component: () => import('../views/teacher/ClassesView.vue'), meta: { title: '班级管理', role: 'teacher', section: 'teacher-classes' } },
   { path: '/teacher/classes/:id', name: 'teacher-class', component: () => import('../views/teacher/ClassView.vue'), meta: { title: '班级详情', role: 'teacher', section: 'teacher-classes' } },
@@ -41,6 +43,9 @@ const routes = [
   { path: '/teacher/submissions', name: 'teacher-submissions', component: () => import('../views/teacher/SubmissionsView.vue'), meta: { title: '提交与批改', role: 'teacher', section: 'teacher-submissions' } },
   { path: '/teacher/submissions/:id', name: 'teacher-grade', component: () => import('../views/teacher/GradeView.vue'), meta: { title: '批改答卷', role: 'teacher', section: 'teacher-submissions' } },
   { path: '/teacher/analytics', name: 'teacher-analytics', component: () => import('../views/teacher/AnalyticsView.vue'), meta: { title: '学情分析', role: 'teacher', section: 'teacher-analytics' } },
+  { path: '/teacher/live', name: 'teacher-live', component: () => import('../views/live/ClassroomsView.vue'), meta: { title: '实时课堂', role: 'teacher', section: 'teacher-live' } },
+  { path: '/teacher/live/:id', name: 'teacher-live-room', component: () => import('../views/live/ClassroomView.vue'), meta: { title: '课堂控制台', role: 'teacher', section: 'teacher-live' } },
+  { path: '/teacher/live/:id/projection', name: 'teacher-live-projection', component: () => import('../views/live/ClassroomView.vue'), meta: { title: '课堂投影', role: 'teacher', section: 'teacher-live' } },
   { path: '/settings', name: 'settings', component: () => import('../views/settings/SettingsView.vue'), meta: { title: '个人与外观', section: 'settings' } },
   { path: '/:pathMatch(.*)*', redirect: { name: 'login' } },
 ] satisfies RouteRecordRaw[]

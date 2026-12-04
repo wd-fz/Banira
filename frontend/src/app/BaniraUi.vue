@@ -146,7 +146,7 @@ function retry() {
       :data-accent="paintedAccent"
       :data-motion="appearance.motionEnabled ? 'full' : 'reduced'"
     >
-      <AppLayout :viewer="route.meta.bare || !access ? null : viewer" :destination="destination">
+      <AppLayout :viewer="route.meta.bare || !access || route.name === 'teacher-live-projection' ? null : viewer" :destination="destination">
         <template v-if="$slots.toolbar" #toolbar><slot name="toolbar" /></template>
         <RouterView v-slot="{ Component, route: current }">
           <OfflineStatus />

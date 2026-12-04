@@ -33,6 +33,7 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
         for username, display_name in [
             ("sample-teacher", "林老师"), ("lite-teacher", "陈老师"), ("authoring-teacher", "周老师"),
             ("offline-teacher", "许老师"),
+            ("live-teacher", "课堂教师"),
         ]:
             db.session.add(
                 User(
@@ -41,7 +42,7 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
                     role="teacher",
                     display_name=display_name,
                     password_hash=hash_password("classroom-initial-2026"),
-                    must_change_password=username != "offline-teacher",
+                    must_change_password=username not in {"offline-teacher", "live-teacher"},
                 )
             )
         db.session.add(SystemSettings(id=1, revision=1, values={"personalDrafts": True}))

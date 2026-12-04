@@ -13,10 +13,12 @@ import type { Attempt, SourceFiles, StudentResult, TemplateDetail, Viewer } from
 import type { SpreadsheetPreview } from './publications'
 import type { PracticeResult, PracticeSet, Recommendation, ReviewItem } from './practice'
 import type { ListPage } from './models'
+import type { LiveReceipt } from './live'
 
 type PageName = keyof Pages
 type PageData = Pages[PageName]
 type Payload = Omit<Extract<Outcome, { ok: true }>, 'ok'>
+const livePages = new Set<PageName>(['teacher-live-room', 'teacher-live-projection', 'student-live', 'student-live-room'])
 
 function param(route: RouteLocationNormalized) {
   return encodeURIComponent(String(route.params.id ?? ''))
@@ -40,6 +42,11 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'student-practice': route => `/student/practice/sets/${param(route)}`,
   'student-practice-result': route => `/student/practice/attempts/${param(route)}`,
   'student-practice-history': route => `/student/practice/attempts${query(route, ['page'])}`,
+  'student-live': route => `/student/live-quizzes${query(route, ['page'])}`,
+  'student-live-room': route => `/student/live-quizzes/${param(route)}/state`,
+  'teacher-live': route => `/teacher/live-quizzes${query(route, ['page'])}`,
+  'teacher-live-room': route => `/teacher/live-quizzes/${param(route)}`,
+  'teacher-live-projection': route => `/teacher/live-quizzes/${param(route)}/projection`,
   'teacher-home': () => '/teacher/dashboard',
   'teacher-classes': route => `/teacher/classes${query(route, ['page'])}`,
   'teacher-class': route => `/teacher/classes/${param(route)}${query(route, ['page'])}`,
@@ -201,6 +208,10 @@ export function createServiceController(router: Router, options: { lite?: boolea
         ])
         return { kind: 'page' as const, data: { items, recommendations: recommendations.items } satisfies Pages['student-review'] }
       }
+      if (name === 'student-live') {
+        const quizzes = await api.get<Pages['student-live']['quizzes']>(url, { signal })
+        return { kind: 'page' as const, data: { quizzes } satisfies Pages['student-live'] }
+      }
       if (name === 'admin-home') {
         const data = await api.get<AdminPage['data']>(url, { signal })
         return { kind: 'page' as const, data: { tab: adminTab(route), data } as AdminPage }
@@ -359,8 +370,9 @@ export function createServiceController(router: Router, options: { lite?: boolea
       case 'result:refresh': {
         const route = router.currentRoute.value
         if ((route.name !== 'student-result' && route.name !== 'student-practice-result') || route.fullPath !== action.path) return {}
+        const account = viewer.value?.id
         const result = await api.get<StudentResult | PracticeResult>(endpoints[route.name](route))
-        if (router.currentRoute.value === route && active.value?.path === action.path) {
+        if (viewer.value?.id === account && router.currentRoute.value === route && active.value?.path === action.path) {
           const current = active.value
           active.value = { ...current, resource: { status: 'ready', data: result } }
         }
@@ -529,6 +541,43 @@ export function createServiceController(router: Router, options: { lite?: boolea
       case 'practice:submit':
         return { practiceResult: await api.change<PracticeResult>(`/student/practice/sets/${action.id}/attempts`, 'POST', {
           requestId: action.requestId, answers: action.answers,
+        }) }
+      case 'live:refresh': {
+        const route = router.currentRoute.value
+        const account = viewer.value
+        const name = route.name as PageName
+        if (route.fullPath !== action.path || !livePages.has(name) || !canRead(route, account)) return {}
+        const result = await readPage(route, new AbortController().signal)
+        if (result.kind === 'error') throw result.error
+        const current = active.value
+        if (result.kind === 'page' && viewer.value?.id === account.id && router.currentRoute.value === route && current?.path === action.path) {
+          active.value = { ...current, resource: { status: 'ready', data: result.data } }
+        }
+        return {}
+      }
+      case 'live:questions': {
+        const args = new URLSearchParams({ page: String(action.page ?? 1) })
+        if (action.q) args.set('q', action.q)
+        if (action.version) args.set('version', action.version)
+        return { liveQuestions: await api.get<NonNullable<Payload['liveQuestions']>>(`/teacher/live-quizzes/questions?${args}`) }
+      }
+      case 'live:create': {
+        const { id } = await api.change<{ id: string }>('/teacher/live-quizzes', 'POST', action.input)
+        return { quizId: id }
+      }
+      case 'live:control':
+        await api.change(`/teacher/live-quizzes/${action.id}/control`, 'POST', {
+          revision: action.revision, durationSeconds: action.durationSeconds, action: action.action,
+        })
+        await refresh()
+        return {}
+      case 'live:join':
+        await api.change(`/student/live-quizzes/${action.id}/join`, 'POST')
+        await refresh()
+        return {}
+      case 'live:answer':
+        return { liveReceipt: await api.change<LiveReceipt>(`/student/live-quizzes/${action.id}/rounds/${action.roundId}/response`, 'PUT', {
+          requestId: action.requestId, baseRevision: action.baseRevision, answer: action.answer,
         }) }
     }
   }

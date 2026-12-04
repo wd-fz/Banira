@@ -9337,6 +9337,1870 @@
           }
         ]
       }
+    },
+    "/api/v1/teacher/live-quizzes": {
+      "get": {
+        "summary": "教师课堂列表",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "quizzes": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "enum": [
+                                  "LOBBY",
+                                  "ACTIVE",
+                                  "ENDED",
+                                  "CANCELLED"
+                                ]
+                              },
+                              "revision": {
+                                "type": "integer"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "startedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "endedAt": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "title",
+                              "state",
+                              "revision",
+                              "createdAt",
+                              "startedAt",
+                              "endedAt"
+                            ]
+                          }
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "pageSize": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "page",
+                        "pageSize",
+                        "total"
+                      ]
+                    },
+                    "classes": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Option"
+                      }
+                    },
+                    "versions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Option"
+                      }
+                    }
+                  },
+                  "required": [
+                    "quizzes",
+                    "classes",
+                    "versions"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "从已授权题目创建课堂",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "enum": [
+                        "LOBBY",
+                        "ACTIVE",
+                        "ENDED",
+                        "CANCELLED"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "startedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "state",
+                    "revision",
+                    "createdAt",
+                    "startedAt",
+                    "endedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveQuizInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/live-quizzes/questions": {
+      "get": {
+        "summary": "可用于课堂的客观题",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "text",
+                          "kind"
+                        ]
+                      }
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "pageSize": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize",
+                    "total"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/live-quizzes/{quiz_id}": {
+      "get": {
+        "summary": "读取课堂控制台",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "enum": [
+                        "LOBBY",
+                        "ACTIVE",
+                        "ENDED",
+                        "CANCELLED"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "startedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "round": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "number": {
+                              "type": "integer"
+                            },
+                            "state": {
+                              "enum": [
+                                "OPEN",
+                                "CLOSED",
+                                "REVEALED"
+                              ]
+                            },
+                            "question": {
+                              "$ref": "#/components/schemas/PublicQuestion"
+                            },
+                            "closesAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "responseCount": {
+                              "type": "integer"
+                            },
+                            "solution": {
+                              "$ref": "#/components/schemas/AnswerValue"
+                            },
+                            "distribution": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "count": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "count"
+                                    ]
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "receipt": {
+                              "type": "object",
+                              "properties": {
+                                "revision": {
+                                  "type": "integer"
+                                },
+                                "answer": {
+                                  "$ref": "#/components/schemas/AnswerValue"
+                                },
+                                "receivedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                }
+                              },
+                              "required": [
+                                "revision",
+                                "answer",
+                                "receivedAt"
+                              ]
+                            },
+                            "scoreUnits": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "number",
+                            "state",
+                            "question",
+                            "closesAt",
+                            "responseCount"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "serverNow": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "roundCount": {
+                      "type": "integer"
+                    },
+                    "joinedCount": {
+                      "type": "integer"
+                    },
+                    "audienceCount": {
+                      "type": "integer"
+                    },
+                    "allowChanges": {
+                      "type": "boolean"
+                    },
+                    "joined": {
+                      "type": "boolean"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "number": {
+                            "type": "integer"
+                          },
+                          "question": {
+                            "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "answer": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "scoreUnits": {
+                            "type": "integer"
+                          },
+                          "solution": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          }
+                        },
+                        "required": [
+                          "number",
+                          "question",
+                          "answer",
+                          "scoreUnits",
+                          "solution"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "state",
+                    "revision",
+                    "createdAt",
+                    "startedAt",
+                    "endedAt",
+                    "round",
+                    "serverNow",
+                    "roundCount",
+                    "joinedCount",
+                    "audienceCount",
+                    "allowChanges",
+                    "joined"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "quiz_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/live-quizzes/{quiz_id}/projection": {
+      "get": {
+        "summary": "读取匿名投影结果",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "enum": [
+                        "LOBBY",
+                        "ACTIVE",
+                        "ENDED",
+                        "CANCELLED"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "startedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "round": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "number": {
+                              "type": "integer"
+                            },
+                            "state": {
+                              "enum": [
+                                "OPEN",
+                                "CLOSED",
+                                "REVEALED"
+                              ]
+                            },
+                            "question": {
+                              "$ref": "#/components/schemas/PublicQuestion"
+                            },
+                            "closesAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "responseCount": {
+                              "type": "integer"
+                            },
+                            "solution": {
+                              "$ref": "#/components/schemas/AnswerValue"
+                            },
+                            "distribution": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "count": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "count"
+                                    ]
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "receipt": {
+                              "type": "object",
+                              "properties": {
+                                "revision": {
+                                  "type": "integer"
+                                },
+                                "answer": {
+                                  "$ref": "#/components/schemas/AnswerValue"
+                                },
+                                "receivedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                }
+                              },
+                              "required": [
+                                "revision",
+                                "answer",
+                                "receivedAt"
+                              ]
+                            },
+                            "scoreUnits": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "number",
+                            "state",
+                            "question",
+                            "closesAt",
+                            "responseCount"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "serverNow": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "roundCount": {
+                      "type": "integer"
+                    },
+                    "joinedCount": {
+                      "type": "integer"
+                    },
+                    "audienceCount": {
+                      "type": "integer"
+                    },
+                    "allowChanges": {
+                      "type": "boolean"
+                    },
+                    "joined": {
+                      "type": "boolean"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "number": {
+                            "type": "integer"
+                          },
+                          "question": {
+                            "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "answer": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "scoreUnits": {
+                            "type": "integer"
+                          },
+                          "solution": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          }
+                        },
+                        "required": [
+                          "number",
+                          "question",
+                          "answer",
+                          "scoreUnits",
+                          "solution"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "state",
+                    "revision",
+                    "createdAt",
+                    "startedAt",
+                    "endedAt",
+                    "round",
+                    "serverNow",
+                    "roundCount",
+                    "joinedCount",
+                    "audienceCount",
+                    "allowChanges",
+                    "joined"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "quiz_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/live-quizzes/{quiz_id}/control": {
+      "post": {
+        "summary": "变更课堂轮次状态",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "enum": [
+                        "LOBBY",
+                        "ACTIVE",
+                        "ENDED",
+                        "CANCELLED"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "startedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "round": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "number": {
+                              "type": "integer"
+                            },
+                            "state": {
+                              "enum": [
+                                "OPEN",
+                                "CLOSED",
+                                "REVEALED"
+                              ]
+                            },
+                            "question": {
+                              "$ref": "#/components/schemas/PublicQuestion"
+                            },
+                            "closesAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "responseCount": {
+                              "type": "integer"
+                            },
+                            "solution": {
+                              "$ref": "#/components/schemas/AnswerValue"
+                            },
+                            "distribution": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "count": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "count"
+                                    ]
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "receipt": {
+                              "type": "object",
+                              "properties": {
+                                "revision": {
+                                  "type": "integer"
+                                },
+                                "answer": {
+                                  "$ref": "#/components/schemas/AnswerValue"
+                                },
+                                "receivedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                }
+                              },
+                              "required": [
+                                "revision",
+                                "answer",
+                                "receivedAt"
+                              ]
+                            },
+                            "scoreUnits": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "number",
+                            "state",
+                            "question",
+                            "closesAt",
+                            "responseCount"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "serverNow": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "roundCount": {
+                      "type": "integer"
+                    },
+                    "joinedCount": {
+                      "type": "integer"
+                    },
+                    "audienceCount": {
+                      "type": "integer"
+                    },
+                    "allowChanges": {
+                      "type": "boolean"
+                    },
+                    "joined": {
+                      "type": "boolean"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "number": {
+                            "type": "integer"
+                          },
+                          "question": {
+                            "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "answer": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "scoreUnits": {
+                            "type": "integer"
+                          },
+                          "solution": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          }
+                        },
+                        "required": [
+                          "number",
+                          "question",
+                          "answer",
+                          "scoreUnits",
+                          "solution"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "state",
+                    "revision",
+                    "createdAt",
+                    "startedAt",
+                    "endedAt",
+                    "round",
+                    "serverNow",
+                    "roundCount",
+                    "joinedCount",
+                    "audienceCount",
+                    "allowChanges",
+                    "joined"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "quiz_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveQuizControl"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/student/live-quizzes": {
+      "get": {
+        "summary": "学生参加的课堂",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "enum": [
+                              "LOBBY",
+                              "ACTIVE",
+                              "ENDED",
+                              "CANCELLED"
+                            ]
+                          },
+                          "revision": {
+                            "type": "integer"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "startedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "endedAt": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "state",
+                          "revision",
+                          "createdAt",
+                          "startedAt",
+                          "endedAt"
+                        ]
+                      }
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "pageSize": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "page",
+                    "pageSize",
+                    "total"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/student/live-quizzes/{quiz_id}/join": {
+      "post": {
+        "summary": "加入班级课堂",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "enum": [
+                        "LOBBY",
+                        "ACTIVE",
+                        "ENDED",
+                        "CANCELLED"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "startedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "round": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "number": {
+                              "type": "integer"
+                            },
+                            "state": {
+                              "enum": [
+                                "OPEN",
+                                "CLOSED",
+                                "REVEALED"
+                              ]
+                            },
+                            "question": {
+                              "$ref": "#/components/schemas/PublicQuestion"
+                            },
+                            "closesAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "responseCount": {
+                              "type": "integer"
+                            },
+                            "solution": {
+                              "$ref": "#/components/schemas/AnswerValue"
+                            },
+                            "distribution": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "count": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "count"
+                                    ]
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "receipt": {
+                              "type": "object",
+                              "properties": {
+                                "revision": {
+                                  "type": "integer"
+                                },
+                                "answer": {
+                                  "$ref": "#/components/schemas/AnswerValue"
+                                },
+                                "receivedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                }
+                              },
+                              "required": [
+                                "revision",
+                                "answer",
+                                "receivedAt"
+                              ]
+                            },
+                            "scoreUnits": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "number",
+                            "state",
+                            "question",
+                            "closesAt",
+                            "responseCount"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "serverNow": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "roundCount": {
+                      "type": "integer"
+                    },
+                    "joinedCount": {
+                      "type": "integer"
+                    },
+                    "audienceCount": {
+                      "type": "integer"
+                    },
+                    "allowChanges": {
+                      "type": "boolean"
+                    },
+                    "joined": {
+                      "type": "boolean"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "number": {
+                            "type": "integer"
+                          },
+                          "question": {
+                            "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "answer": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "scoreUnits": {
+                            "type": "integer"
+                          },
+                          "solution": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          }
+                        },
+                        "required": [
+                          "number",
+                          "question",
+                          "answer",
+                          "scoreUnits",
+                          "solution"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "state",
+                    "revision",
+                    "createdAt",
+                    "startedAt",
+                    "endedAt",
+                    "round",
+                    "serverNow",
+                    "roundCount",
+                    "joinedCount",
+                    "audienceCount",
+                    "allowChanges",
+                    "joined"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "parameters": [
+          {
+            "name": "quiz_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/student/live-quizzes/{quiz_id}/state": {
+      "get": {
+        "summary": "读取学生课堂状态",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "enum": [
+                        "LOBBY",
+                        "ACTIVE",
+                        "ENDED",
+                        "CANCELLED"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "startedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "endedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "round": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "number": {
+                              "type": "integer"
+                            },
+                            "state": {
+                              "enum": [
+                                "OPEN",
+                                "CLOSED",
+                                "REVEALED"
+                              ]
+                            },
+                            "question": {
+                              "$ref": "#/components/schemas/PublicQuestion"
+                            },
+                            "closesAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "responseCount": {
+                              "type": "integer"
+                            },
+                            "solution": {
+                              "$ref": "#/components/schemas/AnswerValue"
+                            },
+                            "distribution": {
+                              "anyOf": [
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "count": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "label",
+                                      "count"
+                                    ]
+                                  }
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "receipt": {
+                              "type": "object",
+                              "properties": {
+                                "revision": {
+                                  "type": "integer"
+                                },
+                                "answer": {
+                                  "$ref": "#/components/schemas/AnswerValue"
+                                },
+                                "receivedAt": {
+                                  "type": "string",
+                                  "format": "date-time"
+                                }
+                              },
+                              "required": [
+                                "revision",
+                                "answer",
+                                "receivedAt"
+                              ]
+                            },
+                            "scoreUnits": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "number",
+                            "state",
+                            "question",
+                            "closesAt",
+                            "responseCount"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "serverNow": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "roundCount": {
+                      "type": "integer"
+                    },
+                    "joinedCount": {
+                      "type": "integer"
+                    },
+                    "audienceCount": {
+                      "type": "integer"
+                    },
+                    "allowChanges": {
+                      "type": "boolean"
+                    },
+                    "joined": {
+                      "type": "boolean"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "number": {
+                            "type": "integer"
+                          },
+                          "question": {
+                            "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "answer": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "scoreUnits": {
+                            "type": "integer"
+                          },
+                          "solution": {
+                            "$ref": "#/components/schemas/AnswerValue"
+                          }
+                        },
+                        "required": [
+                          "number",
+                          "question",
+                          "answer",
+                          "scoreUnits",
+                          "solution"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "state",
+                    "revision",
+                    "createdAt",
+                    "startedAt",
+                    "endedAt",
+                    "round",
+                    "serverNow",
+                    "roundCount",
+                    "joinedCount",
+                    "audienceCount",
+                    "allowChanges",
+                    "joined"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "parameters": [
+          {
+            "name": "quiz_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/student/live-quizzes/{quiz_id}/rounds/{round_id}/response": {
+      "put": {
+        "summary": "按修订提交课堂作答",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "answer": {
+                      "$ref": "#/components/schemas/AnswerValue"
+                    },
+                    "receivedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "revision",
+                    "answer",
+                    "receivedAt"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "parameters": [
+          {
+            "name": "quiz_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "round_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveAnswerInput"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -10575,6 +12439,150 @@
           "state"
         ],
         "title": "ReviewStatus",
+        "type": "object"
+      },
+      "LiveAnswerInput": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "title": "Answer"
+          },
+          "requestId": {
+            "maxLength": 128,
+            "minLength": 8,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "title": "Requestid",
+            "type": "string"
+          },
+          "baseRevision": {
+            "minimum": 0,
+            "title": "Baserevision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "answer",
+          "requestId",
+          "baseRevision"
+        ],
+        "title": "LiveAnswerInput",
+        "type": "object"
+      },
+      "LiveQuizControl": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "action": {
+            "enum": [
+              "start",
+              "close",
+              "reveal",
+              "next",
+              "end",
+              "cancel"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "durationSeconds": {
+            "anyOf": [
+              {
+                "maximum": 3600,
+                "minimum": 5,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Durationseconds"
+          }
+        },
+        "required": [
+          "revision",
+          "action"
+        ],
+        "title": "LiveQuizControl",
+        "type": "object"
+      },
+      "LiveQuizInput": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "classIds": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Classids",
+            "type": "array"
+          },
+          "source": {
+            "enum": [
+              "version",
+              "bank"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "sourceId": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sourceid"
+          },
+          "questionIds": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Questionids",
+            "type": "array"
+          },
+          "durationSeconds": {
+            "default": 30,
+            "maximum": 3600,
+            "minimum": 5,
+            "title": "Durationseconds",
+            "type": "integer"
+          },
+          "allowChanges": {
+            "default": true,
+            "title": "Allowchanges",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "classIds",
+          "source",
+          "questionIds"
+        ],
+        "title": "LiveQuizInput",
         "type": "object"
       },
       "Error": {

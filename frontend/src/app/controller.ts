@@ -5,6 +5,7 @@ import type { RouteLocationNormalized, RouteLocationNormalizedLoaded } from 'vue
 import type { AccountOperation, AdminPage, AdminSettings, Authorization } from './admin'
 import type { ImportKind, ScheduleInput, SchedulePage, SpreadsheetPreview, SupplementPage } from './publications'
 import type { PracticeResult, PracticeSet, ReviewPage, ReviewState } from './practice'
+import type { LiveQuizState, LiveReceipt, QuizAction, QuizInput, QuizList } from './live'
 import type {
   AssemblyInput, AssemblyPreview, AuthorQuestion, BankQuestion, BankRevision, HomeworkDocument, TeacherDraft, TeacherDraftSummary,
 } from './homeworkEditor'
@@ -24,6 +25,11 @@ export interface Pages {
   'student-practice': PracticeSet
   'student-practice-result': PracticeResult
   'student-practice-history': ListPage<PracticeResult>
+  'student-live': QuizList
+  'student-live-room': LiveQuizState
+  'teacher-live': QuizList
+  'teacher-live-room': LiveQuizState
+  'teacher-live-projection': LiveQuizState
   'teacher-home': TeacherDashboard
   'teacher-classes': ListPage<ClassSummary>
   'teacher-class': ClassDetail
@@ -98,6 +104,12 @@ export type UiAction =
   | { type: 'review:mark'; id: string; state: ReviewState }
   | { type: 'practice:create'; topic?: string; count?: 1 | 5 | 10 | 20; reviewId?: string }
   | { type: 'practice:submit'; id: string; requestId: string; answers: Answers }
+  | { type: 'live:refresh'; path: string }
+  | { type: 'live:questions'; version?: string; q?: string; page?: number }
+  | { type: 'live:create'; input: QuizInput }
+  | { type: 'live:control'; id: string; action: QuizAction; revision: number; durationSeconds?: number }
+  | { type: 'live:join'; id: string }
+  | { type: 'live:answer'; id: string; roundId: string; requestId: string; baseRevision: number; answer: Answer }
   | { type: 'bank:create'; question: AuthorQuestion; difficulty: number; chapter: string }
   | { type: 'bank:revise'; id: string; revision: number; question: AuthorQuestion; difficulty: number; chapter: string }
   | { type: 'bank:archive'; id: string }
@@ -130,7 +142,8 @@ export interface TemporaryCredential {
 export type Outcome =
   | { ok: true; message?: string; audienceCount?: number; credentials?: TemporaryCredential[]; draft?: TeacherDraft;
       templateId?: string; versionId?: string; bankItem?: BankQuestion; assembly?: AssemblyPreview; addedCount?: number;
-      spreadsheet?: SpreadsheetPreview; draftId?: string; practiceSet?: PracticeSet; practiceResult?: PracticeResult }
+      spreadsheet?: SpreadsheetPreview; draftId?: string; practiceSet?: PracticeSet; practiceResult?: PracticeResult;
+      quizId?: string; liveQuestions?: ListPage<{ id: string; text: string; kind: string }>; liveReceipt?: LiveReceipt }
   | { ok: false; message: string; code?: string; issues?: FieldIssue[]; currentDraft?: TeacherDraft }
 
 export interface UiController {

@@ -10,6 +10,7 @@ import type {
 import type { Plan, SupplementReceipt } from '../app/publications'
 import type { PracticeResult, PracticeSet, ReviewItem, ReviewState } from '../app/practice'
 import { demoFacts, liteAnalytics } from './analytics'
+import { demoLive } from './live'
 import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleKnowledge, sampleTitle, score, studentId, studentView } from './fixtures'
 
 interface DemoAssignment {
@@ -38,6 +39,7 @@ interface DemoState {
   practiceSets?: PracticeSet[]
   practiceResults?: PracticeResult[]
   reviewStates?: Record<string, ReviewState>
+  quizzes?: ReturnType<typeof demoLive>['quizzes']
 }
 
 const transferKey = 'banira.demo.interface-transfer'
@@ -108,6 +110,7 @@ export function createDemoController(router: Router) {
   const classInfo = reactive(previous?.classInfo ?? structuredClone(sampleClasses))
   const rosters = reactive(previous?.rosters ?? structuredClone(sampleRosters))
   const classOptions = computed(() => classInfo.map(item => ({ id: item.id, text: item.name })))
+  const live = demoLive(() => classOptions.value, previous?.quizzes)
   const work = reactive(previous?.work ?? [
     sampleAssignment('python-basics', sampleTitle, 4),
     sampleAssignment('python-practice', 'Python 巩固练习', 7),
@@ -209,6 +212,20 @@ export function createDemoController(router: Router) {
   }
 
   const pages: NonNullable<UiController['pages']> = {
+    'student-live': () => ready(live.list(false)),
+    'teacher-live': () => ready(live.list(true)),
+    'student-live-room': route => {
+      const state = live.room(route.params.id, false)
+      return state ? ready(state) : missing
+    },
+    'teacher-live-room': route => {
+      const state = live.room(route.params.id, true)
+      return state ? ready(state) : missing
+    },
+    'teacher-live-projection': route => {
+      const state = live.room(route.params.id, true, true)
+      return state ? ready(state) : missing
+    },
     'student-review': route => {
       const items = reviewItems()
       const topics = items.flatMap(item => item.knowledge)
@@ -348,7 +365,7 @@ export function createDemoController(router: Router) {
     transferDemo() {
       try {
         sessionStorage.setItem(transferKey, JSON.stringify({ users, role: role.value, classInfo, rosters, work, authorDrafts, questionBank, plans,
-          practiceSets, practiceResults, reviewStates } satisfies DemoState))
+          practiceSets, practiceResults, reviewStates, quizzes: live.quizzes } satisfies DemoState))
       } catch { /* The browser may disallow session storage. */ }
     },
     setAnswer(id, questionId, answer) {
@@ -359,6 +376,9 @@ export function createDemoController(router: Router) {
     },
     async execute(action) {
       switch (action.type) {
+        case 'live:refresh': case 'live:questions': case 'live:create':
+        case 'live:control': case 'live:join': case 'live:answer':
+          return live.execute(action)
         case 'logout':
         case 'page:reload':
           return { ok: true }
