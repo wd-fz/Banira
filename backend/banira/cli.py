@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 from .auth import hash_password, normalize_username, revoke_sessions
 from .common import ApiError, begin_write, now
 from .maintenance import backup, check_data, restore
-from .models import AuditLog, AuthSession, ClassMember, ClassRoom, User, db, identifier
+from .models import AuditLog, AuthSession, ClassMember, ClassRoom, SpreadsheetImport, User, db, identifier
 
 
 def username_key(value):
@@ -41,14 +41,10 @@ def register_cli(app):
     def teacher():
         """Manage teacher accounts."""
 
-    @teacher.command("create")
-    @click.argument("username")
-    @click.option("--name", prompt="教师姓名")
-    @click.password_option(prompt="教师初始密码")
-    def teacher_create(username, name, password):
+    def create_staff(username, name, password, role):
         key = username_key(username)
         if not name.strip() or len(name) > 80:
-            raise click.ClickException("教师姓名应包含 1 至 80 个字符。")
+            raise click.ClickException("姓名应包含 1 至 80 个字符。")
         hashed = cli_password(password)
         begin_write()
         if db.session.scalar(select(User.id).where(User.username_key == key)):
@@ -58,13 +54,31 @@ def register_cli(app):
                 id=identifier(),
                 username=username.strip(),
                 username_key=key,
-                role="teacher",
+                role=role,
                 display_name=name.strip(),
                 password_hash=hashed,
             )
         )
         db.session.commit()
-        click.echo("教师账号已创建。首次登录须修改密码。")
+        click.echo("账号已创建。首次登录须修改密码。")
+
+    @teacher.command("create")
+    @click.argument("username")
+    @click.option("--name", prompt="教师姓名")
+    @click.password_option(prompt="教师初始密码")
+    def teacher_create(username, name, password):
+        create_staff(username, name, password, "teacher")
+
+    @app.cli.group("admin")
+    def admin():
+        """Bootstrap administrator accounts."""
+
+    @admin.command("create")
+    @click.argument("username")
+    @click.option("--name", prompt="管理员姓名")
+    @click.password_option(prompt="管理员初始密码")
+    def admin_create(username, name, password):
+        create_staff(username, name, password, "admin")
 
     @teacher.command("deactivate")
     @click.argument("username")
@@ -129,8 +143,13 @@ def register_cli(app):
     @click.argument("archive", type=click.Path(exists=True, dir_okay=False, path_type=Path))
     @click.confirmation_option(prompt="已停止主站、资源端和后台任务进程，确认从此备份恢复？")
     def restore_data(archive):
+        from .api.ai import suspend_after_restore
+        from .jobs import heartbeat_path
+
         try:
             previous = restore(archive.resolve())
+            heartbeat_path().unlink(missing_ok=True)
+            suspend_after_restore()
         except (ValueError, OSError, DatabaseError) as exc:
             raise click.ClickException(str(exc)) from None
         kept = "数据库和附件" if app.config["DATABASE_KIND"] == "postgresql" else "附件"
@@ -142,6 +161,7 @@ def register_cli(app):
         cutoff = now() - timedelta(days=app.config["AUDIT_RETENTION_DAYS"])
         logs = db.session.execute(delete(AuditLog).where(AuditLog.created_at < cutoff)).rowcount
         db.session.execute(delete(AuthSession).where(AuthSession.expires_at < now()))
+        db.session.execute(delete(SpreadsheetImport).where(SpreadsheetImport.expires_at < now()))
         db.session.commit()
         click.echo(f"已清理 {logs} 条超期操作日志和过期会话。")
 

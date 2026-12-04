@@ -1,0 +1,77 @@
+import type { ListPage, Option } from './models'
+import type { FieldIssue } from './controller'
+
+export interface ScheduleInput {
+  title: string
+  versionId: string
+  classIds: string[]
+  releaseAt: string
+  deadlineAt: string
+}
+
+export interface Plan extends ScheduleInput {
+  id: string
+  state: 'SCHEDULED' | 'PUBLISHED' | 'CANCELLED' | 'FAILED'
+  revision: number
+  assignmentId: string | null
+  publishedAt: string | null
+  errorCode: string | null
+}
+
+export interface SchedulePage {
+  plans: ListPage<Plan>
+  classes: Option[]
+  versions: Option[]
+}
+
+export interface SupplementReceipt {
+  id: string
+  addedCount: number
+  previousCount: number
+  createdAt: string
+}
+
+export interface SupplementPage {
+  available: boolean
+  students: ListPage<{ id: string; displayName: string; username: string }>
+  history: SupplementReceipt[]
+}
+
+export type ImportKind = 'students' | 'homework' | 'question-bank'
+export interface SpreadsheetPreview {
+  id: string
+  kind: ImportKind
+  validCount: number
+  errorCount: number
+  issues: FieldIssue[]
+  expiresAt: string
+}
+export type ExportKind = 'class' | 'grades' | 'knowledge' | 'analytics' | 'bank'
+export interface SpreadsheetExportInput {
+  requestId: string
+  kind: ExportKind
+  classId?: string
+  assignmentId?: string
+  fromDate?: string
+  toDate?: string
+  details: boolean
+  q?: string
+  status?: string
+  chapter?: string
+  questionType?: string
+  knowledge?: string
+  difficulty?: number
+}
+export interface SpreadsheetExport {
+  id: string
+  kind: ExportKind
+  state: 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED'
+  errorCode: string | null
+  createdAt: string
+  expiresAt: string
+}
+export interface ExportsPage {
+  items: ListPage<SpreadsheetExport>
+  classes: Option[]
+  assignments: Option[]
+}

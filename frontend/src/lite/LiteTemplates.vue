@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useUiController } from '../app/controller'
 import { formatDate, formatScore, questionTypes } from '../app/format'
 import type { TemplateDetail, Templates } from '../app/models'
@@ -11,14 +11,17 @@ import LitePagination from './LitePagination.vue'
 import LiteProgram from './LiteProgram.vue'
 import LiteSandbox from './LiteSandbox.vue'
 import LiteText from './LiteText.vue'
+import SpreadsheetImport from '../views/teacher/SpreadsheetImport.vue'
 
 const props = defineProps<{ model: TemplateDetail | Templates }>()
 const controller = useUiController()
+const router = useRouter()
+const route = useRoute()
 const demo = Boolean(controller.transferDemo)
 const { run, pending, error, notice, issues } = useOperation(controller)
 const templateId = computed(() => 'template' in props.model ? props.model.template.id : undefined)
 const versions = computed(() => 'template' in props.model ? props.model.versions : [])
-const versionId = ref('')
+const versionId = ref(typeof route.query.version === 'string' ? route.query.version : '')
 const version = computed(() => versions.value.find(item => item.id === versionId.value))
 const trials = ref<Record<string, Record<string, string>>>({})
 watch(versionId, () => { trials.value = {} })
@@ -53,10 +56,20 @@ function browseSource(event: Event) {
   sourceId.value = text(fields(event), 'source')
   browse()
 }
+
+async function copy() {
+  const result = version.value && await run({ type: 'editor:copy', versionId: version.value.id })
+  if (result?.draft) await router.push({ name: 'teacher-editor', params: { id: result.draft.id } })
+}
 </script>
 
 <template>
   <LiteNotice :error="error" :notice="notice" :issues="issues" />
+  <p v-if="!templateId">
+    <RouterLink :to="{ name: 'teacher-drafts' }">作业草稿</RouterLink>
+    · <RouterLink :to="{ name: 'teacher-bank' }">私人题库</RouterLink>
+    · <RouterLink :to="{ name: 'teacher-ai' }">AI 出题助手</RouterLink>
+  </p>
   <details v-if="!demo">
     <summary>{{ templateId ? '导入新版本' : '导入作业' }}</summary>
     <form @submit.prevent="upload">
@@ -99,6 +112,7 @@ function browseSource(event: Event) {
     </template>
   </details>
   <template v-if="'templates' in model">
+    <SpreadsheetImport kind="homework" lite />
     <ul v-if="model.templates.items.length">
       <li v-for="item in model.templates.items" :key="item.id">
         <RouterLink :to="{ name: 'teacher-template', params: { id: item.id } }">{{ item.title }}</RouterLink>
@@ -117,6 +131,8 @@ function browseSource(event: Event) {
         </select>
       </label>
       <RouterLink :to="{ name: 'teacher-publish', query: { version: version.id } }">发布此版本</RouterLink>
+      <button v-if="version.renderer === 'native'" type="button" :disabled="pending" @click="copy">复制为草稿</button>
+      <a v-if="!demo" :href="'/api/v1/teacher/versions/' + version.id + '/export'">导出版本</a>
     </p>
     <template v-if="version">
       <LiteSandbox v-if="version.renderer === 'html'" :key="version.id" :id="version.id" :resource="version.html" :title="version.title + '预览'" />
@@ -124,6 +140,8 @@ function browseSource(event: Event) {
         <li v-for="question in version.questions" :key="question.id">
           <p>{{ questionTypes[question.type] }} · {{ formatScore(question.maxScoreUnits) }} 分</p>
           <p><LiteText :value="question.content" /></p>
+          <button v-if="version.renderer === 'native' && question.type !== 'short_answer' && question.type !== 'essay'"
+            type="button" :disabled="pending" @click="run({ type: 'bank:import-version', versionId: version.id, questionIds: [question.id] })">收入题库</button>
           <ul v-if="'options' in question">
             <li v-for="option in question.options" :key="option.id">{{ option.text }}</li>
           </ul>

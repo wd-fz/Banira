@@ -1,5 +1,12 @@
 import { computed, ref } from 'vue'
-import type { Answer, AssignmentStatus, Question } from './models'
+import type { Answer, AssignmentStatus, ProgramCheck, Question } from './models'
+
+export function programTestLabel(check?: ProgramCheck['tests'][number]) {
+  if (!check) return '未运行'
+  if (check.verdict) return { AC: '通过', WA: '输出不符', CE: '语法错误', RE: '运行出错', TLE: '超时', OLE: '输出超限' }[check.verdict]
+  return { ok: check.passed ? '通过' : '输出不符', error: '运行出错', timeout: '超时',
+    output_limit: '输出超限', skipped: '未运行（有空未填）' }[check.status]
+}
 
 const defaultZone = 'Asia/Shanghai'
 const schoolTimeZone = ref(defaultZone)
@@ -50,6 +57,7 @@ export function formatScore(units: number | null | undefined) {
 export const assignmentStates: Record<AssignmentStatus, { label: string; tone: string }> = {
   NOT_STARTED: { label: '未开始', tone: 'neutral' },
   IN_PROGRESS: { label: '作答中', tone: 'primary' },
+  PENDING_JUDGE: { label: '判分中', tone: 'tertiary' },
   PENDING_REVIEW: { label: '待批改', tone: 'tertiary' },
   GRADED: { label: '已批改', tone: 'success' },
   EXPIRED: { label: '已截止', tone: 'error' },
@@ -61,6 +69,7 @@ export const questionTypes: Record<Question['type'], string> = {
   true_false: '判断题',
   fill_blank: '填空题',
   programming: '编程题',
+  programming_full: '完整 Python',
   short_answer: '简答题',
   essay: '论述题',
 }

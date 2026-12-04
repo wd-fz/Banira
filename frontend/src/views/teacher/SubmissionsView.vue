@@ -18,7 +18,8 @@ const headers = [
 ]
 const options = [
   { id: 'NOT_STARTED', text: '未开始' }, { id: 'IN_PROGRESS', text: '作答中' },
-  { id: 'PENDING_REVIEW', text: '待批改' }, { id: 'GRADED', text: '已批改' }, { id: 'EXPIRED', text: '已截止' },
+  { id: 'PENDING_JUDGE', text: '判分中' }, { id: 'PENDING_REVIEW', text: '待批改' },
+  { id: 'GRADED', text: '已批改' }, { id: 'EXPIRED', text: '已截止' },
 ]
 </script>
 

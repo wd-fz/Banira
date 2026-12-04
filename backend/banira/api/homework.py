@@ -22,8 +22,9 @@ from ..common import (
     role_required,
     write,
 )
+from ..homework_versions import add_version
 from ..hwf import knowledge_points, read_package, read_upload
-from ..models import AnswerKey, Asset, Homework, Question, Version, db, identifier
+from ..models import AnswerKey, Homework, Version, db, identifier
 from ..resources import resource_link
 from ..scoring import public_question, questions_for
 from ..storage import provider, source_options
@@ -135,6 +136,8 @@ def versions(homework_id):
                 "id": item.id,
                 "version": item.number,
                 "title": item.title,
+                "description": item.description,
+                "descriptionFormat": item.description_format or "plain",
                 "renderer": item.renderer,
                 "createdAt": iso(item.created_at),
                 "questions": [public_question(question) for question in questions],
@@ -143,6 +146,10 @@ def versions(homework_id):
                 },
                 "explanations": {
                     question.key: question.explanation for question in questions if question.explanation
+                },
+                "explanationFormats": {
+                    question.key: question.explanation_format for question in questions
+                    if question.explanation and question.explanation_format
                 },
                 "knowledge": {question.key: question.knowledge for question in questions if question.knowledge},
                 "html": resource_link(item, "ready"),
@@ -157,77 +164,20 @@ def versions(homework_id):
 
 def persist(package, stage, homework_id):
     actor = current_user.id
-    created = now()
-    version_id = identifier()
-    destination = Path(current_app.config["DATA_DIR"], "homeworks", "public", version_id)
     moved = False
     begin_write()
     try:
         if not load_user(actor):
             raise ApiError(401, "LOGIN_REQUIRED", "请先登录。")
-        if homework_id:
-            homework = owned_homework(homework_id, active=True)
-        else:
-            homework = Homework(id=identifier(), owner_id=actor, title=package.title, updated_at=created)
-            db.session.add(homework)
-            db.session.flush()
-        number = (
-            db.session.scalar(select(func.max(Version.number)).where(Version.homework_id == homework.id))
-            or 0
-        ) + 1
-        version = Version(
-            id=version_id,
-            homework_id=homework.id,
-            number=number,
-            renderer=package.renderer,
-            schema_version=1,
-            title=package.title,
-            description=package.description,
-            content_hash=package.content_hash(),
-            entry=package.entry,
-            created_at=created,
-        )
-        db.session.add(version)
-        homework.updated_at = created
-        db.session.flush()
-        rules = []
-        for position, definition in enumerate(package.questions):
-            question = Question(
-                id=identifier(),
-                version_id=version.id,
-                key=definition["id"],
-                kind=definition["type"],
-                position=position,
-                public={
-                    key: definition[key]
-                    for key in ("content", "options", "blanks", "code", "samples")
-                    if key in definition
-                },
-                max_units=definition["maxScoreUnits"],
-                explanation=(definition.get("explanation") or "").strip() or None,
-                knowledge=knowledge_points(definition.get("knowledgePoints")) or None,
-            )
-            db.session.add(question)
-            if "grading" in definition:
-                rules.append(AnswerKey(question_id=question.id, rule=definition["grading"]))
-        db.session.flush()
-        db.session.add_all(rules)
-        db.session.add_all(
-            Asset(
-                version_id=version.id,
-                path=item["path"],
-                size=item["size"],
-                sha256=item["sha256"],
-                content_type=item["contentType"],
-            )
-            for item in package.assets
-        )
+        homework = owned_homework(homework_id, active=True) if homework_id else None
+        version = add_version(package, actor, homework)
+        destination = Path(current_app.config["DATA_DIR"], "homeworks", "public", version.id)
         audit("import_homework", "version", version.id)
         if package.entry:
             destination.parent.mkdir(parents=True, exist_ok=True)
             stage.replace(destination)
             moved = True
-        result = {"templateId": homework.id, "versionId": version.id, "message": f"已导入版本 {number}。"}
+        result = {"templateId": version.homework_id, "versionId": version.id, "message": f"已导入版本 {version.number}。"}
         db.session.commit()
         return result, 201
     except Exception:

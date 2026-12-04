@@ -20,8 +20,8 @@ const distribution = computed(() => (palette: Palette) => distributionOption(pro
 const questions = computed(() => (palette: Palette) => compareOption(props.detail.questions.map(item => ({ label: `第${item.number}题 ${item.typeLabel}`, rate: item.rate, fullRate: item.fullRate })), stat.value.averageRate, palette))
 const knowledge = computed(() => (palette: Palette) => rankingOption(props.detail.knowledge.filter(item => item.rate != null), palette))
 const insights = computed(() => assignmentInsights(props.detail))
-const statusNames = { GRADED: '已批改', PENDING_REVIEW: '待批改', MISSING: '逾期未交', OPEN: '未提交' } as const
-const statusLevel = { GRADED: 'high', PENDING_REVIEW: 'mid', MISSING: 'low', OPEN: 'none' } as const
+const statusNames = { GRADED: '已批改', PENDING_JUDGE: '判分中', PENDING_REVIEW: '待批改', MISSING: '逾期未交', OPEN: '未提交' } as const
+const statusLevel = { GRADED: 'high', PENDING_JUDGE: 'mid', PENDING_REVIEW: 'mid', MISSING: 'low', OPEN: 'none' } as const
 const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
 </script>
 

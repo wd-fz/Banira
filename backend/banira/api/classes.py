@@ -174,7 +174,7 @@ def check_names(records):
     return keys
 
 
-def add_students(class_id, records):
+def add_students(class_id, records, *, before_create=None):
     class_owned(class_id, available=True)
     check_names(records)
     temporary = [make_password() for _ in records]
@@ -185,6 +185,8 @@ def add_students(class_id, records):
         if not load_user(actor):
             raise ApiError(401, "LOGIN_REQUIRED", "请先登录。")
         class_owned(class_id, available=True)
+        if before_create:
+            before_create()
         keys = check_names(records)
         students = [
             User(

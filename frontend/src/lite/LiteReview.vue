@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { answerText, assignmentStates, formatDate, formatScore } from '../app/format'
-import type { Analytics, Grade, ProgramCheck, Submissions } from '../app/models'
+import { useUiController } from '../app/controller'
+import { answerText, assignmentStates, formatDate, formatScore, programTestLabel } from '../app/format'
+import type { Analytics, Grade, Submissions } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import { useQuery } from '../app/useQuery'
 import { fields, text } from './form'
@@ -13,6 +14,7 @@ import LiteText from './LiteText.vue'
 
 defineProps<{ model: Analytics | Grade | Submissions }>()
 const route = useRoute()
+const { demo } = useUiController()
 const { field, update } = useQuery()
 const assignment = field('assignment')
 const status = field('status')
@@ -28,11 +30,6 @@ const editor = ref(0)
 
 function percent(value: number | null) {
   return value == null ? '暂无' : `${value}%`
-}
-
-function testLabel(check?: ProgramCheck['tests'][number]) {
-  if (!check) return '未运行'
-  return { ok: check.passed ? '通过' : '输出不符', error: '运行出错', timeout: '超时', skipped: '未运行（有空未填）' }[check.status]
 }
 
 function filter(event: Event) {
@@ -72,6 +69,9 @@ async function reload() {
 
 <template>
   <LiteNotice :notice="notice" :error="error" :issues="issues" />
+  <p v-if="route.name === 'teacher-analytics' && !demo">
+    <RouterLink :to="{ name: 'teacher-exports', query: { kind: 'analytics', class: group || undefined, from: from || undefined, to: to || undefined } }">生成 Excel 工作簿</RouterLink>
+  </p>
   <template v-if="'rows' in model">
     <form @submit.prevent="filter">
       <p><label>作业<br>
@@ -109,14 +109,15 @@ async function reload() {
       <ol>
         <li v-for="(entry, index) in model.answers" :key="entry.question.id">
           <p><strong><LiteText :value="entry.question.content" /></strong></p>
-          <template v-if="entry.question.type === 'programming'">
-            <LiteProgram :question="entry.question" :value="entry.answer" :checks="entry.detail?.blanks" />
+          <template v-if="entry.question.type === 'programming' || entry.question.type === 'programming_full'">
+            <LiteProgram v-if="entry.question.type === 'programming'" :question="entry.question" :value="entry.answer" :checks="entry.detail?.blanks" />
+            <pre v-else>{{ entry.answer || '未作答' }}</pre>
             <p v-if="entry.detail?.unavailable">服务器未安装 Python 沙箱，测试用例没有运行，请人工评分。</p>
             <details v-else-if="entry.tests?.length">
               <summary>测试用例</summary>
               <ol>
                 <li v-for="(test, number) in entry.tests" :key="number">
-                  {{ testLabel(entry.detail?.tests[number]) }} · {{ formatScore(test.scoreUnits) }} 分
+                  {{ programTestLabel(entry.detail?.tests[number]) }} · {{ formatScore(test.scoreUnits) }} 分
                   <p>输入：<LiteText :value="test.input || '（无）'" /></p>
                   <p>期望输出：<LiteText :value="test.output" /></p>
                 </li>

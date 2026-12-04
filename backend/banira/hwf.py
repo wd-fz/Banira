@@ -10,6 +10,7 @@ from pathlib import Path, PureWindowsPath
 
 from flask import current_app
 from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
 
 from .common import ApiError
 from .config import ROOT
@@ -17,6 +18,10 @@ from .resources import RESOURCE_TYPES
 
 SCHEMA = json.loads((ROOT / "specifications" / "hwf-v1.schema.json").read_text(encoding="utf-8"))
 NATIVE = Draft202012Validator(SCHEMA)
+V2_SCHEMA = json.loads((ROOT / "specifications" / "hwf-v2.schema.json").read_text(encoding="utf-8"))
+V2_NATIVE = Draft202012Validator(
+    V2_SCHEMA, registry=Registry().with_resource(SCHEMA["$id"], Resource.from_contents(SCHEMA))
+)
 QUESTIONS = Draft202012Validator({"$defs": SCHEMA["$defs"], "$ref": "#/$defs/questions"})
 # Question kinds marked by a teacher. HWF no longer accepts them; versions
 # imported before they were removed still open, submit and grade as before.
@@ -32,20 +37,21 @@ class Package:
     questions: list
     entry: str | None = None
     assets: list = field(default_factory=list)
+    schema_version: int = 1
+    description_format: str | None = None
 
     def content_hash(self):
-        return sha256(
-            canonical(
-                {
-                    "title": self.title,
-                    "description": self.description,
-                    "renderer": self.renderer,
-                    "questions": self.questions,
-                    "entry": self.entry,
-                    "assets": sorted(self.assets, key=lambda item: item["path"]),
-                }
-            )
-        ).hexdigest()
+        content = {
+            "title": self.title,
+            "description": self.description,
+            "renderer": self.renderer,
+            "questions": self.questions,
+            "entry": self.entry,
+            "assets": sorted(self.assets, key=lambda item: item["path"]),
+        }
+        if self.schema_version != 1:
+            content.update(schemaVersion=self.schema_version, descriptionFormat=self.description_format or "plain")
+        return sha256(canonical(content)).hexdigest()
 
 
 def canonical(value):
@@ -90,7 +96,7 @@ def enforce_schema(validator, value, prefix=()):
         errors.append(
             {
                 "path": issue_path((*prefix, *item.absolute_path)),
-                "message": "字段缺失或取值与 HWF v1 格式不符。",
+                "message": "字段缺失或取值与该版本的 HWF 格式不符。",
             }
         )
     if errors:
@@ -141,6 +147,16 @@ def validate_questions(questions):
             validate_blanks(item, here)
         elif kind == "programming":
             validate_program(item, here)
+        elif kind == "programming_full":
+            tests = rule["tests"]
+            if any(type(test["scoreUnits"]) is not int for test in tests):
+                fail(f"{here}.grading.tests", "测试用例分值须为整数单位。")
+            if sum(test["scoreUnits"] for test in tests) != item["maxScoreUnits"]:
+                fail(f"{here}.grading.tests", "测试用例分值之和须等于本题满分。")
+            if rule.get("releaseReference") and not rule.get("referenceCode", "").strip():
+                fail(f"{here}.grading.referenceCode", "公开参考程序前请填写代码。")
+            if "\0" in item["starterCode"] or "\0" in rule.get("referenceCode", ""):
+                fail(here, "程序代码包含无效字符。")
 
 
 def validate_blanks(item, here, extra=frozenset(), expected=None):
@@ -370,12 +386,19 @@ def read_package(suffix, contents, staging, extra=None):
         )
     if suffix != ".json":
         fail("file", "请选择 JSON、ZIP 或 HTML 作业。")
-    value = strict_json(contents, "file")
-    enforce_schema(NATIVE, value)
-    if type(value["schemaVersion"]) is not int:
-        fail("schemaVersion", "使用整数版本号 1。")
+    return read_native(strict_json(contents, "file"))
+
+
+def read_native(value):
+    version = value.get("schemaVersion") if isinstance(value, dict) else None
+    if type(version) is not int or version not in (1, 2):
+        fail("schemaVersion", "原生作业使用整数版本号 1 或 2。")
+    enforce_schema(NATIVE if version == 1 else V2_NATIVE, value)
     validate_questions(value["questions"])
-    return Package(value["title"].strip(), value.get("description", ""), "native", value["questions"])
+    return Package(
+        value["title"].strip(), value.get("description", ""), "native", value["questions"],
+        schema_version=version, description_format=value.get("descriptionFormat"),
+    )
 
 
 KNOWLEDGE_LIMIT = 8

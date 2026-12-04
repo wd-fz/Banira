@@ -5,7 +5,7 @@ import re
 from collections.abc import Callable
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from signal import SIGTERM, signal
 from threading import Event
 
@@ -197,6 +197,18 @@ def work(app, stop, handlers, poll_interval):
         stop.wait(poll_interval)
 
 
+def heartbeat_path():
+    return current_app.config["DATA_DIR"] / "private" / "worker-heartbeat"
+
+
+def latest_heartbeat():
+    try:
+        timestamp = heartbeat_path().stat().st_mtime
+    except OSError:
+        return None
+    return datetime.fromtimestamp(timestamp, timezone.utc).replace(tzinfo=None)
+
+
 def install_cli(app):
     @app.cli.group("worker")
     def worker():
@@ -214,7 +226,7 @@ def install_cli(app):
                 BackgroundJob.state == "QUEUED", BackgroundJob.available_at <= now()
             )
         )
-        click.echo(json.dumps({"states": states, "oldestReadyAt": iso(overdue)}))
+        click.echo(json.dumps({"states": states, "oldestReadyAt": iso(overdue), "lastHeartbeatAt": iso(latest_heartbeat())}))
 
     @worker.command("run")
     @click.option("--concurrency", type=click.IntRange(1, 8), default=1, envvar="BANIRA_WORKER_CONCURRENCY")
@@ -229,9 +241,16 @@ def install_cli(app):
                     pool.submit(work, app, stop, handlers, poll_interval) for _ in range(concurrency)
                 ]
                 try:
-                    done, _ = wait(workers, return_when=FIRST_EXCEPTION)
-                    for future in done:
-                        future.result()
+                    while not stop.is_set():
+                        try:
+                            heartbeat = heartbeat_path()
+                            heartbeat.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                            heartbeat.touch(mode=0o600)
+                        except OSError:
+                            app.logger.warning("Worker cannot update its heartbeat file")
+                        done, _ = wait(workers, timeout=15, return_when=FIRST_EXCEPTION)
+                        for future in done:
+                            future.result()
                 finally:
                     stop.set()
         finally:

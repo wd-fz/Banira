@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { online } from '../../app/offline'
 import { CircleCheck, CloudUpload, FileText, Send } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
@@ -20,6 +21,8 @@ import AssignmentChip from '../../ui/components/AssignmentChip.vue'
 import HtmlFrame from '../../ui/components/HtmlFrame.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import QuestionInput from './QuestionInput.vue'
+import RichContent from '../../ui/components/RichContent.vue'
+import DraftRecovery from './DraftRecovery.vue'
 
 const props = defineProps<{ model: Attempt }>()
 const router = useRouter()
@@ -80,6 +83,7 @@ const { pending, error, notice, run, clear } = useOperation()
 const assignment = computed(() => props.model.assignment)
 const draft = computed(() => props.model.draft)
 const editable = computed(() => props.model.editable && !submitted.value)
+const choosing = computed(() => draft.value.status === 'local-conflict')
 const question = computed(() => props.model.questions[questionIndex.value])
 const answered = computed(() => props.model.questions.filter(item => hasAnswer(item, props.model.answers[item.id])).length)
 const unanswered = computed(() => Math.max(0, props.model.questions.length - answered.value))
@@ -90,6 +94,7 @@ const stateLabel = computed(() => {
     case 'saving': return '正在保存…'
     case 'saved': return draft.value.savedAt ? `已保存 · ${formatDate(draft.value.savedAt)}` : '草稿已保存'
     case 'conflict': return '草稿有冲突'
+    case 'local-conflict': return '请选择一份本机草稿'
     case 'error': return '保存失败'
     default: return '暂无草稿'
   }
@@ -138,7 +143,7 @@ function change(answer: Answer) {
 }
 
 function askSubmit() {
-  if (!editable.value || pending.value || finishLeave) return
+  if (!editable.value || choosing.value || pending.value || finishLeave || !online.value) return
   clear()
   dialog.value = draft.value.status === 'conflict' ? 'conflict' : 'submit'
 }
@@ -172,17 +177,17 @@ function setFrame(frame: HTMLIFrameElement | null) {
 
 <template>
   <div class="page-stack">
-    <PageHeading :assignment="assignment" :title="assignment.title" :description="assignment.description"
+    <PageHeading :assignment="assignment" :title="assignment.title" :description="assignment.description" :description-format="assignment.descriptionFormat"
       :back="{ to: { name: 'student-assignments' }, label: '我的作业' }">
       <template #summary>
         <div class="attempt-meta"><AssignmentChip :status="assignment.status" /> <span>{{ formatDate(assignment.deadlineAt) }} 截止 · {{ timeZoneLabel() }}</span></div>
       </template>
-      <template v-if="editable" #actions>
-        <AppButton variant="outlined" :loading="pending && !dialog" :disabled="draft.status === 'saving' || model.submissionRetry"
+      <template v-if="editable && !choosing" #actions>
+        <AppButton variant="outlined" :loading="pending && !dialog" :disabled="draft.status === 'saving' || model.submissionRetry || !online"
           @click="draft.status === 'conflict' ? (dialog = 'conflict') : run({ type: 'draft:save', assignmentId: assignment.id })">
           <CloudUpload :size="18" aria-hidden="true" /> {{ draft.status === 'conflict' ? '处理冲突' : '保存草稿' }}
         </AppButton>
-        <AppButton :disabled="pending" @click="askSubmit"><Send :size="18" aria-hidden="true" /> {{ model.submissionRetry ? '重试提交' : '正式提交' }}</AppButton>
+        <AppButton :disabled="pending || !online" @click="askSubmit"><Send :size="18" aria-hidden="true" /> {{ model.submissionRetry ? '重试提交' : '正式提交' }}</AppButton>
       </template>
     </PageHeading>
 
@@ -190,7 +195,8 @@ function setFrame(frame: HTMLIFrameElement | null) {
       <div class="section-stack">
         <AppNotice v-if="!dialog" :notice="notice" :error="error || (draft.status === 'error' || draft.status === 'conflict' ? draft.message : '')" />
         <AppNotice v-if="model.submissionRetry && !dialog">提交结果待核对，重试会使用同一份答卷。</AppNotice>
-        <HtmlFrame v-if="assignment.renderer === 'html' && editable" :resource="model.html" :title="assignment.title"
+        <DraftRecovery v-if="draft.status === 'local-conflict'" :assignment-id="assignment.id" :draft="draft" :questions="model.questions" />
+        <HtmlFrame v-else-if="assignment.renderer === 'html' && editable" :resource="model.html" :title="assignment.title"
           :busy="pending" :inert="model.submissionRetry" can-retry @frame="setFrame" @retry="run({ type: 'html:reload', assignmentId: assignment.id })" />
         <article v-else-if="question" class="surface-card question-card">
           <div ref="paper" class="surface-card question-paper" aria-hidden="true" />
@@ -201,7 +207,10 @@ function setFrame(frame: HTMLIFrameElement | null) {
                 <div class="button-row"><AppChip tone="primary">{{ questionTypes[question.type] }}</AppChip><span class="muted">{{ questionIndex + 1 }} / {{ model.questions.length }}</span></div>
                 <span class="muted">{{ formatScore(question.maxScoreUnits) }} 分</span>
               </div>
-              <h2 id="question-title" ref="questionHeading" tabindex="-1">{{ question.content }}</h2>
+              <div v-if="question.contentFormat === 'markdown'" id="question-title" ref="questionHeading" role="heading" aria-level="2" tabindex="-1">
+                <RichContent :value="question.content" format="markdown" />
+              </div>
+              <h2 v-else id="question-title" ref="questionHeading" tabindex="-1">{{ question.content }}</h2>
               <QuestionInput v-if="editable" :question="question" :value="model.answers[question.id]"
                 :disabled="pending || model.submissionRetry" label-id="question-title" @change="change" />
               <p v-else class="saved-answer">{{ answerText(question, model.answers[question.id]) }}</p>
@@ -238,7 +247,7 @@ function setFrame(frame: HTMLIFrameElement | null) {
       <AppNotice :error="error" />
       <div class="dialog-actions">
         <AppButton variant="text" :disabled="pending" @click="close()">继续作答</AppButton>
-        <AppButton :loading="pending" @click="submit">确认提交</AppButton>
+        <AppButton :loading="pending" :disabled="!online" @click="submit">确认提交</AppButton>
       </div>
     </AppDialog>
     <AppDialog :open="dialog === 'conflict'" title="选择保留的草稿" :busy="pending" @close="close()">

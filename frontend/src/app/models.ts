@@ -2,12 +2,17 @@ import type { UiEngine } from '../../../sdk/src/protocol'
 import type { AnalyticsFacts } from './analytics'
 
 export type { UiEngine }
-export type Role = 'student' | 'teacher'
+export type SchoolRole = 'student' | 'teacher'
+export type Role = SchoolRole | 'admin'
+export const roleHome = { student: 'student-assignments', teacher: 'teacher-home', admin: 'admin-home' } as const
+export const roleLabel = { student: '学生', teacher: '教师', admin: '管理员' } as const
 export type Renderer = 'native' | 'html'
-export type AssignmentStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'PENDING_REVIEW' | 'GRADED' | 'EXPIRED'
+export type SubmissionStatus = 'PENDING_JUDGE' | 'PENDING_REVIEW' | 'GRADED'
+export type AssignmentStatus = 'NOT_STARTED' | 'IN_PROGRESS' | SubmissionStatus | 'EXPIRED'
 export type ColorMode = 'system' | 'light' | 'dark'
 export type Accent = 'violet' | 'teal' | 'blue'
 export type Material = 'frost' | 'liquid'
+export type ContentFormat = 'plain' | 'markdown'
 
 export interface Appearance {
   uiEngine: UiEngine
@@ -26,6 +31,7 @@ export interface Viewer {
   appearance?: Appearance
   mustChangePassword?: boolean
   schoolTimeZone?: string
+  personalDraftsAllowed?: boolean
 }
 
 export interface ListPage<T> {
@@ -38,11 +44,13 @@ export interface ListPage<T> {
 export interface Option {
   id: string
   text: string
+  textFormat?: ContentFormat
 }
 
 interface QuestionBase {
   id: string
   content: string
+  contentFormat?: ContentFormat
   maxScoreUnits: number
 }
 
@@ -54,6 +62,7 @@ export type Question = QuestionBase & (
   | { type: 'fill_blank'; blanks: Blank[] }
   /** A Python program to complete: each blank is written {{blank id}} in `code`. */
   | { type: 'programming'; code: string; blanks: Blank[]; samples?: Sample[] }
+  | { type: 'programming_full'; language: 'python'; starterCode: string; samples?: Sample[] }
   /** short_answer and essay remain only in versions imported before they were removed. */
   | { type: 'true_false' | 'short_answer' | 'essay' }
 )
@@ -63,8 +72,10 @@ export type Answers = Record<string, Answer>
 
 export interface Assignment {
   id: string
+  versionId?: string
   title: string
   description?: string
+  descriptionFormat?: ContentFormat
   classLabel?: string
   renderer: Renderer
   status: AssignmentStatus
@@ -91,6 +102,7 @@ export type DraftState =
   | { status: 'saved'; savedAt?: string }
   | { status: 'error'; message: string }
   | { status: 'conflict'; message: string; remoteAnswers: Answers }
+  | { status: 'local-conflict'; choices: { id: string; editedAt: number; answers: Answers; submitted: boolean }[] }
 
 export interface Attempt {
   assignment: Assignment
@@ -120,12 +132,13 @@ export interface AnswerReview {
   solution?: Answer
   /** After the deadline: the teacher's explanation, if the homework has one. */
   explanation?: string
+  explanationFormat?: ContentFormat
 }
 
 /** How a programming answer was scored, for the teacher. */
 export interface ProgramCheck {
-  blanks: Record<string, boolean>
-  tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'skipped' }[]
+  blanks?: Record<string, boolean>
+  tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'output_limit' | 'skipped'; verdict?: 'AC' | 'WA' | 'CE' | 'RE' | 'TLE' | 'OLE' }[]
   unavailable?: boolean
 }
 export interface ProgramTest { input: string; output: string; scoreUnits: number }
@@ -141,7 +154,7 @@ export interface HistoryRow extends Score {
   title: string
   classLabel?: string
   submittedAt: string
-  status: 'PENDING_REVIEW' | 'GRADED'
+  status: SubmissionStatus
 }
 
 export interface StudentHistory extends ListPage<HistoryRow> {
@@ -181,12 +194,15 @@ export interface HomeworkVersion {
   id: string
   version: number
   title: string
+  description?: string
+  descriptionFormat?: ContentFormat
   renderer: Renderer
   createdAt: string
   questions: Question[]
   grading?: Record<string, unknown>
   /** Teacher-only: each question's explanation, shown to students after the deadline. */
   explanations?: Record<string, string>
+  explanationFormats?: Record<string, ContentFormat>
   /** Teacher-only: each question's knowledge points. */
   knowledge?: Record<string, string[] | null>
   html?: HtmlResource

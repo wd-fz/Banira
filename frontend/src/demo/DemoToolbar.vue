@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { BookOpen, GraduationCap } from '@lucide/vue'
-import type { Role } from '../app/models'
+import type { SchoolRole } from '../app/models'
 
-defineProps<{ role: Role }>()
-const emit = defineEmits<{ choose: [role: Role] }>()
+defineProps<{ role: SchoolRole }>()
+const emit = defineEmits<{ choose: [role: SchoolRole] }>()
 </script>
 
 <template>
