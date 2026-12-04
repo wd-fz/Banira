@@ -141,7 +141,14 @@ def finish(lease: Lease, handler: Handler, result=None, failure=None, *, clock=n
             job.available_at = timestamp + timedelta(seconds=min(60, 2**job.attempts))
         else:
             if handler.on_failure is not None:
-                handler.on_failure(lease.payload, failure.code)
+                try:
+                    with db.session.begin_nested():
+                        handler.on_failure(lease.payload, failure.code)
+                except OperationalError:
+                    raise
+                except Exception:
+                    job.last_error_code = "FAILURE_HANDLER_FAILED"
+                    current_app.logger.error("Job failure callback failed id=%s kind=%s", lease.job_id, lease.kind)
             job.state = "FAILED"
     job.updated_at = timestamp
     job.lease_token = None
@@ -163,7 +170,15 @@ def run_job(lease: Lease, handler: Handler, *, clock=now):
         current_app.logger.error("Job execution failed id=%s kind=%s", lease.job_id, lease.kind)
     finally:
         db.session.remove()
-    return finish(lease, handler, result, failure, clock=clock)
+    try:
+        return finish(lease, handler, result, failure, clock=clock)
+    except OperationalError:
+        # The write can be recovered after the lease expires when the database is available.
+        raise
+    except Exception:
+        current_app.logger.error("Job result transaction failed id=%s kind=%s", lease.job_id, lease.kind)
+        # A separate transaction rechecks the lease token after the failed write rolled back.
+        return finish(lease, handler, failure=JobError("RESULT_COMMIT_FAILED"), clock=clock)
 
 
 def work(app, stop, handlers, poll_interval):

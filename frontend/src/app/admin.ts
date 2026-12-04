@@ -15,7 +15,7 @@ export interface AdminOverview {
   database: string; migration: string; users: Partial<Record<Role, number>>; classCount: number
   jobs: Record<string, number>; sandboxInstalled: boolean; freeBytes: number
   releaseVersion: string | null; serverNow: string; workerLastSeen: string | null; workerOnline: boolean; lastBackupAt: string | null
-  ai: { configured: boolean; enabled: boolean; monthRequests: number; monthLimit: number }
+  ai: { configured: boolean; enabled: boolean; learningEnabled: boolean; monthRequests: number; monthLimit: number }
 }
 export type AdminPage =
   | { tab: 'overview'; data: AdminOverview }

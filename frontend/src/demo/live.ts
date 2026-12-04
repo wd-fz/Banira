@@ -13,6 +13,7 @@ interface DemoQuiz extends QuizSummary {
   revealed: boolean
   joined: boolean
   receipt?: LiveReceipt
+  completed?: Record<number, { revealed: boolean; receipt?: LiveReceipt }>
 }
 
 const timestamp = () => new Date().toISOString()
@@ -41,9 +42,11 @@ export function demoLive(classOptions: () => Option[], previous?: DemoQuiz[]) {
     const question = objective.find(question => question.id === item.input.questionIds[item.position])
     const end = item.started + item.input.durationSeconds * 1000
     const answer = question && exampleAnswers[question.id]
+    const final = Object.entries(item.completed ?? {})
     return {
       ...summary(item), serverNow: timestamp(), audienceCount: item.state === 'LOBBY' ? 0 : 1,
       joinedCount: Number(item.joined), roundCount: item.input.questionIds.length, joined: item.joined,
+      unrevealedCount: item.state === 'ENDED' ? final.filter(([, value]) => !value.revealed).length : 0,
       allowChanges: item.input.allowChanges,
       round: question && (teacher || item.joined) ? {
         id: question.id, number: item.position + 1, question, closesAt: new Date(end).toISOString(),
@@ -55,6 +58,14 @@ export function demoLive(classOptions: () => Option[], previous?: DemoQuiz[]) {
         ...(item.revealed && !teacher && item.receipt
           ? { scoreUnits: answerText(question, item.receipt.answer) === answerText(question, answer) ? question.maxScoreUnits : 0 } : {}),
       } : null,
+      ...(item.state === 'ENDED' && !teacher && item.joined ? { results: final.flatMap(([index, value]) => {
+        const question = objective.find(question => question.id === item.input.questionIds[Number(index)])
+        if (!value.revealed || !question) return []
+        const solution = exampleAnswers[question.id] ?? null
+        const answer = value.receipt?.answer ?? null
+        return [{ number: Number(index) + 1, question, answer, solution,
+          scoreUnits: value.receipt && answerText(question, answer) === answerText(question, solution) ? question.maxScoreUnits : 0 }]
+      }) } : {}),
     }
   }
 
@@ -88,6 +99,10 @@ export function demoLive(classOptions: () => Option[], previous?: DemoQuiz[]) {
       return { ok: true, liveReceipt: item.receipt }
     }
     if (item.revision !== action.revision) return missing
+    const closed = item.closed || Date.now() >= item.started + item.input.durationSeconds * 1000
+    const completeRound = (quiz: DemoQuiz) => {
+      quiz.completed = { ...quiz.completed, [quiz.position]: { revealed: quiz.revealed, receipt: quiz.receipt } }
+    }
     switch (action.action) {
       case 'start':
         if (item.state !== 'LOBBY') return missing
@@ -97,19 +112,35 @@ export function demoLive(classOptions: () => Option[], previous?: DemoQuiz[]) {
         item.started = Date.now()
         item.closed = false
         break
-      case 'end': case 'cancel':
-        item.state = action.action === 'end' ? 'ENDED' : 'CANCELLED'
+      case 'end':
+        if (item.state !== 'ACTIVE') return missing
+        completeRound(item)
+        item.state = 'ENDED'
         item.endedAt = timestamp()
         item.closed = true
+        break
+      case 'cancel':
+        if (item.state !== 'LOBBY') return missing
+        item.state = 'CANCELLED'
+        item.endedAt = timestamp()
         break
       case 'close':
         item.closed = true
         break
       case 'reveal':
+        if (item.state !== 'ACTIVE' || !closed || item.revealed) return missing
         item.closed = item.revealed = true
         break
+      case 'reveal-all': {
+        const remaining = Object.values(item.completed ?? {}).filter(round => !round.revealed)
+        if (item.state !== 'ENDED' || !remaining.length) return missing
+        for (const round of remaining) round.revealed = true
+        item.revealed = true
+        break
+      }
       case 'next':
-        if (item.position + 1 >= item.input.questionIds.length) return missing
+        if (item.state !== 'ACTIVE' || !closed || item.position + 1 >= item.input.questionIds.length) return missing
+        completeRound(item)
         item.position += 1
         item.started = Date.now()
         item.closed = item.revealed = false

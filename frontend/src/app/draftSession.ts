@@ -1,8 +1,8 @@
 import { bounded, maxAnswerBytes } from '../../../sdk/src/protocol'
 import { ApiFailure } from './api'
 import type { BaniraApi } from './api'
-import { clearPersonalDrafts, draftPersistence, sessionDraftKey } from './draftPersistence'
-import type { SubmitSnapshot } from './draftPersistence'
+import { clearPersonalDrafts, draftPersistence, editedTime, sessionDraftKey } from './draftPersistence'
+import type { CachedCopy, SubmitSnapshot } from './draftPersistence'
 import type { Answer, Answers, DraftState } from './models'
 
 export interface ServerDraft {
@@ -10,8 +10,6 @@ export interface ServerDraft {
   answers: Answers
   updatedAt?: string
 }
-
-const ttl = 8 * 60 * 60 * 1000
 
 function serialized(value: Answers) {
   return JSON.stringify(value, (_key, item) => {
@@ -38,6 +36,9 @@ export async function createDraftSession(
   let remote: ServerDraft | undefined
   let submission: SubmitSnapshot | undefined
   let dirty = false
+  let editedAt = Date.now()
+  let cachedCopies: CachedCopy[] = []
+  let replacedCopies: CachedCopy[] = []
   let disposed = false
   let timer: number | undefined
   let flight: Promise<void> | undefined
@@ -49,8 +50,10 @@ export async function createDraftSession(
 
   function cache() {
     if (disposed) return
-    const snapshot = dirty || submission ? { answers, revision, submission, expiresAt: Date.now() + ttl } : undefined
-    void store.save(snapshot).then(saved => {
+    const snapshot = dirty || submission ? { answers, revision, submission, editedAt } : undefined
+    const replaced = replacedCopies
+    void store.save(snapshot, replaced).then(saved => {
+      if (saved && replacedCopies === replaced) replacedCopies = []
       if (!saved && !disposed && dirty && !remote && !navigator.onLine) {
         state = { status: 'error', message: '草稿仅保留在此窗口，请联网同步后再关闭。' }
         report()
@@ -82,27 +85,25 @@ export async function createDraftSession(
     report()
   }
 
-  async function restore() {
-    const { entry, failure } = await store.load()
-    if (!entry) {
-      if (failure) state = { status: 'error', message: '无法读取个人设备的本地草稿。' }
-      return
-    }
+  function copyKey(copy: CachedCopy) {
+    const { revision, submission, answers } = copy.entry
+    return JSON.stringify([revision, submission?.requestId, serialized(answers)])
+  }
+
+  function restoreCopy(copy: CachedCopy) {
+    const { entry } = copy
+    editedAt = editedTime(entry)
     if (entry.submission) {
       answers = entry.answers
       revision = entry.revision
       submission = entry.submission
       return
     }
-    if (serialized(entry.answers) === serialized(server.answers)) {
-      void store.save()
-      return
-    }
     answers = entry.answers
     dirty = true
+    revision = entry.revision
     if (server.revision !== entry.revision) {
       remote = server
-      revision = entry.revision
       state = { status: 'conflict', message: '设备缓存与服务端草稿不同，请选择要保留的内容。', remoteAnswers: server.answers }
     } else {
       state = { status: 'dirty' }
@@ -110,8 +111,50 @@ export async function createDraftSession(
     }
   }
 
+  async function restore() {
+    const { copies, failure } = await store.load()
+    const savedAnswers = serialized(server.answers)
+    const remaining = []
+    for (const copy of copies) {
+      if (copy.entry.submission || serialized(copy.entry.answers) !== savedAnswers) remaining.push(copy)
+      else replacedCopies.push(copy)
+    }
+    const distinct = [...new Map(remaining.map(copy => [copyKey(copy), copy])).values()]
+    if (!distinct.length) {
+      if (replacedCopies.length) cache()
+      if (failure) state = { status: 'error', message: '无法读取个人设备的本地草稿。' }
+    } else if (distinct.length === 1) {
+      replacedCopies.push(...remaining)
+      restoreCopy(distinct[0]!)
+      cache()
+    } else {
+      cachedCopies = remaining
+      state = {
+        status: 'local-conflict',
+        choices: distinct.map(copy => ({ id: copy.key, editedAt: editedTime(copy.entry), answers: copy.entry.answers,
+          submitted: Boolean(copy.entry.submission) })).sort((a, b) => b.editedAt - a.editedAt),
+      }
+    }
+  }
+
+  function chooseCopy(id: string | null) {
+    if (state.status !== 'local-conflict' || disposed) return
+    const chosen = cachedCopies.find(copy => copy.key === id)
+    if (id !== null && !chosen) return
+    state = server.revision ? { status: 'saved', savedAt: server.updatedAt } : { status: 'idle' }
+    if (chosen) {
+      replacedCopies.push(...cachedCopies.filter(copy => copyKey(copy) === copyKey(chosen) || copy.key === sessionDraftKey(userId, assignmentId)))
+      restoreCopy(chosen)
+    } else {
+      replacedCopies.push(...cachedCopies)
+    }
+    cachedCopies = []
+    cache()
+    report()
+  }
+
   function edit(questionId: string, value: Answer) {
-    if (submission || submitting || disposed) return
+    if (submission || submitting || disposed || state.status === 'local-conflict') return
     const edited = { ...answers, [questionId]: value }
     if (!bounded(edited, maxAnswerBytes)) {
       state = { status: 'error', message: '答卷超过大小限制，请缩短答案。' }
@@ -119,6 +162,7 @@ export async function createDraftSession(
       return
     }
     answers = edited
+    editedAt = Date.now()
     dirty = true
     if (!remote) {
       if (!flight) state = { status: 'dirty' }
@@ -173,6 +217,7 @@ export async function createDraftSession(
 
   async function submit() {
     if (!navigator.onLine) throw new ApiFailure(0, 'OFFLINE', '恢复网络后才能确认交卷。')
+    if (state.status === 'local-conflict') throw new ApiFailure(409, 'LOCAL_DRAFT_CONFLICT', '请先选择要恢复的草稿。')
     if (remote) throw new ApiFailure(409, 'DRAFT_CONFLICT', '请先处理草稿冲突。')
     cancelTimer()
     submitting = true
@@ -216,7 +261,7 @@ export async function createDraftSession(
 
   await restore()
   window.addEventListener('online', resume)
-  return { edit, save, resolve, submit, report, dispose }
+  return { edit, save, resolve, chooseCopy, submit, report, dispose }
 }
 
 export function removeDraft(userId: string, assignmentId: string) {

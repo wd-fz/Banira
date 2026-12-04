@@ -17,7 +17,7 @@ QUESTIONS = [
 ]
 
 
-def classroom(app, *, allow_changes=True):
+def classroom(app, *, allow_changes=True, include_unopened=False):
     owner = account(app, "live-teacher", "teacher")
     account(app, "live-other-teacher", "teacher")
     learner = account(app, "live-student", "student", owner)
@@ -25,15 +25,18 @@ def classroom(app, *, allow_changes=True):
     teacher = sign_in(app, "live-teacher")
     room = create_class(teacher, "合成课堂")
     enroll(app, room, learner)
-    document = {"schemaVersion": 1, "renderer": "native", "title": "合成课堂题目", "questions": QUESTIONS}
+    questions = list(QUESTIONS)
+    if include_unopened:
+        questions.append({**QUESTIONS[1], "id": "three", "content": "课堂中没有开放的第三题"})
+    document = {"schemaVersion": 1, "renderer": "native", "title": "合成课堂题目", "questions": questions}
     imported = local_import(teacher, json.dumps(document).encode())
     assert imported.status_code == 201
     version = imported.json["versionId"]
     options = teacher.get(f"/api/v1{TEACHER}/questions", query_string={"version": version})
-    assert options.json["total"] == 2 and b"grading" not in options.data
+    assert options.json["total"] == len(questions) and b"grading" not in options.data
     created = change(teacher, "POST", TEACHER, json={
         "title": "随堂练习", "classIds": [room], "source": "version", "sourceId": version,
-        "questionIds": ["one", "two"], "durationSeconds": 5, "allowChanges": allow_changes,
+        "questionIds": [question["id"] for question in questions], "durationSeconds": 5, "allowChanges": allow_changes,
     })
     assert created.status_code == 201, created.json
     return teacher, sign_in(app, "live-student"), created.json["id"], room, owner
@@ -91,3 +94,30 @@ def test_live_round_resumes_and_reveals_only_authorized_data(app, monkeypatch):
     with app.app_context():
         assert db.session.scalar(select(func.count()).select_from(Submission)) == 0
         assert db.session.scalar(select(func.count()).select_from(LiveResponse)) == 1
+
+
+def test_teacher_can_publish_closed_rounds_after_skipping_reveal(app):
+    teacher, student, quiz, _, _ = classroom(app, include_unopened=True)
+    path = f"{STUDENT}/{quiz}"
+    assert command(teacher, quiz, 0, "start").status_code == 200
+    first = change(student, "POST", path + "/join").json["round"]["id"]
+    answered = change(student, "PUT", path + f"/rounds/{first}/response", json={
+        "answer": True, "baseRevision": 0, "requestId": "class-later-reveal",
+    })
+    assert answered.status_code == 200
+    assert command(teacher, quiz, 1, "close").status_code == 200
+    assert command(teacher, quiz, 2, "next").status_code == 200
+    assert command(teacher, quiz, 3, "reveal-all").status_code == 409
+    assert command(teacher, quiz, 3, "end").json["unrevealedCount"] == 2
+    waiting = student.get(f"/api/v1{path}/state").json
+    assert waiting["unrevealedCount"] == 2 and waiting["results"] == [] and "solution" not in waiting["round"]
+    assert command(sign_in(app, "live-other-teacher"), quiz, 4, "reveal-all").status_code == 404
+    assert command(teacher, quiz, 3, "reveal-all").status_code == 409
+    assert command(teacher, quiz, 4, "reveal-all").json["unrevealedCount"] == 0
+    assert command(teacher, quiz, 5, "reveal-all").status_code == 409
+    results = student.get(f"/api/v1{path}/state").json["results"]
+    assert [(item["number"], item["answer"], item["solution"], item["scoreUnits"]) for item in results] == [
+        (1, True, True, 100), (2, None, False, 0),
+    ]
+    projector = teacher.get(f"/api/v1{TEACHER}/{quiz}/projection").json
+    assert "results" not in projector and "solution" not in projector["round"]

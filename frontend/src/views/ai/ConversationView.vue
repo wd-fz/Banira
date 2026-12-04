@@ -18,16 +18,18 @@ const { page } = useQuery()
 const mode = ref('hint')
 const text = ref('')
 const consent = ref(false)
+const useHistory = ref(false)
 const { run, pending, error } = useOperation()
 const hasRequest = computed(() => props.model.messages.items.some(item => item.state === 'PENDING'))
 const { disconnected, refresh } = usePageRefresh(() => hasRequest.value)
 
 async function ask() {
   if (await run({ type: 'ai:ask', id: props.model.id, input: {
-    mode: mode.value as LearningMode, text: text.value.trim(), consent: consent.value,
+    mode: mode.value as LearningMode, text: text.value.trim(), consent: consent.value, useHistory: useHistory.value,
   } })) {
     text.value = ''
     consent.value = false
+    useHistory.value = false
     if (props.model.messages.page > 1) await page(1)
   }
 }
@@ -53,9 +55,10 @@ async function remove() {
       <EditorField v-model="text" :lite="lite" :label="mode === 'code' ? '代码选段和出错现象' : '本次学习问题'"
         :rows="5" :maxlength="1600" :disabled="pending || hasRequest" />
       <p>
-        模型会处理本次输入。<template v-if="model.context === 'review'">错题上下文包含知识点、题型和已公开的解析摘要。</template>
+        学校配置的模型和审核服务会处理本次输入。<template v-if="model.context === 'review'">错题上下文包含知识点和题型。</template>
         <template v-if="model.context === 'practice'">专项练习上下文包含知识点。</template>
       </p>
+      <label v-if="model.messages.total"><input v-model="useHistory" type="checkbox" :disabled="pending || hasRequest"> 附上本会话最近两轮已完成的问答，每段最多 600 字</label>
       <label><input v-model="consent" type="checkbox" :disabled="pending || hasRequest"> 我已检查发送内容，其中没有个人信息或凭据</label>
       <div><EditorButton :lite="lite" primary :disabled="pending || hasRequest || !consent || !text.trim()" @click="ask">发送{{ mode === 'variation' ? '变式练习请求' : '学习问题' }}</EditorButton></div>
     </section>
@@ -70,7 +73,10 @@ async function remove() {
         <pre v-if="lite">{{ item.reply.text }}</pre>
         <RichContent v-else :value="item.reply.text" format="markdown" no-links />
       </template>
-      <p v-if="item.state === 'FAILED'">未收到可用建议。<RouterLink :to="{ name: 'student-review' }">查看普通解析与练习</RouterLink></p>
+      <p v-if="item.state === 'FAILED'">
+        {{ item.errorCode === 'AI_CONTENT_RESTRICTED' ? '这个请求或回复无法用于课堂学习。' : '未收到可用建议。' }}
+        <RouterLink :to="{ name: 'student-review' }">查看普通解析与练习</RouterLink>
+      </p>
       <div v-if="item.state === 'PENDING'" class="button-row">
         <EditorButton :lite="lite" @click="refresh">刷新状态</EditorButton>
         <EditorButton :lite="lite" :disabled="pending" @click="run({ type: 'ai:cancel-message', id: model.id, messageId: item.id })">取消此请求</EditorButton>

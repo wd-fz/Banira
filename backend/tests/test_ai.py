@@ -7,7 +7,7 @@ from conftest import TEST_PASSWORD, account, change, sign_in
 from sqlalchemy import func, select
 from test_flows import STUDENT, create_class, enroll, local_import, publish
 
-from banira.ai.provider import Completion, configured_endpoint, permissible_address
+from banira.ai.provider import Completion, OpenAICompatible, configured_endpoint, permissible_address
 from banira.api import ai
 from banira.common import now
 from banira.jobs import JobError, claim, run_job
@@ -27,9 +27,18 @@ DOCUMENT = {"schemaVersion": 2, "renderer": "native", "title": "布尔值练习"
 
 
 class TeachingProvider:
-    def __init__(self, *outputs):
+    def __init__(self, *outputs, moderation=()):
         self.outputs = iter(outputs)
+        self.decisions = iter(moderation)
         self.requests = []
+        self.moderated = []
+
+    def flagged(self, text):
+        self.moderated.append(text)
+        next_decision = next(self.decisions, False)
+        if isinstance(next_decision, JobError):
+            raise next_decision
+        return next_decision
 
     def complete(self, system, document, *, structured):
         self.requests.append((structured, deepcopy(document)))
@@ -39,9 +48,10 @@ class TeachingProvider:
         return Completion(output, 12, 8)
 
 
-def enable(app, *outputs):
-    provider = TeachingProvider(*outputs)
+def enable(app, *outputs, moderation=()):
+    provider = TeachingProvider(*outputs, moderation=moderation)
     app.extensions["banira_ai_provider"] = provider
+    app.config.update(AI_STUDENT_APPROVED=True, AI_MODERATION_MODEL="fixture-review")
     with app.app_context():
         db.session.add(SystemSettings(id=1, revision=1, values={"aiEnabled": True}))
         db.session.commit()
@@ -142,7 +152,7 @@ def test_student_prompt_contains_only_current_text_and_released_context(app):
     process_one(app)
     assert fake.requests == [(False, {
         "request": question["text"], "mode": "hint",
-        "releasedContext": {"topic": ["逻辑"], "questionType": "true_false", "explanation": "复习布尔运算。"},
+        "releasedContext": {"topic": ["逻辑"], "questionType": "true_false"},
     })]
     response = student.get("/api/v1" + path).json["messages"]["items"][0]
     assert response["reply"]["text"] == "**先尝试**判断条件真假。"
@@ -150,6 +160,7 @@ def test_student_prompt_contains_only_current_text_and_released_context(app):
     process_one(app)
     response = student.get("/api/v1" + path).json["messages"]["items"]
     assert any(item["reply"]["unverifiedExample"] for item in response)
+    assert all("PRIVATE_FIXTURE_STEM" not in item and "复习布尔运算。" not in item for item in fake.moderated)
 
     assert change(student, "POST", path + "/messages", json=question).status_code == 202
     publish(teacher, version, [class_id])
@@ -215,7 +226,7 @@ def test_quota_cancellation_and_expiry_keep_core_working(app, monkeypatch):
 def test_untrusted_endpoint_uses_exact_hosts_and_forbids_internal_peers(app):
     config = {**app.config, "AI_BASE_URL": "https://llm.example.invalid/v1", "AI_MODEL": "fixture",
               "AI_ALLOWED_HOSTS": "llm.example.invalid", "AI_API_KEY": "fixture-key"}
-    assert configured_endpoint(config).path == "/v1/chat/completions"
+    assert configured_endpoint(config).path == "/v1"
     for url in ("http://llm.example.invalid/v1", "https://unapproved.example.invalid/v1",
                 "https://secret@llm.example.invalid/v1", "https://llm.example.invalid/v1?secret=fixture"):
         assert configured_endpoint({**config, "AI_BASE_URL": url}) is None
@@ -225,6 +236,81 @@ def test_untrusted_endpoint_uses_exact_hosts_and_forbids_internal_peers(app):
     assert not permissible_address("169.254.169.254", local=True)
     assert permissible_address("8.8.8.8", local=False)
     assert not permissible_address("8.8.8.8", local=True)
+
+
+def test_learning_stays_off_without_approval_and_blocks_flagged_content(app):
+    account(app, "ai-moderated-pupil", "student")
+    student = sign_in(app, "ai-moderated-pupil")
+    fake = enable(app, "合成的审核拦截示例", moderation=(
+        True, False, True, JobError("AI_MODERATION_UNAVAILABLE"),
+    ))
+    for missing, value in (("AI_STUDENT_APPROVED", False), ("AI_MODERATION_MODEL", "")):
+        original = app.config[missing]
+        app.config[missing] = value
+        assert student.get("/api/v1/ai/status").json == {"enabled": False}
+        assert change(student, "POST", CONVERSATIONS, json={}).status_code == 503
+        assert fake.requests == fake.moderated == []
+        app.config[missing] = original
+    conversation = change(student, "POST", CONVERSATIONS, json={}).json["id"]
+    path = f"{CONVERSATIONS}/{conversation}/messages"
+    body = {"text": "怎么判断两个值相等？", "consent": True}
+    for sensitive in ("合成姓名：示例同学", "student@example.invalid", "https://example.invalid/a"):
+        rejected = change(student, "POST", path, json={**body, "text": sensitive})
+        assert rejected.status_code == 422 and rejected.json["error"]["code"] == "AI_PRIVATE_TEXT"
+    assert not fake.moderated
+    for error_code in ("AI_CONTENT_RESTRICTED", "AI_CONTENT_RESTRICTED", "AI_MODERATION_UNAVAILABLE"):
+        queued = change(student, "POST", path, json=body)
+        assert queued.status_code == 202, queued.json
+        process_one(app)
+        items = student.get(f"/api/v1{CONVERSATIONS}/{conversation}").json["messages"]["items"]
+        message = next(item for item in items if item["id"] == queued.json["id"])
+        assert message["reply"] is None and message["errorCode"] == error_code
+    assert len(fake.requests) == 1 and len(fake.moderated) == 4
+
+
+def test_moderation_requires_a_boolean_verdict(app, monkeypatch):
+    config = {**app.config, "AI_MODERATION_MODEL": "fixture-review"}
+    adapter = OpenAICompatible(None, config)
+    responses = iter([False, True, "false"])
+
+    def review(operation, request):
+        assert operation == "/moderations" and request == {"model": "fixture-review", "input": "合成输入"}
+        return {"results": [{"flagged": next(responses)}]}
+
+    monkeypatch.setattr(adapter, "_post", review)
+    assert not adapter.flagged("合成输入")
+    assert adapter.flagged("合成输入")
+    with pytest.raises(JobError) as error:
+        adapter.flagged("合成输入")
+    assert error.value.code == "AI_MODERATION_UNAVAILABLE"
+
+
+def test_learning_followups_include_only_opted_in_recent_same_session_turns(app):
+    account(app, "ai-followup-pupil", "student")
+    student = sign_in(app, "ai-followup-pupil")
+    fake = enable(app, "另一会话", "过早的回复", "概念提示" * 200, "下一个例子", "继续解释")
+    unrelated = change(student, "POST", CONVERSATIONS, json={}).json["id"]
+    conversation = change(student, "POST", CONVERSATIONS, json={}).json["id"]
+
+    def ask(conversation_id, text, useHistory=False):
+        queued = change(student, "POST", f"{CONVERSATIONS}/{conversation_id}/messages", json={
+            "text": text, "consent": True, "useHistory": useHistory,
+        })
+        assert queued.status_code == 202, queued.json
+        process_one(app)
+
+    ask(unrelated, "另一会话的输入")
+    ask(conversation, "第一轮")
+    ask(conversation, "第二轮" * 250)
+    ask(conversation, "第三轮")
+    ask(conversation, "请解释上一个例子", True)
+    assert all("recentTurns" not in request for _, request in fake.requests[:-1])
+    latest = fake.requests[-1][1]
+    assert latest["recentTurns"] == [
+        {"question": ("第二轮" * 250)[:600], "reply": ("概念提示" * 200)[:600]},
+        {"question": "第三轮", "reply": "下一个例子"},
+    ]
+    assert json.loads(fake.moderated[-2]) == latest
 
 
 @pytest.mark.parametrize("output", ["{}", "<html>unexpected response</html>"])

@@ -97,8 +97,8 @@ def specification():
                  answer=ref("AnswerValue"), scoreUnits=NULL_INT, feedback=S, tests=obj(passed=I, total=I),
                  solution=ref("AnswerValue"), explanation=S, explanationFormat=ref("ContentFormat"))
     sample = obj(input=S, output=S)
-    check = obj(("verdict",), passed=B, status={"enum": ["ok", "error", "timeout", "skipped"]},
-                verdict={"enum": ["AC", "WA", "CE", "RE", "TLE"]})
+    check = obj(("verdict",), passed=B, status={"enum": ["ok", "error", "timeout", "output_limit", "skipped"]},
+                verdict={"enum": ["AC", "WA", "CE", "RE", "TLE", "OLE"]})
     token = {"type": "string", "format": "uri"}
     summaries = obj(id=S, title=S, renderer=ref("Renderer"), versionCount=I, updatedAt=D)
     schemas.update({
@@ -234,7 +234,7 @@ def specification():
     add("GET", "/admin/overview", "系统运行概况", obj(database=S, migration=S, users=count_map,
         classCount=I, jobs=count_map, sandboxInstalled=B, freeBytes=I,
         releaseVersion=nullable(S), serverNow=D, workerLastSeen=nullable(D), workerOnline=B, lastBackupAt=nullable(D),
-        ai=obj(configured=B, enabled=B, monthRequests=I, monthLimit=I)), **admin)
+        ai=obj(configured=B, enabled=B, learningEnabled=B, monthRequests=I, monthLimit=I)), **admin)
     add("GET", "/admin/users", "查询账号", page(admin_user),
         parameters=(*pg, ("q", S, "query"), ("role", S, "query")), **admin)
     add("POST", "/admin/users", "创建教师账号", ref("Credentials"), body="NewTeacher", status=201, **admin)
@@ -447,7 +447,7 @@ def specification():
         responseCount=I, solution=ref("AnswerValue"), distribution=nullable(array(obj(id=S, label=S, count=I))),
         receipt=live_receipt, scoreUnits=I)
     live_state = obj(("results",), **quiz_item["properties"], round=nullable(live_round), serverNow=D,
-        roundCount=I, joinedCount=I, audienceCount=I, allowChanges=B, joined=B,
+        roundCount=I, unrevealedCount=I, joinedCount=I, audienceCount=I, allowChanges=B, joined=B,
         results=array(obj(number=I, question=ref("PublicQuestion"), answer=ref("AnswerValue"),
                           scoreUnits=I, solution=ref("AnswerValue"))))
     add("GET", live, "教师课堂列表", obj(quizzes=page(quiz_item), classes=array(ref("Option")), versions=array(ref("Option"))),

@@ -36,7 +36,7 @@ _loaded: dict = {}
 
 @dataclass
 class Result:
-    status: str  # "ok", "error" (non-zero exit or exception), "timeout", "unavailable"
+    status: str  # "ok", "error", "timeout", "output_limit", "unavailable"
     stdout: str = ""
     stderr: str = ""
 
@@ -136,10 +136,14 @@ def execute(path, code, stdin, seconds, memory_mb, output_limit):
         return Result("unavailable")
     engine, module = loaded
     buffers = {"stdout": bytearray(), "stderr": bytearray()}
+    exceeded = False
 
     def collect(name):
         def write(data):
+            nonlocal exceeded
             room = output_limit - len(buffers[name])
+            if len(data) > room:
+                exceeded = True
             if room > 0:
                 buffers[name] += data[:room]
             return len(data)
@@ -170,7 +174,7 @@ def execute(path, code, stdin, seconds, memory_mb, output_limit):
             except wasmtime.WasmtimeError:
                 status = "error"
     text = {name: bytes(value).decode("utf-8", "replace") for name, value in buffers.items()}
-    return Result(status, text["stdout"], text["stderr"])
+    return Result("output_limit" if exceeded else status, text["stdout"], text["stderr"])
 
 
 def isolated_batch(code, inputs, deadline):

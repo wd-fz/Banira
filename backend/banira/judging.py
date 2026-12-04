@@ -86,6 +86,8 @@ def grade_tests(code, tests, deadline):
             verdict = "AC" if passed else "WA"
         elif result.status == "timeout":
             verdict = "TLE"
+        elif result.status == "output_limit":
+            verdict = "OLE"
         else:
             exception = result.stderr.rstrip().split("\n")[-1]
             verdict = "CE" if exception.startswith(("SyntaxError:", "IndentationError:")) else "RE"

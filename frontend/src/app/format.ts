@@ -1,5 +1,12 @@
 import { computed, ref } from 'vue'
-import type { Answer, AssignmentStatus, Question } from './models'
+import type { Answer, AssignmentStatus, ProgramCheck, Question } from './models'
+
+export function programTestLabel(check?: ProgramCheck['tests'][number]) {
+  if (!check) return '未运行'
+  if (check.verdict) return { AC: '通过', WA: '输出不符', CE: '语法错误', RE: '运行出错', TLE: '超时', OLE: '输出超限' }[check.verdict]
+  return { ok: check.passed ? '通过' : '输出不符', error: '运行出错', timeout: '超时',
+    output_limit: '输出超限', skipped: '未运行（有空未填）' }[check.status]
+}
 
 const defaultZone = 'Asia/Shanghai'
 const schoolTimeZone = ref(defaultZone)

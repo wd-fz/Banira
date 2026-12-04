@@ -1,5 +1,6 @@
 import json
 from datetime import timedelta
+from time import monotonic
 
 from conftest import account, change, sign_in
 from sqlalchemy import func, select
@@ -7,7 +8,7 @@ from test_flows import STUDENT, create_class, enroll, local_import, publish
 
 from banira.common import now
 from banira.jobs import claim, finish, run_job
-from banira.judging import handler
+from banira.judging import grade_tests, handler
 from banira.models import Assignment, BackgroundJob, JudgeRun, Submission, db
 
 FULL = {
@@ -23,6 +24,23 @@ FULL = {
         "releaseReference": False,
     },
 }
+
+
+def test_output_limit_distinguishes_exact_and_truncated_results(app):
+    app.config["PYTHON_OUTPUT_LIMIT"] = 16
+    tests = [{"input": "16", "output": "x" * 16, "scoreUnits": 100},
+             {"input": "17", "output": "x" * 16, "scoreUnits": 100}]
+    with app.app_context():
+        score, results = grade_tests("print('x' * int(input()), end='')", tests, monotonic() + 15)
+        assert score == 100
+        assert results == [
+            {"passed": True, "status": "ok", "verdict": "AC"},
+            {"passed": False, "status": "output_limit", "verdict": "OLE"},
+        ]
+        code = "import sys\nprint('x' * 16, end='')\nprint('e' * 17, end='', file=sys.stderr)"
+        assert grade_tests(code, tests[:1], monotonic() + 15) == (
+            0, [{"passed": False, "status": "output_limit", "verdict": "OLE"}],
+        )
 
 
 def prepare(app):

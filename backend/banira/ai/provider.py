@@ -25,6 +25,7 @@ class Completion:
 
 class Provider(Protocol):
     def complete(self, system: str, content: dict, *, structured: bool) -> Completion: ...
+    def flagged(self, text: str) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -53,11 +54,16 @@ def configured_endpoint(config):
         or not re.fullmatch(r"(?:/[a-zA-Z0-9_-]+)*/?", url.path)
     ):
         return None
-    return Endpoint(host, port, url.scheme, url.path.rstrip("/") + "/chat/completions", local)
+    return Endpoint(host, port, url.scheme, url.path.rstrip("/"), local)
 
 
 def usable():
     return "banira_ai_provider" in current_app.extensions or configured_endpoint(current_app.config) is not None
+
+
+def student_usable():
+    config = current_app.config
+    return config["AI_STUDENT_APPROVED"] and bool(config["AI_MODERATION_MODEL"]) and usable()
 
 
 def permissible_address(address, local):
@@ -75,12 +81,12 @@ class OpenAICompatible:
     def __init__(self, endpoint, config):
         self.endpoint = endpoint
         self.model = config["AI_MODEL"]
+        self.moderation_model = config["AI_MODERATION_MODEL"]
         self.key = config["AI_API_KEY"]
         self.timeout = config["AI_TIMEOUT_SECONDS"]
         self.max_tokens = config["AI_MAX_OUTPUT_TOKENS"]
 
     def complete(self, system, content, *, structured):
-        endpoint = self.endpoint
         request = {
             "model": self.model,
             "messages": [{"role": "system", "content": system},
@@ -89,6 +95,33 @@ class OpenAICompatible:
         }
         if structured:
             request["response_format"] = {"type": "json_object"}
+        result = self._post("/chat/completions", request)
+        try:
+            message = result["choices"][0]["message"]
+            if message.get("refusal"):
+                raise JobError("AI_REFUSED", retryable=False)
+            text = message["content"]
+            if not isinstance(text, str) or not text.strip():
+                raise JobError("AI_EMPTY_OUTPUT", retryable=False)
+            usage = result.get("usage") or {}
+            counts = [usage.get(key, 0) for key in ("prompt_tokens", "completion_tokens")]
+            return Completion(text, *(value if type(value) is int and 0 <= value <= 1_000_000 else 0 for value in counts))
+        except (TypeError, KeyError, IndexError, AttributeError):
+            raise JobError("AI_PROVIDER_ERROR", retryable=False) from None
+
+    def flagged(self, text: str) -> bool:
+        if not self.moderation_model:
+            raise JobError("AI_MODERATION_UNAVAILABLE", retryable=False)
+        try:
+            reviews = self._post("/moderations", {"model": self.moderation_model, "input": text})["results"]
+            if len(reviews) == 1 and type(reviews[0]["flagged"]) is bool:
+                return reviews[0]["flagged"]
+        except (JobError, KeyError, IndexError, TypeError):
+            pass
+        raise JobError("AI_MODERATION_UNAVAILABLE", retryable=False)
+
+    def _post(self, operation, request):
+        endpoint = self.endpoint
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if self.key:
             headers["Authorization"] = "Bearer " + self.key
@@ -100,7 +133,7 @@ class OpenAICompatible:
             # Check the connected peer before sending any headers or teaching content.
             if not permissible_address(client.sock.getpeername()[0], endpoint.local):
                 raise JobError("AI_DESTINATION_BLOCKED", retryable=False)
-            client.request("POST", endpoint.path, json.dumps(request).encode(), headers)
+            client.request("POST", endpoint.path + operation, json.dumps(request).encode(), headers)
             answer = client.getresponse()
             if monotonic() > end:
                 raise JobError("AI_TIMEOUT", retryable=False)
@@ -114,16 +147,7 @@ class OpenAICompatible:
                     raise JobError("AI_OUTPUT_LIMIT", retryable=False)
                 if monotonic() > end:
                     raise JobError("AI_TIMEOUT", retryable=False)
-            result = json.loads(body)
-            message = result["choices"][0]["message"]
-            if message.get("refusal"):
-                raise JobError("AI_REFUSED", retryable=False)
-            text = message["content"]
-            if not isinstance(text, str) or not text.strip():
-                raise JobError("AI_EMPTY_OUTPUT", retryable=False)
-            usage = result.get("usage") or {}
-            counts = [usage.get(key, 0) for key in ("prompt_tokens", "completion_tokens")]
-            return Completion(text, *(value if type(value) is int and 0 <= value <= 1_000_000 else 0 for value in counts))
+            return json.loads(body)
         except TimeoutError:
             raise JobError("AI_TIMEOUT", retryable=False) from None
         except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError, IndexError, AttributeError):

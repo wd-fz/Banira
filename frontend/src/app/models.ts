@@ -102,6 +102,7 @@ export type DraftState =
   | { status: 'saved'; savedAt?: string }
   | { status: 'error'; message: string }
   | { status: 'conflict'; message: string; remoteAnswers: Answers }
+  | { status: 'local-conflict'; choices: { id: string; editedAt: number; answers: Answers; submitted: boolean }[] }
 
 export interface Attempt {
   assignment: Assignment
@@ -137,7 +138,7 @@ export interface AnswerReview {
 /** How a programming answer was scored, for the teacher. */
 export interface ProgramCheck {
   blanks?: Record<string, boolean>
-  tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'skipped'; verdict?: 'AC' | 'WA' | 'CE' | 'RE' | 'TLE' }[]
+  tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'output_limit' | 'skipped'; verdict?: 'AC' | 'WA' | 'CE' | 'RE' | 'TLE' | 'OLE' }[]
   unavailable?: boolean
 }
 export interface ProgramTest { input: string; output: string; scoreUnits: number }
