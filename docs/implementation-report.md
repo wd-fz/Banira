@@ -39,7 +39,7 @@ Miuix、Konsta UI、三引擎切换与相应验收由 Claude 接续。[交接说
 
 Chromium 以真实 Flask 和双 Origin 运行。完整 Python 作答贯穿 MD3E、Miuix、Konsta UI 和零 CSS 模式，从浏览器样例运行到 202 回执和后台得分。另测断网页、跨标签恢复、退出清理、课堂重连、匿名投影、教师审核候选题及密码确认下载工作簿。
 
-对比基线和新版 Vite 产物。正式入口直接引用的 JavaScript/CSS 经 gzip 压缩后从 50,923 增至 57,523 字节，极简入口从 53,713 增至 61,626 字节。统计覆盖 HTML 中的静态引用，完整路由 JavaScript 从约 627 KiB 增至 994 KiB。代码编辑、富文本和 AI 页面通过路由或场景按需加载。Pages 用合成数据测试了教师和极简学生入口，浏览器无第三方或私有 API 请求。
+对比基线和 P7 的 Vite 构建快照 `d04d6dd`。正式入口直接引用的 JavaScript/CSS 经 gzip 压缩后从 50,923 增至 57,523 字节，极简入口从 53,713 增至 61,626 字节。统计覆盖 HTML 中的静态引用，完整路由 JavaScript 从约 627 KiB 增至 994 KiB。代码编辑、富文本和 AI 页面通过路由或场景按需加载。Pages 用合成数据测试了教师和极简学生入口，浏览器无第三方或私有 API 请求。
 
 以下 SQLite 采样在 3 个可见 CPU、运行配额 2 vCPU、8 GiB 内存的 Cloud 环境执行。请求在进程内运行，耗时包含持久化和测试客户端的请求处理。
 
@@ -52,5 +52,7 @@ Chromium 以真实 Flask 和双 Origin 运行。完整 Python 作答贯穿 MD3E�
 | Excel | 1,000 行合成名单，文件 15,719 字节 | 预览 60.5 ms，1,000 行通过 |
 
 加压时发现 Wasmtime 的输出回调可能在 Python 解释器退出期间触发中止。调整资源关闭和子进程退出顺序后，160 次独立启动全部成功。与浏览器测试及额外判分进程同时运行时，120 份答卷也全部得到正确分数，无重试。该次资源争用下的接收 P95 为 5.81 秒。
+
+修复后的 GitHub Actions 运行了 42 项 SQLite、42 项 PostgreSQL 和 27 项 Playwright 用例。120 份 Python 答卷的接收 P95 分别为 0.81 秒和 1.41 秒，两个数据库的样本各具 600 组用例，均完成且无重试。 [GitHub CI 记录](https://github.com/wd-fz/Banira/actions/runs/47365973521)
 
 测试命令为 `uv run --directory backend --locked pytest -q -s` 和 `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/usr/bin/chromium npm --prefix frontend test`。测试报告中的耗时随主机负载和数据库变化。教室设备、校内网络、systemd 实机及学校批准的真实模型服务留待现场验收。 [部署与回退](deployment.md#备份恢复与账号维护)

@@ -233,6 +233,7 @@ def specification():
     count_map = {"type": "object", "additionalProperties": I}
     add("GET", "/admin/overview", "系统运行概况", obj(database=S, migration=S, users=count_map,
         classCount=I, jobs=count_map, sandboxInstalled=B, freeBytes=I,
+        releaseVersion=nullable(S), serverNow=D, workerLastSeen=nullable(D), workerOnline=B, lastBackupAt=nullable(D),
         ai=obj(configured=B, enabled=B, monthRequests=I, monthLimit=I)), **admin)
     add("GET", "/admin/users", "查询账号", page(admin_user),
         parameters=(*pg, ("q", S, "query"), ("role", S, "query")), **admin)
@@ -246,7 +247,8 @@ def specification():
     add("GET", "/admin/audit", "分页查看操作日志",
         page(obj(id=S, actorId=nullable(S), action=S, targetType=S, targetId=S, createdAt=D, detail=nullable({"type": "object"}))),
         parameters=pg, **admin)
-    add("GET", "/admin/backups", "查看备份记录", page(admin_job), parameters=pg, **admin)
+    add("GET", "/admin/backups", "查看备份记录与校验值",
+        page(merge(admin_job, cleanupAfter=nullable(D), sha256=nullable(S))), parameters=pg, **admin)
     add("POST", "/admin/backups", "排队执行受控备份", obj(id=S, message=S), body="Authorize", status=202, **admin)
 
     classes = "/teacher/classes"

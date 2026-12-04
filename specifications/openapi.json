@@ -573,6 +573,45 @@
                     "freeBytes": {
                       "type": "integer"
                     },
+                    "releaseVersion": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "serverNow": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "workerLastSeen": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "workerOnline": {
+                      "type": "boolean"
+                    },
+                    "lastBackupAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "ai": {
                       "type": "object",
                       "properties": {
@@ -605,6 +644,11 @@
                     "jobs",
                     "sandboxInstalled",
                     "freeBytes",
+                    "releaseVersion",
+                    "serverNow",
+                    "workerLastSeen",
+                    "workerOnline",
+                    "lastBackupAt",
                     "ai"
                   ]
                 }
@@ -1325,7 +1369,7 @@
     },
     "/api/v1/admin/backups": {
       "get": {
-        "summary": "查看备份记录",
+        "summary": "查看备份记录与校验值",
         "tags": [
           "admin"
         ],
@@ -1379,6 +1423,27 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "cleanupAfter": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "sha256": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -1389,7 +1454,9 @@
                           "maxAttempts",
                           "availableAt",
                           "updatedAt",
-                          "errorCode"
+                          "errorCode",
+                          "cleanupAfter",
+                          "sha256"
                         ]
                       }
                     },

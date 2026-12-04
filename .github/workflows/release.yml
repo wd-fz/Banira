@@ -72,6 +72,7 @@ jobs:
           umask 077
           tar -xzf "banira-$VERSION.tar.gz"
           cd "banira-$VERSION/deploy"
+          test "$(cat ../release-version)" = "$VERSION"
           export BANIRA_SECRET_KEY="$(openssl rand -hex 32)"
           export BANIRA_RESOURCE_KEY="$(openssl rand -hex 32)"
           sed -i '/^{\$BANIRA_.*HOST} {/a\    tls internal' compose.Caddyfile
@@ -125,6 +126,7 @@ jobs:
             sleep 1
           done
           grep -Fq '"SUCCEEDED": 1' <<< "$worker_status"
+          grep -Fq '"lastHeartbeatAt": "' <<< "$worker_status"
 
           endpoint=$("${compose[@]}" port caddy 443)
           port="${endpoint##*:}"
