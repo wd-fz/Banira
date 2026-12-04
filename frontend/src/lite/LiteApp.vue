@@ -5,10 +5,11 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { uiControllerKey } from '../app/controller'
 import type { Pages, UiController } from '../app/controller'
 import { readDeviceAppearance } from '../app/interfaceMode'
-import type { Role } from '../app/models'
+import { roleHome, type SchoolRole } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import LiteAccount from './LiteAccount.vue'
 import LiteNotice from './LiteNotice.vue'
+import OfflineStatus from '../ui/components/OfflineStatus.vue'
 
 function lazy(loader: () => Promise<{ default: Component }>) {
   return defineAsyncComponent({
@@ -28,21 +29,42 @@ const AuthorDrafts = lazy(() => import('../views/teacher/editor/DraftsView.vue')
 const AuthorEditor = lazy(() => import('../views/teacher/editor/EditorWorkspace.vue'))
 const BankView = lazy(() => import('../views/teacher/editor/BankView.vue'))
 const BankItem = lazy(() => import('../views/teacher/editor/BankItemView.vue'))
+const Schedule = lazy(() => import('../views/teacher/ScheduleView.vue'))
+const Supplement = lazy(() => import('../views/teacher/SupplementView.vue'))
+const Admin = lazy(() => import('../views/admin/AdminView.vue'))
+const Review = lazy(() => import('../views/student/practice/ReviewView.vue'))
+const Practice = lazy(() => import('../views/student/practice/PracticeView.vue'))
+const PracticeResults = lazy(() => import('../views/student/practice/PracticeResults.vue'))
+const Classrooms = lazy(() => import('../views/live/ClassroomsView.vue'))
+const Classroom = lazy(() => import('../views/live/ClassroomView.vue'))
+const AiGenerate = lazy(() => import('../views/ai/GenerateView.vue'))
+const AiGeneration = lazy(() => import('../views/ai/GenerationView.vue'))
+const AiLearn = lazy(() => import('../views/ai/LearningView.vue'))
+const AiConversation = lazy(() => import('../views/ai/ConversationView.vue'))
+const Exports = lazy(() => import('../views/teacher/ExportsView.vue'))
+const nativeForms = new Set([
+  'teacher-drafts', 'teacher-editor', 'teacher-bank', 'teacher-bank-item', 'teacher-schedule', 'teacher-supplement',
+  'admin-home', 'student-review', 'student-practice', 'student-practice-history', 'student-practice-result',
+  'student-live', 'student-live-room', 'teacher-live', 'teacher-live-room', 'teacher-live-projection',
+  'student-learn', 'student-learn-session', 'teacher-ai', 'teacher-ai-generation',
+  'teacher-exports',
+])
 
-const props = defineProps<{ controller: UiController; choose?: (role: Role) => unknown }>()
+const props = defineProps<{ controller: UiController; choose?: (role: SchoolRole) => unknown }>()
 const { viewer, pages } = props.controller
 provide(uiControllerKey, props.controller)
 const route = useRoute()
 const router = useRouter()
 const { run, pending, error } = useOperation(props.controller)
 
-const home = { teacher: 'teacher-home', student: 'student-assignments' }
 const navigation = {
-  teacher: ['teacher-home', 'teacher-classes', 'teacher-templates', 'teacher-publish', 'teacher-submissions', 'teacher-analytics', 'settings'],
-  student: ['student-assignments', 'student-grades', 'settings'],
+  admin: ['admin-home', 'settings'],
+  teacher: ['teacher-home', 'teacher-classes', 'teacher-templates', 'teacher-publish', 'teacher-submissions', 'teacher-analytics', 'teacher-live', 'settings'],
+  student: ['student-assignments', 'student-grades', 'student-review', 'student-live', 'settings'],
 }
 
 const views: Record<string, Component> = {
+  'admin-home': Admin,
   login: LiteAccount,
   appearance: LiteAccount,
   'change-password': LiteAccount,
@@ -51,6 +73,17 @@ const views: Record<string, Component> = {
   'student-attempt': LiteAttempt,
   'student-grades': LiteStudent,
   'student-result': LiteStudent,
+  'student-review': Review,
+  'student-practice': Practice,
+  'student-practice-history': PracticeResults,
+  'student-practice-result': PracticeResults,
+  'student-live': Classrooms,
+  'student-live-room': Classroom,
+  'student-learn': AiLearn,
+  'student-learn-session': AiConversation,
+  'teacher-live': Classrooms,
+  'teacher-live-room': Classroom,
+  'teacher-live-projection': Classroom,
   'teacher-home': LitePublications,
   'teacher-classes': LiteClasses,
   'teacher-class': LiteClasses,
@@ -58,13 +91,18 @@ const views: Record<string, Component> = {
   'teacher-template': LiteTemplates,
   'teacher-drafts': AuthorDrafts,
   'teacher-editor': AuthorEditor,
+  'teacher-ai': AiGenerate,
+  'teacher-ai-generation': AiGeneration,
   'teacher-bank': BankView,
   'teacher-bank-item': BankItem,
   'teacher-publish': LitePublications,
   'teacher-publication': LitePublications,
+  'teacher-schedule': Schedule,
+  'teacher-supplement': Supplement,
   'teacher-submissions': LiteReview,
   'teacher-grade': LiteReview,
   'teacher-analytics': LiteReview,
+  'teacher-exports': Exports,
 }
 
 const canRead = computed(() => route.meta.bare || Boolean(viewer.value && !viewer.value.mustChangePassword
@@ -94,7 +132,7 @@ watchEffect(() => {
   if (viewer.value?.mustChangePassword && !['appearance', 'change-password'].includes(String(route.name))) {
     void router.replace({ name: 'change-password' })
   } else if (viewer.value && !viewer.value.mustChangePassword && ['login', 'change-password'].includes(String(route.name))) {
-    void router.replace({ name: home[viewer.value.role] })
+    void router.replace({ name: roleHome[viewer.value.role] })
   } else if (!viewer.value && route.name === 'change-password') {
     void router.replace({ name: 'login' })
   }
@@ -107,7 +145,7 @@ async function logout() {
 
 <template>
   <div data-ui-engine="html" data-motion="reduced">
-    <header>
+    <header v-if="route.name !== 'teacher-live-projection'">
       <p><strong>Banira</strong> · 极简 HTML</p>
       <p v-if="choose">
         前端演示（虚构数据）
@@ -126,10 +164,11 @@ async function logout() {
     </header>
     <main>
       <h1>{{ route.meta.title ?? '信息技术作业' }}</h1>
+      <OfflineStatus />
       <LiteNotice :error="error" />
       <p v-if="!canRead">
         {{ viewer ? '此页面需要相应的角色。' : '请先登录。' }}
-        <RouterLink :to="{ name: viewer ? home[viewer.role] : 'login' }">{{ viewer ? '返回工作台' : '去登录' }}</RouterLink>
+        <RouterLink :to="{ name: viewer ? roleHome[viewer.role] : 'login' }">{{ viewer ? '返回工作台' : '去登录' }}</RouterLink>
       </p>
       <p v-else-if="page?.status === 'loading'" role="status">正在加载…</p>
       <template v-else-if="page?.status === 'error'">
@@ -138,7 +177,7 @@ async function logout() {
       </template>
       <RouterView v-else v-slot="{ route: current }">
         <component :is="views[String(current.name)]" :key="current.path" :model="page?.data"
-          v-bind="['teacher-drafts', 'teacher-editor', 'teacher-bank', 'teacher-bank-item'].includes(String(current.name)) ? { lite: true } : {}" />
+          v-bind="nativeForms.has(String(current.name)) ? { lite: true } : {}" />
       </RouterView>
     </main>
   </div>

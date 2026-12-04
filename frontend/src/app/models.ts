@@ -2,7 +2,10 @@ import type { UiEngine } from '../../../sdk/src/protocol'
 import type { AnalyticsFacts } from './analytics'
 
 export type { UiEngine }
-export type Role = 'student' | 'teacher'
+export type SchoolRole = 'student' | 'teacher'
+export type Role = SchoolRole | 'admin'
+export const roleHome = { student: 'student-assignments', teacher: 'teacher-home', admin: 'admin-home' } as const
+export const roleLabel = { student: '学生', teacher: '教师', admin: '管理员' } as const
 export type Renderer = 'native' | 'html'
 export type SubmissionStatus = 'PENDING_JUDGE' | 'PENDING_REVIEW' | 'GRADED'
 export type AssignmentStatus = 'NOT_STARTED' | 'IN_PROGRESS' | SubmissionStatus | 'EXPIRED'
@@ -28,6 +31,7 @@ export interface Viewer {
   appearance?: Appearance
   mustChangePassword?: boolean
   schoolTimeZone?: string
+  personalDraftsAllowed?: boolean
 }
 
 export interface ListPage<T> {
@@ -68,6 +72,7 @@ export type Answers = Record<string, Answer>
 
 export interface Assignment {
   id: string
+  versionId?: string
   title: string
   description?: string
   descriptionFormat?: ContentFormat
@@ -97,6 +102,7 @@ export type DraftState =
   | { status: 'saved'; savedAt?: string }
   | { status: 'error'; message: string }
   | { status: 'conflict'; message: string; remoteAnswers: Answers }
+  | { status: 'local-conflict'; choices: { id: string; editedAt: number; answers: Answers; submitted: boolean }[] }
 
 export interface Attempt {
   assignment: Assignment

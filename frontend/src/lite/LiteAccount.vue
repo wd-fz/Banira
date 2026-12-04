@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OfflineDraftSettings from '../ui/components/OfflineDraftSettings.vue'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { useUiController } from '../app/controller'
@@ -61,6 +62,7 @@ async function avatar(event: Event) {
     <p><RouterLink :to="{ name: 'appearance' }">外观设置</RouterLink></p>
   </form>
   <template v-if="route.name === 'settings' || route.name === 'appearance'">
+    <OfflineDraftSettings v-if="route.name === 'settings' && viewer?.role === 'student'" :viewer="viewer" />
     <form @submit.prevent="selectInterface">
       <p>
         <label>界面引擎<br>

@@ -1,0 +1,1 @@
+"""Optional teaching model integration."""

@@ -11,6 +11,7 @@ import AppNotice from '../../ui/components/AppNotice.vue'
 import AppTable from '../../ui/components/AppTable.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import TemplateImport from './TemplateImport.vue'
+import SpreadsheetImport from './SpreadsheetImport.vue'
 
 defineProps<{ model: Templates }>()
 const { page } = useQuery()
@@ -27,10 +28,12 @@ const headers = [
       <template #actions>
         <AppButton :to="{ name: 'teacher-bank' }" variant="tonal">私人题库</AppButton>
         <AppButton :to="{ name: 'teacher-drafts' }" variant="tonal">作业草稿</AppButton>
+        <AppButton :to="{ name: 'teacher-ai' }" variant="tonal">AI 出题助手</AppButton>
         <AppButton @click="open = true"><Upload :size="18" aria-hidden="true" /> 导入作业</AppButton>
       </template>
     </PageHeading>
     <AppNotice :notice="notice" />
+    <SpreadsheetImport kind="homework" />
     <AppTable :rows="model.templates" :headers="headers" label="作业模板列表" empty="尚未导入作业" @page="page">
       <template #default="{ row }">
         <td><RouterLink :to="{ name: 'teacher-template', params: { id: row.id } }">{{ row.title }}</RouterLink></td>

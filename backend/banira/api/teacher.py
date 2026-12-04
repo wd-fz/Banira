@@ -29,7 +29,6 @@ from ..models import (
     Assignment,
     AssignmentStudent,
     AssignmentStudentClass,
-    AssignmentTarget,
     ClassMember,
     ClassRoom,
     Draft,
@@ -41,8 +40,8 @@ from ..models import (
     User,
     Version,
     db,
-    identifier,
 )
+from ..publications import freeze_publication, publication_material
 from ..queries import assignment_labels, attempt_status, filter_status, receipt_status, version_stats
 from ..scoring import public_question, score_summary
 
@@ -184,42 +183,10 @@ def publication_data(row):
 
 
 def publication_draft(body):
-    version = db.session.scalar(
-        select(Version)
-        .join(Homework, Homework.id == Version.homework_id)
-        .where(
-            Version.id == body.versionId,
-            Homework.owner_id == current_user.id,
-            Homework.archived_at.is_(None),
-        )
-    )
-    if not version:
-        not_found()
-    ids = set(body.classIds)
-    classes = list(
-        db.session.scalars(
-            select(ClassRoom)
-            .where(
-                ClassRoom.id.in_(ids),
-                ClassRoom.owner_id == current_user.id,
-                ClassRoom.archived_at.is_(None),
-            )
-            .order_by(ClassRoom.id)
-        )
-    )
-    if len(classes) != len(ids):
-        not_found()
     deadline = from_local(body.deadlineLocal)
     if deadline <= now():
         raise ApiError(422, "INVALID_DATE", "截止时间须晚于现在。")
-    roster = db.session.execute(
-        select(ClassMember.student_id, ClassMember.class_id)
-        .join(
-            User,
-            User.id == ClassMember.student_id,
-        )
-        .where(ClassMember.class_id.in_(ids), User.active.is_(True), User.role == "student")
-    ).all()
+    version, classes, roster = publication_material(current_user.id, body.versionId, body.classIds)
     return version, classes, deadline, roster
 
 
@@ -334,39 +301,10 @@ def preview():
 def publish():
     body = payload(PublishInput)
     version, classes, deadline, roster = publication_draft(body)
-    students = {row.student_id for row in roster}
-    if not students:
-        raise ApiError(422, "NO_RECIPIENTS", "所选班级没有启用的学生。")
-    if body.expectedAudienceCount is not None and body.expectedAudienceCount != len(students):
-        raise ApiError(409, "ROSTER_CHANGED", "名单已变化，请重新预览发布人数。")
-    assignment = Assignment(
-        id=identifier(),
-        owner_id=current_user.id,
-        version_id=version.id,
-        title=version.title,
-        published_at=now(),
-        deadline_at=deadline,
+    assignment, count = freeze_publication(
+        current_user.id, version, classes, roster, deadline, now(), expected_count=body.expectedAudienceCount,
     )
-    db.session.add(assignment)
-    db.session.flush()
-    db.session.add_all(
-        AssignmentTarget(assignment_id=assignment.id, class_id=entry.id, name=entry.name)
-        for entry in classes
-    )
-    db.session.add_all(
-        AssignmentStudent(assignment_id=assignment.id, student_id=student) for student in students
-    )
-    db.session.flush()
-    db.session.add_all(
-        AssignmentStudentClass(assignment_id=assignment.id, student_id=student, class_id=class_id)
-        for student, class_id in roster
-    )
-    audit("publish", "assignment", assignment.id)
-    return {
-        "id": assignment.id,
-        "audienceCount": len(students),
-        "message": f"已发布给 {len(students)} 名学生。",
-    }, 201
+    return {"id": assignment.id, "audienceCount": count, "message": f"已发布给 {count} 名学生。"}, 201
 
 
 @bp.get(PREFIX + "/<assignment_id>")
@@ -386,6 +324,8 @@ def extend_deadline(assignment_id):
     deadline = from_local(payload(Deadline).deadlineLocal)
     if deadline < assignment.deadline_at or deadline <= now():
         raise ApiError(422, "INVALID_DATE", "请选择晚于当前截止时间和现在的时间。")
+    if assignment.deadline_at <= now() and assignment.solutions_released_at is None:
+        assignment.solutions_released_at = assignment.deadline_at
     assignment.deadline_at = deadline
     audit("extend_deadline", "assignment", assignment_id)
     return {"message": "截止时间已更新。", "deadlineAt": iso(deadline)}
@@ -593,28 +533,35 @@ def csv_cell(value):
     )
 
 
-@bp.get(PREFIX + "/<assignment_id>/export")
-@role_required("teacher")
-def export(assignment_id):
+def export_roster(assignment_id):
     assignment = owned_assignment(assignment_id)
     class_id = selected_class(request.args.get("class"))
     from ..common import time_range
 
-    start, end = time_range()
+    return assignment, db.session.execute(roster_rows(assignment_id, class_id, *time_range()))
+
+
+def roster_rows(assignment_id, class_id=None, start=None, end=None):
     submission_match = [Submission.student_id == User.id, Submission.assignment_id == assignment_id]
     if start:
         submission_match.append(Submission.submitted_at >= start)
     if end:
         submission_match.append(Submission.submitted_at <= end)
-    rows = db.session.execute(
+    return (
         select(User.username, User.display_name, Submission)
         .outerjoin(
             Submission,
             and_(*submission_match),
         )
-        .where(User.id.in_(frozen_roster(assignment.id, class_id)))
+        .where(User.id.in_(frozen_roster(assignment_id, class_id)))
         .order_by(User.username_key)
     )
+
+
+@bp.get(PREFIX + "/<assignment_id>/export")
+@role_required("teacher")
+def export(assignment_id):
+    assignment, rows = export_roster(assignment_id)
     stream = io.StringIO(newline="")
     writer = csv.writer(stream)
     writer.writerow(["账号", "昵称", "状态", "提交时间", "客观题分数", "最终成绩"])

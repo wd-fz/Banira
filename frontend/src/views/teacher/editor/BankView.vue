@@ -12,6 +12,7 @@ import AssemblyForm from './AssemblyForm.vue'
 import EditorButton from './EditorButton.vue'
 import EditorField from './EditorField.vue'
 import QuestionFields from './QuestionFields.vue'
+import SpreadsheetImport from '../SpreadsheetImport.vue'
 
 defineProps<{ model: ListPage<BankQuestion>; lite?: boolean }>()
 const Pagination = defineAsyncComponent(() => import('../../../ui/components/AppPagination.vue'))
@@ -60,6 +61,8 @@ async function choose(revisionId: string) {
     <p v-if="controller.demo">题库使用当前演示中的虚构数据。</p>
     <div class="button-row">
       <RouterLink v-if="draftId" :to="{ name: 'teacher-editor', params: { id: draftId } }">返回作业草稿</RouterLink>
+      <RouterLink v-else-if="!controller.demo" :to="{ name: 'teacher-exports',
+        query: { ...route.query, kind: 'bank', questionType: route.query.kind, page: undefined } }">导出当前题库</RouterLink>
       <EditorButton :lite="lite" :disabled="pending" @click="active = newQuestion('single_choice')">新建题目</EditorButton>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -76,6 +79,7 @@ async function choose(revisionId: string) {
       </div>
     </section>
     <AssemblyForm v-if="!draftId && !controller.demo" :lite="lite" />
+    <SpreadsheetImport v-if="!draftId" kind="question-bank" :lite="lite" />
     <search class="surface-card stack">
       <div class="form-grid">
         <EditorField v-model="filters.q" :lite="lite" label="题干关键字" @keyup.enter="search" />

@@ -34,7 +34,7 @@ class User(UserMixin, db.Model):
     created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), index=True)
     session_version: Mapped[int] = mapped_column(default=0)
     must_change_password: Mapped[bool] = mapped_column(default=True)
-    __table_args__ = (CheckConstraint("role in ('teacher','student')", name="ck_user_role"),)
+    __table_args__ = (CheckConstraint("role in ('teacher','student','admin')", name="ck_user_role"),)
 
     @property
     def is_active(self):
@@ -66,6 +66,7 @@ class Preference(db.Model):
     color_mode: Mapped[str] = mapped_column(default="system")
     accent: Mapped[str] = mapped_column(default="violet")
     animations: Mapped[bool] = mapped_column(default=True)
+    ai_learning_enabled: Mapped[bool] = mapped_column(default=True, server_default=db.true())
 
 
 class ClassRoom(db.Model):
@@ -170,6 +171,7 @@ class Assignment(db.Model):
     title: Mapped[str]
     published_at: Mapped[datetime] = mapped_column(index=True)
     deadline_at: Mapped[datetime]
+    solutions_released_at: Mapped[datetime | None]
 
 
 class AssignmentTarget(db.Model):
@@ -196,6 +198,43 @@ class AssignmentStudentClass(db.Model):
             ["assignment_students.assignment_id", "assignment_students.student_id"],
         ),
         Index("ix_assignment_student_classes_class_assignment", "class_id", "assignment_id"),
+    )
+
+
+class Supplement(db.Model):
+    __tablename__ = "assignment_supplements"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    assignment_id: Mapped[str] = mapped_column(ForeignKey("assignments.id"), index=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    request_id: Mapped[str] = mapped_column(db.String(128))
+    request_hash: Mapped[str] = mapped_column(db.String(64))
+    recipients: Mapped[dict[str, list[str]]] = mapped_column(db.JSON)
+    previous_count: Mapped[int]
+    created_at: Mapped[datetime]
+    __table_args__ = (
+        UniqueConstraint("assignment_id", "request_id", name="uq_supplement_request"),
+    )
+
+
+class ScheduledPublication(db.Model):
+    __tablename__ = "scheduled_publications"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    version_id: Mapped[str] = mapped_column(ForeignKey("homework_versions.id"))
+    title: Mapped[str]
+    class_ids: Mapped[list[str]] = mapped_column(db.JSON)
+    release_at: Mapped[datetime]
+    deadline_at: Mapped[datetime]
+    state: Mapped[str]
+    assignment_id: Mapped[str | None] = mapped_column(ForeignKey("assignments.id"), unique=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("background_jobs.id"))
+    dispatch_id: Mapped[str | None]
+    revision: Mapped[int]
+    last_error_code: Mapped[str | None]
+    created_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+    __table_args__ = (
+        CheckConstraint("state in ('SCHEDULED','PUBLISHED','CANCELLED','FAILED')", name="ck_schedule_state"),
     )
 
 
@@ -289,6 +328,14 @@ class AuditLog(db.Model):
     target_type: Mapped[str]
     target_id: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(index=True)
+    detail: Mapped[dict[str, Any] | None] = mapped_column(db.JSON)
+
+
+class SystemSettings(db.Model):
+    __tablename__ = "system_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    values: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    revision: Mapped[int]
 
 
 class BackgroundJob(db.Model):
@@ -373,3 +420,157 @@ class AssemblyRun(db.Model):
     rules: Mapped[dict[str, Any]] = mapped_column(db.JSON)
     selected_revision_ids: Mapped[list[str]] = mapped_column(db.JSON)
     created_at: Mapped[datetime]
+
+
+class SpreadsheetImport(db.Model):
+    __tablename__ = "spreadsheet_imports"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    class_id: Mapped[str | None] = mapped_column(ForeignKey("classes.id"))
+    kind: Mapped[str]
+    filename_hash: Mapped[str] = mapped_column(db.String(64))
+    records: Mapped[list[dict[str, Any]]] = mapped_column(db.JSON)
+    issues: Mapped[list[dict[str, Any]]] = mapped_column(db.JSON)
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    committed_at: Mapped[datetime | None]
+    result_id: Mapped[str | None]
+
+
+class SpreadsheetExport(db.Model):
+    __tablename__ = "spreadsheet_exports"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("background_jobs.id"), unique=True)
+    filters: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    workbook: Mapped[bytes | None] = mapped_column(db.LargeBinary, deferred=True)
+
+
+class ReviewNote(db.Model):
+    __tablename__ = "student_review_notes"
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    answer_id: Mapped[str] = mapped_column(ForeignKey("answers.id"), primary_key=True)
+    state: Mapped[str]
+    review_count: Mapped[int]
+    updated_at: Mapped[datetime]
+
+
+class PracticeSet(db.Model):
+    __tablename__ = "practice_sets"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str]
+    snapshots: Mapped[list[dict[str, Any]]] = mapped_column(db.JSON)
+    created_at: Mapped[datetime]
+
+
+class PracticeAttempt(db.Model):
+    __tablename__ = "practice_attempts"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    set_id: Mapped[str] = mapped_column(ForeignKey("practice_sets.id"), index=True)
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    request_id: Mapped[str] = mapped_column(db.String(128))
+    payload_hash: Mapped[str] = mapped_column(db.String(64))
+    answers: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    marks: Mapped[dict[str, Any] | None] = mapped_column(db.JSON)
+    submitted_at: Mapped[datetime]
+    state: Mapped[str]
+    error_code: Mapped[str | None]
+    __table_args__ = (UniqueConstraint("set_id", "request_id", name="uq_practice_request"),)
+
+
+class LiveQuiz(db.Model):
+    __tablename__ = "live_quizzes"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str]
+    state: Mapped[str]
+    revision: Mapped[int]
+    position: Mapped[int]
+    duration_seconds: Mapped[int]
+    allow_changes: Mapped[bool]
+    created_at: Mapped[datetime]
+    started_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+    __table_args__ = (
+        CheckConstraint("state in ('LOBBY','ACTIVE','ENDED','CANCELLED')", name="ck_live_quiz_state"),
+    )
+
+
+class LiveTarget(db.Model):
+    __tablename__ = "live_quiz_targets"
+    quiz_id: Mapped[str] = mapped_column(ForeignKey("live_quizzes.id"), primary_key=True)
+    class_id: Mapped[str] = mapped_column(ForeignKey("classes.id"), primary_key=True)
+
+
+class LiveParticipant(db.Model):
+    __tablename__ = "live_participants"
+    quiz_id: Mapped[str] = mapped_column(ForeignKey("live_quizzes.id"), primary_key=True)
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True, index=True)
+    joined_at: Mapped[datetime | None]
+
+
+class LiveRound(db.Model):
+    __tablename__ = "live_rounds"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    quiz_id: Mapped[str] = mapped_column(ForeignKey("live_quizzes.id"))
+    position: Mapped[int]
+    question: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    rule: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    state: Mapped[str]
+    opens_at: Mapped[datetime | None]
+    closes_at: Mapped[datetime | None]
+    revealed_at: Mapped[datetime | None]
+    __table_args__ = (
+        UniqueConstraint("quiz_id", "position", name="uq_live_round_position"),
+        CheckConstraint("state in ('READY','OPEN','CLOSED','REVEALED')", name="ck_live_round_state"),
+    )
+
+
+class LiveResponse(db.Model):
+    __tablename__ = "live_responses"
+    round_id: Mapped[str] = mapped_column(ForeignKey("live_rounds.id"), primary_key=True)
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    answer: Mapped[Any] = mapped_column(db.JSON)
+    request_id: Mapped[str] = mapped_column(db.String(128))
+    payload_hash: Mapped[str] = mapped_column(db.String(64))
+    revision: Mapped[int]
+    received_at: Mapped[datetime]
+    score_units: Mapped[int]
+
+
+class AiConversation(db.Model):
+    __tablename__ = "ai_conversations"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    context: Mapped[str]
+    context_id: Mapped[str | None]
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class AiRequest(db.Model):
+    __tablename__ = "ai_requests"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    conversation_id: Mapped[str | None] = mapped_column(ForeignKey("ai_conversations.id"), index=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("background_jobs.id"))
+    accepted_draft_id: Mapped[str | None] = mapped_column(ForeignKey("homework_drafts.id"))
+    kind: Mapped[str]
+    state: Mapped[str]
+    request: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    result: Mapped[dict[str, Any] | None] = mapped_column(db.JSON)
+    error_code: Mapped[str | None]
+    model: Mapped[str]
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class AiUsage(db.Model):
+    __tablename__ = "ai_usage"
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    day: Mapped[str] = mapped_column(db.String(10), primary_key=True, index=True)
+    requests: Mapped[int]

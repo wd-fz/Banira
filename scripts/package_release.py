@@ -73,6 +73,10 @@ def main():
             archive.add(ROOT / path, (Path(name) / path).as_posix(), recursive=False, filter=permissions)
         for path in builds:
             archive.add(ROOT / path, f"{name}/{path}", filter=permissions)
+        content = (args.version + "\n").encode("ascii")
+        version_file = tarfile.TarInfo(f"{name}/release-version")
+        version_file.size = len(content)
+        archive.addfile(permissions(version_file), io.BytesIO(content))
         for filename, content in notices.items():
             item = tarfile.TarInfo(f"{name}/runtime/{filename}")
             item.size = len(content)

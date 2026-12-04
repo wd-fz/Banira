@@ -54,6 +54,8 @@ docker compose up -d --build --wait
 docker compose exec app python /opt/banira/scripts/manage.py check-data
 ```
 
+跨版本回退时，用升级前的发布包把备份恢复到独立数据目录和空库。检查后再为旧版本切换生产配置。PostgreSQL 可新建目标库并在旧版 `.env` 指向它。SQLite 的试恢复可以使用单独的 Compose 项目名，以建立独立数据卷。 [升级和恢复说明](../docs/deployment.md#备份恢复与账号维护)
+
 ## 发布新版本
 
 维护者推送版本标签后，Actions 会构建并试运行发布包，再把压缩包与校验文件上传到 GitHub Release。

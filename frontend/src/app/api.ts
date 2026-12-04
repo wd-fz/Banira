@@ -10,8 +10,9 @@ export class ApiFailure extends Error {
 
 export function createApi() {
   let token: Promise<string> | undefined
+  let account: string | undefined
 
-  async function send<T>(path: string, init: RequestInit = {}, csrf?: string): Promise<T> {
+  async function send<T>(path: string, init: RequestInit = {}, csrf?: string, decode?: (response: Response) => Promise<T>): Promise<T> {
     const headers = new Headers(init.headers)
     if (csrf) headers.set('X-CSRF-Token', csrf)
     if (typeof init.body === 'string') headers.set('Content-Type', 'application/json')
@@ -25,6 +26,7 @@ export function createApi() {
       const response = await fetch(`/api/v1${path}`, {
         ...init, headers, signal: timer.signal, credentials: 'same-origin', cache: 'no-store',
       })
+      if (response.ok && decode) return await decode(response)
       const body = await response.json().catch(() => undefined)
       if (!response.ok || body === undefined) {
         const error = body?.error
@@ -49,19 +51,24 @@ export function createApi() {
     return token
   }
 
-  async function change<T>(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', data?: object | FormData): Promise<T> {
-    const request = { method, body: data instanceof FormData ? data : data ? JSON.stringify(data) : undefined }
+  async function change<T>(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', data?: object | FormData,
+    decode?: (response: Response) => Promise<T>): Promise<T> {
+    const request: RequestInit = {
+      method,
+      headers: account && path !== '/auth/login' ? { 'X-Banira-Account': account } : undefined,
+      body: data instanceof FormData ? data : data ? JSON.stringify(data) : undefined,
+    }
     const current = await csrf()
     try {
-      return await send<T>(path, request, current)
+      return await send(path, request, current, decode)
     } catch (error) {
       if (!(error instanceof ApiFailure) || error.code !== 'CSRF_FAILED') throw error
       if (token && await token === current) token = undefined
-      return send<T>(path, request, await csrf())
+      return send(path, request, await csrf(), decode)
     }
   }
 
-  return { get: send, change, resetToken: () => { token = undefined } }
+  return { get: send, change, resetToken: () => { token = undefined }, setAccount: (id?: string) => { account = id } }
 }
 
 export type BaniraApi = ReturnType<typeof createApi>

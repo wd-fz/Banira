@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OfflineDraftSettings from '../../ui/components/OfflineDraftSettings.vue'
 import { Check, Monitor, Moon, Sun } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -89,6 +90,7 @@ async function saveAvatar() {
       :title="deviceOnly ? '外观设置' : '个人与外观'"
       :back="deviceOnly ? { to: { name: viewer?.mustChangePassword ? 'change-password' : 'login' }, label: '返回登录' } : undefined"
     />
+    <OfflineDraftSettings v-if="signedIn && viewer?.role === 'student'" :viewer="viewer" />
     <div class="settings-grid">
       <section v-if="signedIn && viewer" class="surface-card stack">
         <h2>个人资料</h2>

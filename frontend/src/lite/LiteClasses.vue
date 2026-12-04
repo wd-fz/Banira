@@ -7,6 +7,7 @@ import { useOperation } from '../app/useOperation'
 import { fields, file, text } from './form'
 import LiteNotice from './LiteNotice.vue'
 import LitePagination from './LitePagination.vue'
+import SpreadsheetImport from '../views/teacher/SpreadsheetImport.vue'
 
 defineProps<{ model: ClassDetail | ListPage<ClassSummary> }>()
 const { run, pending, error, issues, notice } = useOperation()
@@ -61,6 +62,7 @@ function confirm(action: UiAction, message: string) {
   <template v-if="'classInfo' in model">
     <h2>{{ model.classInfo.name }}</h2>
     <p>{{ model.classInfo.grade }} · {{ model.classInfo.memberCount }} 名学生{{ model.classInfo.archivedAt ? ' · 已归档' : '' }}</p>
+    <SpreadsheetImport v-if="!model.classInfo.archivedAt" kind="students" :class-id="model.classInfo.id" lite />
     <template v-if="!model.classInfo.archivedAt">
       <details>
         <summary>编辑班级</summary>
