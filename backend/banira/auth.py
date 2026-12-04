@@ -2,8 +2,8 @@ import secrets
 import unicodedata
 from datetime import timedelta
 
-from flask import current_app, session
-from flask_login import LoginManager, login_user, logout_user
+from flask import current_app, request, session
+from flask_login import LoginManager, current_user, login_user, logout_user
 from sqlalchemy import delete, select, update
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -87,15 +87,17 @@ def load_user(user_id):
     return user
 
 
-def rate_limit(username_key, ip):
+def rate_limit(username_key, ip, *, reauth=False):
     current = now()
     begin_write()
     db.session.execute(delete(LoginWindow).where(LoginWindow.expires_at <= current))
     throttled = False
-    keys = [
-        (digest(f"ip:{ip}"), current_app.config["LOGIN_IP_ATTEMPTS"]),
-        (digest(f"user:{ip}:{username_key}"), current_app.config["LOGIN_ATTEMPTS"]),
-    ]
+    if reauth:
+        keys = [(digest(f"reauth:account:{username_key}"), current_app.config["REAUTH_ATTEMPTS"]),
+                (digest(f"reauth:ip:{ip}"), current_app.config["LOGIN_IP_ATTEMPTS"])]
+    else:
+        keys = [(digest(f"ip:{ip}"), current_app.config["LOGIN_IP_ATTEMPTS"]),
+                (digest(f"user:{ip}:{username_key}"), current_app.config["LOGIN_ATTEMPTS"])]
     for key, limit in keys:
         window = db.session.get(LoginWindow, key)
         if not window:
@@ -106,7 +108,34 @@ def rate_limit(username_key, ip):
             window.count += 1
     db.session.commit()
     if throttled:
+        if reauth:
+            raise ApiError(429, "REAUTH_RATE_LIMIT", "确认密码次数过多，请稍后再试。")
         raise ApiError(429, "LOGIN_RATE_LIMIT", "登录尝试次数过多，请稍后再试。")
+
+
+def verify_reauthentication(password, role):
+    """Check outside the write lock. The caller runs the returned check inside its write."""
+    user_id = current_user.id
+    rate_limit(user_id, request.remote_addr, reauth=True)
+    user = load_user(user_id)
+
+    def require_valid(user):
+        if user is None or user.role != role or user.must_change_password:
+            raise ApiError(403, "REAUTH_REQUIRED", "请重新登录后确认操作。")
+
+    require_valid(user)
+    hashed, version = user.password_hash, user.session_version
+    db.session.rollback()
+    if not check_password_hash(hashed, password):
+        raise ApiError(403, "REAUTH_REQUIRED", "请输入当前账号密码以确认操作。")
+
+    def recheck():
+        user = load_user(user_id)
+        require_valid(user)
+        if user.password_hash != hashed or user.session_version != version:
+            raise ApiError(403, "REAUTH_REQUIRED", "账号凭据已更新，请重新登录。")
+
+    return recheck
 
 
 def verify_login(username, password, ip):

@@ -75,6 +75,7 @@ export type UiAction =
   | { type: 'result:refresh'; path: string }
   | { type: 'draft:save' | 'submit' | 'html:reload'; assignmentId: string }
   | { type: 'draft:resolve'; assignmentId: string; choice: 'local' | 'server' }
+  | { type: 'draft:choose-cache'; assignmentId: string; id: string | null }
   | ({ type: 'class:create' } & ClassInput)
   | ({ type: 'class:edit'; classId: string } & ClassInput)
   | { type: 'class:archive'; classId: string }

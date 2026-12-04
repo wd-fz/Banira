@@ -60,7 +60,7 @@ def test_sandbox_isolation_limits_and_grading(app, tmp_path):
         assert time.monotonic() - started < 3
         assert sandbox.run("x = bytearray(512 * 1024 * 1024)", memory_mb=32).status == "error"
         flood = sandbox.run("while True:\n    print('x' * 1000)", seconds=.5, output_limit=4096)
-        assert flood.status == "timeout" and len(flood.stdout) == 4096
+        assert flood.status == "output_limit" and len(flood.stdout) == 4096
         assert sandbox.same_output("55  \n\n", "55\n") and not sandbox.same_output("5 5", "55")
 
         definition = program(

@@ -1,6 +1,7 @@
 """System operations with administrator-only authorization."""
 
 from datetime import timedelta
+from functools import wraps
 from pathlib import Path
 from shutil import disk_usage
 from tempfile import TemporaryDirectory
@@ -11,9 +12,14 @@ from flask import Blueprint, current_app, request
 from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import func, select, text
-from werkzeug.security import check_password_hash
 
-from ..auth import hash_password, make_password, normalize_username, revoke_sessions
+from ..auth import (
+    hash_password,
+    make_password,
+    normalize_username,
+    revoke_sessions,
+    verify_reauthentication,
+)
 from ..common import ApiError, Input, audit, iso, not_found, now, page_of, payload, role_required, write
 from ..jobs import Handler, enqueue
 from ..maintenance import backup
@@ -42,9 +48,23 @@ class SettingsInput(Authorize):
     aiEnabled: bool = False
 
 
-def confirm(body):
-    if not check_password_hash(current_user.password_hash, body.password):
-        raise ApiError(403, "REAUTH_REQUIRED", "请输入当前管理员密码以确认操作。")
+def confirm(schema):
+    def decorate(handler):
+        @wraps(handler)
+        def view(*args, **kwargs):
+            body = payload(schema)
+            recheck = verify_reauthentication(body.password, "admin")
+
+            @write
+            def authorized():
+                recheck()
+                return handler(*args, **kwargs, body=body)
+
+            return authorized()
+
+        return view
+
+    return decorate
 
 
 def account_info(user):
@@ -103,11 +123,9 @@ def users():
 
 
 @bp.post(PREFIX + "/users")
-@write
 @role_required("admin")
-def create_teacher():
-    body = payload(NewTeacher)
-    confirm(body)
+@confirm(NewTeacher)
+def create_teacher(body):
     key = normalize_username(body.username)
     if not key or len(key) > 100 or any(not char.isprintable() or char.isspace() for char in key):
         raise ApiError(422, "INVALID_USERNAME", "请输入有效的教师账号。")
@@ -124,14 +142,12 @@ def create_teacher():
 
 
 @bp.post(PREFIX + "/users/<user_id>/<operation>")
-@write
 @role_required("admin")
-def manage_user(user_id, operation):
+@confirm(Authorize)
+def manage_user(user_id, operation, body):
     if operation not in {"deactivate", "revoke-sessions", "reset-password"}:
         not_found()
     user = get_user(user_id)
-    body = payload(Authorize)
-    confirm(body)
     result = {"message": "账号操作已完成。"}
     if operation == "deactivate":
         protect_admin(user)
@@ -155,11 +171,9 @@ def get_settings():
 
 
 @bp.patch(PREFIX + "/settings")
-@write
 @role_required("admin")
-def set_settings():
-    body = payload(SettingsInput)
-    confirm(body)
+@confirm(SettingsInput)
+def set_settings(body):
     row = db.session.get(SystemSettings, 1)
     if body.revision != (row.revision if row else 0):
         raise ApiError(409, "SETTINGS_CONFLICT", "配置已经更新，请刷新。")
@@ -212,11 +226,9 @@ def create_backup():
 
 
 @bp.post(PREFIX + "/backups")
-@write
 @role_required("admin")
-def schedule_backup():
-    body = payload(Authorize)
-    confirm(body)
+@confirm(Authorize)
+def schedule_backup(body):
     pending = db.session.scalar(select(BackgroundJob.id).where(
         BackgroundJob.kind == "backup", BackgroundJob.state.in_(("QUEUED", "RUNNING")),
     ).limit(1))
@@ -228,11 +240,9 @@ def schedule_backup():
 
 
 @bp.post(PREFIX + "/jobs/<job_id>/retry")
-@write
 @role_required("admin")
-def retry_backup(job_id):
-    body = payload(Authorize)
-    confirm(body)
+@confirm(Authorize)
+def retry_backup(job_id, body):
     job = db.session.get(BackgroundJob, job_id)
     if job is None:
         not_found()
