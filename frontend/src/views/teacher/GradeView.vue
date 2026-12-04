@@ -2,8 +2,8 @@
 import { Save } from '@lucide/vue'
 import { nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { answerText, formatDate, formatScore, questionTypes } from '../../app/format'
-import type { Grade, ProgramCheck } from '../../app/models'
+import { answerText, formatDate, formatScore, programTestLabel, questionTypes } from '../../app/format'
+import type { Grade } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppChip from '../../ui/components/AppChip.vue'
@@ -39,12 +39,6 @@ async function save() {
     await nextTick()
     loadEditor()
   }
-}
-
-function testLabel(check?: ProgramCheck['tests'][number]) {
-  if (!check) return '未运行'
-  if (check.verdict) return { AC: '通过', WA: '输出不符', CE: '语法错误', RE: '运行出错', TLE: '超时' }[check.verdict]
-  return { ok: check.passed ? '通过' : '输出不符', error: '运行出错', timeout: '超时', skipped: '未运行（有空未填）' }[check.status]
 }
 
 async function reload() {
@@ -89,7 +83,7 @@ async function rejudge() {
                 <tr v-for="(test, at) in entry.tests" :key="at">
                   <td><pre>{{ test.input || '（无）' }}</pre></td>
                   <td><pre>{{ test.output }}</pre></td>
-                  <td><AppChip :tone="entry.detail?.tests[at]?.passed ? 'success' : 'error'">{{ testLabel(entry.detail?.tests[at]) }}</AppChip></td>
+                  <td><AppChip :tone="entry.detail?.tests[at]?.passed ? 'success' : 'error'">{{ programTestLabel(entry.detail?.tests[at]) }}</AppChip></td>
                   <td>{{ formatScore(test.scoreUnits) }}</td>
                 </tr>
               </tbody>
