@@ -9890,6 +9890,9 @@
                     "roundCount": {
                       "type": "integer"
                     },
+                    "unrevealedCount": {
+                      "type": "integer"
+                    },
                     "joinedCount": {
                       "type": "integer"
                     },
@@ -9944,6 +9947,7 @@
                     "round",
                     "serverNow",
                     "roundCount",
+                    "unrevealedCount",
                     "joinedCount",
                     "audienceCount",
                     "allowChanges",
@@ -10144,6 +10148,9 @@
                     "roundCount": {
                       "type": "integer"
                     },
+                    "unrevealedCount": {
+                      "type": "integer"
+                    },
                     "joinedCount": {
                       "type": "integer"
                     },
@@ -10198,6 +10205,7 @@
                     "round",
                     "serverNow",
                     "roundCount",
+                    "unrevealedCount",
                     "joinedCount",
                     "audienceCount",
                     "allowChanges",
@@ -10399,6 +10407,9 @@
                     "roundCount": {
                       "type": "integer"
                     },
+                    "unrevealedCount": {
+                      "type": "integer"
+                    },
                     "joinedCount": {
                       "type": "integer"
                     },
@@ -10453,6 +10464,7 @@
                     "round",
                     "serverNow",
                     "roundCount",
+                    "unrevealedCount",
                     "joinedCount",
                     "audienceCount",
                     "allowChanges",
@@ -10803,6 +10815,9 @@
                     "roundCount": {
                       "type": "integer"
                     },
+                    "unrevealedCount": {
+                      "type": "integer"
+                    },
                     "joinedCount": {
                       "type": "integer"
                     },
@@ -10857,6 +10872,7 @@
                     "round",
                     "serverNow",
                     "roundCount",
+                    "unrevealedCount",
                     "joinedCount",
                     "audienceCount",
                     "allowChanges",
@@ -11057,6 +11073,9 @@
                     "roundCount": {
                       "type": "integer"
                     },
+                    "unrevealedCount": {
+                      "type": "integer"
+                    },
                     "joinedCount": {
                       "type": "integer"
                     },
@@ -11111,6 +11130,7 @@
                     "round",
                     "serverNow",
                     "roundCount",
+                    "unrevealedCount",
                     "joinedCount",
                     "audienceCount",
                     "allowChanges",
@@ -13956,7 +13976,8 @@
               "reveal",
               "next",
               "end",
-              "cancel"
+              "cancel",
+              "reveal-all"
             ],
             "title": "Action",
             "type": "string"
@@ -15325,6 +15346,7 @@
                                   "ok",
                                   "error",
                                   "timeout",
+                                  "output_limit",
                                   "skipped"
                                 ]
                               },
@@ -15334,7 +15356,8 @@
                                   "WA",
                                   "CE",
                                   "RE",
-                                  "TLE"
+                                  "TLE",
+                                  "OLE"
                                 ]
                               }
                             },

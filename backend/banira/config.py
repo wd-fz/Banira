@@ -101,6 +101,7 @@ def config(overrides=None):
         "BUSY_TIMEOUT_MS": 15_000,
         "LOGIN_ATTEMPTS": 8,
         "LOGIN_IP_ATTEMPTS": 300,
+        "REAUTH_ATTEMPTS": 20,
         "LOG_LEVEL": os.getenv("BANIRA_LOG_LEVEL", "INFO"),
         "AUDIT_RETENTION_DAYS": int(os.getenv("BANIRA_AUDIT_RETENTION_DAYS", "180")),
         "AI_BASE_URL": os.getenv("BANIRA_AI_BASE_URL", ""),

@@ -302,7 +302,7 @@ export function createServiceController(router: Router, options: { lite?: boolea
           }, server, (answers, state, submissionRetry) => {
             if (attemptId !== id) return
             patchAttempt({ answers, draft: state, submissionRetry })
-            bridge.send('DRAFT_STATUS', { status: state.status })
+            bridge.send('DRAFT_STATUS', { status: state.status === 'local-conflict' ? 'conflict' : state.status })
           })
           : undefined
         if (signal.aborted) {
@@ -392,9 +392,18 @@ export function createServiceController(router: Router, options: { lite?: boolea
         await currentDraft(action.assignmentId).resolve(action.choice)
         if (action.choice === 'server') bridge.send('DRAFT_STATUS', { status: 'saved', answers: attempt()?.answers })
         return {}
+      case 'draft:choose-cache': {
+        currentDraft(action.assignmentId).chooseCopy(action.id)
+        const item = attempt()
+        if (item && item.draft.status !== 'local-conflict') {
+          bridge.send('DRAFT_STATUS', { status: item.draft.status, answers: item.answers })
+        }
+        return {}
+      }
       case 'submit': {
         try {
           await currentDraft(action.assignmentId).submit()
+          if (viewer.value) removeDraft(viewer.value.id, action.assignmentId)
           bridge.send('SUBMIT_RESULT', { status: 'success' })
           disposeAttempt()
           return {}

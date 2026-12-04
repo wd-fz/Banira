@@ -4,7 +4,7 @@ from conftest import account, change, sign_in
 from sqlalchemy import func, select
 from test_flows import local_import, sample_zip
 
-from banira.models import Question, QuestionOrigin, Version, db
+from banira.models import AnswerKey, Question, QuestionOrigin, Version, db
 
 DRAFTS = "/teacher/homework-drafts"
 BANK = "/teacher/question-bank"
@@ -116,3 +116,23 @@ def test_private_bank_revision_matching_and_frozen_origins(app):
         assert [(row[0]["content"], row[1]) for row in rows] == [
             ("选项 B", math["revisionId"]), ("选项 A", both["revisionId"]),
         ]
+
+    # A derived question keeps its source while storing the draft's own wording and grading.
+    modified = change(teacher, "POST", ASSEMBLIES, json={**rules, "groups": [rules["groups"][1] | {"knowledge": ["其他"]}]})
+    assert modified.status_code == 201, modified.json
+    edited = modified.json["draft"]
+    path = f"{DRAFTS}/{edited['id']}"
+    changed_question = edited["document"]["questions"][0]
+    assert changed_question["grading"]["answer"] is True
+    changed_question.update(content="派生题目", grading={"answer": False})
+    saved = change(teacher, "PUT", path, json={"baseRevision": 0, "document": edited["document"]})
+    assert saved.status_code == 200, saved.json
+    published = change(teacher, "POST", f"{path}/commit", json={
+        "baseRevision": saved.json["revision"], "requestId": "derived-question-commit",
+    })
+    assert published.status_code == 201, published.json
+    with app.app_context():
+        stored = db.session.scalar(select(Question).where(Question.version_id == published.json["versionId"]))
+        assert stored.public["content"] == "派生题目"
+        assert db.session.get(AnswerKey, stored.id).rule == {"answer": False}
+        assert db.session.get(QuestionOrigin, stored.id).bank_revision_id == new.json["revisionId"]
