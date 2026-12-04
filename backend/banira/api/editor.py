@@ -181,6 +181,8 @@ def save_draft(draft_id):
     require_editable(draft, body.baseRevision)
     document = draft_document(body.document)
     if document != draft.document:
+        # Preserve where the question came from even if its wording or grading changes.
+        # The published version takes both the content and the rules from this draft.
         retained_ids = {question["id"] for question in document["questions"]}
         draft.bank_origins = {key: value for key, value in (draft.bank_origins or {}).items() if key in retained_ids}
         draft.document = document
