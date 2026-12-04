@@ -5,6 +5,7 @@ import type { Viewer } from '../app/models'
 
 const settings = { name: 'settings', label: '个人与外观', icon: Settings }
 const navigation = {
+  admin: [{ name: 'admin-home', label: '管理后台', icon: House }, { name: 'settings', label: '个人与外观', icon: Settings }],
   student: [
     { name: 'student-assignments', label: '我的作业', icon: BookOpen },
     { name: 'student-grades', label: '成绩记录', icon: ClipboardCheck },

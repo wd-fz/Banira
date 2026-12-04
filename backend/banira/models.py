@@ -34,7 +34,7 @@ class User(UserMixin, db.Model):
     created_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"), index=True)
     session_version: Mapped[int] = mapped_column(default=0)
     must_change_password: Mapped[bool] = mapped_column(default=True)
-    __table_args__ = (CheckConstraint("role in ('teacher','student')", name="ck_user_role"),)
+    __table_args__ = (CheckConstraint("role in ('teacher','student','admin')", name="ck_user_role"),)
 
     @property
     def is_active(self):
@@ -170,6 +170,7 @@ class Assignment(db.Model):
     title: Mapped[str]
     published_at: Mapped[datetime] = mapped_column(index=True)
     deadline_at: Mapped[datetime]
+    solutions_released_at: Mapped[datetime | None]
 
 
 class AssignmentTarget(db.Model):
@@ -196,6 +197,43 @@ class AssignmentStudentClass(db.Model):
             ["assignment_students.assignment_id", "assignment_students.student_id"],
         ),
         Index("ix_assignment_student_classes_class_assignment", "class_id", "assignment_id"),
+    )
+
+
+class Supplement(db.Model):
+    __tablename__ = "assignment_supplements"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    assignment_id: Mapped[str] = mapped_column(ForeignKey("assignments.id"), index=True)
+    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    request_id: Mapped[str] = mapped_column(db.String(128))
+    request_hash: Mapped[str] = mapped_column(db.String(64))
+    recipients: Mapped[dict[str, list[str]]] = mapped_column(db.JSON)
+    previous_count: Mapped[int]
+    created_at: Mapped[datetime]
+    __table_args__ = (
+        UniqueConstraint("assignment_id", "request_id", name="uq_supplement_request"),
+    )
+
+
+class ScheduledPublication(db.Model):
+    __tablename__ = "scheduled_publications"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    version_id: Mapped[str] = mapped_column(ForeignKey("homework_versions.id"))
+    title: Mapped[str]
+    class_ids: Mapped[list[str]] = mapped_column(db.JSON)
+    release_at: Mapped[datetime]
+    deadline_at: Mapped[datetime]
+    state: Mapped[str]
+    assignment_id: Mapped[str | None] = mapped_column(ForeignKey("assignments.id"), unique=True)
+    job_id: Mapped[str | None] = mapped_column(ForeignKey("background_jobs.id"))
+    dispatch_id: Mapped[str | None]
+    revision: Mapped[int]
+    last_error_code: Mapped[str | None]
+    created_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+    __table_args__ = (
+        CheckConstraint("state in ('SCHEDULED','PUBLISHED','CANCELLED','FAILED')", name="ck_schedule_state"),
     )
 
 
@@ -289,6 +327,14 @@ class AuditLog(db.Model):
     target_type: Mapped[str]
     target_id: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(index=True)
+    detail: Mapped[dict[str, Any] | None] = mapped_column(db.JSON)
+
+
+class SystemSettings(db.Model):
+    __tablename__ = "system_settings"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    values: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    revision: Mapped[int]
 
 
 class BackgroundJob(db.Model):
@@ -371,3 +417,17 @@ class AssemblyRun(db.Model):
     rules: Mapped[dict[str, Any]] = mapped_column(db.JSON)
     selected_revision_ids: Mapped[list[str]] = mapped_column(db.JSON)
     created_at: Mapped[datetime]
+
+
+class SpreadsheetImport(db.Model):
+    __tablename__ = "spreadsheet_imports"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    class_id: Mapped[str | None] = mapped_column(ForeignKey("classes.id"))
+    kind: Mapped[str]
+    filename_hash: Mapped[str] = mapped_column(db.String(64))
+    records: Mapped[list[dict[str, Any]]] = mapped_column(db.JSON)
+    issues: Mapped[list[dict[str, Any]]] = mapped_column(db.JSON)
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    committed_at: Mapped[datetime | None]
+    result_id: Mapped[str | None]

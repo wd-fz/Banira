@@ -42,10 +42,13 @@ def content(schema, mime="application/json"):
 
 def specification():
     from banira.api.account import Appearance, Login, PasswordChange, Profile
+    from banira.api.admin import Authorize, NewTeacher, SettingsInput
     from banira.api.bank import AddToDraft, AssemblyInput, BankEdit, BankInput, ImportVersion, TagQuestions
     from banira.api.classes import ClassInput, ClassUpdate, StudentInput
     from banira.api.editor import CommitDraft, CreateDraft, DraftRevision, EditDraft
     from banira.api.homework import CloudImport, CreateHomework, KnowledgeInput
+    from banira.api.schedule import ScheduleEdit, ScheduleInput, ScheduleRevision, SupplementInput, SupplementPreview
+    from banira.api.spreadsheet import CommitImport
     from banira.api.student import DraftInput, SubmitInput
     from banira.api.teacher import Deadline, GradeSet, PublishInput
 
@@ -53,7 +56,8 @@ def specification():
     for model in (Appearance, Login, PasswordChange, Profile, ClassInput, ClassUpdate, StudentInput, CloudImport,
                   CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput, KnowledgeInput,
                   CommitDraft, CreateDraft, DraftRevision, EditDraft, AddToDraft, AssemblyInput, BankEdit,
-                  BankInput, ImportVersion, TagQuestions):
+                  BankInput, ImportVersion, TagQuestions, ScheduleEdit, ScheduleInput, ScheduleRevision,
+                  SupplementInput, SupplementPreview, CommitImport, Authorize, NewTeacher, SettingsInput):
         schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
         schemas.update(schema.pop("$defs", {}))
         schemas[model.__name__] = schema
@@ -75,7 +79,7 @@ def specification():
     schemas.update({
         "Error": obj(error=obj(code=S, message=S, details={"type": "object"}, requestId=S)),
         "Message": obj(message=S),
-        "Viewer": obj(id=S, username=S, role={"enum": ["teacher", "student"]}, displayName=S,
+        "Viewer": obj(id=S, username=S, role={"enum": ["teacher", "student", "admin"]}, displayName=S,
                       avatarUrl=nullable(S), mustChangePassword=B, appearance=ref("Appearance"), schoolTimeZone=S),
         "Renderer": {"enum": ["native", "html"]},
         "ContentFormat": {"enum": ["plain", "markdown"]},
@@ -162,7 +166,7 @@ def specification():
             ] if (role or write) else [],
             "responses": {str(status): {"description": "成功", "content": content(response, mime)}},
         }
-        if role in {"teacher", "student"}:
+        if role in {"teacher", "student", "admin"}:
             operation["x-role"] = role
         operation["responses"]["default"] = {"description": "统一错误响应", "content": content(ref("Error"))}
         if parameters:
@@ -195,6 +199,28 @@ def specification():
     add("POST", "/me/password", "修改密码并撤销旧会话", ref("Viewer"), body="PasswordChange", **account)
     add("GET", "/me/preferences", "当前外观", ref("Appearance"), **account)
     add("PUT", "/me/preferences", "保存外观", ref("Appearance"), body="Appearance", **account)
+
+    admin = {"role": "admin"}
+    admin_user = obj(id=S, username=S, displayName=S, role={"enum": ["teacher", "student", "admin"]}, active=B, mustChangePassword=B)
+    admin_settings = obj(schoolName=S, personalDrafts=B, classroomLimit=I, aiEnabled=B, revision=I)
+    admin_job = obj(id=S, kind=S, state=S, attempts=I, maxAttempts=I, availableAt=D, updatedAt=D, errorCode=nullable(S))
+    count_map = {"type": "object", "additionalProperties": I}
+    add("GET", "/admin/overview", "系统运行概况", obj(database=S, migration=S, users=count_map,
+        classCount=I, jobs=count_map, sandboxInstalled=B, freeBytes=I), **admin)
+    add("GET", "/admin/users", "查询账号", page(admin_user),
+        parameters=(*pg, ("q", S, "query"), ("role", S, "query")), **admin)
+    add("POST", "/admin/users", "创建教师账号", ref("Credentials"), body="NewTeacher", status=201, **admin)
+    add("POST", "/admin/users/{user_id}/{operation}", "停用、重置密码或撤销会话",
+        {"anyOf": [ref("Message"), ref("Credentials")]}, body="Authorize", **admin)
+    add("GET", "/admin/settings", "读取非秘密系统设置", admin_settings, **admin)
+    add("PATCH", "/admin/settings", "保存系统设置", merge(admin_settings, message=S), body="SettingsInput", **admin)
+    add("GET", "/admin/jobs", "查询任务元数据", page(admin_job), parameters=pg + state, **admin)
+    add("POST", "/admin/jobs/{job_id}/retry", "重新排队失败的备份任务", obj(id=S, message=S), body="Authorize", status=202, **admin)
+    add("GET", "/admin/audit", "分页查看操作日志",
+        page(obj(id=S, actorId=nullable(S), action=S, targetType=S, targetId=S, createdAt=D, detail=nullable({"type": "object"}))),
+        parameters=pg, **admin)
+    add("GET", "/admin/backups", "查看备份记录", page(admin_job), parameters=pg, **admin)
+    add("POST", "/admin/backups", "排队执行受控备份", obj(id=S, message=S), body="Authorize", status=202, **admin)
 
     classes = "/teacher/classes"
     roster = classes + "/{class_id}/students"
@@ -281,6 +307,47 @@ def specification():
     add("POST", assign + "/preview", "核对发布人数", obj(audienceCount=I), body="PublishInput", **teacher)
     add("GET", assign + "/{assignment_id}", "发布详情", ref("Publication"), **teacher)
     add("PATCH", assign + "/{assignment_id}", "延长截止时间", obj(deadlineAt=D, message=S), body="Deadline", **teacher)
+    plans = "/teacher/scheduled-publications"
+    plan = obj(id=S, title=S, versionId=S, classIds=array(S), releaseAt=D, deadlineAt=D,
+               state={"enum": ["SCHEDULED", "PUBLISHED", "CANCELLED", "FAILED"]},
+               assignmentId=nullable(S), revision=I, errorCode=nullable(S), publishedAt=nullable(D))
+    add("GET", plans, "发布计划与可用选项", obj(plans=page(plan), classes=array(ref("Option")), versions=array(ref("Option"))),
+        parameters=pg, **teacher)
+    add("POST", plans, "创建发布计划", plan, body="ScheduleInput", status=201, **teacher)
+    add("GET", plans + "/{plan_id}", "读取发布计划", plan, **teacher)
+    add("PATCH", plans + "/{plan_id}", "编辑发布计划", plan, body="ScheduleEdit", **teacher)
+    add("POST", plans + "/{plan_id}/cancel", "取消发布计划", plan, body="ScheduleRevision", **teacher)
+    add("POST", plans + "/{plan_id}/publish-now", "立即执行发布计划", plan, body="ScheduleRevision", **teacher)
+    add("POST", plans + "/{plan_id}/retry", "重新安排失败计划", plan, body="ScheduleEdit", **teacher)
+    supplements = assign + "/{assignment_id}/supplement"
+    supplemented = obj(id=S, addedCount=I, previousCount=I, createdAt=D)
+    add("GET", supplements, "读取补发候选和操作记录",
+        obj(available=B, students=page(obj(id=S, displayName=S, username=S)), history=array(supplemented)),
+        parameters=pg, **teacher)
+    add("POST", supplements + "/preview", "核对补发名单",
+        obj(addedCount=I, students=array(obj(id=S, classIds=array(S)))), body="SupplementPreview", **teacher)
+    add("POST", supplements, "冻结追加的作业名单", supplemented, body="SupplementInput", status=201, **teacher)
+    paths["/api/v1" + supplements]["post"]["responses"]["200"] = {
+        "description": "幂等重试", "content": content(supplemented),
+    }
+    xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    file_schema = {"type": "string", "format": "binary"}
+    add("GET", "/teacher/import-templates/{kind}", "下载 Excel 模板", file_schema, mime=xlsx, **teacher)
+    add("POST", "/teacher/imports/preview", "校验并暂存 Excel", obj(
+        id=S, kind=S, validCount=I, errorCount=I, issues=array(obj(path=S, message=S)), expiresAt=D, committed=B,
+    ), upload=("file",), status=201, **teacher)
+    paths["/api/v1/teacher/imports/preview"]["post"]["requestBody"]["content"] = content(
+        obj(("classId",), file=file_schema, kind=S, classId=S), "multipart/form-data",
+    )
+    add("POST", "/teacher/imports/{import_id}/commit", "确认导入已校验的 Excel",
+        {"anyOf": [ref("Credentials"), obj(message=S, draftId=nullable(S))]}, body="CommitImport", **teacher)
+    paths["/api/v1/teacher/imports/{import_id}/commit"]["post"]["responses"]["201"] = {
+        "description": "已创建学生账号", "content": content(ref("Credentials")),
+    }
+    add("GET", "/teacher/imports/{import_id}/errors", "下载 Excel 校验报告", file_schema, mime=xlsx, **teacher)
+    add("GET", "/teacher/classes/{class_id}/students.xlsx", "导出班级名单", file_schema, mime=xlsx, **teacher)
+    add("GET", assign + "/{assignment_id}/export.xlsx", "导出作业成绩与题目得分", file_schema,
+        parameters=scope, mime=xlsx, **teacher)
     add("GET", assign + "/{assignment_id}/submissions", "本作业提交记录", ref("Submissions"), parameters=pg + state, **teacher)
     add("GET", "/teacher/submissions", "提交记录", ref("Submissions"), parameters=pg + state + (("assignment", S, "query"),), **teacher)
     add("GET", "/teacher/submissions/{submission_id}", "查阅答卷", ref("Review"), **teacher)

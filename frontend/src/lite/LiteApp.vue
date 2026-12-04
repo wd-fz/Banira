@@ -5,7 +5,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { uiControllerKey } from '../app/controller'
 import type { Pages, UiController } from '../app/controller'
 import { readDeviceAppearance } from '../app/interfaceMode'
-import type { Role } from '../app/models'
+import { roleHome, type SchoolRole } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import LiteAccount from './LiteAccount.vue'
 import LiteNotice from './LiteNotice.vue'
@@ -28,21 +28,26 @@ const AuthorDrafts = lazy(() => import('../views/teacher/editor/DraftsView.vue')
 const AuthorEditor = lazy(() => import('../views/teacher/editor/EditorWorkspace.vue'))
 const BankView = lazy(() => import('../views/teacher/editor/BankView.vue'))
 const BankItem = lazy(() => import('../views/teacher/editor/BankItemView.vue'))
+const Schedule = lazy(() => import('../views/teacher/ScheduleView.vue'))
+const Supplement = lazy(() => import('../views/teacher/SupplementView.vue'))
+const Admin = lazy(() => import('../views/admin/AdminView.vue'))
+const nativeForms = new Set(['teacher-drafts', 'teacher-editor', 'teacher-bank', 'teacher-bank-item', 'teacher-schedule', 'teacher-supplement', 'admin-home'])
 
-const props = defineProps<{ controller: UiController; choose?: (role: Role) => unknown }>()
+const props = defineProps<{ controller: UiController; choose?: (role: SchoolRole) => unknown }>()
 const { viewer, pages } = props.controller
 provide(uiControllerKey, props.controller)
 const route = useRoute()
 const router = useRouter()
 const { run, pending, error } = useOperation(props.controller)
 
-const home = { teacher: 'teacher-home', student: 'student-assignments' }
 const navigation = {
+  admin: ['admin-home', 'settings'],
   teacher: ['teacher-home', 'teacher-classes', 'teacher-templates', 'teacher-publish', 'teacher-submissions', 'teacher-analytics', 'settings'],
   student: ['student-assignments', 'student-grades', 'settings'],
 }
 
 const views: Record<string, Component> = {
+  'admin-home': Admin,
   login: LiteAccount,
   appearance: LiteAccount,
   'change-password': LiteAccount,
@@ -62,6 +67,8 @@ const views: Record<string, Component> = {
   'teacher-bank-item': BankItem,
   'teacher-publish': LitePublications,
   'teacher-publication': LitePublications,
+  'teacher-schedule': Schedule,
+  'teacher-supplement': Supplement,
   'teacher-submissions': LiteReview,
   'teacher-grade': LiteReview,
   'teacher-analytics': LiteReview,
@@ -94,7 +101,7 @@ watchEffect(() => {
   if (viewer.value?.mustChangePassword && !['appearance', 'change-password'].includes(String(route.name))) {
     void router.replace({ name: 'change-password' })
   } else if (viewer.value && !viewer.value.mustChangePassword && ['login', 'change-password'].includes(String(route.name))) {
-    void router.replace({ name: home[viewer.value.role] })
+    void router.replace({ name: roleHome[viewer.value.role] })
   } else if (!viewer.value && route.name === 'change-password') {
     void router.replace({ name: 'login' })
   }
@@ -129,7 +136,7 @@ async function logout() {
       <LiteNotice :error="error" />
       <p v-if="!canRead">
         {{ viewer ? '此页面需要相应的角色。' : '请先登录。' }}
-        <RouterLink :to="{ name: viewer ? home[viewer.role] : 'login' }">{{ viewer ? '返回工作台' : '去登录' }}</RouterLink>
+        <RouterLink :to="{ name: viewer ? roleHome[viewer.role] : 'login' }">{{ viewer ? '返回工作台' : '去登录' }}</RouterLink>
       </p>
       <p v-else-if="page?.status === 'loading'" role="status">正在加载…</p>
       <template v-else-if="page?.status === 'error'">
@@ -138,7 +145,7 @@ async function logout() {
       </template>
       <RouterView v-else v-slot="{ route: current }">
         <component :is="views[String(current.name)]" :key="current.path" :model="page?.data"
-          v-bind="['teacher-drafts', 'teacher-editor', 'teacher-bank', 'teacher-bank-item'].includes(String(current.name)) ? { lite: true } : {}" />
+          v-bind="nativeForms.has(String(current.name)) ? { lite: true } : {}" />
       </RouterView>
     </main>
   </div>

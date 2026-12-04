@@ -156,11 +156,12 @@ def handle_db_error(error: OperationalError):
     return error_response(ApiError(500, "INTERNAL_ERROR", "服务暂时无法完成操作。"))
 
 
-def audit(action, target_type, target_id, actor=None):
+def audit(action, target_type, target_id, actor=None, *, detail=None):
     actor_id = actor if actor is not None else getattr(current_user, "id", None)
     db.session.add(
         AuditLog(
-            actor_id=actor_id, action=action, target_type=target_type, target_id=target_id, created_at=now()
+            actor_id=actor_id, action=action, target_type=target_type, target_id=target_id, created_at=now(),
+            detail=detail,
         )
     )
 

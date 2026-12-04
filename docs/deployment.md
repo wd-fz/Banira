@@ -55,3 +55,5 @@ uv run --project backend --env-file .env python scripts/manage.py check-data
 ```
 
 `teacher deactivate` 停用教师，`reset-password` 交互式恢复账号，`add-class-member` 由维护者添加现有学生，`prune-audit` 清理超期操作日志与过期会话。学校场地的硬件、备份保管和内部证书需由维护者根据实际环境配置。
+
+用 `scripts/manage.py admin create 管理员账号` 创建管理员，按提示输入初始密码。首次登录需修改密码，然后进入管理后台。后台可以管理账号、撤销会话、检查任务和排队备份。备份默认写入数据目录的 `private/backups`，可通过 `BANIRA_MANAGED_BACKUP_DIR` 指定服务器上的固定目录。恢复通过停机后的 CLI 执行。

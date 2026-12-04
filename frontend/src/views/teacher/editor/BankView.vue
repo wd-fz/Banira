@@ -12,6 +12,7 @@ import AssemblyForm from './AssemblyForm.vue'
 import EditorButton from './EditorButton.vue'
 import EditorField from './EditorField.vue'
 import QuestionFields from './QuestionFields.vue'
+import SpreadsheetImport from '../SpreadsheetImport.vue'
 
 defineProps<{ model: ListPage<BankQuestion>; lite?: boolean }>()
 const Pagination = defineAsyncComponent(() => import('../../../ui/components/AppPagination.vue'))
@@ -76,6 +77,7 @@ async function choose(revisionId: string) {
       </div>
     </section>
     <AssemblyForm v-if="!draftId && !controller.demo" :lite="lite" />
+    <SpreadsheetImport v-if="!draftId" kind="question-bank" :lite="lite" />
     <search class="surface-card stack">
       <div class="form-grid">
         <EditorField v-model="filters.q" :lite="lite" label="题干关键字" @keyup.enter="search" />

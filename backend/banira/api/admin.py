@@ -1,0 +1,267 @@
+"""System operations with administrator-only authorization."""
+
+from datetime import timedelta
+from pathlib import Path
+from shutil import disk_usage
+from tempfile import TemporaryDirectory
+from time import time
+from typing import Annotated
+
+from flask import Blueprint, current_app, request
+from flask_login import current_user
+from pydantic import Field, StringConstraints
+from sqlalchemy import func, select, text
+from werkzeug.security import check_password_hash
+
+from ..auth import hash_password, make_password, normalize_username, revoke_sessions
+from ..common import ApiError, Input, audit, iso, not_found, now, page_of, payload, role_required, write
+from ..jobs import Handler, enqueue
+from ..maintenance import backup
+from ..models import AuditLog, BackgroundJob, ClassRoom, SystemSettings, User, db, identifier
+from ..settings import DEFAULTS, current_settings
+
+bp = Blueprint("admin", __name__)
+PREFIX = "/admin"
+
+
+class Authorize(Input):
+    password: Annotated[str, StringConstraints(min_length=1, max_length=256)]
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class NewTeacher(Authorize):
+    username: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    displayName: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+class SettingsInput(Authorize):
+    revision: Annotated[int, Field(ge=0)]
+    schoolName: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    personalDrafts: bool = False
+    classroomLimit: Annotated[int, Field(ge=1, le=200)]
+    aiEnabled: bool = False
+
+
+def confirm(body):
+    if not check_password_hash(current_user.password_hash, body.password):
+        raise ApiError(403, "REAUTH_REQUIRED", "请输入当前管理员密码以确认操作。")
+
+
+def account_info(user):
+    return {
+        "id": user.id, "username": user.username, "displayName": user.display_name,
+        "role": user.role, "active": user.active, "mustChangePassword": user.must_change_password,
+    }
+
+
+def get_user(user_id):
+    user = db.session.get(User, user_id)
+    if user is None:
+        not_found()
+    return user
+
+
+def protect_admin(user):
+    if user.role == "admin" and user.active:
+        amount = db.session.scalar(select(func.count()).select_from(User).where(User.role == "admin", User.active.is_(True)))
+        if amount <= 1:
+            raise ApiError(409, "LAST_ADMIN", "请保留至少一位启用的管理员。")
+
+
+def job_dto(job):
+    return {
+        "id": job.id, "kind": job.kind, "state": job.state, "attempts": job.attempts,
+        "maxAttempts": job.max_attempts, "availableAt": iso(job.available_at), "updatedAt": iso(job.updated_at),
+        "errorCode": job.last_error_code,
+    }
+
+
+@bp.get(PREFIX + "/overview")
+@role_required("admin")
+def overview():
+    usage = disk_usage(current_app.config["DATA_DIR"])
+    revision = db.session.scalar(text("SELECT version_num FROM alembic_version LIMIT 1"))
+    counts = dict(db.session.execute(select(User.role, func.count()).group_by(User.role)).all())
+    by_state = dict(db.session.execute(select(BackgroundJob.state, func.count()).group_by(BackgroundJob.state)).all())
+    return {
+        "database": current_app.config["DATABASE_KIND"], "migration": revision,
+        "users": counts, "classCount": db.session.scalar(select(func.count()).select_from(ClassRoom)),
+        "jobs": by_state, "sandboxInstalled": current_app.config["PYTHON_WASM"].is_file(),
+        "freeBytes": usage.free,
+    }
+
+
+@bp.get(PREFIX + "/users")
+@role_required("admin")
+def users():
+    query = select(User)
+    if role := request.args.get("role"):
+        query = query.where(User.role == role)
+    if term := request.args.get("q", "").strip()[:100]:
+        query = query.where(User.username.icontains(term, autoescape=True) | User.display_name.icontains(term, autoescape=True))
+    return page_of(query.order_by(User.username_key), account_info)
+
+
+@bp.post(PREFIX + "/users")
+@write
+@role_required("admin")
+def create_teacher():
+    body = payload(NewTeacher)
+    confirm(body)
+    key = normalize_username(body.username)
+    if not key or len(key) > 100 or any(not char.isprintable() or char.isspace() for char in key):
+        raise ApiError(422, "INVALID_USERNAME", "请输入有效的教师账号。")
+    if db.session.scalar(select(User.id).where(User.username_key == key)):
+        raise ApiError(409, "USERNAME_TAKEN", "该账号已存在。")
+    password = make_password()
+    user = User(
+        id=identifier(), username=body.username, username_key=key, display_name=body.displayName, role="teacher",
+        password_hash=hash_password(password), created_by=current_user.id, must_change_password=True,
+    )
+    db.session.add(user)
+    audit("admin_create_teacher", "user", user.id, detail={"reason": body.reason})
+    return {"message": "教师账号已创建。", "credentials": [{"username": user.username, "temporaryPassword": password}]}, 201
+
+
+@bp.post(PREFIX + "/users/<user_id>/<operation>")
+@write
+@role_required("admin")
+def manage_user(user_id, operation):
+    if operation not in {"deactivate", "revoke-sessions", "reset-password"}:
+        not_found()
+    user = get_user(user_id)
+    body = payload(Authorize)
+    confirm(body)
+    result = {"message": "账号操作已完成。"}
+    if operation == "deactivate":
+        protect_admin(user)
+        user.active = False
+    elif operation == "reset-password":
+        if not user.active:
+            raise ApiError(409, "ACCOUNT_INACTIVE", "该账号已停用。")
+        temporary = make_password()
+        user.password_hash = hash_password(temporary)
+        user.must_change_password = True
+        result["credentials"] = [{"username": user.username, "temporaryPassword": temporary}]
+    revoke_sessions(user)
+    audit("admin_" + operation.replace("-", "_"), "user", user.id, detail={"reason": body.reason})
+    return result
+
+
+@bp.get(PREFIX + "/settings")
+@role_required("admin")
+def get_settings():
+    return current_settings()
+
+
+@bp.patch(PREFIX + "/settings")
+@write
+@role_required("admin")
+def set_settings():
+    body = payload(SettingsInput)
+    confirm(body)
+    row = db.session.get(SystemSettings, 1)
+    if body.revision != (row.revision if row else 0):
+        raise ApiError(409, "SETTINGS_CONFLICT", "配置已经更新，请刷新。")
+    values = {key: getattr(body, key) for key in DEFAULTS}
+    before = current_settings()
+    if row is None:
+        row = SystemSettings(id=1, values=values, revision=1)
+        db.session.add(row)
+    else:
+        row.values = values
+        row.revision += 1
+    changed = [key for key in values if values[key] != before[key]]
+    audit("admin_update_settings", "system", "1", detail={"reason": body.reason, "fields": changed})
+    return {**row.values, "revision": row.revision, "message": "设置已保存。"}
+
+
+@bp.get(PREFIX + "/jobs")
+@role_required("admin")
+def jobs():
+    query = select(BackgroundJob)
+    if state := request.args.get("state"):
+        query = query.where(BackgroundJob.state == state)
+    return page_of(query.order_by(BackgroundJob.updated_at.desc(), BackgroundJob.id), job_dto)
+
+
+@bp.get(PREFIX + "/audit")
+@role_required("admin")
+def audit_logs():
+    return page_of(
+        select(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id),
+        lambda item: {
+            "id": item.id, "actorId": item.actor_id, "action": item.action, "targetType": item.target_type,
+            "targetId": item.target_id, "createdAt": iso(item.created_at), "detail": item.detail,
+        },
+    )
+
+
+@bp.get(PREFIX + "/backups")
+@role_required("admin")
+def backups():
+    return page_of(
+        select(BackgroundJob).where(BackgroundJob.kind == "backup")
+        .order_by(BackgroundJob.created_at.desc(), BackgroundJob.id), job_dto,
+    )
+
+
+def create_backup():
+    backup_id = identifier()
+    return enqueue("backup", backup_id, {"backupId": backup_id}, max_attempts=2)
+
+
+@bp.post(PREFIX + "/backups")
+@write
+@role_required("admin")
+def schedule_backup():
+    body = payload(Authorize)
+    confirm(body)
+    pending = db.session.scalar(select(BackgroundJob.id).where(
+        BackgroundJob.kind == "backup", BackgroundJob.state.in_(("QUEUED", "RUNNING")),
+    ).limit(1))
+    if pending:
+        return {"id": pending, "message": "备份任务已在队列中。"}, 202
+    job_id = create_backup()
+    audit("admin_backup", "job", job_id, detail={"reason": body.reason})
+    return {"id": job_id, "message": "备份已加入队列。"}, 202
+
+
+@bp.post(PREFIX + "/jobs/<job_id>/retry")
+@write
+@role_required("admin")
+def retry_backup(job_id):
+    body = payload(Authorize)
+    confirm(body)
+    job = db.session.get(BackgroundJob, job_id)
+    if job is None:
+        not_found()
+    if job.kind != "backup" or job.state != "FAILED":
+        raise ApiError(409, "JOB_RETRY_UNAVAILABLE", "此任务需要原业务负责人检查后重试。")
+    job.state = "QUEUED"
+    job.available_at = now()
+    job.updated_at = now()
+    job.last_error_code = None
+    job.attempts = 0
+    audit("admin_retry_backup", "job", job.id, detail={"reason": body.reason})
+    return {"id": job.id, "message": "备份已重新排队。"}, 202
+
+
+def backup_job(content):
+    folder = Path(current_app.config["MANAGED_BACKUP_DIR"])
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    target = folder / f"banira-{content['backupId']}.zip"
+    if not target.is_file():
+        with TemporaryDirectory(dir=folder) as directory:
+            staged = Path(directory, target.name)
+            backup(staged)
+            staged.replace(target)
+
+    cutoff = time() - timedelta(days=30).total_seconds()
+    for item in folder.glob("banira-*.zip"):
+        if item != target and item.is_file() and item.stat().st_mtime < cutoff:
+            item.unlink(missing_ok=True)
+    return None
+
+
+backup_handler = Handler(backup_job)

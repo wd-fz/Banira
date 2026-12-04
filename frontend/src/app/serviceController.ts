@@ -1,5 +1,6 @@
 import { ref, shallowRef, watch } from 'vue'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded, Router } from 'vue-router'
+import { adminTabs, type AdminPage, type AdminTab } from './admin'
 import { ApiFailure, createApi } from './api'
 import type { Outcome, Pages, Resource, UiAction, UiController } from './controller'
 import { createDraftSession, removeDraft, retainDrafts } from './draftSession'
@@ -8,6 +9,7 @@ import { configureSchoolTimeZone } from './format'
 import { createHtmlBridge } from './htmlBridge'
 import type { AssemblyPreview, BankQuestion, TeacherDraft } from './homeworkEditor'
 import type { Attempt, SourceFiles, StudentResult, TemplateDetail, Viewer } from './models'
+import type { SpreadsheetPreview } from './publications'
 
 type PageName = keyof Pages
 type PageData = Pages[PageName]
@@ -26,6 +28,7 @@ function query(route: RouteLocationNormalized, names: string[]) {
 }
 
 const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = {
+  'admin-home': route => `/admin/${adminTab(route)}${query(route, ['page', 'q', 'role', 'state'])}`,
   'student-assignments': route => `/student/assignments${query(route, ['page', 'status', 'q'])}`,
   'student-attempt': route => `/student/assignments/${param(route)}`,
   'student-grades': route => `/student/grades${query(route, ['page'])}`,
@@ -41,10 +44,16 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'teacher-bank-item': route => `/teacher/question-bank/${param(route)}${query(route, ['page'])}`,
   'teacher-publish': route => `/teacher/assignments${query(route, ['page'])}`,
   'teacher-publication': route => `/teacher/assignments/${param(route)}`,
+  'teacher-schedule': route => `/teacher/scheduled-publications${query(route, ['page'])}`,
+  'teacher-supplement': route => `/teacher/assignments/${param(route)}/supplement${query(route, ['page'])}`,
   'teacher-submissions': route => `/teacher/submissions${query(route, ['page', 'assignment', 'status'])}`,
   'teacher-grade': route => `/teacher/submissions/${param(route)}`,
   // One dataset serves every analytics view and filter, which the page computes itself.
   'teacher-analytics': () => '/teacher/analytics',
+}
+
+function adminTab(route: RouteLocationNormalized): AdminTab {
+  return adminTabs.find(tab => tab === route.query.tab) ?? 'overview'
 }
 
 /** The lite interface has no client-side analytics: it reads each assignment's or student's figures from the server. */
@@ -171,6 +180,10 @@ export function createServiceController(router: Router, options: { lite?: boolea
           api.get<Pages['teacher-bank-item']['revisions']>(`${root}/revisions${query(route, ['page'])}`, { signal }),
         ])
         return { kind: 'page' as const, data: { item, revisions } satisfies Pages['teacher-bank-item'] }
+      }
+      if (name === 'admin-home') {
+        const data = await api.get<AdminPage['data']>(url, { signal })
+        return { kind: 'page' as const, data: { tab: adminTab(route), data } as AdminPage }
       }
       return { kind: 'page' as const, data: await api.get<PageData>(url, { signal }) }
     } catch (error) {
@@ -436,6 +449,39 @@ export function createServiceController(router: Router, options: { lite?: boolea
         return mutate(`/teacher/submissions/${action.submissionId}/grades`, 'PUT', { revision: action.revision, grades: action.grades })
       case 'grade:rejudge':
         return mutate(`/teacher/submissions/${action.submissionId}/rejudge`, 'POST')
+      case 'schedule:create':
+        return mutate('/teacher/scheduled-publications', 'POST', action.input)
+      case 'schedule:edit':
+      case 'schedule:retry':
+        return mutate(`/teacher/scheduled-publications/${action.id}${action.type === 'schedule:retry' ? '/retry' : ''}`,
+          action.type === 'schedule:retry' ? 'POST' : 'PATCH', { ...action.input, revision: action.revision })
+      case 'schedule:cancel':
+      case 'schedule:publish':
+        return mutate(`/teacher/scheduled-publications/${action.id}/${action.type === 'schedule:cancel' ? 'cancel' : 'publish-now'}`,
+          'POST', { revision: action.revision })
+      case 'supplement:preview':
+        return api.change(`/teacher/assignments/${action.id}/supplement/preview`, 'POST', { studentIds: action.studentIds })
+      case 'supplement:confirm':
+        return mutate(`/teacher/assignments/${action.id}/supplement`, 'POST', {
+          studentIds: action.studentIds, requestId: action.requestId,
+        })
+      case 'excel:preview': {
+        const form = upload(action.file)
+        form.set('kind', action.kind)
+        if (action.classId) form.set('classId', action.classId)
+        return { spreadsheet: await api.change<SpreadsheetPreview>('/teacher/imports/preview', 'POST', form) }
+      }
+      case 'excel:commit':
+        return mutate(`/teacher/imports/${action.id}/commit`, 'POST', { validRowsOnly: action.validRowsOnly })
+      case 'admin:create':
+        return mutate('/admin/users', 'POST', { username: action.username, displayName: action.displayName, password: action.password, reason: action.reason })
+      case 'admin:account':
+        return mutate(`/admin/users/${action.id}/${action.operation}`, 'POST', { password: action.password, reason: action.reason })
+      case 'admin:settings':
+        return mutate('/admin/settings', 'PATCH', { ...action.settings, password: action.password, reason: action.reason })
+      case 'admin:backup':
+        return mutate(action.retryId ? `/admin/jobs/${action.retryId}/retry` : '/admin/backups',
+          'POST', { password: action.password, reason: action.reason })
     }
   }
 

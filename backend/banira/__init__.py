@@ -115,15 +115,31 @@ def create_app(overrides=None):
         return {"url": f"{app.config['RESOURCE_ORIGIN']}/python-runner.html"}
 
     from .analytics import bp as analytics_bp
-    from .api import account, bank, classes, editor, homework, student, teacher
+    from .api import (
+        account,
+        admin,
+        bank,
+        classes,
+        editor,
+        homework,
+        schedule,
+        spreadsheet,
+        student,
+        teacher,
+    )
     from .cli import register_cli
     from .jobs import install_cli
     from .judging import handler as judge_handler
 
-    for blueprint in (account.bp, bank.bp, classes.bp, editor.bp, homework.bp, teacher.bp, student.bp, analytics_bp):
+    for blueprint in (
+        account.bp, admin.bp, bank.bp, classes.bp, editor.bp, homework.bp, schedule.bp, spreadsheet.bp,
+        teacher.bp, student.bp, analytics_bp,
+    ):
         app.register_blueprint(blueprint, url_prefix="/api/v1")
     register_cli(app)
-    app.extensions["banira_job_handlers"] = {"judge": judge_handler}
+    app.extensions["banira_job_handlers"] = {
+        "judge": judge_handler, "publication": schedule.handler, "backup": admin.backup_handler,
+    }
     install_cli(app)
 
     @app.get("/", defaults={"path": ""})

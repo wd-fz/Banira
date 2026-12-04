@@ -6,6 +6,10 @@
 
 P0 的 SQLite、PostgreSQL、Playwright 和双 Origin Release 试部署已通过。迁移 `24b174a75db3` 增加任务表，降级会移除该表。worker 通过短事务认领任务，租约到期可接管。 [P0 PR](https://github.com/wd-fz/Banira/pull/13) · [Release 试部署](https://github.com/wd-fz/Banira/actions/runs/47259831453)
 
+P1 增加 Markdown、MathML、可视化草稿、私人题库和组卷。SQLite、PostgreSQL 和浏览器 CI 通过。极简界面以纯文本显示富文本。 [P1 PR](https://github.com/wd-fz/Banira/pull/14)
+
+P2 增加按需加载的 CodeMirror、独立资源站试运行和后台判分。正式答卷和队列任务一起提交，成绩按判分代数保留历史。已验证部分得分、幂等收据、人工优先、运行时失败转复核和重判。迁移 `8a954b10c2f4`，校内设备与并发判分验收在 P7 记录。 [P2 PR](https://github.com/wd-fz/Banira/pull/15)
+
 ## 0. 开发目标与决策
 
 将 Banira 从高中信息技术作业平台扩展为兼具出题、练习、编程、随堂互动与可选 AI 的校内部署教学平台。不是通用 LMS，不重写现有前后端，不要求外部云服务。
@@ -504,9 +508,9 @@ specifications/
 ### 21.1 分阶段任务
 
 - [x] P0：读 AGENTS.md、锁文件、现有测试/迁移；建立基线，补三引擎回归；确认 HWF v2、任务状态、权限契约。
-- [ ] P1a：安全 Markdown/LaTeX、plain 兼容、SDK/报告/lite。
-- [ ] P1b：可视化草稿、HWF 校验与版本提交、导入导出、预览。
-- [ ] P1c：题库版本化、检索、收录、可复现随机组卷。
+- [x] P1a：安全 Markdown/LaTeX、plain 兼容、SDK/报告/lite。
+- [x] P1b：可视化草稿、HWF 校验与版本提交、导入导出、预览。
+- [x] P1c：题库版本化、检索、收录、可复现随机组卷。
 - [ ] P2a：CodeMirror 和 ProgramRunner 抽象、回退、主题与键盘。
 - [ ] P2b：完整编程题、后台判分、提交收据、异常/复核及沙箱验收。
 - [ ] P3a：补发名单、不可逆答案公开状态、定时发布/任务恢复。

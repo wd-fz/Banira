@@ -125,6 +125,9 @@ def config(overrides=None):
     settings["RESOURCE_KEY"] = resource_key(settings)
     settings["ZONE"] = ZoneInfo(settings["SCHOOL_ZONE"])
     settings["DATA_DIR"] = Path(settings["DATA_DIR"]).resolve()
+    settings["MANAGED_BACKUP_DIR"] = Path(
+        os.getenv("BANIRA_MANAGED_BACKUP_DIR") or settings["DATA_DIR"] / "private" / "backups"
+    ).resolve()
     settings["DATABASE"] = Path(settings["DATABASE"]).resolve()
     settings["DATA_DIR"].mkdir(parents=True, exist_ok=True)
     if url := settings["DATABASE_URL"]:

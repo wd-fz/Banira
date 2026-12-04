@@ -11,6 +11,7 @@ import LitePagination from './LitePagination.vue'
 import LiteProgram from './LiteProgram.vue'
 import LiteSandbox from './LiteSandbox.vue'
 import LiteText from './LiteText.vue'
+import SpreadsheetImport from '../views/teacher/SpreadsheetImport.vue'
 
 const props = defineProps<{ model: TemplateDetail | Templates }>()
 const controller = useUiController()
@@ -110,6 +111,7 @@ async function copy() {
     </template>
   </details>
   <template v-if="'templates' in model">
+    <SpreadsheetImport kind="homework" lite />
     <ul v-if="model.templates.items.length">
       <li v-for="item in model.templates.items" :key="item.id">
         <RouterLink :to="{ name: 'teacher-template', params: { id: item.id } }">{{ item.title }}</RouterLink>
