@@ -135,7 +135,7 @@ export interface AnswerReview {
 /** How a programming answer was scored, for the teacher. */
 export interface ProgramCheck {
   blanks?: Record<string, boolean>
-  tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'skipped'; verdict?: 'AC' | 'WA' | 'CE' | 'RE' | 'TLE' }[]
+  tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'output_limit' | 'skipped'; verdict?: 'AC' | 'WA' | 'CE' | 'RE' | 'TLE' | 'OLE' }[]
   unavailable?: boolean
 }
 export interface ProgramTest { input: string; output: string; scoreUnits: number }

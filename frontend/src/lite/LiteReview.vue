@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { answerText, assignmentStates, formatDate, formatScore } from '../app/format'
-import type { Analytics, Grade, ProgramCheck, Submissions } from '../app/models'
+import { answerText, assignmentStates, formatDate, formatScore, programTestLabel } from '../app/format'
+import type { Analytics, Grade, Submissions } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import { useQuery } from '../app/useQuery'
 import { fields, text } from './form'
@@ -28,11 +28,6 @@ const editor = ref(0)
 
 function percent(value: number | null) {
   return value == null ? '暂无' : `${value}%`
-}
-
-function testLabel(check?: ProgramCheck['tests'][number]) {
-  if (!check) return '未运行'
-  return { ok: check.passed ? '通过' : '输出不符', error: '运行出错', timeout: '超时', skipped: '未运行（有空未填）' }[check.status]
 }
 
 function filter(event: Event) {
@@ -117,7 +112,7 @@ async function reload() {
               <summary>测试用例</summary>
               <ol>
                 <li v-for="(test, number) in entry.tests" :key="number">
-                  {{ testLabel(entry.detail?.tests[number]) }} · {{ formatScore(test.scoreUnits) }} 分
+                  {{ programTestLabel(entry.detail?.tests[number]) }} · {{ formatScore(test.scoreUnits) }} 分
                   <p>输入：<LiteText :value="test.input || '（无）'" /></p>
                   <p>期望输出：<LiteText :value="test.output" /></p>
                 </li>

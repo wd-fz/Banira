@@ -10329,6 +10329,7 @@
                                   "ok",
                                   "error",
                                   "timeout",
+                                  "output_limit",
                                   "skipped"
                                 ]
                               },
@@ -10338,7 +10339,8 @@
                                   "WA",
                                   "CE",
                                   "RE",
-                                  "TLE"
+                                  "TLE",
+                                  "OLE"
                                 ]
                               }
                             },
