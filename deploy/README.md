@@ -2,7 +2,19 @@
 
 从 GitHub Releases 下载 `banira-vX.Y.Z.tar.gz` 及同名的 `.sha256` 校验文件。发布包包含已构建的正式版网页、HTML SDK 和已校验的判分沙箱，可用于 Docker Compose 或 systemd 部署。 [GitHub Releases](https://github.com/wd-fz/Banira/releases)
 
-## Docker Compose 快速部署
+## 一键部署
+
+[README 中的安装命令](../README.md#部署正式服务)适用于在 Linux 上首次安装。默认使用 SQLite，数据保存在 Compose 命名卷中。脚本需要 Bash、curl、OpenSSL、`flock`、`sha256sum` 和 `tar`。
+
+| 参数 | 用途 |
+|---|---|
+| `--directory 路径` | 指定新建的安装目录，默认 `~/banira` |
+| `--version vX.Y.Z` | 指定 GitHub Release，默认最新正式版本 |
+| `--teacher 账号` | 启动后交互式创建教师。省略时打印创建命令 |
+
+如果启动失败，修正命令显示的错误，再进入安装目录的 `deploy/` 执行 `docker compose up -d --build --wait`。已有安装按下面的备份和升级步骤操作。校内证书、PostgreSQL 和 WebDAV 的配置见手动部署步骤。
+
+## Docker Compose 手动部署
 
 服务器需要 Docker Engine 26 或更新版本，以及支持卷子路径挂载的 Docker Compose v2。准备两个不同的域名并解析到服务器，开放 TCP 80 和 443 供 Caddy 申请证书。首次构建需要访问基础镜像仓库和 Python 软件包仓库。
 

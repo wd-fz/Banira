@@ -38,7 +38,14 @@ npm --prefix frontend run preview:pages
 
 ## 部署正式服务
 
-从 GitHub Releases 下载版本安装包和 SHA-256 校验文件。安装包包含正式版前端、HTML SDK、后端锁文件和判分沙箱。填好两个域名和密钥后，用 `docker compose up -d --build --wait` 启动。服务器上的首次容器构建会下载基础镜像和 Python 依赖。 [下载发布包](https://github.com/wd-fz/Banira/releases) · [部署与升级步骤](deploy/README.md)
+在装有 Docker Engine 26+、支持卷子路径的 Docker Compose 插件、curl 和 OpenSSL 的 Linux 服务器上运行安装命令。先将两个不同的域名解析到服务器，开放 TCP 80 和 443，再将命令中的示例域名换成自己的域名。
+
+```sh
+curl -fsSLo banira-install.sh https://raw.githubusercontent.com/wd-fz/Banira/main/deploy/install.sh && \
+  bash banira-install.sh banira.example.edu.cn banira-res.example.net --teacher teacher
+```
+
+脚本校验最新正式 Release 的安装包，在 `~/banira` 生成密钥和配置，再用 Docker Compose 启动主站、资源站和后台 worker。按提示填写教师姓名和初始密码，等 Caddy 签发证书后用主站域名登录。已有源码时，在仓库根目录用 `bash deploy/install.sh` 加上同样的参数即可。 [安装参数、升级与手动部署](deploy/README.md) · [下载发布包](https://github.com/wd-fz/Banira/releases)
 
 推送 `v0.1.0` 这类版本标签会自动发布 GitHub Release。可在 Actions 手动运行 **Publish Banira release** 试打包并下载产物。 [发布工作流](.github/workflows/release.yml) · [维护者发布步骤](deploy/README.md#发布新版本)
 
