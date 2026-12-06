@@ -4,7 +4,7 @@ from datetime import timedelta
 from zipfile import ZipFile
 
 from conftest import ROOT, TEST_PASSWORD, account, change, sign_in
-from sqlalchemy import func, select
+from sqlalchemy import func, inspect, select, text
 
 from banira.common import now
 from banira.models import Assignment, ClassMember, Grade, GradingLog, Submission, User, db
@@ -358,25 +358,45 @@ def test_ui_engine_preference_defaults_and_survives_old_clients(app):
     assert teacher.get("/api/v1/auth/me").json["appearance"]["uiEngine"] == "md3e"
     assert teacher.get("/api/v1/me/preferences").json["uiEngine"] == "md3e"
 
-    assert teacher.get("/api/v1/me/preferences").json["material"] == "frost"
-
-    chosen = {"uiEngine": "konsta", "material": "liquid", "colorMode": "dark", "accent": "blue", "animations": True}
-    saved = change(teacher, "PUT", "/me/preferences", json=chosen)
+    chosen = {"uiEngine": "konsta", "colorMode": "dark", "accent": "blue", "animations": True}
+    saved = change(teacher, "PUT", "/me/preferences", json={**chosen, "material": "liquid"})
     assert saved.status_code == 200, saved.json
     assert saved.json == chosen
 
     # A client that predates engines leaves the stored engine as it was.
     legacy = change(teacher, "PUT", "/me/preferences", json={"colorMode": "light", "accent": "teal", "animations": False})
     assert legacy.json == {
-        "uiEngine": "konsta", "material": "liquid", "colorMode": "light", "accent": "teal", "animations": False
+        "uiEngine": "konsta", "colorMode": "light", "accent": "teal", "animations": False
     }
     assert teacher.get("/api/v1/auth/me").json["appearance"]["uiEngine"] == "konsta"
 
     unknown = change(teacher, "PUT", "/me/preferences", json={**chosen, "uiEngine": "cupertino"})
     assert unknown.status_code == 422
-    assert change(teacher, "PUT", "/me/preferences", json={**chosen, "material": "glass"}).status_code == 422
+    assert change(teacher, "PUT", "/me/preferences", json={**chosen, "unexpected": True}).status_code == 422
     assert teacher.get("/api/v1/me/preferences").json["uiEngine"] == "konsta"
 
     html = change(teacher, "PUT", "/me/preferences", json={**chosen, "uiEngine": "html"})
     assert html.status_code == 200, html.json
     assert teacher.get("/api/v1/auth/me").json["appearance"]["uiEngine"] == "html"
+
+
+def test_remove_retired_material_from_existing_preferences(app):
+    runner = app.test_cli_runner()
+    previous = runner.invoke(args=["db", "downgrade", "f6b52cc025b0"])
+    assert previous.exit_code == 0, previous.output
+    teacher_id = account(app, "prior-theme-teacher", "teacher")
+    with app.app_context():
+        db.session.execute(text("""
+            INSERT INTO user_preferences (user_id, ui_engine, ui_material, color_mode, accent, animations)
+            VALUES (:user, 'konsta', 'liquid', 'dark', 'teal', FALSE)
+        """), {"user": teacher_id})
+        db.session.commit()
+
+    upgrade = runner.invoke(args=["db", "upgrade"])
+    assert upgrade.exit_code == 0, upgrade.output
+    with app.app_context():
+        assert "ui_material" not in {column["name"] for column in inspect(db.engine).get_columns("user_preferences")}
+    teacher = sign_in(app, "prior-theme-teacher")
+    assert teacher.get("/api/v1/me/preferences").json == {
+        "uiEngine": "konsta", "colorMode": "dark", "accent": "teal", "animations": False,
+    }

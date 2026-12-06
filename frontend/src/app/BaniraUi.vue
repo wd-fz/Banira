@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Provider as KonstaProvider } from 'konsta/vue'
 import { provideMotionConfig } from 'motion-v'
-import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch, watchEffect, watchPostEffect } from 'vue'
+import { computed, nextTick, onUnmounted, provide, ref, watch, watchEffect, watchPostEffect } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppLayout from '../layouts/AppLayout.vue'
 import AppButton from '../ui/components/AppButton.vue'
@@ -11,14 +11,13 @@ import AttemptLoader from '../ui/components/AttemptLoader.vue'
 import OfflineStatus from '../ui/components/OfflineStatus.vue'
 import { useAppearance } from '../stores/appearance'
 import { engineInfo, useUiEngine } from '../ui/engines'
-import { liquid, useLiquidGlass } from '../ui/liquid'
 import { uiControllerKey } from './controller'
 import type { Pages, UiController } from './controller'
 import { switchInterface } from './interfaceMode'
 import { roleHome } from './models'
 import { useOperation } from './useOperation'
 import { usePageNavigation } from './usePageNavigation'
-import { beginMotion, trackScroll } from '../ui/motion/activity'
+import { beginMotion } from '../ui/motion/activity'
 import { usePageMotion } from './usePageMotion'
 
 const props = defineProps<{ controller: UiController }>()
@@ -69,15 +68,10 @@ watch(() => appearance.motionEnabled, on => {
   if (on) delete document.documentElement.dataset.m3Ripple
   else { document.documentElement.dataset.m3Ripple = 'off'; themeTransition?.skipTransition() }
 }, { immediate: true, flush: 'sync' })
-let stopScroll: (() => void) | undefined
-onMounted(() => { if (root.value) stopScroll = trackScroll(root.value) })
-onUnmounted(() => { stopScroll?.(); themeTransition?.skipTransition(); delete document.documentElement.dataset.motionEngine })
+onUnmounted(() => { themeTransition?.skipTransition(); delete document.documentElement.dataset.motionEngine })
 watch(() => appearance.active.uiEngine, value => {
   if (value !== 'html') void engine.use(value)
 }, { immediate: true })
-// Liquid Glass is the iOS engine's optional material; frost is the default.
-watch(() => engine.applied === 'konsta' && appearance.active.material === 'liquid', on => { void useLiquidGlass(on) }, { immediate: true })
-
 watchPostEffect(() => {
   if (!root.value) return
   const colorMode = paintedMode.value
@@ -140,7 +134,6 @@ function retry() {
       @click.capture="pageMotion.capture"
       :data-ui-engine="engine.applied"
       :data-engine-loading="engine.loading ?? undefined"
-      :data-material="liquid.glass ? 'liquid' : 'frost'"
       :data-theme="paintedMode"
       :data-color-mode="paintedMode"
       :data-accent="paintedAccent"
@@ -191,10 +184,6 @@ function retry() {
           <AppButton v-if="engine.failed" variant="text" @click="engine.use(engine.failed)">重试</AppButton>
           <AppButton variant="text" @click="engine.dismiss()">知道了</AppButton>
         </div>
-      </div>
-      <div v-else-if="liquid.error && liquid.wanted" class="engine-toast" role="alert">
-        <span>{{ liquid.error }}</span>
-        <div class="button-row"><AppButton variant="text" @click="useLiquidGlass(true)">重试</AppButton></div>
       </div>
       <div v-else-if="engine.loading" class="engine-toast" role="status">
         正在载入 {{ engineInfo(engine.loading).label }}…

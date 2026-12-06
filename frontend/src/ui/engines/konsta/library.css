@@ -6,11 +6,13 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "konsta/theme.css";
 
-@source "../../../../node_modules/konsta/vue/components/{Button,Checkbox,Chip,Glass,ListInput,ListItem,Navbar,Progressbar,Radio,Segmented,SegmentedButton,Toggle}.vue";
-@source "../../../../node_modules/konsta/shared/classes/{Button,Checkbox,Chip,Glass,ListInput,ListItem,Navbar,Progressbar,Radio,Segmented,Toggle}Classes.js";
-@source "../../../../node_modules/konsta/shared/colors/{Button,Checkbox,Chip,ListInput,ListItem,Navbar,Progressbar,Radio,Segmented,Toggle}Colors.js";
+@source "../../../../node_modules/konsta/vue/components/{BlockTitle,Button,Checkbox,Chip,ListInput,ListItem,Progressbar,Radio,Toggle}.vue";
+@source "../../../../node_modules/konsta/shared/classes/{BlockTitle,Button,Checkbox,Chip,ListInput,ListItem,Progressbar,Radio,Toggle}Classes.js";
+@source "../../../../node_modules/konsta/shared/colors/{BlockTitle,Button,Checkbox,Chip,ListInput,ListItem,Progressbar,Radio,Toggle}Colors.js";
 @source "../../../../node_modules/konsta/vue/components/icons";
 @source "../../components/App{Button,Chip,Option,Progress,Segmented,Select,Switch,TopbarTitle}.vue";
+/* Keep the Toggle thumb solid when pressed. */
+@source not inline("shadow-ios-light-glass-thumb dark:shadow-ios-dark-glass-thumb group-active:bg-transparent group-active:opacity-100 group-active:scale-[0.75] group-active:scale-[1.4]");
 
 /* Banira's accents as Konsta brand colours: the plugin derives each one's iOS tints (k-color-brand-*). */
 @theme {
@@ -20,8 +22,7 @@
   --color-brand-red: #ff3b30;
 }
 
-/* Konsta paints `.dark` black and white for whole-page apps. Banira keeps its own ink; its
-   ambient backdrop (konsta.css) already outranks Konsta's background. */
+/* Use Banira's shared colors for the workbench shell. */
 .banira[data-ui-engine="konsta"].dark { color: var(--app-on-surface); }
 
 /* Where Konsta's components sit inside Banira's own layout. Unlayered, so these outrank
@@ -38,18 +39,17 @@
   .konsta-button[data-size="sm"] { height: 2.5rem; }
   .konsta-button[data-size="xs"] { padding-inline: .75rem; }
   .switch-row:has(input:focus-visible) { outline: 2px solid var(--app-focus-ring); outline-offset: 3px; }
-  :is(.konsta-select, .konsta-text-field) { border-radius: 13px; background: var(--vibrant-fill); }
+  :is(.konsta-select, .konsta-text-field) { border-radius: 13px; background: var(--app-surface-container); }
   :is(.konsta-select, .konsta-text-field):focus-within { outline: 2px solid var(--app-focus-ring); }
   .konsta-select select { padding-inline-end: 1.4rem; color: inherit; }
   :is(.konsta-select, .konsta-text-field) .hairline-b::after { display: none; }
-  /* The title row of the top bar, without a second bar's height or backdrop. */
-  /* Konsta's Navbar supplies the title row; the top bar around it keeps Banira's own glass. */
-  .konsta-topbar-title { position: static; flex: 1; min-width: 0; width: auto; padding-top: 0; }
-  .konsta-topbar-title > .absolute, .konsta-topbar-title > .pointer-events-none { display: none; }
-  .konsta-topbar-title > .relative { padding-inline: 0; }
-  .konsta-topbar-title .whitespace-nowrap { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--app-on-surface); }
+  .topbar-start { min-width: 0; }
+  .konsta-topbar-title {
+    display: block; min-width: 0; margin: 0; padding: 0; color: var(--app-on-surface);
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  }
   /* Settings choices as rows of one inset grouped list. */
-  .konsta-option { list-style: none; padding: 0; border: 0; min-height: 0; border-radius: 0; background: color-mix(in srgb, rgb(var(--mat-rgb)) 62%, transparent); }
+  .konsta-option { list-style: none; padding: 0; border: 0; min-height: 0; border-radius: 0; background: var(--app-paper); }
   .konsta-option:last-child .hairline-b::after { display: none; }
   .konsta-option:first-child { border-radius: 14px 14px 0 0; }
   .konsta-option:last-child { border-radius: 0 0 14px 14px; }

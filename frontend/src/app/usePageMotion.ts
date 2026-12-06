@@ -36,11 +36,8 @@ function sharedNodes(layer: ParentNode, id: string) {
 
 /*
  * Poses for each layer. Pages never cross-fade on top of one another: they
- * fade through. The old page drops out quickly while it starts along the
- * motion's axis, and the new page comes in from the other side only once the
- * old one is nearly gone. So a page scrolled far down, or a card of frosted
- * glass, never shows two screens through each other, whatever their scroll
- * positions or materials.
+ * fade through. The old page drops out along the motion's axis. The new page
+ * enters from the other side once the old one is nearly gone.
  */
 function poses(kind: Kind, engine: UiEngine) {
   const axis = mobile() ? 56 : 40

@@ -30,7 +30,7 @@ Material 3 的 Expressive motion scheme 允许空间弹簧越过终点，效果�
 
 运动进行中再次调用 `springTo` 时，执行器从解析解读出此刻的精确位置和速度，从那里继续。被打断的路由、弹窗、指示器和题目都会就地转向，不跳变也不停顿。拖动时用 `place` 跟手。松手后把手指速度作为弹簧初速度，交给 `springTo`。
 
-运动期间，元素通过 `beginMotion` 标记为运动中（`data-moving`）。正在移动的玻璃使用稳定底色。新路由和弹窗中的 `@liquidui/vue` 玻璃在运动结束后挂载，组件随后由 LiquidUI 管理折射和尺寸适配。滚动期间悬浮标签栏使用稳定底色。
+运动期间，元素通过 `beginMotion` 标记为运动中（`data-moving`），供浏览器性能测试识别活动场景。
 
 CSS 只负责主题与引擎的交叉淡化、弹窗遮罩、列表重排、加载态和按压类微交互，并使用同一组生成的令牌。
 
@@ -45,8 +45,8 @@ CSS 只负责主题与引擎的交叉淡化、弹窗遮罩、列表重排、加�
 | 共享作业 | 列表图标的副本飞入并放大到详情页的标题符号；列表标题的副本移到标题位置并淡出，详情标题从同一位置淡入。页面其余部分淡出再淡入 | spatial slow + effects default | 只配对相同作业 ID。副本在落位后移除 |
 | sheet、窄屏底部弹窗 | 从屏幕下方升起，原路沉下。可从标题栏向下拖动：拖过高度的三分之一，或以每秒 900 px 以上的速度松手即关闭，关闭沿用松手时的速度；否则弹回 | spatial slow + effects default | 关闭途中重新打开会反向。Esc 遵守 busy。减弱时直接完成 |
 | 普通弹窗 | 从 96% 放大并淡入，反向退出。遮罩同步淡入淡出 | spatial default + effects default | 同上 |
-| 导航指示器、悬浮标签栏 | 选中块弹簧移动到目标项。Liquid Glass 标签栏按住时放大到 1.06 | spatial fast | 快速再选时从当前速度续动。布局变化时直接定位 |
-| 分段控件 | 选中块位置走弹簧，尺寸用同一条曲线过渡 | spatial fast | 同上 |
+| 导航指示器、悬浮标签栏 | 选中块弹簧移动到目标项 | spatial fast | 快速再选时从当前速度续动。布局变化时直接定位 |
+| 分段控件 | 选中态由当前组件库的按钮或分段控件绘制 | 依组件库 | 按页面的动效设置切换 |
 | 换题 | 旧题快速淡出并沿反方向移 14 px；新题在交接后从前进方向移入 24 px。卡片背景层随新高度伸缩，按钮区跟随其下沿 | spatial default + effects default，旧题 effects fast | 换题途中再换，各部分从当前位置继续 |
 | 列表 | 首次进入页面时，前六项依次上移 8 px 并淡入，相隔 30 ms。筛选、翻页和搜索只做增删淡化与重排 | effects default、spatial default | 减弱时直接排布 |
 
@@ -56,7 +56,7 @@ CSS 只负责主题与引擎的交叉淡化、弹窗遮罩、列表重排、加�
 
 新页先以起始姿态渲染并绘制一帧，再开始运动。新页首次布局和绘制的开销因此落在运动开始之前，而不在动画帧里。
 
-页面之间一律采用「淡出再淡入」，不做交叉淡化。旧页滚动到很远的位置，或卡片是半透明毛玻璃时，也不会出现两页内容叠在一起。自动化测试会在每一帧检查，新旧两层的不透明度不会同时超过 0.5。
+页面之间采用「淡出再淡入」。自动化测试逐帧检查过渡，确保新旧两层的不透明度不会同时超过 0.5。
 
 ## 可访问性
 
@@ -66,7 +66,7 @@ CSS 只负责主题与引擎的交叉淡化、弹窗遮罩、列表重排、加�
 
 ## 复测
 
-从仓库根目录运行 `npm --prefix frontend run build:pages`，再用 `npm --prefix frontend run preview:pages` 启动演示。下面的命令在 4 倍 CPU 降速下逐个运行 24 个场景（iOS 引擎，毛玻璃和 Liquid Glass，浅色和深色，390 px 和 1440 px；每组分别测 push、换题、sheet）。每个场景的 Chrome trace 和汇总的 results.json 写到指定目录。传入 `--check` 时，出现长帧、非零 CLS 或超时会让命令失败。
+从仓库根目录运行 `npm --prefix frontend run build:pages`，再用 `npm --prefix frontend run preview:pages` 启动演示。下面的命令在 4 倍 CPU 降速下运行 12 个场景。Konsta 的浅色和深色主题分别在 390 px 和 1440 px 测试页面导航、换题和底部面板。每个场景的 Chrome trace 和汇总的 `results.json` 写到指定目录。传入 `--check` 时，出现长帧、非零 CLS 或超时会让命令失败。
 
 ```sh
 node frontend/scripts/profile-motion.mjs http://localhost:4173/Banira/ /tmp/banira-motion --check

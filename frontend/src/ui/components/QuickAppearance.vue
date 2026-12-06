@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUiController } from '../../app/controller'
-import { switchInterface } from '../../app/interfaceMode'
+import { styledEngines, switchInterface } from '../../app/interfaceMode'
 import type { ColorMode, UiEngine } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import { useAppearance } from '../../stores/appearance'
-import { engines } from '../engines'
+import AppButton from './AppButton.vue'
 import AppDialog from './AppDialog.vue'
 import AppNotice from './AppNotice.vue'
 import AppSegmented from './AppSegmented.vue'
@@ -21,7 +22,8 @@ const modes = [
   { value: 'light', label: '浅色' },
   { value: 'dark', label: '深色' },
 ] as const
-const interfaces = engines.map(option => ({ value: option.value, label: option.short }))
+const interfaces = styledEngines.map(option => ({ value: option.value, label: option.short }))
+const styledEngine = computed(() => theme.active.uiEngine === 'html' ? 'md3e' : theme.active.uiEngine)
 
 async function select(change: { colorMode?: ColorMode; uiEngine?: UiEngine }) {
   const appearance = { ...theme.active, ...change }
@@ -43,7 +45,7 @@ function close() {
   <AppDialog :open="open" title="外观" :busy="pending" @close="close">
     <fieldset :disabled="pending">
       <legend class="quick-label">界面引擎</legend>
-      <AppSegmented :model-value="theme.active.uiEngine" :options="interfaces" label="界面引擎"
+      <AppSegmented :model-value="styledEngine" :options="interfaces" label="界面引擎"
         @update:model-value="select({ uiEngine: $event })" />
     </fieldset>
     <fieldset :disabled="pending">
@@ -52,6 +54,7 @@ function close() {
         @update:model-value="select({ colorMode: $event })" />
     </fieldset>
     <AppNotice :error="error" />
+    <div><AppButton variant="text" :disabled="pending" @click="select({ uiEngine: 'html' })">切换到极简 HTML</AppButton></div>
   </AppDialog>
 </template>
 

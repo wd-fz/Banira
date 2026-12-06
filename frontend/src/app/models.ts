@@ -11,12 +11,10 @@ export type SubmissionStatus = 'PENDING_JUDGE' | 'PENDING_REVIEW' | 'GRADED'
 export type AssignmentStatus = 'NOT_STARTED' | 'IN_PROGRESS' | SubmissionStatus | 'EXPIRED'
 export type ColorMode = 'system' | 'light' | 'dark'
 export type Accent = 'violet' | 'teal' | 'blue'
-export type Material = 'frost' | 'liquid'
 export type ContentFormat = 'plain' | 'markdown'
 
 export interface Appearance {
   uiEngine: UiEngine
-  material: Material
   colorMode: ColorMode
   accent: Accent
   animations: boolean
