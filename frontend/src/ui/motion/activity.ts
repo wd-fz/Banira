@@ -39,8 +39,6 @@ export function beginMotion(surface: Element) {
   }
 }
 
-export const motionBusy = () => active.size > 0
-
 export function afterMotion(job: () => void) {
   if (active.size) deferred.add(job)
   else job()

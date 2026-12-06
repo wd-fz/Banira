@@ -140,7 +140,7 @@ function retry() {
       @click.capture="pageMotion.capture"
       :data-ui-engine="engine.applied"
       :data-engine-loading="engine.loading ?? undefined"
-      :data-material="liquid.ready ? 'liquid' : 'frost'"
+      :data-material="liquid.glass ? 'liquid' : 'frost'"
       :data-theme="paintedMode"
       :data-color-mode="paintedMode"
       :data-accent="paintedAccent"

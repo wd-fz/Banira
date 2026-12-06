@@ -2,7 +2,7 @@
 import { X } from '@lucide/vue'
 import { nextTick, onScopeDispose, ref, useId, watch } from 'vue'
 import { useAppearance } from '../../stores/appearance'
-import { vGlass } from '../liquid'
+import LiquidGlass from '../liquid/LiquidGlass.vue'
 import { place, reset, sample, springTo, type Values } from '../motion/spring'
 import { token } from '../motion/tokens'
 
@@ -79,7 +79,9 @@ watch([() => props.open, dialog], async ([open, element]) => {
     const restore = trigger
     trigger = null
     await nextTick()
-    if (restore?.isConnected) restore.focus({ preventScroll: true })
+    // A theme change can replace the trigger's glass wrapper while this dialog is open.
+    const target = restore?.isConnected ? restore : restore?.id ? document.getElementById(restore.id) : null
+    target?.focus({ preventScroll: true })
   }
 }, { flush: 'post' })
 
@@ -129,8 +131,9 @@ onScopeDispose(() => { if (dialog.value) reset(dialog.value) })
 </script>
 
 <template>
-  <dialog v-if="open || presented" ref="dialog" v-glass="presented ? {} : false" class="app-dialog" :aria-labelledby="id"
+  <dialog v-if="open || presented" ref="dialog" class="app-dialog" :aria-labelledby="id"
     :data-presentation="presentation" :data-closing="closing || undefined" @cancel.prevent="cancel">
+    <LiquidGlass v-if="presented" />
     <div class="dialog-content">
       <div class="dialog-heading" @pointerdown="grab" @pointermove="pull" @pointerup="letGo" @pointercancel="letGo">
         <h2 :id="id">{{ title }}</h2>

@@ -3,7 +3,7 @@ import { BookOpenText, ChevronLeft, CodeXml } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
 import type { ContentFormat } from '../../app/models'
-import { vGlass } from '../liquid'
+import LiquidGlass from '../liquid/LiquidGlass.vue'
 import RichContent from './RichContent.vue'
 
 defineProps<{ title: string; assignment?: { id: string; renderer?: string }; description?: string; descriptionFormat?: ContentFormat; back?: { to: RouteLocationRaw; label: string } }>()
@@ -12,7 +12,9 @@ defineProps<{ title: string; assignment?: { id: string; renderer?: string }; des
 <template>
   <div class="page-heading">
     <div>
-      <RouterLink v-if="back" v-glass="{ interactive: true }" :to="back.to" class="back-link"><ChevronLeft :size="18" aria-hidden="true" /> {{ back.label }}</RouterLink>
+      <LiquidGlass v-if="back" control>
+        <RouterLink :to="back.to" class="back-link"><ChevronLeft :size="18" aria-hidden="true" /> {{ back.label }}</RouterLink>
+      </LiquidGlass>
       <div class="heading-title">
         <span v-if="assignment" class="heading-symbol" :data-assignment="assignment.id" data-share="icon" aria-hidden="true">
           <component :is="assignment.renderer === 'html' ? CodeXml : BookOpenText" :size="24" />
