@@ -8,8 +8,6 @@ import miuixStyles from './miuix/miuix.css?url'
 import miuixLibraryStyles from 'miuix-vue/style.css?url'
 
 type StyledEngine = Exclude<UiEngine, 'html'>
-export { engines }
-
 export const engineInfo = (engine: UiEngine) => engines.find(item => item.value === engine) ?? engines[0]!
 
 const timeoutMs = 15_000

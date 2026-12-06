@@ -223,8 +223,8 @@ def specification():
     add("POST", "/me/avatar", "上传头像", ref("Viewer"), upload=("file",), **account)
     add("GET", "/me/avatar/{asset}", "读取自己的头像", {"type": "string", "format": "binary"}, mime="image/webp", **account)
     add("POST", "/me/password", "修改密码并撤销旧会话", ref("Viewer"), body="PasswordChange", **account)
-    add("GET", "/me/preferences", "当前外观", ref("Appearance"), **account)
-    add("PUT", "/me/preferences", "保存外观", ref("Appearance"), body="Appearance", **account)
+    add("GET", "/me/preferences", "查看界面引擎、配色和动画设置", ref("Appearance"), **account)
+    add("PUT", "/me/preferences", "保存界面引擎、配色和动画设置", ref("Appearance"), body="Appearance", **account)
 
     admin = {"role": "admin"}
     admin_user = obj(id=S, username=S, displayName=S, role={"enum": ["teacher", "student", "admin"]}, active=B, mustChangePassword=B)

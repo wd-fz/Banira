@@ -62,7 +62,6 @@ class Preference(db.Model):
     __tablename__ = "user_preferences"
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
     ui_engine: Mapped[str] = mapped_column(default="md3e")
-    ui_material: Mapped[str] = mapped_column(default="frost", server_default="frost")
     color_mode: Mapped[str] = mapped_column(default="system")
     accent: Mapped[str] = mapped_column(default="violet")
     animations: Mapped[bool] = mapped_column(default=True)

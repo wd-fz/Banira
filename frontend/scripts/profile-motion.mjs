@@ -71,23 +71,23 @@ async function record(page, cdp, label, button) {
 }
 
 try {
-  for (const material of ['frost', 'liquid']) for (const colorMode of ['light', 'dark']) for (const width of [390, 1440]) {
+  for (const colorMode of ['light', 'dark']) for (const width of [390, 1440]) {
     const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, colorScheme: colorMode })
-    await context.addInitScript(prefs => localStorage.setItem('banira.device-appearance', JSON.stringify(prefs)), { uiEngine: 'konsta', animations: true, material, colorMode })
+    await context.addInitScript(prefs => localStorage.setItem('banira.device-appearance', JSON.stringify(prefs)), { uiEngine: 'konsta', animations: true, colorMode })
     const page = await context.newPage()
     const cdp = await context.newCDPSession(page)
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
     const settle = async () => { await page.evaluate(() => document.fonts.ready.then(() => true)); await page.waitForTimeout(1100) }
     const go = async path => {
       await page.goto(url + '#' + path)
-      await page.locator('.banira[data-ui-engine="konsta"][data-theme="' + colorMode + '"][data-material="' + material + '"] main h1').waitFor()
+      await page.locator('.banira[data-ui-engine="konsta"][data-theme="' + colorMode + '"] main h1').waitFor()
       await settle()
     }
     const add = async (scenario, button, check) => {
-      const label = [material, colorMode, width, scenario].join('-')
+      const label = [colorMode, width, scenario].join('-')
       const metrics = await record(page, cdp, label, button)
       await check.waitFor({ timeout: 3000 })
-      const row = { material, colorMode, width, scenario, ...metrics }
+      const row = { colorMode, width, scenario, ...metrics }
       rows.push(row)
       console.log(JSON.stringify(row))
       await writeFile(join(output, 'results.json'), JSON.stringify(rows, null, 2))

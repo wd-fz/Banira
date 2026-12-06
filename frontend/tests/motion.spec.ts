@@ -21,7 +21,7 @@ async function setup(page: Page, engine: string) {
   await page.evaluate(() => document.fonts.ready.then(() => true))
 }
 
-test('LiquidUI glass follows the dark theme and motion preference on mobile', async ({ page }) => {
+test('Konsta uses solid mobile surfaces and keeps the saved theme and motion preference', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.addInitScript(() => {
     localStorage.setItem('banira.device-appearance', JSON.stringify({
@@ -30,12 +30,13 @@ test('LiquidUI glass follows the dark theme and motion preference on mobile', as
   })
   await page.goto(demo + '/student/assignments')
   const root = page.locator('.banira')
-  await expect(root).toHaveAttribute('data-material', 'liquid')
+  await expect(root).toHaveAttribute('data-ui-engine', 'konsta')
   await expect(root).toHaveAttribute('data-theme', 'dark')
   await expect(root).toHaveAttribute('data-motion', 'reduced')
-  const glass = page.locator('.bottom-nav > .liquid-surface[data-rim]')
-  await expect(glass).toBeVisible()
-  await expect(glass).toHaveCSS('background-color', 'rgba(40, 40, 44, 0.5)')
+  const tabBar = page.locator('.bottom-nav')
+  await expect(tabBar).toBeVisible()
+  await expect(tabBar).toHaveCSS('background-color', 'rgb(28, 28, 30)')
+  await expect(tabBar).toHaveCSS('backdrop-filter', 'none')
   await expect(page.locator('.bottom-nav a[aria-current="page"]')).toBeVisible()
 
   await page.goto(demo + '/teacher/classes')
@@ -43,7 +44,9 @@ test('LiquidUI glass follows the dark theme and motion preference on mobile', as
   await trigger.click()
   const sheet = page.getByRole('dialog', { name: '新建班级' })
   await expect(sheet).toHaveAttribute('data-presentation', 'sheet')
-  await expect(sheet.locator(':scope > .liquid-surface')).toBeVisible()
+  await expect(sheet).toHaveCSS('background-color', 'rgb(28, 28, 30)')
+  await expect(sheet).toHaveCSS('backdrop-filter', 'none')
+  await expect(page.locator('[data-material], .k-glass, style#glisse-styles')).toHaveCount(0)
   await expect(sheet.getByLabel('班级名称', { exact: true })).toBeEditable()
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
   await page.keyboard.press('Escape')
@@ -53,6 +56,10 @@ test('LiquidUI glass follows the dark theme and motion preference on mobile', as
   const appearance = page.getByRole('button', { name: '外观' })
   await appearance.click()
   const settings = page.getByRole('dialog', { name: '外观' })
+  const engineOptions = settings.locator('.konsta-segments[aria-label="界面引擎"]')
+  await expect(engineOptions.getByRole('button')).toHaveCount(3)
+  await expect(engineOptions.getByRole('button', { name: 'iOS', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(settings.getByRole('button', { name: '切换到极简 HTML' })).toBeVisible()
   await settings.getByRole('button', { name: 'MD3E' }).click()
   await expect(root).toHaveAttribute('data-ui-engine', 'md3e')
   await page.keyboard.press('Escape')

@@ -14,24 +14,21 @@ const appearance = useAppearance()
 const items = computed(() => order.items(props.viewer))
 const selection = computed(() => props.pendingSection ?? route.meta.section)
 const current = computed(() => items.value.findIndex(item => selection.value === item.name))
-const held = ref('')
-const painted = computed(() => held.value ? items.value.findIndex(item => item.name === held.value) : current.value)
 const nav = ref<HTMLElement>()
 const indicator = ref<HTMLElement>()
 
 /*
- * One indicator springs to the chosen item (and, on the iOS Liquid Glass tab
- * bar, swells a little while an item is held). A new choice made mid-flight
- * carries on from its current speed. Layout changes place it at once.
+ * The indicator keeps its velocity when the choice changes during motion.
+ * Layout changes place it at once.
  */
 function move(instant = false) {
-  const link = nav.value?.querySelectorAll<HTMLElement>(':scope > a')[painted.value]
+  const link = nav.value?.querySelectorAll<HTMLElement>(':scope > a')[current.value]
   if (!link || !indicator.value) return
-  const pose = { x: link.offsetLeft, y: link.offsetTop, scale: held.value ? 1.06 : 1 }
+  const pose = { x: link.offsetLeft, y: link.offsetTop }
   if (instant || !appearance.motionEnabled) place(indicator.value, pose)
   else void springTo(indicator.value, pose, { spatial: token(appearance.active.uiEngine, 'spatial', 'fast'), track: false })
 }
-watch([painted, () => items.value.map(item => item.name).join()], () => { void nextTick(() => move()) })
+watch([current, () => items.value.map(item => item.name).join()], () => { void nextTick(() => move()) })
 let sizes: ResizeObserver | undefined
 onMounted(() => {
   move(true)
@@ -40,31 +37,12 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { sizes?.disconnect(); if (indicator.value) reset(indicator.value) })
 
-function hold(event: PointerEvent) {
-  if (!event.isPrimary || event.button !== 0 || !appearance.motionEnabled
-    || !nav.value?.closest('.bottom-nav:has(> .liquid-surface)') || !(event.target instanceof Element)) return
-  const name = event.target.closest<HTMLAnchorElement>('a')?.dataset.navName
-  if (!name) return
-  held.value = name
-  void nextTick(() => move())
-  window.addEventListener('pointerup', release)
-  window.addEventListener('pointercancel', release)
-  window.addEventListener('blur', release)
-}
-function release() {
-  window.removeEventListener('pointerup', release)
-  window.removeEventListener('pointercancel', release)
-  window.removeEventListener('blur', release)
-  if (!held.value) return
-  held.value = ''
-  void nextTick(() => move())
-}
-watch(() => appearance.motionEnabled, on => { if (!on) { release(); move(true) } })
+watch(() => appearance.motionEnabled, on => { if (!on) move(true) })
 </script>
 
 <template>
   <nav
-    ref="nav" class="side-nav" @pointerdown="hold"
+    ref="nav" class="side-nav"
     aria-label="主导航"
     :style="{ '--nav-count': items.length }"
     :data-has-current="current >= 0 || undefined"
@@ -72,7 +50,7 @@ watch(() => appearance.motionEnabled, on => { if (!on) { release(); move(true) }
     <span ref="indicator" class="nav-indicator" aria-hidden="true" />
     <RouterLink
       v-for="item in items"
-      :key="item.name" :data-nav-name="item.name"
+      :key="item.name"
       :to="{ name: item.name }"
       :class="{ 'nav-current': selection === item.name }"
       :aria-current="route.meta.section === item.name ? 'page' : undefined"

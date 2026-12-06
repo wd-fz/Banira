@@ -2,6 +2,7 @@
 import { MSegmentedButton } from '@m3ui-vue/m3ui-vue'
 import { computed } from 'vue'
 import { useUiEngine } from '../engines'
+import AppButton from './AppButton.vue'
 
 const props = defineProps<{ label: string; options: readonly { value: T; label: string }[] }>()
 const model = defineModel<T>({ required: true })
@@ -23,13 +24,12 @@ function selectTab(index: number) {
       :options="md3Options" density="compact" :aria-label="label" />
     <component :is="engine.miuix.MiuixTabRow" v-else-if="engine.applied === 'miuix' && engine.miuix"
       :tabs="tabs" :model-value="selected" contour role="tablist" :aria-label="label" @update:model-value="selectTab" />
-    <component :is="engine.konsta.KonstaSegmented" v-else-if="engine.konsta"
-      strong rounded role="group" :aria-label="label">
-      <component :is="engine.konsta.KonstaSegmentedButton" v-for="option in options" :key="option.value"
-        type="button" :active="model === option.value" :aria-pressed="model === option.value" @click="model = option.value">
+    <div v-else-if="engine.applied === 'konsta'" class="konsta-segments" role="group" :aria-label="label">
+      <AppButton v-for="option in options" :key="option.value" size="xs"
+        :variant="model === option.value ? 'filled' : 'text'" :aria-pressed="model === option.value" @click="model = option.value">
         {{ option.label }}
-      </component>
-    </component>
+      </AppButton>
+    </div>
   </div>
 </template>
 
@@ -41,4 +41,13 @@ function selectTab(index: number) {
   white-space: nowrap;
   padding-inline: clamp(.35rem, 1.75vw, .9rem);
 }
+.konsta-segments {
+  display: inline-flex;
+  gap: .25rem;
+  padding: .25rem;
+  border-radius: 999px;
+  background: var(--app-surface-container);
+}
+.konsta-segments :deep(button) { white-space: nowrap; }
+.konsta-segments :deep(button[aria-pressed="false"]) { color: var(--app-on-surface); }
 </style>

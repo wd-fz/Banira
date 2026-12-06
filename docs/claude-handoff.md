@@ -16,9 +16,9 @@ Claude 接续 **Miuix 和 Konsta UI 的视觉走查及改进**。MD3 Expressive 
 | 操作按钮 | `MButton` | `MiuixButton`，路由链接和表单按钮使用原生元素 | `Button`，含路由链接和表单按钮 |
 | 设置选项 | `MButton` | `MiuixBasicComponent` | `ListItem` |
 | 开关 | `MSwitch` | `MiuixSwitch` | `Toggle` |
-| 分段筛选 | `MSegmentedButton` | `MiuixTabRow` | `Segmented` / `SegmentedButton` |
+| 分段筛选 | `MSegmentedButton` | `MiuixTabRow` | `Button` 组成的选择组 |
 | 作答进度 | `MProgressBar` | `MiuixProgressIndicator` | `Progressbar` |
-| 顶栏标题 | 文本 | `MiuixTopAppBar` | `Navbar` |
+| 顶栏标题 | 文本 | `MiuixTopAppBar` | `BlockTitle` |
 | 状态标签 | `MChip` | 文本标签 | `Chip` |
 | 文本输入 | `MTextField`，密码使用原生输入框 | `MiuixInput`，密码、数值及日期使用原生输入框 | `ListInput` |
 | 表单下拉选择 | 原生 `select` | 原生 `select` | `ListInput` 渲染原生 `select` |
@@ -34,9 +34,9 @@ Claude 接续 **Miuix 和 Konsta UI 的视觉走查及改进**。MD3 Expressive 
 | --- | --- |
 | M3UI Vue | `MDialog` 和 `MBottomSheet` 提供 Escape 和滚动锁定。它们挂载到 `body`，界面作用域和模态焦点隔离仍需接入。 |
 | Miuix Vue | `MiuixDialog` 和 `MiuixBottomSheet` 提供遮罩关闭，底部面板支持拖拽。键盘关闭、焦点隔离和关闭后恢复焦点仍需接入。 |
-| Konsta UI | `Dialog` 和 `Sheet` 提供外观与遮罩。模态顶层、焦点管理和拖拽关闭由调用方处理。 |
+| Konsta UI | `Sheet` 提供外观与遮罩。模态顶层、焦点管理和拖拽关闭由调用方处理。 |
 
-`AppDialog` 使用 `showModal()` 获得浏览器顶层与背景交互隔离，负责忙碌时的关闭限制和触发元素焦点恢复。工作台的底部面板与 Liquid Glass 渲染都连接到这层。 [对话框组件](../frontend/src/ui/components/AppDialog.vue)
+`AppDialog` 使用 `showModal()` 获得浏览器顶层与背景交互隔离，负责忙碌时的关闭限制和触发元素焦点恢复。底部面板共用这套对话框行为。 [对话框组件](../frontend/src/ui/components/AppDialog.vue)
 
 ## 接下来的开发任务
 

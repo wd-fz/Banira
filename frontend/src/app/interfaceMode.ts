@@ -1,21 +1,21 @@
 import type { UiController } from './controller'
 import type { Appearance, UiEngine } from './models'
 
-export const engines = [
+export const styledEngines = [
   { value: 'md3e', label: 'Material 3 Expressive', short: 'MD3E', platform: 'Android · 默认', description: '饱满色块、大圆角与表现力弹簧' },
   { value: 'miuix', label: 'Miuix', short: 'Miuix', platform: 'HyperOS 风格', description: '大标题、分组列表与蓝色强调' },
-  { value: 'konsta', label: 'Konsta UI · iOS', short: 'iOS', platform: 'iOS 26', description: 'Liquid Glass 液态玻璃、分组列表与浮动标签栏' },
-  { value: 'html', label: '极简 HTML', short: '极简 HTML', platform: '低性能设备', description: '浏览器原生控件，零 CSS' },
-] as const satisfies readonly { value: UiEngine; label: string; short: string; platform: string; description: string }[]
+  { value: 'konsta', label: 'Konsta UI · iOS', short: 'iOS', platform: 'iOS 风格', description: '分组列表、圆角按钮与悬浮标签栏' },
+] as const
+
+export const engines = [...styledEngines, { value: 'html', label: '极简 HTML' }] as const
 
 const key = 'banira.device-appearance'
-const defaults: Appearance = { uiEngine: 'md3e', material: 'frost', colorMode: 'system', accent: 'violet', animations: true }
+const defaults: Appearance = { uiEngine: 'md3e', colorMode: 'system', accent: 'violet', animations: true }
 
 export function normalizeAppearance(stored?: Partial<Appearance> | null): Appearance {
   if (!stored) return { ...defaults }
   return {
     uiEngine: engines.find(engine => engine.value === stored.uiEngine)?.value ?? 'md3e',
-    material: stored.material === 'liquid' ? 'liquid' : 'frost',
     colorMode: stored.colorMode === 'light' || stored.colorMode === 'dark' ? stored.colorMode : 'system',
     accent: stored.accent === 'teal' || stored.accent === 'blue' ? stored.accent : 'violet',
     animations: stored.animations !== false,
@@ -27,7 +27,7 @@ export function readDeviceAppearance() {
 }
 
 export function saveDeviceAppearance(value: Appearance) {
-  try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* Browser storage is optional. */ }
+  try { localStorage.setItem(key, JSON.stringify(normalizeAppearance(value))) } catch { /* Browser storage is optional. */ }
 }
 
 export function switchInterface(controller: UiController, path: string, to: UiEngine) {

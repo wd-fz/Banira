@@ -1,22 +1,6 @@
 // Multiple independent surfaces may be moving at the same time.
 const active = new Map<HTMLElement, number>()
 const surfaces = new Map<Element, number>()
-const deferred = new Set<() => void>()
-let draining = false
-
-function drain() {
-  if (draining || active.size || !deferred.size) return
-  draining = true
-  const next = () => {
-    draining = false
-    if (active.size) return
-    const [job] = deferred
-    if (job) { deferred.delete(job); job() }
-    drain()
-  }
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(next, { timeout: 140 })
-  else setTimeout(next, 24)
-}
 
 export function beginMotion(surface: Element) {
   const root = surface.closest<HTMLElement>('.banira')
@@ -35,27 +19,7 @@ export function beginMotion(surface: Element) {
     const count = (active.get(root) ?? 1) - 1
     if (count) active.set(root, count)
     else { active.delete(root); root.removeAttribute('data-transitioning') }
-    drain()
   }
-}
-
-export function afterMotion(job: () => void) {
-  if (active.size) deferred.add(job)
-  else job()
-  return () => { deferred.delete(job) }
-}
-
-export function trackScroll(root: HTMLElement) {
-  let release: (() => void) | undefined
-  let timer: number
-  function scroll() {
-    if (root.dataset.uiEngine !== 'konsta') return
-    if (!release) { root.setAttribute('data-scrolling', ''); release = beginMotion(root) }
-    clearTimeout(timer)
-    timer = window.setTimeout(() => { release?.(); release = undefined; root.removeAttribute('data-scrolling') }, 140)
-  }
-  window.addEventListener('scroll', scroll, { capture: true, passive: true })
-  return () => { window.removeEventListener('scroll', scroll, true); clearTimeout(timer); release?.() }
 }
 
 export function retireLayer(element: HTMLElement) {

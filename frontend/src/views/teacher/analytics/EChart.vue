@@ -26,7 +26,7 @@ function palette(): Palette {
   const style = getComputedStyle(canvas.value!)
   const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
   const text = read('--app-on-surface', '#1c1b1f')
-  // Light text means a dark theme; surfaces can be translucent glass, so they are not a reliable probe.
+  // Use the workbench text token to pick the chart's contrast colors.
   const dark = luminance(text) > .55
   return {
     primary: read('--app-primary', '#6750a4'),

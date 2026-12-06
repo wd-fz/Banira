@@ -4,12 +4,11 @@ import { Check, Monitor, Moon, Sun } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUiController } from '../../app/controller'
-import { switchInterface } from '../../app/interfaceMode'
+import { styledEngines, switchInterface } from '../../app/interfaceMode'
 import type { Appearance, UiEngine } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import { useAppearance } from '../../stores/appearance'
-import { engineInfo, engines, useUiEngine } from '../../ui/engines'
-import { liquid } from '../../ui/liquid'
+import { engineInfo, useUiEngine } from '../../ui/engines'
 import { engineNames, python, setPreferredEngine, type PythonEngine } from '../../ui/python'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppFile from '../../ui/components/AppFile.vue'
@@ -48,10 +47,6 @@ const modes = [
   { value: 'system', label: '跟随系统', icon: Monitor },
   { value: 'light', label: '浅色', icon: Sun },
   { value: 'dark', label: '深色', icon: Moon },
-] as const
-const materials = [
-  { value: 'frost', label: '毛玻璃', badge: '默认', description: '标准材质：磨砂、通透，耗电与性能开销最小。' },
-  { value: 'liquid', label: 'Liquid Glass', badge: '升级', description: 'LiquidUI 液态玻璃：边缘折射与受光，按压时随手指形变。首次开启时下载，较耗性能。' },
 ] as const
 const accents = [
   { value: 'violet', label: '鸢尾紫', swatch: '#7256b2' },
@@ -114,22 +109,10 @@ async function saveAvatar() {
         <fieldset class="section-stack">
           <legend class="app-field-label">界面引擎</legend>
           <div class="engine-options">
-            <AppOption v-for="option in engines" :key="option.value" class="engine-option" :data-engine="option.value"
+            <AppOption v-for="option in styledEngines" :key="option.value" class="engine-option" :data-engine="option.value"
               :label="option.label" :description="`${option.platform} · ${option.description}`" :selected="preferred.uiEngine === option.value"
               :busy="engine.loading === option.value" :disabled="preferences.pending.value" @click="update({ uiEngine: option.value })">
               <template v-if="engine.applied !== 'miuix'" #icon><span class="engine-preview" aria-hidden="true"><i /><i /><i /></span></template>
-            </AppOption>
-          </div>
-        </fieldset>
-        <fieldset v-if="preferred.uiEngine === 'konsta'" class="section-stack">
-          <legend class="app-field-label">材质</legend>
-          <div class="engine-options">
-            <AppOption v-for="option in materials" :key="option.value" class="engine-option"
-              :data-material-option="option.value" :label="option.label" :description="option.description"
-              :selected="preferred.material === option.value" :busy="option.value === 'liquid' && liquid.loading"
-              @click="update({ material: option.value })">
-              <template #icon><span class="material-preview" :data-kind="option.value" aria-hidden="true" /></template>
-              <template #label>{{ option.label }} <small class="material-badge">{{ option.badge }}</small></template>
             </AppOption>
           </div>
         </fieldset>
@@ -161,6 +144,7 @@ async function saveAvatar() {
           <AppNotice :error="preferences.error.value" :notice="preferences.notice.value" />
           <div><AppButton type="submit" :loading="preferences.pending.value">保存外观设置</AppButton></div>
         </form>
+        <div><AppButton variant="text" :disabled="preferences.pending.value" @click="update({ uiEngine: 'html' })">切换到极简 HTML</AppButton></div>
       </section>
       <section class="surface-card stack python-panel" aria-labelledby="python-title">
         <h2 id="python-title">Python 运行环境</h2>
@@ -168,7 +152,7 @@ async function saveAvatar() {
         <div class="engine-options">
           <AppOption v-for="option in pythonEngines" :key="option.value" class="engine-option" :label="engineNames[option.value]"
             :description="option.description" :selected="python.preferred === option.value" @click="setPreferredEngine(option.value)">
-            <template #label>{{ engineNames[option.value] }} <small class="material-badge">{{ option.badge }}</small></template>
+            <template #label>{{ engineNames[option.value] }} <small class="python-badge">{{ option.badge }}</small></template>
           </AppOption>
         </div>
       </section>
@@ -207,21 +191,10 @@ async function saveAvatar() {
 [data-engine="miuix"] .engine-preview { background: #f7f7f7; }
 [data-engine="miuix"] .engine-preview i:nth-child(2) { border-radius: 4px; background: #3482ff; }
 [data-engine="miuix"] .engine-preview i:nth-child(3) { border-radius: 4px; background: #ebebeb; }
-[data-engine="konsta"] .engine-preview { background: linear-gradient(135deg, #c7c6ff, #ffd0dc 60%, #bde7ff); }
-[data-engine="konsta"] .engine-preview i:nth-child(1) { background: #ffffffb3; box-shadow: inset 0 0 0 .5px #fff; }
-[data-engine="konsta"] .engine-preview i:nth-child(2) { width: 34px; left: 6px; background: #ffffff99; box-shadow: inset 1px 1px 0 #fff; }
+[data-engine="konsta"] .engine-preview { background: #f2f2f7; }
+[data-engine="konsta"] .engine-preview i:nth-child(2) { width: 34px; background: #fff; }
 [data-engine="konsta"] .engine-preview i:nth-child(3) { right: 8px; width: 8px; height: 5px; bottom: 8px; background: #5856d6; }
-.material-badge { margin-left: .3rem; padding: .05rem .45rem; border-radius: 999px; background: var(--app-primary-container); color: var(--app-on-primary-container); font-size: .72rem; font-weight: 650; vertical-align: middle; }
-.material-preview {
-  position: relative; flex: none; width: 46px; height: 40px; border-radius: 11px; overflow: hidden;
-  background: linear-gradient(135deg, #8f8dff, #ff9ec7 55%, #7fd3ff);
-}
-.material-preview::after { content: ''; position: absolute; inset: 9px 7px; border-radius: 999px; }
-.material-preview[data-kind="frost"]::after { background: #ffffffa6; backdrop-filter: blur(6px); }
-.material-preview[data-kind="liquid"]::after {
-  background: #ffffff38; backdrop-filter: blur(1px) saturate(1.8);
-  box-shadow: inset 1.5px 1.5px 0 -.5px #fff, inset -1px -1px 0 -.5px #ffffff99, 0 3px 8px #0003;
-}
+.python-badge { margin-left: .3rem; padding: .05rem .45rem; border-radius: 999px; background: var(--app-primary-container); color: var(--app-on-primary-container); font-size: .72rem; font-weight: 650; vertical-align: middle; }
 .color-swatch { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; color: white; }
 @media (max-width: 980px) { .settings-grid { grid-template-columns: 1fr; } }
 </style>

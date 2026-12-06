@@ -450,7 +450,7 @@
     },
     "/api/v1/me/preferences": {
       "get": {
-        "summary": "当前外观",
+        "summary": "查看界面引擎、配色和动画设置",
         "tags": [
           "account"
         ],
@@ -483,7 +483,7 @@
         }
       },
       "put": {
-        "summary": "保存外观",
+        "summary": "保存界面引擎、配色和动画设置",
         "tags": [
           "account"
         ],
@@ -13161,23 +13161,6 @@
             "default": null,
             "description": "界面引擎。旧客户端省略此字段时保留已保存的引擎，响应总会返回当前引擎。",
             "title": "Uiengine"
-          },
-          "material": {
-            "anyOf": [
-              {
-                "enum": [
-                  "frost",
-                  "liquid"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "iOS 引擎的材质：frost 为毛玻璃（默认），liquid 为 Liquid Glass。省略时保留已保存的材质。",
-            "title": "Material"
           },
           "colorMode": {
             "enum": [
