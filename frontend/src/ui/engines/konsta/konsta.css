@@ -1,5 +1,3 @@
-@import "../../liquid/liquid.css";
-
 /* Konsta UI · iOS 26 engine.
    Over a fixed, colourful ambient backdrop, the default material is frosted
    glass (Apple's standard materials) on both layers:
@@ -7,11 +5,8 @@
      frost, with vibrant fills for the controls inside it, never glass on glass;
    · the functional layer (sidebar, top-bar buttons, floating tab bar, sheets,
      glass buttons) in a thicker frost.
-   Liquid Glass is an upgrade chosen in settings (data-material="liquid"): the
-   functional layer then becomes LiquidUI's own glass (../../liquid), which
-   bends, frosts and lights what's behind it and answers a press as iOS 26's
-   controls do. Motion uses iOS's system curve for arrivals and sheets and a
-   light spring for touch feedback; only transform and opacity animate. */
+   The optional Liquid Glass material uses the @liquidui/vue Glass component
+   for the functional layer. */
 
 .banira[data-ui-engine="konsta"] {
   --app-primary: #5856d6;
@@ -206,7 +201,7 @@
 
   /* Thick frost: the functional layer (Liquid Glass replaces it when chosen). */
   :is(.sidebar, .bottom-nav, .app-dialog, .engine-toast, .topbar-appearance, .topbar-avatar, .topbar .app-icon-button,
-    .konsta-button[data-variant="outlined"], .back-link):not(.lg-glass) {
+    .konsta-button[data-variant="outlined"], .back-link) {
     background: rgba(var(--mat-rgb), var(--bar-a));
     -webkit-backdrop-filter: blur(var(--bar-blur)) saturate(var(--frost-sat));
     backdrop-filter: blur(var(--bar-blur)) saturate(var(--frost-sat));
@@ -392,8 +387,8 @@
 
 /* ================= Motion ================= */
 .banira[data-ui-engine="konsta"][data-motion="full"] {
-  :is(.konsta-button[data-variant="outlined"], .topbar-appearance, .topbar-avatar, .back-link):not(.lg-glass):active { transform: scale(.95); transition-duration: .1s; }
-  :is(.topbar-appearance, .topbar-avatar, .back-link):not(.lg-glass) { transition: transform var(--spatial-fast-micro) var(--spatial-fast); }
+  :is(.konsta-button[data-variant="outlined"], .topbar-appearance, .topbar-avatar, .back-link):not(.liquid-control > *):active { transform: scale(.95); transition-duration: .1s; }
+  :is(.topbar-appearance, .topbar-avatar, .back-link):not(.liquid-control > *) { transition: transform var(--spatial-fast-micro) var(--spatial-fast); }
   .assignment-row { transition: transform var(--spatial-fast-micro) var(--spatial-fast); }
   .assignment-row:active { transform: scale(.985); transition-duration: .1s; }
   .choice:active { transform: scale(.985); transition-duration: .1s; }
@@ -452,20 +447,21 @@
 /* Accessibility fallbacks for both materials. */
 .banira[data-ui-engine="konsta"][data-motion="reduced"] {
   .topbar::before { animation: none; opacity: 1; }
-  .lg-glass[data-interactive]:active:not(:disabled) { background-color: var(--lg-glass-active); }
+  .liquid-control::after { transition: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-card, .assignment-row, .auth-main, .sidebar, .bottom-nav, .app-dialog, .engine-toast) { background: rgba(var(--mat-rgb), .94); }
+  .banira[data-ui-engine="konsta"] :is(.liquid-surface, .liquid-control) { background-color: rgb(var(--mat-rgb)); }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-card, .assignment-row, .auth-main, .hero, .sidebar, .topbar-appearance, .topbar-avatar, .bottom-nav, .app-dialog, .engine-toast, .topbar .app-icon-button, .konsta-button[data-variant="outlined"], .back-link, .topbar::before, .app-notice) {
+  .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-card, .assignment-row, .auth-main, .hero, .sidebar, .topbar-appearance, .topbar-avatar, .bottom-nav, .app-dialog, .engine-toast, .topbar .app-icon-button, .konsta-button[data-variant="outlined"], .back-link, .topbar::before, .app-notice):not(.liquid-control > *, :has(> .liquid-surface)) {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
     background: rgb(var(--mat-rgb)) !important;
   }
 }
 @media (prefers-contrast: more) {
-  .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-card, .assignment-row, .sidebar, .bottom-nav, .app-dialog, .konsta-button[data-variant="outlined"]) {
+  .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-card, .assignment-row, .sidebar, .bottom-nav, .app-dialog, .konsta-button[data-variant="outlined"]):not(.liquid-control > *, :has(> .liquid-surface)) {
     background: rgba(var(--mat-rgb), .96) !important;
     box-shadow: inset 0 0 0 1.5px currentColor !important;
   }
@@ -474,44 +470,63 @@
 /* The Pages demo's own toolbar sits on the ambient backdrop, not on a grey strip. */
 .banira[data-ui-engine="konsta"] .demo-toolbar { background: transparent; border-color: var(--ios-separator); }
 
-/* ================= Liquid Glass (upgrade) =================
-   The functional layer is LiquidUI's .lg-glass (see ../../liquid/liquid.css).
-   Banira's own layout rules set backgrounds on these elements, so the glass's
-   surface is restated here at a weight that wins over them, leaving LiquidUI
-   to paint its rim (--lg-rim), its bend (--lg-filter) and its press. */
+/* LiquidUI paints the material. Banira positions it around native controls
+   and switches off frost when the library surface is in place. */
 .banira[data-ui-engine="konsta"][data-material="liquid"] {
   --lg-glass: rgb(255 255 255 / .42);
   --lg-glass-active: rgb(240 240 246 / .7);
   --lg-drop: rgb(10 14 30 / .1);
-  .lg-glass {
-    border: 0;
-    background-color: var(--lg-glass);
-    background-image: var(--lg-rim, none);
-    background-size: 100% 100%;
-    -webkit-backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-filter, var(--lg-finish));
-    backdrop-filter: blur(var(--lg-blur, 3px)) var(--lg-filter, var(--lg-finish));
-    box-shadow: inset 0 0 0 .5px var(--lg-edge), 0 1px 3px var(--lg-drop);
+
+  :is(.sidebar, .bottom-nav, .app-dialog):has(> .liquid-surface),
+  .liquid-control > :is(a, button) {
+    border-color: transparent;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
   }
-  .lg-glass[data-rim] { box-shadow: 0 1px 3px var(--lg-drop); }
-  .lg-glass[data-interactive] { cursor: pointer; }
-  .lg-glass[data-interactive][data-pressed] { background-color: var(--lg-glass-active); }
-  /* Floating glass casts iOS's soft shadow; a sheet's glass is denser, for reading. */
-  :is(.sidebar, .bottom-nav, .app-dialog).lg-glass { box-shadow: 0 12px 34px -12px rgb(10 14 30 / .28), 0 1px 3px var(--lg-drop); }
-  .app-dialog.lg-glass { --lg-glass: rgb(250 250 252 / .72); --lg-blur: 24px; }
-  .sidebar.lg-glass { --lg-blur: 20px; }
-  .bottom-nav.lg-glass { --lg-blur: 8px; }
-  .bottom-nav .nav-indicator { background: var(--lg-selection); box-shadow: none; }
+  .liquid-surface {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: 0 12px 34px -12px rgb(10 14 30 / .28), 0 1px 3px var(--lg-drop);
+    pointer-events: none;
+  }
+  .liquid-control {
+    display: inline-flex;
+    border-radius: 999px;
+    transition: none;
+  }
+  .liquid-control > :is(.app-button, .app-icon-button):active { transform: none; }
+  .liquid-control:has(> .back-link) { margin-block-end: .55rem; }
+  .liquid-control > .back-link { margin: 0; }
+  @media (width > 720px) {
+    .liquid-control:has(> .mobile-menu) { display: none; }
+  }
+
+  .sidebar > .liquid-surface { --lg-blur: 20px; }
+  .bottom-nav > .liquid-surface { --lg-blur: 8px; }
+  .bottom-nav:has(> .liquid-surface) .nav-indicator { background: var(--lg-selection); box-shadow: none; }
+  .app-dialog > .liquid-surface { --lg-glass: rgb(250 250 252 / .72); --lg-blur: 24px; }
+}
+/* Let the contents of a tall dialog scroll over its stationary glass. */
+.banira[data-ui-engine="konsta"][data-material="liquid"] .app-dialog[open]:has(> .liquid-surface) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+  .dialog-content { overflow: auto; }
 }
 .banira[data-ui-engine="konsta"][data-material="liquid"][data-color-mode="dark"] {
   --lg-glass: rgb(40 40 44 / .5);
   --lg-glass-active: rgb(70 70 76 / .6);
-  .app-dialog.lg-glass { --lg-glass: rgb(30 30 34 / .74); }
+  .app-dialog > .liquid-surface { --lg-glass: rgb(30 30 34 / .74); }
 }
 
 /* Flatten only the moving glass. Stationary shell controls keep their finish. */
-.banira[data-ui-engine="konsta"] :is(.route-stage, .question-card)[data-moving] :is(.back-link, .lg-glass, .app-notice),
+.banira[data-ui-engine="konsta"] :is(.route-stage, .route-surface, .question-card)[data-moving] :is(.back-link:not(.liquid-control > *), .lg-glass, .app-notice),
 .banira[data-ui-engine="konsta"] :is(.app-dialog[data-moving], .app-dialog[data-moving] .lg-glass),
-.banira[data-ui-engine="konsta"][data-scrolling] .bottom-nav,
+.banira[data-ui-engine="konsta"][data-scrolling] :is(.bottom-nav, .bottom-nav > .liquid-surface),
 .banira[data-ui-engine="konsta"][data-scrolling] .topbar::before {
   -webkit-backdrop-filter: none; backdrop-filter: none; background-color: rgb(var(--mat-rgb));
 }

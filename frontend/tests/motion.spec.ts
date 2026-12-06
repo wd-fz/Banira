@@ -21,6 +21,45 @@ async function setup(page: Page, engine: string) {
   await page.evaluate(() => document.fonts.ready.then(() => true))
 }
 
+test('LiquidUI glass follows the dark theme and motion preference on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    localStorage.setItem('banira.device-appearance', JSON.stringify({
+      uiEngine: 'konsta', material: 'liquid', colorMode: 'dark', animations: false,
+    }))
+  })
+  await page.goto(demo + '/student/assignments')
+  const root = page.locator('.banira')
+  await expect(root).toHaveAttribute('data-material', 'liquid')
+  await expect(root).toHaveAttribute('data-theme', 'dark')
+  await expect(root).toHaveAttribute('data-motion', 'reduced')
+  const glass = page.locator('.bottom-nav > .liquid-surface[data-rim]')
+  await expect(glass).toBeVisible()
+  await expect(glass).toHaveCSS('background-color', 'rgba(40, 40, 44, 0.5)')
+  await expect(page.locator('.bottom-nav a[aria-current="page"]')).toBeVisible()
+
+  await page.goto(demo + '/teacher/classes')
+  const trigger = page.getByRole('button', { name: '新建班级' })
+  await trigger.click()
+  const sheet = page.getByRole('dialog', { name: '新建班级' })
+  await expect(sheet).toHaveAttribute('data-presentation', 'sheet')
+  await expect(sheet.locator(':scope > .liquid-surface')).toBeVisible()
+  await expect(sheet.getByLabel('班级名称', { exact: true })).toBeEditable()
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
+  await page.keyboard.press('Escape')
+  await expect(sheet).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+
+  const appearance = page.getByRole('button', { name: '外观' })
+  await appearance.click()
+  const settings = page.getByRole('dialog', { name: '外观' })
+  await settings.getByRole('button', { name: 'MD3E' }).click()
+  await expect(root).toHaveAttribute('data-ui-engine', 'md3e')
+  await page.keyboard.press('Escape')
+  await expect(settings).toHaveCount(0)
+  await expect(appearance).toBeFocused()
+})
+
 /** Records, every frame, the route motions playing and whether retired layers stay inert. */
 async function observe(page: Page) {
   return page.evaluateHandle(() => {

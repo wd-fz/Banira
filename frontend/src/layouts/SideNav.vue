@@ -42,7 +42,7 @@ onBeforeUnmount(() => { sizes?.disconnect(); if (indicator.value) reset(indicato
 
 function hold(event: PointerEvent) {
   if (!event.isPrimary || event.button !== 0 || !appearance.motionEnabled
-    || !nav.value?.closest('.bottom-nav.lg-glass') || !(event.target instanceof Element)) return
+    || !nav.value?.closest('.bottom-nav:has(> .liquid-surface)') || !(event.target instanceof Element)) return
   const name = event.target.closest<HTMLAnchorElement>('a')?.dataset.navName
   if (!name) return
   held.value = name
