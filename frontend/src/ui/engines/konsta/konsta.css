@@ -234,9 +234,8 @@
   .credentials { border-radius: 16px; }
 
   /* Settings. */
-  :is(.appearance-options button, .engine-option) { border: 0; border-radius: 16px; background: var(--app-surface-container); color: var(--app-on-surface); }
-  :is(.appearance-options button, .engine-option)[aria-pressed="true"] { background: color-mix(in srgb, var(--app-primary) 15%, transparent); color: var(--app-on-surface); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-primary) 60%, transparent); }
-  .appearance-options button { border-radius: 999px; }
+  .appearance-options button { border: 0; border-radius: 999px; background: var(--app-surface-container); color: var(--app-on-surface); }
+  .appearance-options button[aria-pressed="true"] { background: color-mix(in srgb, var(--app-primary) 15%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-primary) 60%, transparent); }
 
   /* Login. */
   .auth-hero { border-radius: 40px; }
@@ -297,7 +296,7 @@
       border-radius: 999px;
     }
     .bottom-nav .side-nav { --nav-gap: 0px; }
-    .bottom-nav .side-nav a { min-height: 54px; gap: 0; border-radius: 999px; font-size: .66rem; font-weight: 600; color: var(--app-on-surface); }
+    .bottom-nav .side-nav a { min-height: 54px; gap: 0; padding-inline: 2px; border-radius: 999px; font-size: .66rem; font-weight: 600; color: var(--app-on-surface); }
     .bottom-nav .side-nav a > svg { color: inherit; width: 24px; height: 24px; }
     .bottom-nav .side-nav a.nav-current { color: var(--app-primary); }
     .bottom-nav .side-nav a:hover:not(.nav-current) { background: transparent; }

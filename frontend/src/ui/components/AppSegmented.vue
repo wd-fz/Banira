@@ -49,4 +49,5 @@ function selectTab(index: number) {
   background: var(--app-surface-container);
 }
 .konsta-segments :deep(button) { white-space: nowrap; }
+.konsta-segments :deep(button[aria-pressed="false"]) { color: var(--app-on-surface); }
 </style>

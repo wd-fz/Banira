@@ -280,7 +280,7 @@ function setFrame(frame: HTMLIFrameElement | null) {
 <style scoped>
 .attempt-meta { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; margin-top: .65rem; color: var(--app-muted); font-size: .9rem; }
 .attempt-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 265px); gap: 1rem; align-items: start; }
-.banira[data-ui-engine] .question-card { position: relative; isolation: isolate; display: grid; gap: 1.12rem; background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; }
+.banira[data-ui-engine] .question-card { position: relative; isolation: isolate; display: grid; gap: 1.12rem; background: transparent; border-color: transparent; box-shadow: none; }
 .question-paper { position: absolute; inset: 0; z-index: -1; pointer-events: none; transform-origin: top; }
 .question-viewport { position: relative; overflow: clip; overflow-clip-margin: 3px; }
 .question-body { display: grid; min-width: 0; gap: 1.12rem; }
