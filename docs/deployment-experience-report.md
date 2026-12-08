@@ -38,6 +38,6 @@ TTY 向导和显式参数共享预检。预览显示两个 HTTPS 入口、当前
 
 ## P5 · 原生发行与验收
 
-发布工作流在 Linux amd64 和 arm64 原生构建并核对 musl 静态链接，运行依赖公告和许可证检查，生成每个架构的 SHA-256 与 SPDX SBOM。发布归档、Rust CLI 和原版清单由同一个标签对应的正式工作流生成证明。额外的 `cli-manifest.json` v1 记录 `version`、`sourceCommit` 与 `linux.amd64`、`linux.arm64` 的文件名、大小和 SHA-256。
+发布工作流在 Linux amd64 和 arm64 原生构建并核对 musl 静态链接，运行依赖公告和许可证检查，生成每个架构的 SHA-256 与 SPDX SBOM。ZIP 已升级至受支持版本，验证本地头与中央目录一致性。UTC 时间改用 Jiff，保持事务和代理的时间戳格式。发布归档、Rust CLI 和原版清单由同一个标签对应的正式工作流生成证明。额外的 `cli-manifest.json` v1 记录 `version`、`sourceCommit` 与 `linux.amd64`、`linux.arm64` 的文件名、大小和 SHA-256。
 
-发布候选从同一构建输出的 OCI 平台内容生成离线验收输入。四格矩阵完成 v0.3.0 安装、真实 WASI 判分、离线升级至候选和独立数据库恢复，比较业务快照与 CA。执行 Rust 运维命令的 PATH 仅含受控 Docker 入口。Alpine smoke 另验证无 Python 环境可直接执行正式产物。历史 v0.2.0 接管、v0.3.0 CLI/代理迁移及故障恢复继续运行在两个原生架构。 [发布验收工作流](../.github/workflows/release.yml)
+发布候选从同一构建输出的 OCI 平台内容生成离线验收输入。四格矩阵从 v0.3.0 安装并执行 WASI 判分，在维护前后注入 SIGKILL，验证安全重启或独立恢复，再离线升级至候选及回退。分别核对业务快照、CA、运行中的镜像身份和脱机证明，验证篡改清单与磁盘空间不足时安全失败。Rust 运维的测试 PATH 仅含受控 Docker 入口，验证证明时另加入 GitHub CLI。Alpine smoke 验证无 Python 环境可直接执行正式产物。历史 v0.2.0 接管、v0.3.0 CLI/代理迁移及故障恢复继续运行在两个原生架构。 [发布验收工作流](../.github/workflows/release.yml)

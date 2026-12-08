@@ -41,10 +41,12 @@ if [[ $database == postgresql ]]; then
   gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
   docker run -d --name "$project-postgres" -p "$gateway::5432" -e POSTGRES_DB=banira \
     -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-offline-ci postgres:18
+  # The image's initialization server only listens on the Unix socket.
   for attempt in {1..30}; do
-    if docker exec "$project-postgres" pg_isready -U banira; then break; fi
+    if docker exec "$project-postgres" pg_isready -h 127.0.0.1 -U banira -d banira; then break; fi
     sleep 1
   done
+  docker exec "$project-postgres" pg_isready -h 127.0.0.1 -U banira -d banira
   address=$(docker port "$project-postgres" 5432)
   printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-offline-ci@%s/banira\n' "$address" > "$work/pg.env"
   install_pg=(--pg-major 18 --env-file "$work/pg.env")
@@ -60,6 +62,9 @@ if [[ -n ${BANIRA_CI_RELEASE:-} ]]; then
   next_version=$(jq -er .version "$BANIRA_CI_RELEASE/release-manifest.json")
   python3 "$repo/scripts/bundle_ci_candidate.py" "$BANIRA_CI_RELEASE" "${BANIRA_CI_IMAGES:?OCI artifacts}" \
     "$work/offline" "$native" "$work/candidate" --arch "$arch" --variant "$variant"
+  mkdir "$work/proof-tools"
+  ln -s "$(command -v gh)" "$work/proof-tools/gh"
+  gh attestation trusted-root > "$work/trusted-root.jsonl"
 fi
 mkdir -p "$root/config" "$work/tests"
 mkdir "$work/small"
@@ -122,6 +127,16 @@ if ! "${cli[@]}" bundle import "$work/offline" | tee "$work/import.json" | jq -e
   cat "$work/import.json"
   if [[ -f $work/tests/load-results ]]; then cat "$work/tests/load-results"; fi
   exit 1
+fi
+if [[ -n $next_version ]]; then
+  proof_cli=("${offline[@]}" /usr/bin/env "PATH=$work/proof-tools:$work/tests" "$native" --root "$root" --require-attestation)
+  proof=(--offline --archive "$work/offline/banira-v0.3.0.tar.gz" --proof "$work/offline/release-provenance.jsonl"
+    --trusted-root "$work/trusted-root.jsonl" "${pg[@]}")
+  "${proof_cli[@]}" prefetch --manifest "$work/offline/release-manifest.json" "${proof[@]}" | jq -e .prefetched
+  cp "$work/offline/release-manifest.json" "$work/changed-manifest.json"
+  printf '\n' >> "$work/changed-manifest.json"
+  if "${proof_cli[@]}" prefetch --manifest "$work/changed-manifest.json" "${proof[@]}" > "$work/rejected-proof.json"; then exit 1; fi
+  jq -e '.errorCode=="ATTESTATION_INVALID"' "$work/rejected-proof.json"
 fi
 if ! "${cli[@]}" install --version v0.3.0 --offline --app-host "$app" --resource-host "$resource" \
   --project "$project" --tls-mode internal "${install_pg[@]}" | tee "$work/install.json" |

@@ -481,6 +481,10 @@ jobs:
           bundle="banira-$VERSION.tar.gz"
           sha256sum -c "$bundle.sha256"
           install -m 0644 "$ATTESTATION_BUNDLE" release-provenance.jsonl
+          for subject in "$bundle" release-manifest.json cli-manifest.json banira-linux-amd64 banira-linux-arm64; do
+            gh attestation verify "$subject" --bundle release-provenance.jsonl \
+              --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$VERSION"
+          done
           if ! gh release view "$VERSION" >/dev/null 2>&1; then
             gh release create "$VERSION" --draft --verify-tag --generate-notes --title "Banira $VERSION"
           fi
