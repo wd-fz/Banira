@@ -1,15 +1,16 @@
 //! Official releases, checked archive cache and optional GitHub attestations.
 
-use crate::host::{Error, Result, Run, fail, free_space, run, sync_dir};
+use crate::host::{Error, Instance, Result, Run, fail, run};
 use crate::manifest::{
     BASELINE, MAX_MANIFEST, Manifest, limited_file, limited_read, strict_json, tag,
 };
+use crate::network::{Network, download, response_status, safe_https, transport};
 use clap::{Args, ValueEnum};
 use reqwest::blocking::{Client, Response};
 use reqwest::{Certificate, Url, redirect};
 use serde_json::{Value, json};
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -44,6 +45,11 @@ pub struct ReleaseArgs {
     pub archive: Option<PathBuf>,
     #[arg(long, help = "GitHub attestation bundle for an offline manifest")]
     pub proof: Option<PathBuf>,
+    #[arg(
+        long,
+        help = "Trusted Sigstore root provisioned separately for offline attestation"
+    )]
+    pub trusted_root: Option<PathBuf>,
     #[arg(long, help = "Use the archive and local Docker build")]
     pub local_build: bool,
     #[arg(
@@ -95,36 +101,70 @@ pub fn checked_client(ca: Option<&Path>, direct: bool) -> Result<Client> {
 
 pub struct Source {
     pub attest: bool,
+    pub network: Network,
+    host_trusted_root: Option<PathBuf>,
 }
 
 impl Source {
+    pub fn new(instance: &Instance, attest: bool) -> Result<Self> {
+        Ok(Self {
+            attest,
+            network: Network::load(instance)?,
+            host_trusted_root: Some(instance.config.join("trusted-root.jsonl"))
+                .filter(|path| path.is_file()),
+        })
+    }
     pub fn get(&self, uri: &str) -> Result<Response> {
-        let client = checked_client(None, false)?;
+        let response = self.request(uri, 0, None, false)?;
+        response_status(response.status())?;
+        Ok(response)
+    }
+
+    fn request(
+        &self,
+        uri: &str,
+        offset: u64,
+        etag: Option<&str>,
+        mirror: bool,
+    ) -> Result<Response> {
+        let client = self.network.client()?;
         let mut url = Url::parse(uri).map_err(|_| Error::new("UNTRUSTED_SOURCE", 3))?;
         for _ in 0..5 {
-            if url.scheme() != "https"
-                || url.port_or_known_default() != Some(443)
-                || !url.username().is_empty()
-                || url.password().is_some()
-                || match url.host_str() {
-                    Some("api.github.com") => {
-                        !url.path().starts_with("/repos/wd-fz/Banira/releases")
+            let cache = mirror
+                && self.network.release_cache.as_ref().is_some_and(|cache| {
+                    url.origin() == cache.origin()
+                        && url
+                            .path()
+                            .starts_with(&format!("{}/", cache.path().trim_end_matches('/')))
+                });
+            if !safe_https(&url)
+                || if mirror {
+                    !cache
+                } else {
+                    match url.host_str() {
+                        Some("api.github.com") => {
+                            !url.path().starts_with("/repos/wd-fz/Banira/releases")
+                        }
+                        Some("github.com") => {
+                            !url.path().starts_with("/wd-fz/Banira/releases/download/")
+                        }
+                        Some(
+                            "release-assets.githubusercontent.com"
+                            | "objects.githubusercontent.com",
+                        ) => false,
+                        _ => true,
                     }
-                    Some("github.com") => {
-                        !url.path().starts_with("/wd-fz/Banira/releases/download/")
-                    }
-                    Some(
-                        "release-assets.githubusercontent.com" | "objects.githubusercontent.com",
-                    ) => false,
-                    _ => true,
                 }
             {
                 return fail("UNTRUSTED_SOURCE", 3);
             }
-            let response = client
-                .get(url.clone())
-                .send()
-                .map_err(|_| Error::new("UPDATE_SOURCE_UNAVAILABLE", 3))?;
+            let mut request = client.get(url.clone());
+            if let Some(etag) = etag.filter(|_| offset != 0) {
+                request = request
+                    .header(reqwest::header::RANGE, format!("bytes={offset}-"))
+                    .header(reqwest::header::IF_RANGE, etag);
+            }
+            let response = request.send().map_err(|error| transport(&error))?;
             if response.status().is_redirection() {
                 url = response
                     .headers()
@@ -133,9 +173,7 @@ impl Source {
                     .and_then(|value| url.join(value).ok())
                     .ok_or_else(|| Error::new("UNTRUSTED_SOURCE", 3))?;
             } else {
-                return response
-                    .error_for_status()
-                    .map_err(|_| Error::new("UPDATE_SOURCE_UNAVAILABLE", 3));
+                return Ok(response);
             }
         }
         fail("UNTRUSTED_SOURCE", 3)
@@ -168,7 +206,13 @@ impl Source {
             .ok_or_else(|| Error::new("NO_PUBLISHED_RELEASE", 3))
     }
 
-    pub fn verify_proof(&self, manifest: &Path, version: &str, proof: Option<&Path>) -> Result<()> {
+    pub fn verify_proof(
+        &self,
+        manifest: &Path,
+        version: &str,
+        proof: Option<&Path>,
+        trusted_root: Option<&Path>,
+    ) -> Result<()> {
         if !self.attest {
             return Ok(());
         }
@@ -183,6 +227,9 @@ impl Source {
         ]);
         if let Some(bundle) = proof {
             gh.arg("--bundle").arg(bundle);
+        }
+        if let Some(root) = trusted_root.or(self.host_trusted_root.as_deref()) {
+            gh.arg("--custom-trusted-root").arg(root);
         }
         run(
             &mut gh,
@@ -205,7 +252,19 @@ impl Source {
             {
                 return fail("MANIFEST_VERSION_MISMATCH", 3);
             }
-            self.verify_proof(file, &manifest.version, args.proof.as_deref())?;
+            if self.attest
+                && args.offline
+                && (args.proof.is_none()
+                    || (args.trusted_root.is_none() && self.host_trusted_root.is_none()))
+            {
+                return fail("OFFLINE_ATTESTATION_REQUIRED", 3);
+            }
+            self.verify_proof(
+                file,
+                &manifest.version,
+                args.proof.as_deref(),
+                args.trusted_root.as_deref(),
+            )?;
             return Ok(manifest);
         }
         let version = args
@@ -251,7 +310,7 @@ impl Source {
         if self.attest {
             let mut file = tempfile::NamedTempFile::new()?;
             file.write_all(&raw)?;
-            self.verify_proof(file.path(), &version, None)?;
+            self.verify_proof(file.path(), &version, None, None)?;
         }
         Ok(manifest)
     }
@@ -284,23 +343,22 @@ impl Source {
         if path.is_file() && manifest.verify_archive(&path).is_ok() {
             return Ok(path);
         }
-        if free_space(cache)? < manifest.archive.size {
-            return fail("DISK_SPACE", 3);
-        }
-        let mut scratch = tempfile::NamedTempFile::new_in(cache)?;
-        let mut response = self.get(&format!(
-            "{DOWNLOAD}/{}/{}",
-            manifest.version, manifest.archive.name
-        ))?;
-        io::copy(
-            &mut std::io::Read::take(&mut response, manifest.archive.size + 1),
-            &mut scratch,
-        )
-        .map_err(|_| Error::new("UPDATE_SOURCE_UNAVAILABLE", 3))?;
-        scratch.as_file().sync_all()?;
-        manifest.verify_archive(scratch.path())?;
-        scratch.persist(&path).map_err(|error| error.error)?;
-        sync_dir(cache)?;
+        let uri = if let Some(mirror) = &self.network.release_cache {
+            format!(
+                "{}/{}/{}",
+                mirror.as_str().trim_end_matches('/'),
+                manifest.version,
+                manifest.archive.name
+            )
+        } else {
+            format!("{DOWNLOAD}/{}/{}", manifest.version, manifest.archive.name)
+        };
+        download(
+            &path,
+            manifest.archive.size,
+            &manifest.archive.sha256,
+            |offset, etag| self.request(&uri, offset, etag, self.network.release_cache.is_some()),
+        )?;
         Ok(path)
     }
 

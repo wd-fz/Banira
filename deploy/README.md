@@ -51,6 +51,22 @@ python3 deploy/banira --root "$HOME/banira" adopt
 
 离线更新先准备 `release-manifest.json`、对应归档和固定摘要镜像。传入 `--manifest 文件 --archive 文件 --offline`，需要证明时同时传入 `--proof 文件`。离线 Docker 需已具备清单中的镜像以及 Compose 指定的 Caddy。已加载的本地构建另加 `--local-build`。
 
+### 校园网络和完整离线包
+
+`banira doctor --network` 检查 GitHub Releases、GHCR、DNS、TLS 及 Docker daemon 的代理配置。CLI 默认读取 `HTTPS_PROXY`、`HTTP_PROXY`、`NO_PROXY`，可用宿主机 `config/network.json` 覆盖，权限设置为 `0600`。Docker daemon 的镜像拉取代理由运维账号单独配置。
+
+| 可选字段 | 作用 |
+|---|---|
+| `proxy`、`noProxy` | HTTP/HTTPS 正向代理和绕过规则 |
+| `caFile` | 通过受控渠道取得的学校代理 CA PEM |
+| `releaseCache` | HTTPS 静态归档目录，目录中按 `版本/归档名` 保存发行包 |
+| `imageMirror` | 可信 HTTPS OCI 镜像站，保留 `wd-fz/banira` 仓库路径 |
+| `mirrorUser`、`mirrorPassword` | 镜像站 Basic Auth，仅发送到配置的镜像站 |
+
+发行版与摘要由 GitHub 官方清单确定。`banira prefetch --version vX.Y.Z` 会核对归档并预置镜像。联网中转机使用 `banira bundle create --version vX.Y.Z --arch amd64 --output ./offline` 生成离线目录，arm64 使用 `--arch arm64`，PG18 另外指定 `--pg-major 18`。
+
+将目录传到学校主机，先运行 `banira bundle verify ./offline`，再运行 `banira bundle import ./offline`。导入后可用 `banira install --offline --version vX.Y.Z` 或 `banira update --offline --version vX.Y.Z`，保留原有域名及数据库参数。开启证明策略时，为校验和导入分别提供来自可信渠道的 `--trusted-root 文件`，在直接使用旧式离线参数时还需 `--proof 文件`。备份、代理密码和学校私钥保存在各自的宿主机受限目录。
+
 遇到中断先查看 `banira status`，再运行 `banira resume`。若返回 `RECOVERY_REQUIRED`，记录事务和备份编号。`banira rollback --backup 编号` 在独立卷试恢复。核对快照时间和受影响的数据后，用 `--apply --yes` 切换。PostgreSQL 额外需要 `--postgres-target 文件`，文件权限为 `0600`，内容为专用空数据库的连接 URL。每次试恢复需使用独立空库，试恢复后的库留给运维员复核。原生产卷和旧库保留。若故障库无法备份，在确认原库、卷和日志保全后可明确使用 `--retain-unhealthy`。
 
 检查备份容量时，`banira doctor` 默认使用 2 GiB 可用空间及 30 天备份年龄阈值。可在宿主机 `config/instance.json` 的 `backupPolicy` 中配置 `minimumFreeBytes` 和 `warnAfterDays`。升级前还会根据当前数据库及附件大小估算额外空间。

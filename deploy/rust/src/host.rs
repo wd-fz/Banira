@@ -200,6 +200,8 @@ pub struct Release {
     pub archive_digest: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub legacy_image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_images: Option<crate::bundle::LocalImages>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -569,6 +571,11 @@ impl<'a> Docker<'a> {
     }
 
     pub fn image(&self, release: &Release) -> String {
+        if let Some(images) = &release.local_images
+            && let Ok(name) = images.application.name()
+        {
+            return name;
+        }
         match release.mode.as_str() {
             "legacy" => release
                 .legacy_image
@@ -616,6 +623,9 @@ impl<'a> Docker<'a> {
             if file.is_file() && (matches!(layer, "site" | "storage") || release.mode != "legacy") {
                 docker.arg("-f").arg(file);
             }
+        }
+        if release.local_images.is_some() {
+            docker.arg("-f").arg(directory.join("compose.offline.yaml"));
         }
         if let Some(extra) = path.extra {
             docker.arg("-f").arg(extra);

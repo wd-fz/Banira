@@ -1,4 +1,5 @@
 use banira_maintenance::agent::{self, Agent, AgentInstall, UpgradeCli};
+use banira_maintenance::bundle;
 use banira_maintenance::host::{Docker, Error, Instance, Result, lock, private_umask};
 use banira_maintenance::operations::{self, Adopt, Install};
 use banira_maintenance::source::{Channel, Source};
@@ -37,7 +38,13 @@ enum Operation {
     /// Report running and desired state.
     Status,
     /// Check origins, Docker, database and worker health.
-    Doctor,
+    Doctor {
+        #[arg(
+            long,
+            help = "Report release connectivity and Docker registry access independently"
+        )]
+        network: bool,
+    },
     /// Create and verify a database and attachment backup.
     Backup {
         #[arg(long)]
@@ -87,6 +94,18 @@ enum Operation {
         request_id: String,
         #[arg(long)]
         yes: bool,
+    },
+    /// Prepare and verify a release without stopping any service.
+    Prefetch {
+        #[command(flatten)]
+        release: banira_maintenance::source::ReleaseArgs,
+        #[arg(long)]
+        pg_major: Option<u32>,
+    },
+    /// Create, verify or import an offline deployment bundle.
+    Bundle {
+        #[command(subcommand)]
+        action: bundle::Action,
     },
 }
 
@@ -194,6 +213,55 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
                 0,
             ));
         }
+        Operation::Bundle { action } => {
+            let attest = cli.require_attestation
+                || instance
+                    .settings()
+                    .is_ok_and(|state| state.require_attestation);
+            let architecture = match std::env::consts::ARCH {
+                "x86_64" => "amd64",
+                "aarch64" => "arm64",
+                _ => return Err(Error::new("UNSUPPORTED_PLATFORM", 3)),
+            };
+            return Ok((
+                match action {
+                    bundle::Action::Create(args) => bundle::create(instance, args, attest)?,
+                    bundle::Action::Verify { path, trusted_root } => bundle::verify_bundle(
+                        instance,
+                        &std::fs::canonicalize(path)?,
+                        trusted_root.as_deref(),
+                        attest,
+                        architecture,
+                    )?
+                    .summary(),
+                    bundle::Action::Import { path, trusted_root } => {
+                        let path = std::fs::canonicalize(path)?;
+                        bundle::verify_bundle(
+                            instance,
+                            &path,
+                            trusted_root.as_deref(),
+                            attest,
+                            architecture,
+                        )?
+                        .import(
+                            instance,
+                            &path,
+                            trusted_root.as_deref(),
+                        )?
+                    }
+                },
+                0,
+            ));
+        }
+        Operation::Prefetch { release, pg_major } => {
+            return Ok((
+                operations::prefetch(instance, release, *pg_major, cli.require_attestation)?,
+                0,
+            ));
+        }
+        Operation::Doctor { network: true } => {
+            return operations::network_doctor(instance, cli.require_attestation);
+        }
         _ => {}
     }
     let settings = instance.settings()?;
@@ -201,16 +269,17 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
     let release = instance.release(None)?;
     match operation {
         Operation::Status => return Ok((operations::status(&docker, &release, &settings)?, 0)),
-        Operation::Doctor => {
+        Operation::Doctor { network: false } => {
             let report = operations::doctor(&docker, &release, &settings)?;
             let code = if report["ok"] == true { 0 } else { 3 };
             return Ok((report, code));
         }
         Operation::CheckUpdate { channel } => {
             return operations::check_update(
-                &Source {
-                    attest: cli.require_attestation || settings.require_attestation,
-                },
+                &Source::new(
+                    instance,
+                    cli.require_attestation || settings.require_attestation,
+                )?,
                 &release,
                 *channel,
             );
