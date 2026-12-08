@@ -106,6 +106,16 @@ tar -xzf "$staging/$archive" --no-same-owner --same-permissions -C "$staging"
 bundle=$staging/banira-$version
 [[ -f $bundle/release-version && $(< "$bundle/release-version") == "$version" && -f $bundle/deploy/compose.yaml ]] \
   || fail '安装包的版本或部署文件不完整。'
+if [[ -f $bundle/deploy/banira ]]; then
+  command -v python3 >/dev/null || fail '新版部署需要 Python 3.12 或更新版本。'
+  "${fetch[@]}" --location --output "$staging/release-manifest.json" "$releases/download/$version/release-manifest.json" \
+    || fail '无法下载发布清单。'
+  install=(python3 "$bundle/deploy/banira" --root "$directory" install --app-host "$app_host" --resource-host "$resource_host"
+    --version "$version" --manifest "$staging/release-manifest.json" --archive "$staging/$archive")
+  if [[ -n $teacher ]]; then install+=(--teacher "$teacher"); fi
+  "${install[@]}"
+  exit
+fi
 secret_key=$(openssl rand -hex 32)
 resource_key=$(openssl rand -hex 32)
 (set -o noclobber

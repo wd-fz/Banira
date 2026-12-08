@@ -20,6 +20,21 @@ docker compose -f compose.yaml -f compose.image.yaml up -d --no-build --wait
 
 [README 中的安装命令](../README.md#部署正式服务)适用于在 Linux 上首次安装。默认使用 SQLite，数据保存在 Compose 命名卷中。脚本需要 Bash、curl、OpenSSL、`flock`、`sha256sum` 和 `tar`。
 
+## 宿主机维护命令
+
+新版安装需要宿主机 Python 3.12+，CLI 安装在 `~/banira/bin/banira`。从已解压的新版发行包也可以直接运行 `python3 deploy/banira`，用 `--root` 指定目录。`config/` 只对宿主机维护者开放，`state/`、`backups/` 和 `releases/` 存放事务记录、已验证备份和部署文件。
+
+```sh
+python3 deploy/banira --root "$HOME/banira" adopt --dry-run
+python3 deploy/banira --root "$HOME/banira" adopt
+~/banira/bin/banira status --json
+~/banira/bin/banira check-update
+~/banira/bin/banira doctor
+~/banira/bin/banira backup
+```
+
+接管要求旧实例已运行，并沿用原项目名、卷、配置、Caddy 文件和密钥。实际接管前先生成备份。`--require-attestation` 可在安装时启用发布证明检查。`check-update` 无可用新版时返回 2。预检失败返回 3，运维命令执行失败返回 4。指定 PostgreSQL 时用 `--env-file` 提供连接配置并用 `--pg-major` 指定对应主版本。
+
 | 参数 | 用途 |
 |---|---|
 | `--directory 路径` | 指定新建的安装目录，默认 `~/banira` |

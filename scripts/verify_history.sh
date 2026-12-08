@@ -31,6 +31,20 @@ trap cleanup EXIT
 "${compose[@]}" exec -T app python - seed < "$repo/scripts/lifecycle_fixture.py" > "$workspace/fixture.json"
 "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/readback.json"
 cmp "$workspace/fixture.json" "$workspace/readback.json"
+if [[ -f $repo/deploy/banira ]]; then
+  # Exercise adoption while the real historical containers and volume are still running.
+  printf 'BANIRA_APP_HOST=%s\nBANIRA_RESOURCE_HOST=%s\nBANIRA_SECRET_KEY=%s\nBANIRA_RESOURCE_KEY=%s\n' \
+    "$BANIRA_APP_HOST" "$BANIRA_RESOURCE_HOST" "$BANIRA_SECRET_KEY" "$BANIRA_RESOURCE_KEY" > .env
+  old_root=$(cd .. && pwd)
+  cli=(python3 "$repo/deploy/banira" --root "$old_root")
+  "${cli[@]}" adopt --project "$project" --dry-run
+  test ! -e "$old_root/config/instance.json"
+  "${cli[@]}" adopt --project "$project"
+  "${cli[@]}" status --json | jq -e '.schema == "92530ab46fa1" and .runtime.database == "sqlite"'
+  "${cli[@]}" backup --json | jq -e '.database == "sqlite" and (.sha256 | length == 64)'
+  "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/adopted.json"
+  cmp "$workspace/fixture.json" "$workspace/adopted.json"
+fi
 python3 - "$workspace/fixture.json" <<'PY'
 import json
 import sys
