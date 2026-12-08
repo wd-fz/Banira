@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+bundle=${1:?unpacked bundle path}
+version=${2:?version}
+variant=${3:?base or pg18}
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$bundle/deploy"
+test "$(cat ../release-version)" = "$version"
+export BANIRA_IMAGE=banira-candidate:local BANIRA_APP_HOST=banira.test BANIRA_RESOURCE_HOST=banira-res.test
+export BANIRA_SECRET_KEY="$(openssl rand -hex 32)" BANIRA_RESOURCE_KEY="$(openssl rand -hex 32)"
+unset BANIRA_DATABASE_URL
+sed -i '/^{\$BANIRA_.*HOST} {/a\    tls internal' compose.Caddyfile
+cat > compose.candidate.yaml <<'YAML'
+services:
+  caddy:
+    ports: !override
+      - '127.0.0.1::443'
+YAML
+if [[ $variant == pg18 ]]; then
+  export BANIRA_DATABASE_URL=postgresql://banira:ci-only@postgres:5432/banira
+  cat >> compose.candidate.yaml <<'YAML'
+  postgres:
+    image: postgres:18
+    networks: [main]
+    environment:
+      POSTGRES_DB: banira
+      POSTGRES_USER: banira
+      POSTGRES_PASSWORD: ci-only
+    healthcheck:
+      test: [CMD, pg_isready, -U, banira]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+YAML
+fi
+compose=(docker compose -p "banira-candidate-${GITHUB_RUN_ID:-$$}" -f compose.yaml -f compose.image.yaml -f compose.candidate.yaml)
+tmp=$(mktemp -d)
+cleanup() {
+  status=$?
+  if (( status )); then "${compose[@]}" logs --no-color; fi
+  "${compose[@]}" down --volumes
+}
+trap cleanup EXIT
+"${compose[@]}" config --format json | python3 -c '
+import json, sys
+data = json.load(sys.stdin)["services"]
+for name in ("app", "worker", "resources"):
+    assert "build" not in data[name] and data[name]["image"] == "banira-candidate:local"
+assert data["resources"]["networks"].keys() == {"resources"}
+'
+if [[ $variant == pg18 ]]; then "${compose[@]}" up -d --wait postgres; fi
+"${compose[@]}" up -d --no-build --wait --wait-timeout 150
+"${compose[@]}" exec -T app python - seed < "$root/scripts/lifecycle_fixture.py" > "$tmp/fixture.json"
+"${compose[@]}" exec -T app python /opt/banira/scripts/manage.py check-data
+resources=$("${compose[@]}" ps -q resources)
+mode=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/srv/homeworks"}}{{.RW}}{{end}}{{end}} {{.Config.User}}' "$resources")
+test "$mode" = "false 10002:10001"
+"${compose[@]}" exec -T resources sh -ec 'test -r /srv/homeworks && test ! -e /var/lib/banira/private/db.sqlite3 && test -z "${BANIRA_SECRET_KEY:-}" && test ! -S /var/run/docker.sock'
+for service in app worker; do
+  "${compose[@]}" exec -T "$service" sh -ec 'test ! -S /var/run/docker.sock'
+  test "$("${compose[@]}" exec -T "$service" cat /opt/banira/release-version)" = "$version"
+done
+worker=$("${compose[@]}" ps -q worker)
+test "$(docker inspect --format '{{.Config.User}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$worker")" = '10001:10001 2147483648 256'
+"${compose[@]}" exec -T worker python - <<'PY'
+from time import monotonic
+from banira import create_app
+from banira.sandbox import isolated_batch
+with create_app().app_context():
+    result, = isolated_batch("print(int(input()) * 2)", ["3\n"], monotonic() + 45)
+    assert result.status == "ok" and result.stdout.strip() == "6"
+PY
+port=$("${compose[@]}" port caddy 443)
+port=${port##*:}
+for attempt in {1..15}; do
+  if "${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$tmp/ca.crt"; then break; fi
+  sleep 1
+done
+tls=(curl -fsS --max-time 15 --cacert "$tmp/ca.crt" --noproxy '*'
+  --resolve "banira.test:$port:127.0.0.1" --resolve "banira-res.test:$port:127.0.0.1")
+"${tls[@]}" "https://banira.test:$port/api/v1/health"
+"${tls[@]}" "https://banira.test:$port/lite.html" | grep '/assets/'
+"${tls[@]}" "https://banira-res.test:$port/sdk/banira.js" -o "$tmp/sdk.js"
+grep -Fq 'BANIRA_PARENT_ORIGIN__="https://banira.test"' "$tmp/sdk.js"
+if [[ $variant == pg18 ]]; then
+  "${compose[@]}" exec -T app pg_dump --version | grep -E 'PostgreSQL\) 18\.'
+  "${compose[@]}" stop worker resources app
+  "${compose[@]}" run --rm --no-deps -T app sh -ec \
+    'python /opt/banira/scripts/manage.py backup /tmp/fixture.zip >&2; cat /tmp/fixture.zip' > "$tmp/backup.zip"
+  "${compose[@]}" exec -T postgres createdb -U banira banira_rehearsal
+  "${compose[@]}" run --rm --no-deps -T \
+    -e BANIRA_DATABASE_URL=postgresql://banira:ci-only@postgres:5432/banira_rehearsal \
+    -e BANIRA_DATA_DIR=/tmp/rehearsal app sh -ec \
+    'mkdir -p /tmp/rehearsal; cat > /tmp/restore.zip; python /opt/banira/scripts/manage.py restore --yes /tmp/restore.zip; python /opt/banira/scripts/manage.py check-data' < "$tmp/backup.zip"
+fi

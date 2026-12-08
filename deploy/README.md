@@ -4,6 +4,18 @@
 
 新版本另附 `release-manifest.json`，记录源码提交、数据库修订、归档摘要与升级范围。部署配置已包含在同一归档中。SHA-256 用于核对下载内容。 [生命周期契约与验收](../docs/deployment-lifecycle-report.md)
 
+## GHCR 镜像部署
+
+新版本发布后，从正式 Release 读取清单。SQLite 使用 `images.base.digest`，PostgreSQL 18 使用 `images.postgres["18"].digest`。使用同一个摘要启动三个业务服务。其他 PostgreSQL 主版本继续使用本地构建。Caddy 固定到经过验证的镜像索引。
+
+```sh
+export BANIRA_IMAGE=ghcr.io/wd-fz/banira@sha256:替换为版本清单中的摘要
+docker pull "$BANIRA_IMAGE"
+docker compose -f compose.yaml -f compose.image.yaml up -d --no-build --wait
+```
+
+客户端再用 `gh attestation verify release-manifest.json --repo wd-fz/Banira --signer-workflow wd-fz/Banira/.github/workflows/release.yml --source-ref refs/tags/版本` 验证清单来源。隔离网络可预先下载并校验归档，再在目标服务器使用同版本文件。
+
 ## 一键部署
 
 [README 中的安装命令](../README.md#部署正式服务)适用于在 Linux 上首次安装。默认使用 SQLite，数据保存在 Compose 命名卷中。脚本需要 Bash、curl、OpenSSL、`flock`、`sha256sum` 和 `tar`。

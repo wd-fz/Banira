@@ -8,6 +8,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /opt/banira
 COPY . .
 
+ARG BANIRA_VERSION=development
+ARG BANIRA_SOURCE_COMMIT
+LABEL org.opencontainers.image.source="https://github.com/wd-fz/Banira" \
+      org.opencontainers.image.revision="$BANIRA_SOURCE_COMMIT" \
+      org.opencontainers.image.version="$BANIRA_VERSION" \
+      org.opencontainers.image.licenses="AGPL-3.0"
+
 RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
     set -e; \
