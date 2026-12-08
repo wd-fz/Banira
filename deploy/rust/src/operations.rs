@@ -8,8 +8,8 @@ use crate::host::{
 use crate::manifest::{BASELINE, Manifest, hex, limited_read, sha256, strict_json, tag, utc};
 use crate::source::{Channel, ReleaseArgs, Source, checked_client, optional_copy};
 use crate::tls::{self, InstallTls, Mode};
-use chrono::{DateTime, TimeDelta, Utc};
 use clap::Args;
+use jiff::{SignedDuration, Timestamp};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -729,9 +729,14 @@ struct BackupEntry {
 pub fn verify_backup(path: &Path, database: &str) -> Result<()> {
     let mut zip =
         zip::ZipArchive::new(File::open(path)?).map_err(|_| Error::new("BACKUP_MANIFEST", 4))?;
+    zip.validate_header_consistency()
+        .map_err(|_| Error::new("BACKUP_MANIFEST", 4))?;
     let manifest = zip
         .by_name("manifest.json")
         .map_err(|_| Error::new("BACKUP_MANIFEST", 4))?;
+    if !manifest.is_file() || manifest.is_symlink() {
+        return fail("BACKUP_MANIFEST", 4);
+    }
     let value = strict_json(&limited_read(manifest, 16 * 1024 * 1024)?)?;
     if value["format"] != 1 {
         return fail("BACKUP_MANIFEST", 4);
@@ -770,9 +775,11 @@ pub fn verify_backup(path: &Path, database: &str) -> Result<()> {
     }
     if !names.contains(expected)
         || zip.len() != names.len() + 1
-        || zip
-            .file_names()
-            .any(|name| name != "manifest.json" && !names.contains(name))
+        || zip.file_names().any(|name| {
+            name.map_or(true, |name| {
+                name != "manifest.json" && !names.contains(name.as_ref())
+            })
+        })
     {
         return fail("BACKUP_CONTENTS", 4);
     }
@@ -787,7 +794,11 @@ pub fn backup(
     output: Option<&Path>,
 ) -> Result<Backup> {
     let dir = &docker.instance.backups;
-    let id = format!("{}-{}", Utc::now().format("%Y%m%dT%H%M%SZ"), random(6)?);
+    let id = format!(
+        "{}-{}",
+        Timestamp::now().strftime("%Y%m%dT%H%M%SZ"),
+        random(6)?
+    );
     let zip = dir.join(format!("{id}.zip"));
     let mut pending = tempfile::NamedTempFile::new_in(dir)?;
     // This fixed script only runs inside the published app image. No host input is interpolated.
@@ -895,7 +906,7 @@ pub fn prune_backups(
             protected.insert(record.id.clone());
         }
     }
-    let threshold = Utc::now() - TimeDelta::days(days as i64);
+    let threshold = Timestamp::now() - SignedDuration::from_hours(days as i64 * 24);
     let expired: Vec<_> = valid
         .iter()
         .filter(|(stamp, record, _)| *stamp < threshold && !protected.contains(&record.id))
@@ -1062,14 +1073,16 @@ fn backup_health(instance: &Instance, settings: &Settings) -> Result<bool> {
                     .ok()?
                     .modified()
                     .ok()
-                    .map(DateTime::<Utc>::from)
+                    .and_then(|stamp| Timestamp::try_from(stamp).ok())
             } else {
                 None
             }
         })
         .max();
     let age = backup_policy(settings, "warnAfterDays", 30).min(3650);
-    Ok(latest.is_none_or(|stamp| stamp >= Utc::now() - TimeDelta::days(age as i64)))
+    Ok(latest.is_none_or(|stamp| {
+        stamp >= Timestamp::now() - SignedDuration::from_hours(age as i64 * 24)
+    }))
 }
 
 pub fn doctor(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Result<Value> {
