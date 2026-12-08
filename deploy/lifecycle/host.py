@@ -147,17 +147,31 @@ class Instance:
                 raise OperationError("INSTANCE_LOCKED", "Another operation owns this Compose project", exit_code=3) from None
             yield
 
-    def install_cli(self):
+    def install_cli(self, *, replace=False):
         here = Path(__file__).resolve().parent
-        target = self.bin / "lifecycle"
-        target.mkdir(mode=0o700, exist_ok=True)
-        for source in here.glob("*.py"):
-            if not (target / source.name).exists():
-                atomic_write(target / source.name, source.read_bytes())
         wrapper = self.bin / "banira"
-        if not wrapper.exists():
-            atomic_write(wrapper, (here.parent / "banira").read_bytes())
-            wrapper.chmod(0o700)
+        if wrapper.exists() and not replace:
+            return
+        versions = self.bin / "versions"
+        versions.mkdir(mode=0o700, exist_ok=True)
+        bundle = versions / secrets.token_hex(12)
+        target = bundle / "lifecycle"
+        target.mkdir(mode=0o700, parents=True)
+        for path in here.glob("*.py"):
+            atomic_write(target / path.name, path.read_bytes())
+        protocol = here.parent / "banira_update_protocol.py"
+        if not protocol.is_file():
+            protocol = here.parent.parent / "backend/banira_update_protocol.py"
+        atomic_write(bundle / protocol.name, protocol.read_bytes())
+        entry = here.parent / "banira"
+        if not entry.is_file():
+            entry = self.bin / "banira"
+        pending = self.bin / (".runtime-" + bundle.name)
+        pending.symlink_to(bundle.relative_to(self.bin), target_is_directory=True)
+        pending.replace(self.bin / "runtime")
+        sync_directory(self.bin)
+        atomic_write(wrapper, entry.read_bytes())
+        wrapper.chmod(0o700)
 
 
 class Docker:
