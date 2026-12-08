@@ -41,7 +41,7 @@ python3 deploy/banira --root "$HOME/banira" adopt
 | `--version vX.Y.Z` | 指定 GitHub Release，默认最新正式版本 |
 | `--teacher 账号` | 启动后交互式创建教师。省略时打印创建命令 |
 
-如果启动失败，修正命令显示的错误，再进入安装目录的 `deploy/` 执行 `docker compose up -d --build --wait`。已有安装按下面的备份和升级步骤操作。校内证书、PostgreSQL 和 WebDAV 的配置见手动部署步骤。
+新版安装若留下实例记录，用 `banira doctor` 查看状态，修正配置后运行 `banira restart --yes`。旧版安装可以在安装目录的 `deploy/` 下重新执行 `docker compose up -d --build --wait`。校内证书、PostgreSQL 和 WebDAV 的设置见手动部署步骤。
 
 ### 更新和恢复
 
@@ -50,6 +50,8 @@ python3 deploy/banira --root "$HOME/banira" adopt
 离线更新先准备 `release-manifest.json`、对应归档和固定摘要镜像。传入 `--manifest 文件 --archive 文件 --offline`，需要证明时同时传入 `--proof 文件`。离线 Docker 需已具备清单中的镜像以及 Compose 指定的 Caddy。已加载的本地构建另加 `--local-build`。
 
 遇到中断先查看 `banira status`，再运行 `banira resume`。若返回 `RECOVERY_REQUIRED`，记录事务和备份编号。`banira rollback --backup 编号` 在独立卷试恢复。核对快照时间和受影响的数据后，用 `--apply --yes` 切换。PostgreSQL 额外需要 `--postgres-target 文件`，文件权限为 `0600`，内容为专用空数据库的连接 URL。每次试恢复需使用独立空库，试恢复后的库留给运维员复核。原生产卷和旧库保留。若故障库无法备份，在确认原库、卷和日志保全后可明确使用 `--retain-unhealthy`。
+
+检查备份容量时，`banira doctor` 默认使用 2 GiB 可用空间及 30 天备份年龄阈值。可在宿主机 `config/instance.json` 的 `backupPolicy` 中配置 `minimumFreeBytes` 和 `warnAfterDays`。升级前还会根据当前数据库及附件大小估算额外空间。
 
 ### 宿主机维护代理
 

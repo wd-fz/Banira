@@ -564,8 +564,13 @@ export function createServiceController(router: Router, options: { lite?: boolea
         const route = router.currentRoute.value
         if (route.name !== 'admin-home' || route.fullPath !== action.path || adminTab(route) !== 'updates') return {}
         const account = viewer.value?.id
-        const data = await updatePage(route)
-        if (viewer.value?.id === account && router.currentRoute.value === route) storePage('admin-home', action.path, data)
+        try {
+          const data = await updatePage(route)
+          if (viewer.value?.id === account && router.currentRoute.value === route) storePage('admin-home', action.path, data)
+        } catch (error) {
+          if (error instanceof ApiFailure && error.status === 401 && viewer.value?.id === account) setIdentity(null)
+          throw error
+        }
         return {}
       }
       case 'excel:export':

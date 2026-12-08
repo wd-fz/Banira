@@ -65,7 +65,7 @@ class UpdateCancelInput(Authorize):
 def runtime():
     path = ROOT / "release-version"
     release = path.read_text(encoding="ascii").strip() if path.is_file() else None
-    digest = os.getenv("BANIRA_RESOLVED_DIGEST")
+    digest = os.getenv("BANIRA_RESOLVED_DIGEST") or os.getenv("BANIRA_IMAGE_REFERENCE", "").rpartition("@")[-1]
     mode = os.getenv("BANIRA_DEPLOYMENT_MODE")
     return {"currentVersion": release if match(VERSION, release) else None,
             "currentDigest": digest if match(DIGEST, digest) else None,

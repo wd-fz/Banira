@@ -101,6 +101,16 @@ def release_identity(manifest, arch, database, pg_major=None, local=False):
             "archiveDigest": manifest["archive"]["sha256"], "variant": variant}
 
 
+def site_layer(instance):
+    services = {name: {"env_file": [{"path": str(instance.config / ".env.app"), "required": False}]}
+                for name in SERVICES[:2]}
+    caddy = instance.config / "compose.Caddyfile"
+    if caddy.is_file():
+        services["caddy"] = {"volumes": [{"type": "bind", "source": str(caddy),
+                                         "target": "/etc/caddy/Caddyfile", "read_only": True}]}
+    atomic_json(instance.config / "compose.site.yaml", {"services": services})
+
+
 def stage(instance, docker, manifest, release, provider, *, offline=None, offline_images=False):
     target = instance.releases / release["version"]
     if offline is not None:
@@ -120,13 +130,9 @@ def stage(instance, docker, manifest, release, provider, *, offline=None, offlin
                 atomic_write(deploy / "compose.local.yaml", (
                     "services:\n" + "".join(f"  {key}:\n    image: {image}\n" for key in SERVICES[:3])
                 ).encode())
-            app_env = instance.config / ".env.app"
-            caddy = instance.config / "compose.Caddyfile"
-            for local_file in (app_env, caddy):
-                if local_file.is_file():
-                    shutil.copy2(local_file, deploy / local_file.name)
             unpacked.replace(target)
         instance.record(release)
+    site_layer(instance)
     if release["mode"] == "image":
         if offline_images:
             docker.run("image", "inspect", docker.image(release))
@@ -239,10 +245,12 @@ def status(instance, docker, release, settings):
             worker = json.loads(docker.compose(release, "exec", "-T", "worker", *MANAGE, "worker", "status"))
         except (OperationError, ValueError):
             pass
+    app_images = {service["Image"] for service in services if service["Service"] in SERVICES[:3] and service["State"] == "running"}
+    running_digest = release["digest"] if release["digest"] and app_images == {docker.image(release)} else None
     return {"schemaVersion": 1, "instanceId": settings["instanceId"], "mode": release["mode"],
             "desiredVersion": release["version"], "runningVersion": runtime["version"] if runtime else None,
             "schema": runtime["schema"] if runtime else None, "runtime": runtime, "worker": worker,
-            "services": services, "digest": release["digest"], "transaction": read_journal(instance)}
+            "services": services, "digest": release["digest"], "runningDigest": running_digest, "transaction": read_journal(instance)}
 
 
 def doctor(instance, docker, release, settings):
@@ -329,6 +337,7 @@ def adopt(instance, options):
         for name in (".env", ".env.app", "compose.Caddyfile"):
             if (old / name).is_file():
                 atomic_write(instance.config / name, (old / name).read_bytes())
+        site_layer(instance)
         instance.record(release)
         instance.switch(version)
         instance.install_cli()

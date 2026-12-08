@@ -135,7 +135,8 @@ from banira import create_app
 from banira.models import User, db
 with create_app().app_context():
     db.session.add(User(username="lifecycle-ci-admin", username_key="lifecycle-ci-admin", display_name="CI Admin",
-                        role="admin", password_hash=generate_password_hash("Synthetic-maintenance-ci-account-only")))
+                        role="admin", password_hash=generate_password_hash("Synthetic-maintenance-ci-account-only"),
+                        must_change_password=False))
     db.session.commit()
 PY
       XDG_CONFIG_HOME="$workspace/xdg" "${cli[@]}" agent install --yes --offline-local-build \
