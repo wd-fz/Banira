@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.error import URLError
 from zipfile import BadZipFile
 
+from .agent import Agent
 from .host import SERVICES, Docker, Instance, OperationError
 from .manifest import InvalidRelease, version_key
 from .operations import adopt, backup, doctor, install, sanitized_logs, source, start, status
@@ -70,6 +71,18 @@ def arguments():
                              help="During manual recovery, retain failed volumes/database when a fresh backup is impossible")
     account = command("create-admin", "Create an administrator interactively")
     account.add_argument("username")
+    command("upgrade-cli", "Install the CLI from this verified release independently").add_argument("--yes", action="store_true")
+    agent = command("agent", "Manage the opt-in host maintenance service")
+    service = agent.add_subparsers(dest="agent_command", required=True)
+    provision = service.add_parser("install")
+    provision.add_argument("--auto-approve-stable", action="store_true")
+    provision.add_argument("--yes", action="store_true")
+    service.add_parser("enable").add_argument("--yes", action="store_true")
+    service.add_parser("run")
+    service.add_parser("once")
+    approval = command("approve", "Approve a single maintenance request and pin the candidate digest")
+    approval.add_argument("request_id")
+    approval.add_argument("--yes", action="store_true")
     return parser
 
 
@@ -112,9 +125,25 @@ def execute(instance, options):
         return result, 0 if result["available"] else 2
     if options.command == "logs":
         return sanitized_logs(instance, docker, release, options.service), 0
+    if options.command == "agent" and options.agent_command == "run":
+        bridge = Agent(instance, docker, settings)
+        if not bridge.policy.is_file():
+            raise OperationError("AGENT_NOT_INSTALLED", exit_code=3)
+        bridge.run()
+        return {"ok": True}, 0
     with instance.locked(settings["project"]):
         settings = instance.settings_value()
         release = instance.release()
+        if options.command in {"approve", "agent"}:
+            bridge = Agent(instance, docker, settings)
+            if options.command == "approve":
+                confirm("Approve this version for the recorded maintenance window?", options.yes)
+                return bridge.approve(options.request_id, release), 0
+            if options.agent_command == "once":
+                return bridge.tick(), 0
+            confirm("Change the host maintenance service configuration?", options.yes)
+            return (bridge.install_service(options.auto_approve_stable) if options.agent_command == "install"
+                    else bridge.enable()), 0
         if options.command == "resume":
             return resume(instance, docker, settings)
         if options.command in {"restore", "rollback"}:
@@ -122,6 +151,10 @@ def execute(instance, options):
                 confirm("Switch to verified restored data? Changes made after this backup will be absent.", options.yes)
             return recover_from_backup(instance, docker, release, settings, options)
         assert_idle(instance)
+        if options.command == "upgrade-cli":
+            confirm("Independently install this lifecycle CLI for the instance?", options.yes)
+            instance.install_cli(replace=True)
+            return {"ok": True}, 0
         if options.command == "update":
             if not options.dry_run:
                 confirm("Start the update and enter a maintenance window after verification?", options.yes)

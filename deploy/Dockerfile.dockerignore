@@ -9,6 +9,7 @@
 !backend/migrations/**
 !backend/wsgi.py
 !backend/resource_wsgi.py
+!backend/banira_update_protocol.py
 !scripts/
 !scripts/manage.py
 !specifications/

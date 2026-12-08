@@ -69,6 +69,13 @@ class Source:
         require(candidates, "No published Banira releases found")
         return max(candidates)[1]
 
+    def notes(self, tag):
+        version_key(tag)
+        record = json.loads(fetch(f"{API}/tags/{tag}", 2 * 1024**2))
+        require(record.get("tag_name") == tag and record.get("draft") is False, "Release is not published")
+        value = record.get("body")
+        return value[:4000] if isinstance(value, str) else ""
+
     def attest(self, path, tag, proof=None):
         if not self.attestation:
             return

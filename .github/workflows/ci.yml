@@ -20,7 +20,7 @@ jobs:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
-      - run: PYTHONPATH=deploy python3 -m unittest discover -s deploy/tests
+      - run: PYTHONPATH=deploy:backend python3 -m unittest discover -s deploy/tests
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
