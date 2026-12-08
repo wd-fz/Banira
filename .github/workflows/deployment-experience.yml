@@ -37,4 +37,54 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
-      - run: bash scripts/verify_experience_baseline.sh "${{ matrix.database }}" "$PWD/deploy/rust/target/debug/banira"
+      - run: bash scripts/verify_experience_baseline.sh "${{ matrix.database }}" "$PWD/deploy/rust/target/debug/banira" migrate
+
+  rust-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgresql]
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            sdk/package-lock.json
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - uses: actions/cache@v6
+        with:
+          path: runtime/python-3.12.0.wasm
+          key: python-wasm-e5dc5a398b07
+      - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
+      - name: Build the Compose candidates
+        env:
+          DATABASE: ${{ matrix.database }}
+        run: |
+          npm --prefix sdk ci
+          npm --prefix sdk run build
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+          uv run --project backend --locked --no-dev --python 3.12 python examples/package_html.py
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.4.0-ci.1 "$RUNNER_TEMP/native"
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.4.0-ci.1 "$RUNNER_TEMP/native"
+          if [[ $DATABASE == sqlite ]]; then
+            uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.4.0 "$RUNNER_TEMP/native-web"
+            uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.4.0 "$RUNNER_TEMP/native-web"
+          fi
+      - name: Verify adoption, upgrade, separate restore, and interrupted migrations
+        env:
+          DATABASE: ${{ matrix.database }}
+        run: |
+          export LIFECYCLE_NATIVE="$PWD/deploy/rust/target/debug/banira"
+          args=("$RUNNER_TEMP/native" "$DATABASE")
+          if [[ $DATABASE == sqlite ]]; then args+=("$RUNNER_TEMP/native-web"); fi
+          bash scripts/verify_history.sh "${args[@]}"

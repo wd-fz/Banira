@@ -22,6 +22,8 @@ docker compose -f compose.yaml -f compose.image.yaml up -d --no-build --wait
 
 ## 宿主机维护命令
 
+Rust CLI 的迁移与验收见 [部署体验实施记录](../docs/deployment-experience-report.md)。从 v0.3.0 迁移时使用可信发行提供的独立二进制，运行 `banira --root "$HOME/banira" upgrade-cli --yes`。使用 `--restore-previous` 可将同一实例的启动器和代理单元恢复到切换前。业务数据库的恢复仍由 `rollback` 实施。
+
 新版安装需要宿主机 Python 3.12+，CLI 安装在 `~/banira/bin/banira`。从已解压的新版发行包也可以直接运行 `python3 deploy/banira`，用 `--root` 指定目录。`config/` 只对宿主机维护者开放，`state/`、`backups/` 和 `releases/` 存放事务记录、已验证备份和部署文件。
 
 ```sh

@@ -4,6 +4,7 @@ umask 077
 repo=$(cd "$(dirname "$0")/.." && pwd)
 database=${1:-sqlite}
 native=${2:-}
+migrate=${3:-}
 case "$database" in sqlite|postgresql) ;; *) exit 2 ;; esac
 stage=$(mktemp -d)
 project="banira-rust-baseline-${GITHUB_RUN_ID:-$$}-$database"
@@ -17,6 +18,10 @@ export NO_PROXY="$app,$resource,localhost,127.0.0.1,${NO_PROXY:-}"
 cleanup() {
   local result=$?
   set +e
+  if [[ -n ${unit:-} ]]; then
+    systemctl --user stop "$unit"
+    systemctl --user disable "$unit"
+  fi
   if (( result )); then docker ps -a --filter "label=com.docker.compose.project=$project"; fi
   ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
   if [[ -n $ids ]]; then docker rm -f $ids >/dev/null; fi
@@ -29,6 +34,16 @@ cleanup() {
   exit "$result"
 }
 trap cleanup EXIT
+if [[ $migrate == migrate ]]; then
+  sudo loginctl enable-linger "$(id -un)"
+  export XDG_RUNTIME_DIR=/run/user/$(id -u)
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+  export XDG_CONFIG_HOME="$stage/xdg"
+  for attempt in {1..20}; do
+    if systemctl --user is-system-running >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
+fi
 mkdir -p "$root/config"
 curl -fsSL --proto '=https' --retry 2 \
   https://github.com/wd-fz/Banira/releases/download/v0.3.0/banira-v0.3.0.tar.gz -o "$bundle"
@@ -126,6 +141,22 @@ jq -e '.state == "PENDING_APPROVAL" and .revision == 1' "$ledger"
 test "$(stat -c %a "$ledger")" = 600
 test "$(stat -c %a "$root/bridge/status/status.json")" = 644
 test "$(stat -c %a "$root/bridge/requests")" = 1777
+if [[ $migrate == migrate ]]; then
+  unit=$(basename "$XDG_CONFIG_HOME"/systemd/user/*.service)
+  systemctl --user link "$XDG_CONFIG_HOME/systemd/user/$unit"
+  systemctl --user daemon-reload
+  systemctl --user start "$unit"
+  cp "$ledger" "$stage/pending.json"
+  "$native" --root "$root" upgrade-cli --yes
+  "$root/bin/banira" --root "$root" status --json | jq -e '.runningVersion == "v0.3.0"'
+  grep -q 'ExecStart=.*bin/banira' "$XDG_CONFIG_HOME/systemd/user/$unit"
+  cmp "$stage/pending.json" "$ledger"
+  systemctl --user is-active --quiet "$unit"
+  "$native" --root "$root" upgrade-cli --restore-previous --yes
+  grep -q 'ExecStart=.*python' "$XDG_CONFIG_HOME/systemd/user/$unit"
+  cmp "$stage/pending.json" "$ledger"
+  systemctl --user stop "$unit"
+fi
 docker exec -i "$app_id" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$stage/readback.json"
 cmp "$stage/seed.json" "$stage/readback.json"
 docker exec -i "$app_id" python - <<'PY'
