@@ -36,4 +36,5 @@ jobs:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
-      - run: bash scripts/verify_experience_baseline.sh "${{ matrix.database }}"
+      - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
+      - run: bash scripts/verify_experience_baseline.sh "${{ matrix.database }}" "$PWD/deploy/rust/target/debug/banira"
