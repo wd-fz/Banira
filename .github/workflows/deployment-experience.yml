@@ -1,0 +1,39 @@
+name: Deployment experience
+
+on:
+  pull_request:
+    paths: ['deploy/**', 'scripts/**', 'backend/**', 'docs/deployment*', '.github/workflows/**']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.93.0 fmt --manifest-path deploy/rust/Cargo.toml --check
+      - run: cargo +1.93.0 clippy --locked --all-targets --manifest-path deploy/rust/Cargo.toml -- -D warnings
+      - run: cargo +1.93.0 test --locked --manifest-path deploy/rust/Cargo.toml
+
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgresql]
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - run: bash scripts/verify_experience_baseline.sh "${{ matrix.database }}"
