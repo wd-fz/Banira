@@ -180,7 +180,10 @@ PY
         sleep 1
       done
       test "$(jq -er .at "$old_root/bridge/status/heartbeat.json")" != "$before"
-      timeout 120 "${compose[@]}" start --wait app
+      timeout 120 "${compose[@]}" start app
+      curl -fsS --cacert "$old_root/config/ca.pem" --noproxy '*' --max-time 5 \
+        --retry 20 --retry-delay 2 --retry-max-time 90 --retry-connrefused \
+        "https://$BANIRA_APP_HOST/api/v1/health" >/dev/null
       python3 "$repo/scripts/verify_update_bridge.py" "$old_root" "https://$BANIRA_APP_HOST" "$web_tag"
       kill "$agent_pid"
       wait "$agent_pid" || true
