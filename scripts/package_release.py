@@ -1,6 +1,7 @@
 """Bundle the checked-out source with the production builds and pinned grading runtime."""
 
 import argparse
+import gzip
 import hashlib
 import io
 import os
@@ -20,10 +21,11 @@ def digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def permissions(member):
+def permissions(member, epoch):
     member.uid = member.gid = 0
     member.uname = member.gname = "root"
     member.mode = 0o755 if member.isdir() or member.mode & 0o111 else 0o644
+    member.mtime = epoch
     return member
 
 
@@ -66,21 +68,27 @@ def main():
               runtime.relative_to(ROOT)]
     parents = {parent for path in files + builds for parent in path.parents}
     name = f"banira-{args.version}"
+    epoch = int(subprocess.check_output(["git", "log", "-1", "--format=%ct"], cwd=ROOT))
+
+    def metadata(member):
+        return permissions(member, epoch)
+
     args.output.mkdir(parents=True, exist_ok=True)
     bundle = args.output / f"{name}.tar.gz"
-    with tarfile.open(bundle, "w:gz") as archive:
+    with (bundle.open("wb") as compressed, gzip.GzipFile(filename="", fileobj=compressed, mode="wb", mtime=epoch) as stream,
+          tarfile.open(fileobj=stream, mode="w") as archive):
         for path in sorted(parents) + files:
-            archive.add(ROOT / path, (Path(name) / path).as_posix(), recursive=False, filter=permissions)
+            archive.add(ROOT / path, (Path(name) / path).as_posix(), recursive=False, filter=metadata)
         for path in builds:
-            archive.add(ROOT / path, f"{name}/{path}", filter=permissions)
+            archive.add(ROOT / path, f"{name}/{path}", filter=metadata)
         content = (args.version + "\n").encode("ascii")
         version_file = tarfile.TarInfo(f"{name}/release-version")
         version_file.size = len(content)
-        archive.addfile(permissions(version_file), io.BytesIO(content))
+        archive.addfile(metadata(version_file), io.BytesIO(content))
         for filename, content in notices.items():
             item = tarfile.TarInfo(f"{name}/runtime/{filename}")
             item.size = len(content)
-            archive.addfile(permissions(item), io.BytesIO(content))
+            archive.addfile(metadata(item), io.BytesIO(content))
     bundle.with_suffix(".gz.sha256").write_text(f"{digest(bundle)}  {bundle.name}\n", encoding="ascii")
     print(bundle)
 

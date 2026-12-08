@@ -41,7 +41,7 @@ python3 deploy/banira --root "$HOME/banira" adopt
 | `--version vX.Y.Z` | 指定 GitHub Release，默认最新正式版本 |
 | `--teacher 账号` | 启动后交互式创建教师。省略时打印创建命令 |
 
-如果启动失败，修正命令显示的错误，再进入安装目录的 `deploy/` 执行 `docker compose up -d --build --wait`。已有安装按下面的备份和升级步骤操作。校内证书、PostgreSQL 和 WebDAV 的配置见手动部署步骤。
+新版安装若留下实例记录，用 `banira doctor` 查看状态，修正配置后运行 `banira restart --yes`。旧版安装可以在安装目录的 `deploy/` 下重新执行 `docker compose up -d --build --wait`。校内证书、PostgreSQL 和 WebDAV 的设置见手动部署步骤。
 
 ### 更新和恢复
 
@@ -51,6 +51,10 @@ python3 deploy/banira --root "$HOME/banira" adopt
 
 遇到中断先查看 `banira status`，再运行 `banira resume`。若返回 `RECOVERY_REQUIRED`，记录事务和备份编号。`banira rollback --backup 编号` 在独立卷试恢复。核对快照时间和受影响的数据后，用 `--apply --yes` 切换。PostgreSQL 额外需要 `--postgres-target 文件`，文件权限为 `0600`，内容为专用空数据库的连接 URL。每次试恢复需使用独立空库，试恢复后的库留给运维员复核。原生产卷和旧库保留。若故障库无法备份，在确认原库、卷和日志保全后可明确使用 `--retain-unhealthy`。
 
+检查备份容量时，`banira doctor` 默认使用 2 GiB 可用空间及 30 天备份年龄阈值。可在宿主机 `config/instance.json` 的 `backupPolicy` 中配置 `minimumFreeBytes` 和 `warnAfterDays`。升级前还会根据当前数据库及附件大小估算额外空间。
+
+`banira prune-backups` 预览超龄备份，默认保留期限为 90 天，可用 `backupPolicy.retainDays` 覆盖。用 `--apply --yes` 执行清理。保留最近的有效备份、当前与上一版本各自最近的有效备份，以及事务关联的备份。`banira resume` 返回退出码 5 时需要宿主机恢复。
+
 ### 宿主机维护代理
 
 默认部署只需 CLI。启用 Web 申请时，在持有该实例与 Docker 权限的专用运维账号下执行 `banira agent install --yes` 和 `banira agent enable --yes`。Linux 用户服务需要有效的 systemd 用户会话。需要开机后台运行时由宿主机管理员为该账号执行 `loginctl enable-linger 运维账号`。安装后的 Web 申请默认等待 `banira approve 申请编号 --yes`。可在宿主机安装时显式选择 `--auto-approve-stable`，代理仍会检查镜像摘要、当前版本、维护期和教学状态。
@@ -58,6 +62,8 @@ python3 deploy/banira --root "$HOME/banira" adopt
 状态与请求是两个独立的文件目录，只有主站容器看到它们，状态目录只读。从旧版接管的实例先由宿主机 CLI 完成一次升级，再启用代理。代理用户日志通过 `journalctl --user -u 单元名` 查看。CLI 独立升级可运行可信发行包中的 `deploy/banira --root 实例目录 upgrade-cli --yes`，若启用了代理，更新后重启同一用户单元。
 
 Web 管理员可从「管理后台 → 系统更新」检查发行版、选择学校时区下的维护时段并输入当前密码。申请与审计先提交到业务数据库，由主站的持久队列补送。批准后仍需等到维护窗口。切换期间主站可能离线，重新连接后页面会读取代理记录。在代理开始停写之前可撤销，遇到修订冲突时以最新代理状态为准。现有一键部署、手动 Compose 和独立 systemd 部署均可照常使用。
+
+离线校园可在宿主机用 `banira agent install --offline-manifest 文件 --offline-archive 文件 --yes` 指定批准源。相应镜像须已加载。若预先构建了 `banira-server:版本`，再加 `--offline-local-build`。审批记录会固定归档 SHA-256，并在停写前再次检查维护截止时间。
 
 ## Docker Compose 手动部署
 

@@ -233,9 +233,9 @@ class Docker:
         custom = self.instance.config / "compose.host.yaml"
         if custom.is_file() and release["mode"] != "legacy":
             prefix.extend(("-f", custom))
-        for layer in ("maintenance", "storage", "agent"):
+        for layer in ("site", "maintenance", "storage", "agent"):
             managed = self.instance.config / f"compose.{layer}.yaml"
-            if managed.is_file() and (layer == "storage" or release["mode"] != "legacy"):
+            if managed.is_file() and (layer in {"site", "storage"} or release["mode"] != "legacy"):
                 prefix.extend(("-f", managed))
         if extra:
             prefix.extend(("-f", extra))

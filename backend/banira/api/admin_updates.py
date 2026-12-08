@@ -14,6 +14,7 @@ from banira_update_protocol import (
     DIGEST,
     ID,
     PENDING,
+    PRE_CUTOVER,
     PROTOCOL,
     VERSION,
     match,
@@ -64,7 +65,7 @@ class UpdateCancelInput(Authorize):
 def runtime():
     path = ROOT / "release-version"
     release = path.read_text(encoding="ascii").strip() if path.is_file() else None
-    digest = os.getenv("BANIRA_RESOLVED_DIGEST")
+    digest = os.getenv("BANIRA_RESOLVED_DIGEST") or os.getenv("BANIRA_IMAGE_REFERENCE", "").rpartition("@")[-1]
     mode = os.getenv("BANIRA_DEPLOYMENT_MODE")
     return {"currentVersion": release if match(VERSION, release) else None,
             "currentDigest": digest if match(DIGEST, digest) else None,
@@ -99,7 +100,7 @@ def enqueue(identity, action, actual, *, start=None, end=None, target=None, reas
 
 def display(row):
     published = bridge.record(row.request_id)
-    if published:
+    if published and published["targetVersion"] == row.envelope["targetVersion"]:
         return published
     data = row.envelope
     return {"requestId": row.request_id, "revision": 0, "state": "REJECTED" if row.error_code else "QUEUED",
@@ -128,9 +129,11 @@ def check():
     existing = db.session.get(UpdateOutbox, (identity, "check"))
     if existing and existing.envelope["actorId"] == current_user.id:
         return response(existing)
+    if existing or db.session.get(UpdateOutbox, (identity, "update")) or bridge.record(identity):
+        raise ApiError(409, "UPDATE_REQUEST_CONFLICT", "该申请编号已使用。")
     public, actual = bridge.public_status(), runtime()
     connected(public, actual)
-    if existing or db.session.scalar(select(UpdateOutbox.request_id).where(
+    if db.session.scalar(select(UpdateOutbox.request_id).where(
             UpdateOutbox.action == "check", UpdateOutbox.created_at > now() - timedelta(minutes=1)).limit(1)):
         raise ApiError(429, "UPDATE_CHECK_LIMIT", "每分钟可检查一次，请稍后重试。")
     return response(enqueue(identity, "check", actual))
@@ -141,9 +144,21 @@ def check():
 @confirm(UpdateRequestInput)
 def create(body):
     existing = db.session.get(UpdateOutbox, (body.requestId, "update"))
+    try:
+        local = from_local(body.maintenanceLocal).replace(tzinfo=UTC)
+        end = local + timedelta(minutes=body.maintenanceMinutes)
+    except (ApiError, OverflowError):
+        raise ApiError(422, "INVALID_MAINTENANCE_WINDOW", "请输入学校时区下的有效维护时间。") from None
     if existing:
-        if existing.envelope["actorId"] == current_user.id and existing.envelope["targetVersion"] == body.targetVersion:
+        original = existing.envelope
+        if all(original[field] == value for field, value in {
+            "actorId": current_user.id, "targetVersion": body.targetVersion, "notBefore": timestamp(local),
+            "expiresAt": timestamp(end), "reason": body.reason, "expectedCurrentVersion": body.expectedCurrentVersion,
+            "expectedCurrentDigest": body.expectedCurrentDigest,
+        }.items()):
             return response(existing)
+        raise ApiError(409, "UPDATE_REQUEST_CONFLICT", "该申请编号已使用。")
+    if db.session.get(UpdateOutbox, (body.requestId, "check")) or bridge.record(body.requestId):
         raise ApiError(409, "UPDATE_REQUEST_CONFLICT", "该申请编号已使用。")
     public, actual = bridge.public_status(), runtime()
     connected(public, actual, write_request=True)
@@ -158,13 +173,9 @@ def create(body):
         UpdateOutbox.created_at > now() - timedelta(days=31)).limit(1))
     if queued:
         raise ApiError(409, "UPDATE_ALREADY_QUEUED", "已有更新申请，请等待其送达。")
-    try:
-        local = from_local(body.maintenanceLocal).replace(tzinfo=UTC)
-    except (ValueError, OverflowError):
-        raise ApiError(422, "INVALID_MAINTENANCE_WINDOW", "请输入学校时区下的有效维护时间。") from None
     if not datetime.now(UTC) - timedelta(minutes=2) <= local <= datetime.now(UTC) + timedelta(days=30):
         raise ApiError(422, "INVALID_MAINTENANCE_WINDOW", "请选择未来 30 天内的维护时段。")
-    return response(enqueue(body.requestId, "update", actual, start=local, end=local + timedelta(minutes=body.maintenanceMinutes),
+    return response(enqueue(body.requestId, "update", actual, start=local, end=end,
                             target=body.targetVersion, reason=body.reason))
 
 
@@ -204,14 +215,15 @@ def detail(identity):
 @confirm(UpdateCancelInput)
 def cancel(identity, body):
     public, actual = bridge.public_status(), runtime()
-    connected(public, actual, write_request=True)
+    connected(public, actual)
     entry = bridge.record(identity)
     if not entry or not entry["targetVersion"]:
         not_found()
     existing = db.session.get(UpdateOutbox, (identity, "cancel"))
     if existing and existing.envelope["expectedRevision"] == body.expectedRevision:
         return response(existing)
-    if entry["state"] not in PENDING or entry["revision"] != body.expectedRevision:
+    before_stop = entry["state"] == "EXECUTING" and entry["phase"] in PRE_CUTOVER
+    if (entry["state"] not in PENDING and not before_stop) or entry["revision"] != body.expectedRevision:
         raise ApiError(409, "UPDATE_REQUEST_CONFLICT", "该申请状态已变化，当前无法撤销。")
     if existing:
         raise ApiError(409, "UPDATE_REQUEST_CONFLICT", "已有撤销操作，请刷新后查看实际状态。")

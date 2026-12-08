@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import type { UpdatePage, UpdateRequest } from '../../app/admin'
 import { useUiController } from '../../app/controller'
@@ -29,6 +29,7 @@ let returnFocus: HTMLElement | undefined
 let requestId = ''
 let polling = false
 let timer: number | undefined
+let checkingUntil = 0
 
 const agentNames = { disabled: '未启用', offline: '代理离线', online: '在线' }
 const states: Record<string, string> = {
@@ -64,6 +65,11 @@ function label(item: UpdateRequest) {
   return states[item.phase ?? ''] ?? states[item.state] ?? item.state
 }
 
+function cancellable(item: UpdateRequest) {
+  return ['PENDING_APPROVAL', 'APPROVED'].includes(item.state) ||
+    (item.state === 'EXECUTING' && ['CHECKING', 'PREFLIGHT', 'STAGED'].includes(item.phase ?? ''))
+}
+
 function choose(action: 'request' | UpdateRequest) {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   clear()
@@ -84,10 +90,9 @@ async function poll() {
   if (controller.demo || polling || document.hidden || !controller.execute) return
   polling = true
   try {
-    const previousCheck = state.value.checkedAt
     const result = await controller.execute({ type: 'admin:update-poll', path: route.fullPath })
     reconnecting.value = !result.ok
-    if (state.value.checkedAt !== previousCheck) checking.value = false
+    if (Date.now() >= checkingUntil) checking.value = false
   } finally {
     polling = false
   }
@@ -95,10 +100,12 @@ async function poll() {
 
 onMounted(() => { timer = window.setInterval(() => void poll(), 10_000) })
 onUnmounted(() => window.clearInterval(timer))
+watch(() => state.value.checkedAt, () => { checking.value = false })
 
 async function check() {
   if (await run({ type: 'admin:update-check', requestId: crypto.randomUUID().replaceAll('-', '') })) {
     checking.value = true
+    checkingUntil = Date.now() + 90_000
     void poll()
   }
 }
@@ -155,7 +162,7 @@ async function submit() {
       <p>更新期间主站会暂停写入，学生提交和判分可能暂时不可用。请选择课外维护时段。</p>
       <details v-if="state.candidate.notes">
         <summary>发行说明</summary>
-        <p>{{ state.candidate.notes }}</p>
+        <p><template v-for="(piece, index) in state.candidate.notes.match(/.{1,36}/gsu)" :key="index">{{ piece }}<wbr></template></p>
       </details>
       <div v-if="canSchedule"><EditorButton :lite="lite" primary :disabled="pending" @click="choose('request')">申请更新</EditorButton></div>
     </section>
@@ -186,7 +193,7 @@ async function submit() {
           <p>维护时段 {{ date(item.notBefore) }} 至 {{ date(item.expiresAt) }}（{{ state.schoolTimeZone }}）</p>
           <p>申请编号 <code>{{ item.requestId.slice(0, 8) }}<wbr>{{ item.requestId.slice(8, 16) }}<wbr>{{ item.requestId.slice(16, 24) }}<wbr>{{ item.requestId.slice(24) }}</code></p>
         </details>
-        <EditorButton v-if="!controller.demo && !reconnecting && state.canRequest && ['PENDING_APPROVAL', 'APPROVED'].includes(item.state)"
+        <EditorButton v-if="!controller.demo && !reconnecting && state.agent === 'online' && cancellable(item)"
           :lite="lite" :disabled="pending" @click="choose(item)">撤销申请</EditorButton>
       </li>
     </ul>

@@ -2,6 +2,8 @@
 
 按步骤操作的 Docker Compose 和 systemd 部署教程见 [deploy/README.md](../deploy/README.md)。本文说明其中各项设置的原因。
 
+新装 Compose 实例可用正式发布的 GHCR 镜像。历史安装先通过 `banira adopt --dry-run` 核对项目、卷、证书和数据库，再接管并选择维护窗口。所有业务容器统一使用同一应用版本。出现未知 schema 时，保持维护状态并从经过验证的备份在独立卷或空库试恢复。 [发布与恢复](../deploy/README.md#更新和恢复)
+
 ## 构建与迁移
 
 正式发布包含 `frontend/dist`、`sdk/dist` 和判分沙箱。从源码部署时，安装依赖后运行 `npm --prefix frontend run build` 和 `npm --prefix sdk run build`。主站直接提供 Vue 构建产物。

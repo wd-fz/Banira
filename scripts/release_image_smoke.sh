@@ -52,7 +52,8 @@ assert data["resources"]["networks"].keys() == {"resources"}
 '
 if [[ $variant == pg18 ]]; then "${compose[@]}" up -d --wait postgres; fi
 "${compose[@]}" up -d --no-build --wait --wait-timeout 150
-"${compose[@]}" exec -T app python - seed < "$root/scripts/lifecycle_fixture.py" > "$tmp/fixture.json"
+"${compose[@]}" exec -T app python - seed-program < "$root/scripts/lifecycle_fixture.py" > "$tmp/fixture.json"
+jq -e '.fixture.submissions[0][3] == 300' "$tmp/fixture.json"
 "${compose[@]}" exec -T app python /opt/banira/scripts/manage.py check-data
 resources=$("${compose[@]}" ps -q resources)
 mode=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/srv/homeworks"}}{{.RW}}{{end}}{{end}} {{.Config.User}}' "$resources")

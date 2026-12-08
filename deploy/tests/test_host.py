@@ -6,7 +6,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from lifecycle.host import Instance, OperationError, atomic_json, hostname
-from lifecycle.operations import backup_verify, release_identity
+from lifecycle.operations import backup_verify, prune_backups, release_identity
 from lifecycle.source import baseline
 
 
@@ -48,3 +48,30 @@ class HostTests(unittest.TestCase):
             backup_verify(path, "sqlite")
             with self.assertRaises(OperationError):
                 backup_verify(path, "postgresql")
+
+    def test_retention_protects_current_previous_and_active_backups(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = Instance(Path(tmp))
+            instance.initialize()
+            current = {"version": "v0.3.0"}
+            atomic_json(instance.history / ("a" * 32 + ".json"), {
+                "phase": "SUCCEEDED", "oldVersion": "v0.2.1", "updatedAt": "2020-01-03T00:00:00Z",
+            })
+            content = b"existing verified archive"
+            groups = [
+                ("v0.2.0", "2020-01-01T00:00:00Z"),
+                ("v0.2.1", "2020-01-02T00:00:00Z"),
+                ("v0.3.0", "2020-01-03T00:00:00Z"),
+            ]
+            for index, (tag, stamp) in enumerate(groups, start=1):
+                identity = f"2020010{index}T000000Z-" + "a" * 12
+                (instance.backups / (identity + ".zip")).write_bytes(content)
+                atomic_json(instance.backups / (identity + ".json"), {
+                    "id": identity, "version": tag, "createdAt": stamp, "database": "sqlite",
+                    "size": len(content), "sha256": hashlib.sha256(content).hexdigest(),
+                })
+            preview = prune_backups(instance, current, {"database": "sqlite"}, 1, apply=False)
+            self.assertEqual(preview["eligible"], ["20200101T000000Z-" + "a" * 12])
+            self.assertEqual(len(list(instance.backups.glob("*.zip"))), 3)
+            prune_backups(instance, current, {"database": "sqlite"}, 1, apply=True)
+            self.assertEqual(len(list(instance.backups.glob("*.zip"))), 2)

@@ -258,7 +258,7 @@ def specification():
         obj(schemaVersion=I, currentVersion=nullable(S), currentDigest=nullable(S), mode=S, schoolTimeZone=S,
             schemaRevision=nullable(S), agent=S, agentLastSeenAt=nullable(D), checkedAt=nullable(D),
             checkErrorCode=nullable(S), phase=S, backupAt=nullable(D), canRequest=B, activeRequest=nullable(update_request),
-            candidate=nullable(obj(version=S, digest=S, schemaRevision=S, notes=S))), **admin)
+            candidate=nullable(obj(version=S, digest=nullable(S), schemaRevision=S, notes=S))), **admin)
     add("POST", "/admin/updates/check", "请求维护代理检查正式版本", obj(id=S, message=S),
         body="UpdateCheckInput", status=202, **admin)
     add("GET", "/admin/updates/requests", "查询更新历史", page(update_request), parameters=pg, **admin)

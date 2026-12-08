@@ -21,6 +21,7 @@ ACTIVE = PENDING | {"EXECUTING"}
 STATES = ACTIVE | {"CHECKED", "SUCCEEDED", "FAILED_SAFE", "RECOVERY_REQUIRED", "REJECTED", "CANCELLED", "EXPIRED"}
 PHASES = {"IDLE", "CHECKING", "PREFLIGHT", "STAGED", "MAINTENANCE", "BACKING_UP", "BACKUP_VERIFIED",
           "SWITCHING", "MIGRATING", "VERIFYING", "SUCCEEDED", "FAILED_SAFE", "RECOVERY_REQUIRED"}
+PRE_CUTOVER = {"CHECKING", "PREFLIGHT", "STAGED"}
 FIELDS = {"schemaVersion", "requestId", "instanceId", "action", "actorId", "notBefore", "expiresAt",
           "expectedCurrentVersion", "expectedCurrentDigest", "targetVersion", "reason", "expectedRevision"}
 

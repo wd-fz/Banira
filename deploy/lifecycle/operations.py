@@ -8,13 +8,18 @@ import shutil
 import socket
 import ssl
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.request import Request, urlopen
+from time import time
+from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 from zipfile import ZipFile
 
-from .host import DATABASE_FILES, SERVICES, Docker, OperationError, atomic_json, atomic_write, env_text, hostname, utc
-from .manifest import archive_name, package_sha, unpack_archive, version_key
+from .host import (
+    DATABASE_FILES, SERVICES, Docker, OperationError, atomic_json, atomic_write, env_text, hostname, read_json,
+    sync_directory, utc,
+)
+from .manifest import archive_name, matches, package_sha, unpack_archive, version_key
 from .source import Source, baseline
 
 MANAGE = ("python", "/opt/banira/scripts/manage.py")
@@ -43,6 +48,7 @@ with create_app().app_context():
                           sandbox=current_app.config["PYTHON_WASM"].is_file())))
 '''
 FIXED_VOLUME = ("data", "caddy-data", "caddy-config")
+BACKUP_ID = r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}"
 
 
 def source(options, settings=None):
@@ -100,14 +106,26 @@ def release_identity(manifest, arch, database, pg_major=None, local=False):
             "archiveDigest": manifest["archive"]["sha256"], "variant": variant}
 
 
+def site_layer(instance):
+    services = {name: {"env_file": [{"path": str(instance.config / ".env.app"), "required": False}]}
+                for name in SERVICES[:2]}
+    caddy = instance.config / "compose.Caddyfile"
+    if caddy.is_file():
+        services["caddy"] = {"volumes": [{"type": "bind", "source": str(caddy),
+                                         "target": "/etc/caddy/Caddyfile", "read_only": True}]}
+    atomic_json(instance.config / "compose.site.yaml", {"services": services})
+
+
 def stage(instance, docker, manifest, release, provider, *, offline=None, offline_images=False):
     target = instance.releases / release["version"]
+    if offline is not None:
+        provider.archive(manifest, instance.cache / archive_name(release["version"]), offline)
     if target.is_dir():
         stored = instance.release(release["version"])
         if stored != release:
             raise OperationError("STAGED_SOURCE_CHANGED")
     else:
-        archive = provider.archive(manifest, instance.cache / archive_name(release["version"]), offline)
+        archive = Path(offline) if offline else provider.archive(manifest, instance.cache / archive_name(release["version"]))
         with TemporaryDirectory(dir=instance.releases) as temporary:
             unpacked = unpack_archive(archive, Path(temporary), release["version"])
             deploy = unpacked / "deploy"
@@ -117,13 +135,9 @@ def stage(instance, docker, manifest, release, provider, *, offline=None, offlin
                 atomic_write(deploy / "compose.local.yaml", (
                     "services:\n" + "".join(f"  {key}:\n    image: {image}\n" for key in SERVICES[:3])
                 ).encode())
-            app_env = instance.config / ".env.app"
-            caddy = instance.config / "compose.Caddyfile"
-            for local_file in (app_env, caddy):
-                if local_file.is_file():
-                    shutil.copy2(local_file, deploy / local_file.name)
             unpacked.replace(target)
         instance.record(release)
+    site_layer(instance)
     if release["mode"] == "image":
         if offline_images:
             docker.run("image", "inspect", docker.image(release))
@@ -209,9 +223,10 @@ def read_probe(docker, release):
 def tls_check(instance, origins):
     custom = instance.config / "ca.pem"
     context = ssl.create_default_context(cafile=str(custom) if custom.is_file() else None)
+    opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context))
     for service, path in (("app", "/api/v1/health"), ("resource", "/sdk/banira.js")):
-        with urlopen(Request(origins[service] + path, headers={"User-Agent": "Banira-Deployment/1"}),
-                     timeout=8, context=context) as response:
+        with opener.open(Request(origins[service] + path, headers={"User-Agent": "Banira-Deployment/1"}),
+                         timeout=8) as response:
             if response.url != origins[service] + path:
                 raise OperationError("REDIRECTED_ORIGIN")
             if service == "app":
@@ -235,10 +250,12 @@ def status(instance, docker, release, settings):
             worker = json.loads(docker.compose(release, "exec", "-T", "worker", *MANAGE, "worker", "status"))
         except (OperationError, ValueError):
             pass
+    app_images = {service["Image"] for service in services if service["Service"] in SERVICES[:3] and service["State"] == "running"}
+    running_digest = release["digest"] if release["digest"] and app_images == {docker.image(release)} else None
     return {"schemaVersion": 1, "instanceId": settings["instanceId"], "mode": release["mode"],
             "desiredVersion": release["version"], "runningVersion": runtime["version"] if runtime else None,
             "schema": runtime["schema"] if runtime else None, "runtime": runtime, "worker": worker,
-            "services": services, "digest": release["digest"], "transaction": read_journal(instance)}
+            "services": services, "digest": release["digest"], "runningDigest": running_digest, "transaction": read_journal(instance)}
 
 
 def doctor(instance, docker, release, settings):
@@ -254,6 +271,7 @@ def doctor(instance, docker, release, settings):
         "python": lambda: bool(result["runtime"] and result["runtime"]["sandbox"]),
         "worker": lambda: bool(result["worker"] and result["worker"].get("lastHeartbeatAt")),
         "postgres": lambda: bool(result["runtime"] and result["runtime"]["matchingClient"]),
+        "backup": lambda: backup_health(instance, settings),
     }.items():
         try:
             checks[label] = {"ok": action() is not False}
@@ -262,6 +280,57 @@ def doctor(instance, docker, release, settings):
     result["checks"] = checks
     result["ok"] = all(item["ok"] for item in checks.values())
     return result
+
+
+def backup_health(instance, settings):
+    policy = settings.get("backupPolicy") or {}
+    free = shutil.disk_usage(instance.backups).free
+    minimum = int(policy.get("minimumFreeBytes", 2 * 1024**3))
+    if free < minimum:
+        return False
+    age_days = int(policy.get("warnAfterDays", 30))
+    stamps = [path.stat().st_mtime for path in instance.backups.glob("*.json") if path.with_suffix(".zip").is_file()]
+    return not stamps or max(stamps) >= time() - age_days * 86400
+
+
+def prune_backups(instance, release, settings, days, *, apply):
+    """Remove only verified, aged snapshots, retaining the essentials for recovery."""
+    days = days if days is not None else int((settings.get("backupPolicy") or {}).get("retainDays", 90))
+    if not 1 <= days <= 3650:
+        raise OperationError("INVALID_RETENTION", exit_code=3)
+    valid = []
+    for path in instance.backups.glob("*.json"):
+        if not matches(path.stem, BACKUP_ID) or path.is_symlink():
+            continue
+        archive = path.with_suffix(".zip")
+        if not archive.is_file() or archive.is_symlink():
+            continue
+        metadata = read_json(path)
+        if (metadata["id"] != path.stem or metadata["database"] != settings["database"]
+                or metadata["size"] != archive.stat().st_size or metadata["sha256"] != package_sha(archive)):
+            continue
+        stamp = datetime.fromisoformat(metadata["createdAt"])
+        if stamp.tzinfo is not None:
+            valid.append((stamp, path, metadata["version"]))
+    valid.sort(reverse=True)
+    journal = read_journal(instance)
+    protected = {journal.get("backupId"), journal.get("beforeRestoreBackup")}
+    if valid:
+        protected.add(valid[0][1].stem)
+    successful = [record for file in instance.history.glob("*.json") if (record := read_json(file)).get("phase") == "SUCCEEDED"]
+    previous = max(successful, key=lambda record: record["updatedAt"], default={}).get("oldVersion")
+    for version in {release["version"], previous}:
+        newest = next((path for _, path, recorded in valid if recorded == version), None)
+        if newest:
+            protected.add(newest.stem)
+    threshold = datetime.now(UTC) - timedelta(days=days)
+    expired = [path for stamp, path, _ in valid if stamp < threshold and path.stem not in protected]
+    if apply:
+        for path in expired:
+            path.with_suffix(".zip").unlink()
+            path.unlink()
+        sync_directory(instance.backups)
+    return {"retentionDays": days, "applied": apply, "eligible": [path.stem for path in expired]}
 
 
 def adopt(instance, options):
@@ -313,6 +382,7 @@ def adopt(instance, options):
         for name in (".env", ".env.app", "compose.Caddyfile"):
             if (old / name).is_file():
                 atomic_write(instance.config / name, (old / name).read_bytes())
+        site_layer(instance)
         instance.record(release)
         instance.switch(version)
         instance.install_cli()
@@ -334,6 +404,8 @@ def install(instance, options):
             raise OperationError("SAME_ORIGIN", exit_code=3)
         provider = source(options)
         if options.archive and not options.manifest:
+            if options.require_attestation:
+                raise OperationError("ATTESTED_MANIFEST_REQUIRED", exit_code=3)
             manifest = baseline()
             if options.version and options.version != manifest["version"]:
                 raise OperationError("OFFLINE_MANIFEST_REQUIRED")
@@ -401,6 +473,4 @@ def sanitized_logs(instance, docker, release, service):
 
 
 def read_journal(instance):
-    from .host import read_json
-
     return read_json(instance.journal) if instance.journal.is_file() else {"phase": "IDLE"}

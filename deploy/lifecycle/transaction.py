@@ -3,7 +3,7 @@
 import hashlib
 import json
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlsplit
@@ -12,7 +12,7 @@ from zipfile import BadZipFile
 from .host import SERVICES, OperationError, atomic_json, atomic_write, matches, read_json, sync_directory, utc
 from .manifest import InvalidRelease, package_sha, version_key
 from .operations import (
-    MANAGE, PROBE, backup, backup_verify, datetime_id, inspect_contract, prepare_archive, read_journal, read_probe,
+    BACKUP_ID, MANAGE, PROBE, backup, backup_verify, datetime_id, inspect_contract, prepare_archive, read_journal, read_probe,
     release_identity, source, stage, start, tls_check,
 )
 
@@ -38,6 +38,26 @@ with create_app().app_context():
         "jobs": pending,
     }
     print(json.dumps({name: bool(db.session.scalar(query.limit(1))) for name, query in queries.items()}))
+"""
+DATA_SIZE = """
+import json
+import os
+from flask import current_app
+from sqlalchemy import text
+from banira import create_app
+from banira.models import db
+with create_app().app_context():
+    size = 0
+    for directory, _, files in os.walk(current_app.config["DATA_DIR"], followlinks=False):
+        for name in files:
+            path = os.path.join(directory, name)
+            try:
+                size += os.stat(path, follow_symlinks=False).st_size
+            except FileNotFoundError:
+                pass
+    if current_app.config["DATABASE_KIND"] == "postgresql":
+        size += db.session.scalar(text("SELECT pg_database_size(current_database())"))
+    print(json.dumps(dict(bytes=size)))
 """
 EMPTY_PG = """
 import json
@@ -136,12 +156,17 @@ def verify(docker, release, settings):
     entries = {item["Service"]: item for item in docker.services(release)}
     if set(entries) != set(SERVICES) or any(item["State"] != "running" for item in entries.values()):
         raise OperationError("SERVICES_UNHEALTHY")
+    if any(entries[name]["Health"] != "healthy" for name in SERVICES[:3]):
+        raise OperationError("SERVICES_UNHEALTHY")
     if release["mode"] == "image" and any(entries[name]["Image"] != docker.image(release) for name in SERVICES[:3]):
         raise OperationError("RUNTIME_DIGEST_MISMATCH")
     docker.compose(release, "exec", "-T", "app", *MANAGE, "check-data", timeout=900)
     worker = json.loads(docker.compose(release, "exec", "-T", "worker", *MANAGE, "worker", "status"))
     heartbeat = datetime.fromisoformat(worker.get("lastHeartbeatAt") or "1970-01-01T00:00:00Z")
-    if heartbeat.tzinfo is None or not 0 <= (datetime.now(UTC) - heartbeat).total_seconds() <= 180:
+    worker_id = docker.compose(release, "ps", "-q", "worker").decode().strip()
+    started = datetime.fromisoformat(docker.run("inspect", "--format", "{{.State.StartedAt}}", worker_id).decode().strip())
+    if (heartbeat.tzinfo is None or heartbeat < started - timedelta(seconds=1)
+            or not 0 <= (datetime.now(UTC) - heartbeat).total_seconds() <= 180):
         raise OperationError("WORKER_HEARTBEAT")
     tls_check(docker.instance, settings["origins"])
     return entries
@@ -173,7 +198,8 @@ def failed(instance, docker, old, settings, journal, code):
     return transition(instance, journal, "RECOVERY_REQUIRED", errorCode=code)
 
 
-def update(instance, docker, old, settings, options, *, approved_digest=None, request_id=None):
+def update(instance, docker, old, settings, options, *, approved_digest=None, approved_archive=None,
+           request_id=None, before_stop=None):
     assert_idle(instance)
     journal = new_journal(instance, old, request_id=request_id)
     emit = (lambda phase, **data: journal.update(phase=phase, **data)) if options.dry_run else (
@@ -197,8 +223,11 @@ def update(instance, docker, old, settings, options, *, approved_digest=None, re
         new = release_identity(manifest, arch, settings["database"], settings["postgresMajor"], local=options.local_build)
         if approved_digest is not None and new["digest"] != approved_digest:
             raise OperationError("APPROVED_DIGEST_CHANGED", exit_code=3)
+        if approved_archive is not None and new["archiveDigest"] != approved_archive:
+            raise OperationError("APPROVED_ARCHIVE_CHANGED", exit_code=3)
         emit("PREFLIGHT", targetVersion=new["version"], targetDigest=new["digest"], targetSchema=new["schema"])
-        docker.doctor_space(1024**3 + 2 * manifest["archive"]["size"])
+        estimated = docker.app(old, DATA_SIZE)["bytes"]
+        docker.doctor_space(1024**3 + 2 * manifest["archive"]["size"] + 3 * estimated)
         if inspect_contract(docker, old) != {field: settings[field] for field in ("origins", "volumes", "database")}:
             raise OperationError("INSTALLED_CONFIG_CHANGED", exit_code=3)
         if not set(settings["volumes"].values()) <= docker.volumes():
@@ -219,6 +248,8 @@ def update(instance, docker, old, settings, options, *, approved_digest=None, re
         if config_digest(instance) != journal["configSha256"]:
             raise OperationError("CONFIG_CHANGED", exit_code=3)
         teaching_window(docker, old)
+        if before_stop:
+            before_stop()
         emit("MAINTENANCE")
         stop_writes(instance, docker, old)
         teaching_window(docker, old, stopped=True)
@@ -289,7 +320,7 @@ def recover_from_backup(instance, docker, old, settings, options):
     previous = read_journal(instance)
     if previous["phase"] not in TERMINAL | {"RECOVERY_REQUIRED"}:
         raise OperationError("TRANSACTION_ACTIVE", exit_code=5)
-    if not matches(options.backup, r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}"):
+    if not matches(options.backup, BACKUP_ID):
         raise OperationError("INVALID_BACKUP_ID", exit_code=3)
     saved = read_json(instance.backups / (options.backup + ".json"))
     path = instance.backups / (options.backup + ".zip")

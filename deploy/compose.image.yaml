@@ -1,6 +1,9 @@
 services:
   app:
     image: ${BANIRA_IMAGE:?Use a verified Banira image digest}
+    environment:
+      BANIRA_DEPLOYMENT_MODE: image
+      BANIRA_IMAGE_REFERENCE: ${BANIRA_IMAGE:?Use a verified Banira image digest}
     build: !reset null
   worker:
     image: ${BANIRA_IMAGE:?Use a verified Banira image digest}
