@@ -406,6 +406,7 @@ impl Verified {
     fn oci_archive(&self, tar: &mut tar::Builder<File>, dir: &Path) -> Result<()> {
         let layout = br#"{"imageLayoutVersion":"1.0.0"}"#;
         append(tar, "oci-layout", &layout[..], layout.len() as u64)?;
+        let local_name = self.receipt.name()?;
         let index = serde_json::to_vec(&json!({
             "schemaVersion": 2,
             "mediaType": "application/vnd.oci.image.index.v1+json",
@@ -414,7 +415,10 @@ impl Verified {
                 "digest": self.platform.digest,
                 "size": self.platform.size,
                 "platform": {"os": "linux", "architecture":self.receipt.architecture},
-                "annotations": {"org.opencontainers.image.ref.name": self.receipt.name()?}
+                "annotations": {
+                    "org.opencontainers.image.ref.name": local_name,
+                    "io.containerd.image.name": format!("docker.io/library/{local_name}")
+                }
             }]
         }))?;
         append(tar, "index.json", index.as_slice(), index.len() as u64)?;

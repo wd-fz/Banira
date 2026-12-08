@@ -62,7 +62,7 @@ for operation in "$@"; do
   fi
 done
 if [[ $1 == load ]]; then
-  exec "$OFFLINE_TEST_DOCKER" "$@" 2>>"${0%/*}/load-errors"
+  exec "$OFFLINE_TEST_DOCKER" "$@" >>"${0%/*}/load-results" 2>&1
 fi
 exec "$OFFLINE_TEST_DOCKER" "$@"
 SH
@@ -84,13 +84,18 @@ if "${cli[@]}" install --version v0.3.0 --offline --app-host "$app" --resource-h
   --project "$project" "${install_pg[@]}"; then exit 1; fi
 test ! -f "$root/config/instance.json"
 "${cli[@]}" bundle verify "$work/offline" | jq -e .verified
+cp "$work/offline/bundle.json" "$work/bundle.json"
+jq 'if .arch == "amd64" then .arch="arm64" else .arch="amd64" end' "$work/bundle.json" > "$work/offline/bundle.json"
+if "${cli[@]}" bundle verify "$work/offline" > "$work/wrong-arch"; then exit 1; fi
+jq -e '.errorCode=="WRONG_ARCHITECTURE"' "$work/wrong-arch"
+mv "$work/bundle.json" "$work/offline/bundle.json"
 if "${cli[@]}" --require-attestation bundle verify "$work/offline"; then exit 1; fi
 printf 'modified' >> "$work/offline/README.txt"
 if "${cli[@]}" bundle verify "$work/offline"; then exit 1; fi
 truncate -s -8 "$work/offline/README.txt"
 if ! "${cli[@]}" bundle import "$work/offline" | tee "$work/import.json" | jq -e .verified; then
   cat "$work/import.json"
-  if [[ -f $work/tests/load-errors ]]; then cat "$work/tests/load-errors"; fi
+  if [[ -f $work/tests/load-results ]]; then cat "$work/tests/load-results"; fi
   exit 1
 fi
 if ! "${cli[@]}" install --version v0.3.0 --offline --app-host "$app" --resource-host "$resource" \
