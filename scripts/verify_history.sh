@@ -121,6 +121,23 @@ PY
     printf 'corrupt' >> "$workspace/corrupt.tar.gz"
     if "${cli[@]}" update "${release[@]}" --archive "$workspace/corrupt.tar.gz" --yes; then exit 1; fi
     "${cli[@]}" status --json | jq -e '.transaction.phase == "FAILED_SAFE" and .desiredVersion == "v0.2.0"'
+    if [[ $database == sqlite ]]; then
+      # Inject one command failure in the test harness; every other Docker call runs against the real project.
+      real_docker=$(command -v docker)
+      mkdir "$workspace/test-bin"
+      cat > "$workspace/test-bin/docker" <<'SH'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  if [[ $arg == *'manage.py backup /tmp/banira-backup.zip'* ]]; then exit 26; fi
+done
+exec "$LIFECYCLE_TEST_REAL_DOCKER" "$@"
+SH
+      chmod 700 "$workspace/test-bin/docker"
+      if PATH="$workspace/test-bin:$PATH" LIFECYCLE_TEST_REAL_DOCKER="$real_docker" \
+        "${cli[@]}" update "${release[@]}" --yes; then exit 1; fi
+      "${cli[@]}" status --json | jq -e '.transaction.phase == "FAILED_SAFE" and .transaction.errorCode == "DOCKER_COMMAND_FAILED"'
+      "${cli[@]}" doctor | jq -e '.ok'
+    fi
     "${cli[@]}" update "${release[@]}" --yes | tee "$workspace/update.json" | jq -e '.phase == "SUCCEEDED" and .writesOpened'
     "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/upgraded.json"
     cmp <(jq -S .fixture "$workspace/fixture.json") <(jq -S .fixture "$workspace/upgraded.json")
@@ -159,7 +176,7 @@ PY
         sleep 1
       done
       test "$(jq -er .at "$old_root/bridge/status/heartbeat.json")" != "$before"
-      "${compose[@]}" start app --wait
+      timeout 120 "${compose[@]}" start --wait app
       python3 "$repo/scripts/verify_update_bridge.py" "$old_root" "https://$BANIRA_APP_HOST" "$web_tag"
       kill "$agent_pid"
       wait "$agent_pid" || true
@@ -187,6 +204,25 @@ PY
       docker exec "$project-pg" psql -U banira -d banira_restore -Atc 'select count(*) from submissions' | grep '^1$'
     fi
     "${compose[@]}" exec -T caddy cat /data/caddy/pki/authorities/local/root.crt | cmp "$old_root/config/ca.pem" -
+    if [[ $database == sqlite ]]; then
+      # The legacy image remains installed while an isolated candidate process fails to start.
+      cat > "$old_root/config/compose.host.yaml" <<'YAML'
+services:
+  app:
+    command: [python, /opt/banira/scripts/manage.py, db, upgrade, ci_missing_revision]
+    restart: 'no'
+YAML
+      failure="$workspace/migration-failed.json"
+      if "${cli[@]}" update "${release[@]}" --yes > "$failure"; then exit 1; fi
+      jq -e '.phase == "RECOVERY_REQUIRED" and (.writesOpened | not)' "$failure"
+      if "${cli[@]}" resume; then exit 1; fi
+      test -f "$old_root/config/maintenance/enabled"
+      rm "$old_root/config/compose.host.yaml"
+      "${cli[@]}" rollback --backup "$(jq -er .backupId "$failure")" --apply --yes \
+        | jq -e '.phase == "SUCCEEDED" and .applied'
+      "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/recovered.json"
+      cmp "$workspace/fixture.json" "$workspace/recovered.json"
+    fi
   fi
 fi
 python3 - "$workspace/fixture.json" <<'PY'

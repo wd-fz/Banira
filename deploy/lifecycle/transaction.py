@@ -3,7 +3,7 @@
 import hashlib
 import json
 import secrets
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlsplit
@@ -156,12 +156,17 @@ def verify(docker, release, settings):
     entries = {item["Service"]: item for item in docker.services(release)}
     if set(entries) != set(SERVICES) or any(item["State"] != "running" for item in entries.values()):
         raise OperationError("SERVICES_UNHEALTHY")
+    if any(entries[name]["Health"] != "healthy" for name in SERVICES[:3]):
+        raise OperationError("SERVICES_UNHEALTHY")
     if release["mode"] == "image" and any(entries[name]["Image"] != docker.image(release) for name in SERVICES[:3]):
         raise OperationError("RUNTIME_DIGEST_MISMATCH")
     docker.compose(release, "exec", "-T", "app", *MANAGE, "check-data", timeout=900)
     worker = json.loads(docker.compose(release, "exec", "-T", "worker", *MANAGE, "worker", "status"))
     heartbeat = datetime.fromisoformat(worker.get("lastHeartbeatAt") or "1970-01-01T00:00:00Z")
-    if heartbeat.tzinfo is None or not 0 <= (datetime.now(UTC) - heartbeat).total_seconds() <= 180:
+    worker_id = docker.compose(release, "ps", "-q", "worker").decode().strip()
+    started = datetime.fromisoformat(docker.run("inspect", "--format", "{{.State.StartedAt}}", worker_id).decode().strip())
+    if (heartbeat.tzinfo is None or heartbeat < started - timedelta(seconds=1)
+            or not 0 <= (datetime.now(UTC) - heartbeat).total_seconds() <= 180):
         raise OperationError("WORKER_HEARTBEAT")
     tls_check(docker.instance, settings["origins"])
     return entries
