@@ -3,6 +3,7 @@ set -euo pipefail
 umask 077
 workspace=$(mktemp -d)
 repo=$(cd "$(dirname "$0")/.." && pwd)
+candidate=${1:-}
 version=v0.2.0
 archive="banira-$version.tar.gz"
 project="banira-history-${GITHUB_RUN_ID:-$$}"
@@ -14,15 +15,27 @@ printf '%s  %s\n' 42525c2f942a626708180c203fef0b2ec922ac271f58051ad12f0dd91f5dd0
 tar --no-same-owner --same-permissions -xzf "$archive"
 test "$(cat "banira-$version/release-version")" = "$version"
 cd "banira-$version/deploy"
-cat > compose.history.yaml <<'YAML'
+sed -i '/^{\$BANIRA_.*HOST} {/a\    tls internal' compose.Caddyfile
+if [[ -n $candidate ]]; then
+  printf '127.0.0.1 %s %s\n' "$BANIRA_APP_HOST" "$BANIRA_RESOURCE_HOST" | sudo tee -a /etc/hosts >/dev/null
+  compose=(docker compose -p "$project" -f compose.yaml)
+else
+  cat > compose.history.yaml <<'YAML'
 services:
   caddy:
     ports: !override
       - '127.0.0.1::443'
 YAML
-compose=(docker compose -p "$project" -f compose.yaml -f compose.history.yaml)
+  compose=(docker compose -p "$project" -f compose.yaml -f compose.history.yaml)
+fi
 cleanup() {
   status=$?
+  if [[ -n $candidate && -n ${old_root:-} && -d $old_root/state ]]; then
+    cat "$old_root/state/transaction.json" 2>/dev/null || true
+    if [[ -f $old_root/config/compose.storage.yaml ]]; then
+      docker compose -p "$project" -f compose.yaml -f "$old_root/config/compose.storage.yaml" down --volumes
+    fi
+  fi
   if (( status )); then "${compose[@]}" logs --no-color; fi
   "${compose[@]}" down --volumes
 }
@@ -44,6 +57,22 @@ if [[ -f $repo/deploy/banira ]]; then
   "${cli[@]}" backup --json | jq -e '.database == "sqlite" and (.sha256 | length == 64)'
   "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/adopted.json"
   cmp "$workspace/fixture.json" "$workspace/adopted.json"
+  if [[ -n $candidate ]]; then
+    "${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$old_root/config/ca.pem"
+    "${cli[@]}" doctor | jq -e '.ok'
+    bundle=("$candidate"/banira-*.tar.gz)
+    release=(--manifest "$candidate/release-manifest.json" --archive "${bundle[0]}" --local-build)
+    "${cli[@]}" update "${release[@]}" --dry-run | jq -e '.phase == "PREFLIGHT" and .dryRun'
+    "${cli[@]}" update "${release[@]}" --yes | tee "$workspace/update.json" | jq -e '.phase == "SUCCEEDED" and .writesOpened'
+    "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/upgraded.json"
+    cmp <(jq -S .fixture "$workspace/fixture.json") <(jq -S .fixture "$workspace/upgraded.json")
+    backup_id=$(jq -er .backupId "$workspace/update.json")
+    "${cli[@]}" rollback --backup "$backup_id" | jq -e '.trialPassed and (.applied | not)'
+    "${cli[@]}" rollback --backup "$backup_id" --apply --yes | jq -e '.phase == "SUCCEEDED" and .applied'
+    "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/restored.json"
+    cmp "$workspace/fixture.json" "$workspace/restored.json"
+    "${compose[@]}" exec -T caddy cat /data/caddy/pki/authorities/local/root.crt | cmp "$old_root/config/ca.pem" -
+  fi
 fi
 python3 - "$workspace/fixture.json" <<'PY'
 import json

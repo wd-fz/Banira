@@ -13,7 +13,7 @@ jobs:
   deployment-history:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         env:
@@ -21,7 +21,31 @@ jobs:
         with:
           persist-credentials: false
       - run: PYTHONPATH=deploy python3 -m unittest discover -s deploy/tests
-      - run: bash scripts/verify_history.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            sdk/package-lock.json
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/cache@v6
+        with:
+          path: runtime/python-3.12.0.wasm
+          key: python-wasm-e5dc5a398b07
+      - name: Create an offline candidate
+        run: |
+          npm --prefix sdk ci
+          npm --prefix sdk run build
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+          uv run --project backend --locked --no-dev --python 3.12 python examples/package_html.py
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.3.0-ci.1 "$RUNNER_TEMP/lifecycle"
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.3.0-ci.1 "$RUNNER_TEMP/lifecycle"
+      - run: bash scripts/verify_history.sh "$RUNNER_TEMP/lifecycle"
 
   verify:
     runs-on: ubuntu-latest
