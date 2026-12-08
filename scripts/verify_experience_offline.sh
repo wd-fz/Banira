@@ -84,11 +84,11 @@ if "${cli[@]}" install --version v0.3.0 --offline --app-host "$app" --resource-h
   --project "$project" "${install_pg[@]}"; then exit 1; fi
 test ! -f "$root/config/instance.json"
 "${cli[@]}" bundle verify "$work/offline" | jq -e .verified
-cp "$work/offline/bundle.json" "$work/bundle.json"
-jq 'if .arch == "amd64" then .arch="arm64" else .arch="amd64" end' "$work/bundle.json" > "$work/offline/bundle.json"
+cp "$work/offline/files.json" "$work/files.json"
+jq 'if .arch == "amd64" then .arch="arm64" else .arch="amd64" end' "$work/files.json" > "$work/offline/files.json"
 if "${cli[@]}" bundle verify "$work/offline" > "$work/wrong-arch"; then exit 1; fi
 jq -e '.errorCode=="WRONG_ARCHITECTURE"' "$work/wrong-arch"
-mv "$work/bundle.json" "$work/offline/bundle.json"
+mv "$work/files.json" "$work/offline/files.json"
 if "${cli[@]}" --require-attestation bundle verify "$work/offline"; then exit 1; fi
 printf 'modified' >> "$work/offline/README.txt"
 if "${cli[@]}" bundle verify "$work/offline"; then exit 1; fi
