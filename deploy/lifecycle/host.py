@@ -69,7 +69,7 @@ def env_text(**values):
 def hostname(value):
     value = value.lower().rstrip(".")
     label = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-    if not matches(value, f"(?:{label}\.)+{label}", 253) or not re.search("[a-z]", value.rsplit(".", 1)[1]):
+    if not matches(value, f"(?:{label}\\.)+{label}", 253) or not re.search("[a-z]", value.rsplit(".", 1)[1]):
         raise OperationError("INVALID_DOMAIN", "Use a DNS hostname without a scheme, port or path", exit_code=3)
     return value
 
@@ -187,7 +187,7 @@ class Docker:
         compose = self.run("compose", "version", "--short").decode().strip().lstrip("v")
         for selected, expected in [(info["Version"], manifest.get("minDockerEngine", MIN_DOCKER)),
                                    (compose, manifest.get("minComposeVersion", MIN_COMPOSE))]:
-            number = re.match(r"^([0-9]+\.[0-9]+\\.[0-9]+)", selected)
+            number = re.match(r"^([0-9]+\.[0-9]+\.[0-9]+)", selected)
             if not number or version_key("v" + number[1]) < version_key("v" + expected):
                 raise OperationError("TOOLS_TOO_OLD", f"Requires Docker {manifest.get('minDockerEngine', MIN_DOCKER)} and "
                                                        f"Compose {manifest.get('minComposeVersion', MIN_COMPOSE)}", exit_code=3)
