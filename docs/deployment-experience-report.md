@@ -13,3 +13,11 @@
 Rust 直接管理 Compose 安装、历史接管、运行状态、诊断、下载检查、校验备份、保留策略、脱敏日志、服务重启和交互建管理员。测试在同一个真实 `v0.3.0` 实例比较 Python / Rust 状态字段和备份清单，保留原有退出码及项目锁。Docker 维护命令仅在业务容器内执行 Python。
 
 源码验证可执行 `cargo +1.93.0 build --locked --manifest-path deploy/rust/Cargo.toml`，再用构建的 `banira` 调用只读命令或在临时实例验证。更新事务、代理和旧 CLI 切换进入 P2。
+
+P0 与 P1 的历史 SQLite、PG18 实例和 Rust 检查均已通过。 [P0 CI](https://github.com/wd-fz/Banira/actions/runs/48085697928) · [P1 CI](https://github.com/wd-fz/Banira/actions/runs/48086337304)
+
+## P2 · 安全事务、代理与 CLI 迁移
+
+Rust 使用已有事务字段与锁。旧实例能继续读写既有备份记录、SQLite/PG18 恢复点和代理账本。自动更新仍在切换前检查维护窗口和实际教学活动，未知数据库修订保留维护状态。编译进 Rust 的固定数据库检查程序只在容器内运行。
+
+在旧实例执行独立 Rust 程序的 `upgrade-cli --yes` 可替换宿主启动器。如已启用代理，将切换同一个 systemd 用户单元并等到新的心跳，保留私有请求账本。可用 `upgrade-cli --restore-previous --yes` 恢复上一套 CLI 和单元。历史兼容 CI 在同一实例往返迁移并比较待审批记录。

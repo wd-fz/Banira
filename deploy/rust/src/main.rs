@@ -1,6 +1,8 @@
-use banira_maintenance::host::{Docker, Error, Instance, Result, fail, lock, private_umask};
+use banira_maintenance::agent::{self, Agent, AgentInstall, UpgradeCli};
+use banira_maintenance::host::{Docker, Error, Instance, Result, lock, private_umask};
 use banira_maintenance::operations::{self, Adopt, Install};
 use banira_maintenance::source::{Channel, Source};
+use banira_maintenance::transaction::{self, Approval, Restore, Update};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde_json::{Value, json};
 use std::io::{self, IsTerminal, Write};
@@ -9,7 +11,7 @@ use std::process::ExitCode;
 
 /// Maintain a Banira Docker Compose instance.
 #[derive(Parser)]
-#[command(version)]
+#[command(version, args_override_self = true)]
 struct Cli {
     #[arg(long, global = true)]
     root: Option<PathBuf>,
@@ -64,6 +66,39 @@ enum Operation {
     },
     /// Create an administrator interactively.
     CreateAdmin { username: String },
+    /// Verify, back up, migrate and switch releases.
+    #[command(args_override_self = true)]
+    Update(Update),
+    /// Reconcile an interrupted operation with running services and database schema.
+    Resume,
+    /// Verify a backup independently, or explicitly switch to the restored snapshot.
+    Restore(Restore),
+    /// Rehearse or apply recovery from a backup made by a previous release.
+    Rollback(Restore),
+    /// Independently replace the host executable and migrate its user service.
+    UpgradeCli(UpgradeCli),
+    /// Manage the opt-in host maintenance service.
+    Agent {
+        #[command(subcommand)]
+        action: AgentAction,
+    },
+    /// Approve a single maintenance request and pin the candidate digest.
+    Approve {
+        request_id: String,
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum AgentAction {
+    Install(AgentInstall),
+    Enable {
+        #[arg(long)]
+        yes: bool,
+    },
+    Run,
+    Once,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -190,18 +225,86 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
                 0,
             ));
         }
+        Operation::Agent {
+            action: AgentAction::Run,
+        } => {
+            let mut agent = Agent::new(instance, &settings.project, settings.clone())?;
+            agent.run()?;
+            return Ok((json!({"ok":true}), 0));
+        }
         _ => {}
     }
     let _guard = lock(&settings.project)?;
     let settings = instance.settings()?;
     let release = instance.release(None)?;
-    if !matches!(
-        operations::journal(instance)?["phase"].as_str(),
-        Some("IDLE" | "SUCCEEDED" | "FAILED_SAFE")
-    ) {
-        return fail("TRANSACTION_ACTIVE", 5);
+    match operation {
+        Operation::Resume => return transaction::resume(&docker, &settings),
+        Operation::Restore(args) | Operation::Rollback(args) => {
+            if args.apply {
+                confirmed(
+                    "Switch to verified restored data? Changes made after this backup will be absent.",
+                    args.yes,
+                )?;
+            }
+            return transaction::restore(&docker, &release, &settings, args);
+        }
+        Operation::Approve { request_id, yes } => {
+            confirmed(
+                "Approve this version for the recorded maintenance window?",
+                *yes,
+            )?;
+            return Ok((
+                Agent::new(instance, &settings.project, settings.clone())?
+                    .approve(request_id, &release, false)?,
+                0,
+            ));
+        }
+        Operation::Agent { action } => {
+            let mut agent = Agent::new(instance, &settings.project, settings.clone())?;
+            let result = match action {
+                AgentAction::Install(args) => {
+                    confirmed(
+                        "Change the host maintenance service configuration?",
+                        args.yes,
+                    )?;
+                    agent.install(args)?
+                }
+                AgentAction::Enable { yes } => {
+                    confirmed("Change the host maintenance service configuration?", *yes)?;
+                    agent.enable(&release)?
+                }
+                AgentAction::Once => agent.tick()?,
+                AgentAction::Run => unreachable!(),
+            };
+            return Ok((result, 0));
+        }
+        _ => {}
     }
+    transaction::assert_idle(instance)?;
     let result = match operation {
+        Operation::Update(args) => {
+            if !args.dry_run {
+                confirmed(
+                    "Start the update and enter a maintenance window after verification?",
+                    args.yes,
+                )?;
+            }
+            return transaction::update(
+                &docker,
+                &release,
+                &settings,
+                args,
+                cli.require_attestation,
+                Approval::default(),
+            );
+        }
+        Operation::UpgradeCli(args) => {
+            confirmed(
+                "Independently replace the instance maintenance CLI?",
+                args.yes,
+            )?;
+            agent::upgrade_cli(instance, &settings, args)?
+        }
         Operation::Backup { output } => json!(operations::backup(
             &docker,
             &release,

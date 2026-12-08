@@ -1,6 +1,7 @@
 """Use the production HTTP endpoints and host commands against a dedicated CI project."""
 
 import json
+import os
 import ssl
 import subprocess
 import sys
@@ -15,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 root, origin, expected = sys.argv[1:]
 root = Path(root)
-cli = [sys.executable, str(root / "bin/banira"), "--root", str(root)]
+cli = ([] if os.environ.get("LIFECYCLE_NATIVE") else [sys.executable]) + [str(root / "bin/banira"), "--root", str(root)]
 opener = build_opener(ProxyHandler({}), HTTPSHandler(context=ssl.create_default_context(cafile=str(root / "config/ca.pem"))),
                       HTTPCookieProcessor(CookieJar()))
 password = "Synthetic-maintenance-ci-account-only"

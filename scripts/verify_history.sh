@@ -70,7 +70,11 @@ if [[ -f $repo/deploy/banira ]]; then
     printf 'BANIRA_DATABASE_URL=%s\nBANIRA_PG_MAJOR=%s\n' "$BANIRA_DATABASE_URL" "$BANIRA_PG_MAJOR" >> .env
   fi
   old_root=$(cd .. && pwd)
-  cli=(python3 "$repo/deploy/banira" --root "$old_root")
+  if [[ -n ${LIFECYCLE_NATIVE:-} ]]; then
+    cli=("$LIFECYCLE_NATIVE" --root "$old_root")
+  else
+    cli=(python3 "$repo/deploy/banira" --root "$old_root")
+  fi
   "${cli[@]}" adopt --project "$project" --dry-run
   test ! -e "$old_root/config/instance.json"
   "${cli[@]}" adopt --project "$project"
