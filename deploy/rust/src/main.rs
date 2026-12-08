@@ -3,6 +3,7 @@ use banira_maintenance::bundle;
 use banira_maintenance::host::{Docker, Error, Instance, Result, lock, private_umask};
 use banira_maintenance::operations::{self, Adopt, Install};
 use banira_maintenance::source::{Channel, Source};
+use banira_maintenance::tls::{self, Mode};
 use banira_maintenance::transaction::{self, Approval, Restore, Update};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde_json::{Value, json};
@@ -27,7 +28,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Operation {
     /// Install a new instance.
-    Install(Install),
+    Install(Box<Install>),
     /// Adopt a legacy release without replacing its data.
     Adopt(Adopt),
     /// Check the published channel.
@@ -106,6 +107,11 @@ enum Operation {
     Bundle {
         #[command(subcommand)]
         action: bundle::Action,
+    },
+    /// Export the internal CA or renew a managed school certificate.
+    Tls {
+        #[command(subcommand)]
+        action: tls::Action,
     },
 }
 
@@ -198,12 +204,108 @@ fn root(options: &Cli) -> Result<Instance> {
     Instance::new(installed.unwrap_or(Path::new(&home).join("banira").as_path()))
 }
 
+fn input(label: &str, default: &str) -> Result<String> {
+    if default.is_empty() {
+        eprint!("{label}: ");
+    } else {
+        eprint!("{label} [{default}]: ");
+    }
+    io::stderr().flush()?;
+    let mut buffer = String::new();
+    if io::stdin().read_line(&mut buffer)? == 0 {
+        return Err(Error::new("INSTALL_INPUT_REQUIRED", 3));
+    }
+    let value = buffer.trim();
+    Ok(if value.is_empty() { default } else { value }.to_owned())
+}
+
+fn guide(args: &mut Install) -> Result<()> {
+    if args.app_host.is_none() {
+        args.app_host = Some(input("App hostname", "")?);
+    }
+    if args.resource_host.is_none() {
+        args.resource_host = Some(input(
+            "Resource hostname (use a different site domain where possible)",
+            "",
+        )?);
+    }
+    let https = &mut args.https;
+    if https.tls_mode.is_none() {
+        https.tls_mode = Some(
+            match input("HTTPS mode (public/internal/custom)", "public")?.as_str() {
+                "public" => Mode::Public,
+                "internal" => Mode::Internal,
+                "custom" => Mode::Custom,
+                _ => return Err(Error::new("INVALID_TLS_MODE", 3)),
+            },
+        );
+    }
+    if https.tls_mode == Some(Mode::Custom) {
+        for (field, label) in [
+            (&mut https.cert_file, "PEM certificate chain path"),
+            (&mut https.key_file, "PEM private key path"),
+        ] {
+            if field.is_none() {
+                *field = Some(PathBuf::from(input(label, "")?));
+            }
+        }
+        if https.ca_file.is_none() {
+            let trust = input("School CA PEM path (blank for host trust store)", "")?;
+            https.ca_file = (!trust.is_empty()).then(|| PathBuf::from(trust));
+        }
+    }
+    if args.pg_major.is_none() {
+        args.pg_major = match input("Database (sqlite/pg18)", "sqlite")?.as_str() {
+            "sqlite" => None,
+            "pg18" => Some(18),
+            _ => return Err(Error::new("INVALID_DATABASE", 3)),
+        };
+    }
+    if args.pg_major.is_some() && args.env_file.is_none() {
+        args.env_file = Some(PathBuf::from(input(
+            "Private dotenv path with BANIRA_DATABASE_URL",
+            "",
+        )?));
+    }
+    if !args.release.offline
+        && !args.release.local_build
+        && args.release.archive.is_none()
+        && args.release.manifest.is_none()
+    {
+        args.release.offline = match input("Release source (online/imported)", "online")?.as_str() {
+            "online" => false,
+            "imported" => true,
+            _ => return Err(Error::new("INVALID_RELEASE_SOURCE", 3)),
+        };
+    }
+    if args.release.offline && args.release.version.is_none() && args.release.manifest.is_none() {
+        args.release.version = Some(input("Imported release tag", "")?);
+    }
+    Ok(())
+}
+
 fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
     let operation = &cli.command;
     match operation {
         Operation::Install(args) => {
+            let mut args = args.as_ref().clone();
+            let guided = !args.yes
+                && !cli.json
+                && io::stdin().is_terminal()
+                && (args.app_host.is_none() || args.resource_host.is_none());
+            if guided {
+                guide(&mut args)?;
+            }
+            let plan = operations::plan_install(instance, &args)?;
+            if args.dry_run {
+                return Ok((plan.summary, 0));
+            }
+            if guided {
+                eprintln!("{:#}", plan.summary);
+                confirmed("Install this Banira instance?", false)?;
+            }
             return Ok((
-                operations::install(instance, args, cli.require_attestation)?,
+                operations::install(instance, &args, plan, cli.require_attestation)?,
                 0,
             ));
         }
@@ -374,6 +476,25 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
             )?;
             agent::upgrade_cli(instance, &settings, args)?
         }
+        Operation::Tls { action } => match action {
+            tls::Action::ExportCa => tls::export_ca(&docker, &release)?,
+            tls::Action::Renew {
+                cert_file,
+                key_file,
+                ca_file,
+                yes,
+            } => {
+                confirmed("Replace the HTTPS certificate for both origins?", *yes)?;
+                tls::renew(
+                    &docker,
+                    &release,
+                    &settings.layout.origins,
+                    cert_file,
+                    key_file,
+                    ca_file.as_deref(),
+                )?
+            }
+        },
         Operation::Backup { output } => json!(operations::backup(
             &docker,
             &release,

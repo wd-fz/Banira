@@ -7,6 +7,7 @@ use crate::host::{
 };
 use crate::manifest::{BASELINE, Manifest, hex, limited_read, sha256, strict_json, tag, utc};
 use crate::source::{Channel, ReleaseArgs, Source, checked_client, optional_copy};
+use crate::tls::{self, InstallTls, Mode};
 use chrono::{DateTime, TimeDelta, Utc};
 use clap::Args;
 use regex::Regex;
@@ -15,7 +16,6 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, IsTerminal, Write};
-use std::net::ToSocketAddrs;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -46,14 +46,14 @@ with create_app().app_context():
                           sandbox=current_app.config["PYTHON_WASM"].is_file())))
 "#;
 
-#[derive(Args)]
+#[derive(Args, Clone)]
 pub struct Install {
     #[command(flatten)]
     pub release: ReleaseArgs,
     #[arg(long)]
-    pub app_host: String,
+    pub app_host: Option<String>,
     #[arg(long)]
-    pub resource_host: String,
+    pub resource_host: Option<String>,
     #[arg(long, default_value = "banira")]
     pub project: String,
     #[arg(long)]
@@ -65,6 +65,15 @@ pub struct Install {
     pub env_file: Option<PathBuf>,
     #[arg(long, help = "Create a teacher interactively once healthy")]
     pub teacher: Option<String>,
+    #[command(flatten)]
+    pub https: InstallTls,
+    #[arg(
+        long,
+        help = "Review the deployment without writing or starting services"
+    )]
+    pub dry_run: bool,
+    #[arg(long, help = "Use explicit options without the interactive setup")]
+    pub yes: bool,
 }
 
 #[derive(Args)]
@@ -95,10 +104,7 @@ pub fn prepare_gate(instance: &Instance) -> Result<()> {
 pub fn site_layer(instance: &Instance) -> Result<()> {
     let app = json!({"env_file":[{"path":instance.config.join(".env.app"),"required":false}]});
     let mut services = json!({"app":app,"worker":app});
-    let caddy = instance.config.join("compose.Caddyfile");
-    if caddy.is_file() {
-        services["caddy"] = json!({"volumes":[{"type":"bind","source":caddy,"target":"/etc/caddy/Caddyfile","read_only":true}]});
-    }
+    tls::apply_site(instance, &mut services)?;
     write_json(
         &instance.config.join("compose.site.yaml"),
         &json!({"services":services}),
@@ -366,7 +372,65 @@ pub fn start(docker: &Docker<'_>, release: &Release) -> Result<()> {
     Ok(())
 }
 
-pub fn install(instance: &Instance, args: &Install, attestation: bool) -> Result<Value> {
+pub struct InstallPlan {
+    app: String,
+    resource: String,
+    https: tls::Plan,
+    pub summary: Value,
+}
+
+pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> {
+    let app = hostname(
+        args.app_host
+            .as_deref()
+            .ok_or_else(|| Error::new("APP_HOST_REQUIRED", 3))?,
+    )?;
+    let resource = hostname(
+        args.resource_host
+            .as_deref()
+            .ok_or_else(|| Error::new("RESOURCE_HOST_REQUIRED", 3))?,
+    )?;
+    if app == resource {
+        return fail("SAME_ORIGIN", 3);
+    }
+    if !crate::host::project_name(&args.project) {
+        return fail("INVALID_PROJECT", 3);
+    }
+    if let Some(version) = &args.release.version {
+        tag(version)?;
+    }
+    if args.pg_major.is_some() && args.env_file.is_none() && !instance.envfile.is_file() {
+        return fail("POSTGRES_ENV_FILE_REQUIRED", 3);
+    }
+    let https = tls::Plan::new(instance, &args.https, [&app, &resource])?;
+    let site_mode = if https.site_override {
+        json!("site")
+    } else {
+        json!(https.mode)
+    };
+    let summary = json!({
+        "appOrigin":format!("https://{app}"),"resourceOrigin":format!("https://{resource}"),
+        "dns":{"app":tls::addresses(&app),"resource":tls::addresses(&resource)},
+        "listenPorts":[80,443],"localPorts":tls::ports(),"tlsMode":site_mode,
+        "database":if args.pg_major.is_some(){"postgresql"}else{"sqlite"},"postgresMajor":args.pg_major,
+        "imageMode":if args.release.offline{"offline"}else if args.release.local_build{"local-build"}else{"pinned-images"},
+        "version":args.release.version,"channel":"stable","root":instance.root,"project":args.project,
+        "backupPolicy":{"minimumFreeBytes":2147483648u64,"warnAfterDays":30,"retainDays":90}
+    });
+    Ok(InstallPlan {
+        app,
+        resource,
+        https,
+        summary,
+    })
+}
+
+pub fn install(
+    instance: &Instance,
+    args: &Install,
+    plan: InstallPlan,
+    attestation: bool,
+) -> Result<Value> {
     let resolved = crate::bundle::cached_args(instance, &args.release, args.pg_major)?;
     resolved.verify()?;
     let _guard = lock(&args.project)?;
@@ -384,10 +448,34 @@ pub fn install(instance: &Instance, args: &Install, attestation: bool) -> Result
     {
         return fail("COMPOSE_PROJECT_EXISTS", 3);
     }
-    let app = hostname(&args.app_host)?;
-    let resource = hostname(&args.resource_host)?;
-    if app == resource {
-        return fail("SAME_ORIGIN", 3);
+    let InstallPlan {
+        app,
+        resource,
+        https,
+        summary,
+    } = plan;
+    if !https.site_override {
+        if https.mode == Mode::Public
+            && ["app", "resource"]
+                .iter()
+                .any(|site| summary["dns"][site].as_array().is_none_or(Vec::is_empty))
+        {
+            return Err(Error::with_message(
+                "PUBLIC_DNS_UNAVAILABLE",
+                3,
+                "Resolve both hostnames and make ports 80 and 443 reachable for ACME, or select internal HTTPS.",
+            ));
+        }
+        if ["80", "443"]
+            .iter()
+            .any(|port| summary["localPorts"][port] == "in-use")
+        {
+            return Err(Error::with_message(
+                "HTTPS_PORT_IN_USE",
+                3,
+                "Free local TCP ports 80 and 443 before starting Caddy.",
+            ));
+        }
     }
     let source = Source::new(instance, attestation)?;
     let manifest = if args.release.archive.is_some() && args.release.manifest.is_none() {
@@ -413,7 +501,7 @@ pub fn install(instance: &Instance, args: &Install, attestation: bool) -> Result
         );
         if let Some(file) = &args.env_file {
             let extra = read_text(file, 65_536)?;
-            let protected = Regex::new(r"(?m)^\s*(?:export\s+)?BANIRA_(?:APP_HOST|RESOURCE_HOST|SECRET_KEY|RESOURCE_KEY)\s*=").unwrap();
+            let protected = Regex::new(r"(?m)^\s*(?:export\s+)?BANIRA_(?:APP_HOST|RESOURCE_HOST|SECRET_KEY|RESOURCE_KEY)\s*[:=]").unwrap();
             if protected.is_match(&extra) || extra.as_bytes().contains(&0) {
                 return fail("INVALID_ENV", 3);
             }
@@ -428,6 +516,7 @@ pub fn install(instance: &Instance, args: &Install, attestation: bool) -> Result
         args.pg_major,
         args.release.local_build || manifest.images.is_none(),
     )?;
+    https.configure(instance)?;
     crate::bundle::attach_images(&docker, &manifest, &mut release, &resolved, &arch, &source)?;
     let layout = stage(&docker, &manifest, &release, &source, &resolved)?;
     if args.pg_major.is_some() != (layout.database == "postgresql")
@@ -454,10 +543,26 @@ pub fn install(instance: &Instance, args: &Install, attestation: bool) -> Result
     if actual["matchingClient"] != true || actual["postgresMajor"] != json!(args.pg_major) {
         return fail("DATABASE_VARIANT", 4);
     }
+    let public_ca = if https.mode == Mode::Internal {
+        Some(tls::export_ca(&docker, &release)?)
+    } else {
+        None
+    };
+    if !https.site_override {
+        tls::wait_for_origins(
+            instance,
+            &settings.layout.origins,
+            if https.mode == Mode::Public { 90 } else { 15 },
+        )?;
+    }
     if let Some(teacher) = &args.teacher {
         create_account(&docker, &release, "teacher", teacher)?;
     }
-    status(&docker, &release, &settings)
+    let mut report = status(&docker, &release, &settings)?;
+    if let Some(ca) = public_ca {
+        report["tls"] = ca;
+    }
+    Ok(report)
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<()> {
@@ -862,14 +967,14 @@ pub fn status(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
 }
 
 pub fn tls_check(instance: &Instance, origins: &BTreeMap<String, String>) -> Result<()> {
-    let ca = instance.config.join("ca.pem");
-    let client = checked_client(ca.is_file().then_some(ca.as_path()), true)?;
+    let ca = tls::trust_file(instance)?;
+    let client = checked_client(ca.as_deref(), true)?;
     for (name, path) in [("app", "/api/v1/health"), ("resource", "/sdk/banira.js")] {
         let response = client
             .get(format!("{}{path}", origins[name]))
             .timeout(std::time::Duration::from_secs(8))
             .send()
-            .map_err(|_| Error::new("ORIGIN_TLS_UNAVAILABLE", 3))?;
+            .map_err(|error| tls::connection_error(&error))?;
         if response.status().is_redirection() {
             return fail("REDIRECTED_ORIGIN", 3);
         }
@@ -926,23 +1031,19 @@ fn backup_health(instance: &Instance, settings: &Settings) -> Result<bool> {
 
 pub fn doctor(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Result<Value> {
     let mut result = status(docker, release, settings)?;
+    let https = tls_check(docker.instance, &settings.layout.origins);
     let checks = BTreeMap::from([
         ("docker", docker.preflight(None).is_ok()),
         ("disk", docker.space(512 * 1024 * 1024).is_ok()),
         (
             "dns",
             settings.layout.origins.values().all(|origin| {
-                origin.strip_prefix("https://").is_some_and(|name| {
-                    (name, 443)
-                        .to_socket_addrs()
-                        .is_ok_and(|mut found| found.next().is_some())
-                })
+                origin
+                    .strip_prefix("https://")
+                    .is_some_and(|name| !tls::addresses(name).is_empty())
             }),
         ),
-        (
-            "tls",
-            tls_check(docker.instance, &settings.layout.origins).is_ok(),
-        ),
+        ("tls", https.is_ok()),
         (
             "volumes",
             docker.volumes().is_ok_and(|set| {
@@ -978,6 +1079,11 @@ pub fn doctor(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
             .map(|(key, value)| (key, json!({"ok":value})))
             .collect::<BTreeMap<_, _>>()
     );
+    result["checks"]["tls"]["mode"] = tls::describe(docker.instance)?;
+    if let Err(error) = https {
+        result["checks"]["tls"]["errorCode"] = json!(error.code);
+        result["checks"]["tls"]["message"] = json!(error.message);
+    }
     Ok(result)
 }
 
@@ -1166,14 +1272,7 @@ pub fn network_doctor(instance: &Instance, attest: bool) -> Result<(Value, u8)> 
             .map_or("banira", |state| state.project.as_str()),
     )?;
     let dns = ["api.github.com", "ghcr.io"]
-        .map(|host| {
-            (
-                host,
-                (host, 443)
-                    .to_socket_addrs()
-                    .is_ok_and(|mut found| found.next().is_some()),
-            )
-        })
+        .map(|host| (host, !tls::addresses(host).is_empty()))
         .into_iter()
         .collect::<BTreeMap<_, _>>();
     let release = source.latest(Channel::Stable);
