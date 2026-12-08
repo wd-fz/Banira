@@ -11,4 +11,9 @@
 - 镜像矩阵在 amd64 与原生 arm64 runner 上分别构建 SQLite 版和 PostgreSQL 18 客户端版。每格使用同一个已校验的 Release 归档，验收 Compose、TLS 双 Origin、隔离、真实作答和 WASI。PG18 格额外用独立空库和临时目录试恢复。
 - 正式标签重用测试过的镜像归档，按平台摘要组成 OCI 索引。发布任务检查匿名读取，验证成功后发布清单、归档、SPDX、漏洞扫描和 GitHub 证明。稳定版发布成功后才调整 `latest`。
 - 归档内的 `compose.yaml` 保留本地构建入口。镜像部署叠加 `compose.image.yaml`，最终配置移除业务构建指令。Docker Compose 验证使用 2.40.3 及 CI runner 提供的版本。 [操作说明](../deploy/README.md#ghcr-镜像部署)
-- 首次 GHCR 发布的可见性和 GitHub 证明以正式或预发行流水线的实测结果为准。漏洞扫描生成报告供归档和维护审查。
+- 手动试打包四格通过，包含原生 amd64/arm64、PG18 备份和独立库试恢复。正式标签涉及的匿名拉取和 GitHub 证明由正式或预发行流水线验证。 [P1 试打包](https://github.com/wd-fz/Banira/actions/runs/47977283998)
+
+## P2 · 宿主机 CLI
+
+- `deploy/banira` 提供安装、接管、检查更新、状态、自检、备份、脱敏日志和限定服务重启。维护命令使用固定 Compose 项目、明确配置和经过验证的发行版本。
+- 历史测试在真实 `v0.2.0` 实例上验证 `adopt --dry-run`、备份、接管及快照一致性。沙箱和 PostgreSQL 客户端检查沿用现有维护逻辑。 [CLI 用法](../deploy/README.md#宿主机维护命令)
