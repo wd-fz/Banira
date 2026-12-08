@@ -237,7 +237,9 @@ impl Receipt {
             .run(&["image", "inspect", &self.name()?], Run::timeout(30))
             .map_err(|_| Error::new("OFFLINE_IMAGE_MISSING", 3))?;
         let info = strict_json(&output)?;
-        if info[0]["Id"] != self.image_id
+        // The classic store identifies images by config digest. The containerd
+        // store identifies them by the imported manifest's descriptor digest.
+        if (info[0]["Id"] != self.image_id && info[0]["Id"] != self.platform_digest)
             || info[0]["Os"] != "linux"
             || info[0]["Architecture"] != self.architecture
             || info[0]["RootFS"]["Layers"] != json!(self.rootfs)
@@ -251,6 +253,7 @@ impl Receipt {
 pub struct Verified {
     pub receipt: Receipt,
     document: ImageDocument,
+    platform: Descriptor,
 }
 
 fn check_bytes(content: &[u8], expected: &str) -> Result<()> {
@@ -382,10 +385,11 @@ pub fn verify(
         receipt: Receipt {
             index_digest: index_digest.into(),
             architecture: arch.into(),
-            platform_digest: selected.digest,
+            platform_digest: selected.digest.clone(),
             image_id: format!("sha256:{}", sha256(File::open(config_path)?)?),
             rootfs,
         },
+        platform: selected,
     })
 }
 
@@ -399,19 +403,47 @@ fn append(builder: &mut tar::Builder<File>, name: &str, data: impl Read, size: u
 }
 
 impl Verified {
-    /// Docker's transport archive is rebuilt from the verified OCI blobs. Local tags are only aliases.
-    pub fn load(self, docker: &Docker<'_>, dir: &Path, scratch: &Path) -> Result<Receipt> {
-        if self.receipt.inspect(docker).is_ok() {
-            return Ok(self.receipt);
+    fn oci_archive(&self, tar: &mut tar::Builder<File>, dir: &Path) -> Result<()> {
+        let layout = br#"{"imageLayoutVersion":"1.0.0"}"#;
+        append(tar, "oci-layout", &layout[..], layout.len() as u64)?;
+        let index = serde_json::to_vec(&json!({
+            "schemaVersion": 2,
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "manifests": [{
+                "mediaType": self.platform.media_type,
+                "digest": self.platform.digest,
+                "size": self.platform.size,
+                "platform": {"os": "linux", "architecture":self.receipt.architecture},
+                "annotations": {"org.opencontainers.image.ref.name": self.receipt.name()?}
+            }]
+        }))?;
+        append(tar, "index.json", index.as_slice(), index.len() as u64)?;
+        append(
+            tar,
+            &format!("blobs/sha256/{}", &self.platform.digest[7..]),
+            File::open(dir.join("platform.json"))?,
+            self.platform.size,
+        )?;
+        for descriptor in std::iter::once(&self.document.config).chain(&self.document.layers) {
+            append(
+                tar,
+                &format!("blobs/sha256/{}", &descriptor.digest[7..]),
+                File::open(blob(dir, &descriptor.digest)?)?,
+                descriptor.size,
+            )?;
         }
-        if free_space(scratch)? < MAX_IMAGE {
-            return fail("DISK_SPACE", 3);
-        }
-        let image = tempfile::NamedTempFile::new_in(scratch)?;
-        let mut tar = tar::Builder::new(image.as_file().try_clone()?);
+        Ok(())
+    }
+
+    fn classic_archive(
+        &self,
+        tar: &mut tar::Builder<File>,
+        dir: &Path,
+        scratch: &Path,
+    ) -> Result<()> {
         let config = format!("{}.json", &self.document.config.digest[7..]);
         append(
-            &mut tar,
+            tar,
             &config,
             File::open(blob(dir, &self.document.config.digest)?)?,
             self.document.config.size,
@@ -443,18 +475,38 @@ impl Verified {
             }
             layer.rewind()?;
             let name = format!("layers/{position}/layer.tar");
-            append(&mut tar, &name, layer, size)?;
+            append(tar, &name, layer, size)?;
             files.push(name);
         }
         let data = serde_json::to_vec(
             &json!([{"Config":config,"RepoTags":[self.receipt.name()?],"Layers":files}]),
         )?;
-        append(
-            &mut tar,
-            "manifest.json",
-            data.as_slice(),
-            data.len() as u64,
-        )?;
+        append(tar, "manifest.json", data.as_slice(), data.len() as u64)
+    }
+
+    /// Keep the original OCI manifest for containerd and the verified config for
+    /// classic Docker. Local tags are aliases for these content identities.
+    pub fn load(self, docker: &Docker<'_>, dir: &Path, scratch: &Path) -> Result<Receipt> {
+        if self.receipt.inspect(docker).is_ok() {
+            return Ok(self.receipt);
+        }
+        if free_space(scratch)? < MAX_IMAGE {
+            return fail("DISK_SPACE", 3);
+        }
+        let driver = docker.text(&["info", "--format", "{{json .DriverStatus}}"])?;
+        let containerd = strict_json(driver.as_bytes())?
+            .as_array()
+            .is_some_and(|rows| {
+                rows.iter()
+                    .any(|row| row[0] == "driver-type" && row[1] == "io.containerd.snapshotter.v1")
+            });
+        let image = tempfile::NamedTempFile::new_in(scratch)?;
+        let mut tar = tar::Builder::new(image.as_file().try_clone()?);
+        if containerd {
+            self.oci_archive(&mut tar, dir)?;
+        } else {
+            self.classic_archive(&mut tar, dir, scratch)?;
+        }
         tar.finish()?;
         image.as_file().sync_all()?;
         docker.run(
