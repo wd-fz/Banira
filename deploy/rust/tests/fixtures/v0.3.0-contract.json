@@ -1,0 +1,12 @@
+{
+  "version": "v0.3.0",
+  "schema": "fe51b93d2c40",
+  "settingsKeys": ["database", "instanceId", "origins", "postgresMajor", "project", "requireAttestation", "volumes"],
+  "releaseKeys": ["archiveDigest", "digest", "mode", "schema", "variant", "version"],
+  "statusKeys": ["desiredVersion", "digest", "instanceId", "mode", "runningDigest", "runningVersion", "runtime", "schema", "schemaVersion", "services", "transaction", "worker"],
+  "backupKeys": ["createdAt", "database", "id", "schema", "schemaVersion", "sha256", "size", "version"],
+  "agentKeys": ["action", "actorId", "errorCode", "expectedCurrentDigest", "expectedCurrentVersion", "expectedRevision", "expiresAt", "instanceId", "notBefore", "reason", "requestId", "revision", "schemaVersion", "state", "targetVersion", "updatedAt"],
+  "commands": ["install", "adopt", "check-update", "status", "doctor", "backup", "prune-backups", "logs", "restart", "update", "resume", "restore", "rollback", "create-admin", "upgrade-cli", "agent", "approve"],
+  "volumes": ["caddy-config", "caddy-data", "data"],
+  "exitCodes": {"success": 0, "noUpdate": 2, "preflight": 3, "operation": 4, "recovery": 5}
+}
