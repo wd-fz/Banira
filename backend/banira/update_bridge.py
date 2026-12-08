@@ -146,7 +146,7 @@ def relay():
         key = (entry.request_id, entry.action)
         state = record(entry.request_id, bridge)
         if state and entry.action != "cancel":
-            acknowledged.append((key, None))
+            acknowledged.append((key, None if state["targetVersion"] == payload["targetVersion"] else "UPDATE_REQUEST_CONFLICT"))
         elif state and entry.action == "cancel" and state["revision"] > payload["expectedRevision"]:
             acknowledged.append((key, None if state["state"] == "CANCELLED" else "CANCEL_CONFLICT"))
         elif time_value(payload["expiresAt"]) <= stamp:

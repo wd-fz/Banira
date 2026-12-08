@@ -100,7 +100,7 @@ def enqueue(identity, action, actual, *, start=None, end=None, target=None, reas
 
 def display(row):
     published = bridge.record(row.request_id)
-    if published:
+    if published and published["targetVersion"] == row.envelope["targetVersion"]:
         return published
     data = row.envelope
     return {"requestId": row.request_id, "revision": 0, "state": "REJECTED" if row.error_code else "QUEUED",
@@ -129,9 +129,11 @@ def check():
     existing = db.session.get(UpdateOutbox, (identity, "check"))
     if existing and existing.envelope["actorId"] == current_user.id:
         return response(existing)
+    if existing or db.session.get(UpdateOutbox, (identity, "update")) or bridge.record(identity):
+        raise ApiError(409, "UPDATE_REQUEST_CONFLICT", "该申请编号已使用。")
     public, actual = bridge.public_status(), runtime()
     connected(public, actual)
-    if existing or db.session.scalar(select(UpdateOutbox.request_id).where(
+    if db.session.scalar(select(UpdateOutbox.request_id).where(
             UpdateOutbox.action == "check", UpdateOutbox.created_at > now() - timedelta(minutes=1)).limit(1)):
         raise ApiError(429, "UPDATE_CHECK_LIMIT", "每分钟可检查一次，请稍后重试。")
     return response(enqueue(identity, "check", actual))
@@ -155,6 +157,8 @@ def create(body):
             "expectedCurrentDigest": body.expectedCurrentDigest,
         }.items()):
             return response(existing)
+        raise ApiError(409, "UPDATE_REQUEST_CONFLICT", "该申请编号已使用。")
+    if db.session.get(UpdateOutbox, (body.requestId, "check")) or bridge.record(body.requestId):
         raise ApiError(409, "UPDATE_REQUEST_CONFLICT", "该申请编号已使用。")
     public, actual = bridge.public_status(), runtime()
     connected(public, actual, write_request=True)

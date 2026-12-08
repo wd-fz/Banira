@@ -67,6 +67,7 @@ def test_update_commit_retries_and_cancel_revision(app, tmp_path, monkeypatch):
     assert change(client, "POST", ROUTE + "/requests", json={**submission, "expectedCurrentDigest": None}).status_code == 409
     for _ in range(2):
         assert change(client, "POST", ROUTE + "/requests", json=submission).status_code == 202
+    assert change(client, "POST", ROUTE + "/check", json={"requestId": REQUEST}).status_code == 409
     assert list(requests.iterdir()) == []
     item_path = requests / (REQUEST + ".update.json")
     with app.app_context():

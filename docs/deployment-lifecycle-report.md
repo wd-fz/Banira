@@ -50,4 +50,6 @@
 
 原生 amd64/arm64 的四组候选均已通过真实 Python 提交判分、TLS、Compose 和 PG18 备份恢复。宿主机单测加入真实子进程 SIGKILL、项目互斥及磁盘/下载失败路径。 [原生候选与判分记录](https://github.com/wd-fz/Banira/actions/runs/47982828928)
 
+SQLite 和 PostgreSQL 18 均已从真实 `v0.2.0` 发行归档更新并独立回退，两次恢复校验覆盖数据库、附件、既有答卷及 Caddy 内部 CA。SQLite 流程还证实，主站停止时宿主机代理继续发送心跳，Web 的已提交申请经宿主机批准后完成离线升级。 [历史矩阵与代理验收](https://github.com/wd-fz/Banira/actions/runs/47983246507)
+
 校园部署验收需在学校实际主机检查 DNS、客户机 CA 信任、Docker 注册表或离线缓存可达性、磁盘容量及维护窗口。首次为组织发布 GHCR 时，公开发行前确认关联原仓库且可匿名拉取。发布任务复用已测试的架构产物，并保存 SBOM、扫描报告和 provenance。维护者可从发布资产核对风险及依赖版本。
