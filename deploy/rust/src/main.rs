@@ -11,7 +11,7 @@ use std::process::ExitCode;
 
 /// Maintain a Banira Docker Compose instance.
 #[derive(Parser)]
-#[command(version)]
+#[command(version, args_override_self = true)]
 struct Cli {
     #[arg(long, global = true)]
     root: Option<PathBuf>,
@@ -67,6 +67,7 @@ enum Operation {
     /// Create an administrator interactively.
     CreateAdmin { username: String },
     /// Verify, back up, migrate and switch releases.
+    #[command(args_override_self = true)]
     Update(Update),
     /// Reconcile an interrupted operation with running services and database schema.
     Resume,
