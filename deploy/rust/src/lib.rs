@@ -7,4 +7,5 @@ pub mod oci;
 pub mod operations;
 pub mod protocol;
 pub mod source;
+pub mod tls;
 pub mod transaction;

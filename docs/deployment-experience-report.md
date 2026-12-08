@@ -27,3 +27,11 @@ Rust 使用已有事务字段与锁。旧实例能继续读写既有备份记录
 代理、额外 CA 和镜像映射仅可由宿主机配置。Release API 及正式清单仍由 GitHub 提供。归档下载使用大小和时间上限、强 ETag、Range 和完整摘要校验。离线包包含归档、CLI、证明、原始 OCI 平台描述和镜像层，以及固定摘要的 Caddy。
 
 导入时按正式索引确认架构、平台清单和所有 OCI 对象。Docker 使用 containerd 镜像存储时保留 OCI 平台清单的原始摘要。传统 Docker 存储使用已验证的镜像配置，并逐层校验解压后的 diff ID。两种存储在加载后都核对镜像身份、架构和根文件系统。CI 使用 Compose 2.40.3，在无默认路由的网络命名空间安装、判分和执行独立回退，覆盖两个架构与两种数据库。 [使用说明](../deploy/README.md#校园网络和完整离线包)
+
+P3 的四格断网矩阵、Rust 检查和历史迁移已通过。 [P3 验收](https://github.com/wd-fz/Banira/actions/runs/48099993201)
+
+## P4 · 双 Origin HTTPS 部署向导
+
+TTY 向导和显式参数共享预检。预览显示两个 HTTPS 入口、当前 DNS 解析、监听端口、数据库、发行来源和备份策略。Caddy 公网模式自动取得 ACME 证书，内网模式使用 Caddy 的持久 CA 卷并导出其公开根证书。学校证书通过 Rustls 验证信任链、双 SAN、有效期与私钥匹配之后才写入配置。
+
+`banira tls renew` 通过同一项目锁切换证书并重新加载 Caddy。更新和回退使用宿主站点层，保留证书挂载和数据卷。已有自定义 Caddy 配置保留在管理员接管的 `site` 模式。HTTP 演示沿用 Pages 的合成数据入口。验收入口为 `bash scripts/verify_experience_tls.sh /path/to/banira`，涵盖内网根证书、提供错误密钥或不完整链时的失败、证书续换和 Pebble ACME。 [校园 HTTPS 操作说明](../deploy/README.md#校园-https-向导)

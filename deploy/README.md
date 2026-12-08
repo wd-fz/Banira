@@ -67,6 +67,20 @@ python3 deploy/banira --root "$HOME/banira" adopt
 
 将目录传到学校主机，先运行 `banira bundle verify ./offline`，再运行 `banira bundle import ./offline`。导入后可用 `banira install --offline --version vX.Y.Z` 或 `banira update --offline --version vX.Y.Z`，保留原有域名及数据库参数。开启证明策略时，为校验和导入分别提供来自可信渠道的 `--trusted-root 文件`，在直接使用旧式离线参数时还需 `--proof 文件`。备份、代理密码和学校私钥保存在各自的宿主机受限目录。
 
+### 校园 HTTPS 向导
+
+在交互终端运行 `banira install` 可选择主站与资源站域名、HTTPS 模式、数据库与发行来源。用 `banira install --dry-run --app-host banira.school.example --resource-host res.school.example --tls-mode internal` 预览 DNS、监听端口、目录和备份策略。自动化可显式传入两个域名和所需参数。PG18 另传入 `--pg-major 18 --env-file 私有环境文件`，在文件中配置 `BANIRA_DATABASE_URL`。
+
+| 模式 | 部署方式 |
+| --- | --- |
+| `public`（默认） | 为两个不同主机名配置公网 DNS 并开放 TCP 80、443。Caddy 使用 ACME 签发并续期。CLI 预检宿主的解析与端口，启动后核对两个 HTTPS 入口。 |
+| `internal` | 配置校园 DNS 指向 Compose 主机。Caddy 使用持久化内部 CA。CLI 输出 `config/ca.pem` 和 DER SHA-256 指纹。管理员核验后通过学校信任管理流程分发根证书。`banira tls export-ca` 可再次获取指纹。 |
+| `custom` | 提供 `--cert-file 完整证书链.pem --key-file 私钥.pem`。私有 CA 可以通过 `--ca-file 根证书.pem` 指定。CLI 校验证书有效期、两个域名的 SAN、密钥匹配、完整链，将密钥存入权限受限的目录并仅向 Caddy 提供只读挂载。 |
+
+更换学校证书时运行 `banira tls renew --cert-file 新证书链.pem --key-file 新私钥.pem --yes`。需要更换受信根时同时指定 `--ca-file`。CLI 重新载入 Caddy 并检查两个入口，保留 Compose 数据卷。`banira doctor` 会报告证书链、信任、有效期和域名问题。报表中的 `site` 表示实例保留管理员维护的 `config/compose.Caddyfile`，证书由原流程管理。
+
+正式部署需要双 Origin HTTPS。合成数据演示仍由静态 Pages 提供，可体验四套界面。 [Banira 演示](https://wd-fz.github.io/Banira/)
+
 遇到中断先查看 `banira status`，再运行 `banira resume`。若返回 `RECOVERY_REQUIRED`，记录事务和备份编号。`banira rollback --backup 编号` 在独立卷试恢复。核对快照时间和受影响的数据后，用 `--apply --yes` 切换。PostgreSQL 额外需要 `--postgres-target 文件`，文件权限为 `0600`，内容为专用空数据库的连接 URL。每次试恢复需使用独立空库，试恢复后的库留给运维员复核。原生产卷和旧库保留。若故障库无法备份，在确认原库、卷和日志保全后可明确使用 `--retain-unhealthy`。
 
 检查备份容量时，`banira doctor` 默认使用 2 GiB 可用空间及 30 天备份年龄阈值。可在宿主机 `config/instance.json` 的 `backupPolicy` 中配置 `minimumFreeBytes` 和 `warnAfterDays`。升级前还会根据当前数据库及附件大小估算额外空间。
