@@ -1,0 +1,94 @@
+"""Seed or fingerprint a synthetic class in the CI Compose instance."""
+
+import io
+import json
+import sys
+from datetime import timedelta
+from zipfile import ZipFile
+
+from sqlalchemy import select, text
+from werkzeug.security import generate_password_hash
+
+from banira import create_app
+from banira.common import now
+from banira.maintenance import check_data
+from banira.models import Answer, Asset, AssignmentStudent, Grade, Submission, User, Version, db
+
+USERNAMES = ("lifecycle-ci-teacher", "lifecycle-ci-student")
+PASSWORD = "Synthetic-deployment-fixture-only"
+
+
+def seed(app):
+    origin = app.config["APP_ORIGIN"]
+    teacher, pupil = (app.test_client() for _ in USERNAMES)
+
+    def request(client, route, *, data=None, files=None, status=200):
+        url = "/api/v1" + route
+        token = client.get("/api/v1/auth/csrf", base_url=origin).json["csrfToken"]
+        reply = client.post(url, base_url=origin, json=data, data=files,
+                            headers={"X-CSRF-Token": token, "Referer": origin + "/", "Origin": origin})
+        assert reply.status_code == status, (route, reply.status_code, reply.json.get("error", {}).get("code"))
+        return reply.json
+
+    with app.app_context():
+        assert db.session.scalar(select(User.id).limit(1)) is None, "Fixture requires a fresh test database"
+        db.session.add(User(username=USERNAMES[0], username_key=USERNAMES[0], display_name="合成教师",
+                            role="teacher", password_hash=generate_password_hash(PASSWORD), must_change_password=False))
+        db.session.commit()
+
+    request(teacher, "/auth/login", data={"username": USERNAMES[0], "password": PASSWORD})
+    classroom = request(teacher, "/teacher/classes", data={"name": "部署验收班"}, status=201)["id"]
+    credential = request(teacher, f"/teacher/classes/{classroom}/students",
+                         data={"displayName": "合成学生", "username": USERNAMES[1]}, status=201)["credentials"][0]
+    initial = credential["temporaryPassword"]
+    request(pupil, "/auth/login", data={"username": USERNAMES[1], "password": initial})
+    request(pupil, "/me/password", data={"currentPassword": initial, "newPassword": PASSWORD})
+
+    questions = [{"id": "answer", "type": "true_false", "content": "测试题", "maxScoreUnits": 100,
+                  "grading": {"answer": True}}]
+    native = {"schemaVersion": 1, "title": "部署验收题", "renderer": "native", "questions": questions}
+    imported = request(teacher, "/teacher/homeworks/import", status=201,
+                       files={"file": (io.BytesIO(json.dumps(native).encode()), "fixture.json")})
+    fragment = b"<!doctype html><meta charset=utf-8><p>Fixture</p><script src=/sdk/banira.js></script>"
+    request(teacher, "/teacher/homeworks/import", status=201, files={
+        "file": (io.BytesIO(fragment), "fixture.html"),
+        "questionsFile": (io.BytesIO(json.dumps({"title": "合成附件", "questions": questions}).encode()), "questions.json"),
+    })
+    assignment = request(teacher, "/teacher/assignments", status=201, data={
+        "versionId": imported["versionId"], "classIds": [classroom], "expectedAudienceCount": 1,
+        "deadlineLocal": (now() + timedelta(days=3)).isoformat(timespec="minutes"),
+    })
+    result = request(pupil, f"/student/assignments/{assignment['id']}/submit", status=201, data={
+        "baseRevision": 0, "requestId": "lifecycle-ci-fixture", "answers": {"answer": True},
+    })
+    assert result["totalScoreUnits"] == 100, result
+
+
+def snapshot(app):
+    with app.app_context():
+        sessions = {}
+        for label, columns in {
+            "accounts": (User.id, User.username, User.role, User.active),
+            "versions": (Version.id, Version.content_hash, Version.renderer),
+            "audience": (AssignmentStudent.assignment_id, AssignmentStudent.student_id),
+            "submissions": (Submission.id, Submission.assignment_id, Submission.payload_hash, Submission.total_units),
+            "answers": (Answer.id, Answer.value),
+            "grades": (Grade.answer_id, Grade.units, Grade.feedback),
+            "assets": (Asset.id, Asset.path, Asset.sha256),
+        }.items():
+            rows = [list(row) for row in db.session.execute(select(*columns).order_by(*columns[:1]))]
+            assert rows, label
+            sessions[label] = rows
+        sessions["checkedAssets"] = check_data()
+        assert sessions["checkedAssets"] > 0
+        schema = db.session.scalar(text("select version_num from alembic_version"))
+        return {"schema": schema, "fixture": sessions}
+
+
+mode, = sys.argv[1:]
+application = create_app()
+if mode == "seed":
+    seed(application)
+elif mode != "snapshot":
+    raise SystemExit("Expected seed or snapshot")
+print(json.dumps(snapshot(application), ensure_ascii=False, sort_keys=True))

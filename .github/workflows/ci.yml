@@ -8,6 +8,19 @@ permissions:
   contents: read
 
 jobs:
+  deployment-history:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - run: PYTHONPATH=deploy python3 -m unittest discover -s deploy/tests
+      - run: bash scripts/verify_history.sh
+
   verify:
     runs-on: ubuntu-latest
     steps:

@@ -4,6 +4,8 @@
 
 ## 0. 目标与边界
 
+实施和验收结果见 [部署生命周期实施记录](deployment-lifecycle-report.md)。
+
 完成三个相互依赖的模块：GHCR 预构建镜像、宿主机运维 CLI、Web 更新管理。目标是让学校维护者首次安装后，可在同一部署实例内检查版本、备份、升级、诊断和恢复，不需要再次编译前端或现场安装 Python 依赖。网页管理员可查看版本并申请计划更新，实际宿主机操作由隔离的维护代理执行。
 
 - 保留 Flask、Vue 3 + TypeScript、三套样式界面和极简 HTML、SQLite/PostgreSQL、双 Origin、现有权限和 HWF 兼容性。

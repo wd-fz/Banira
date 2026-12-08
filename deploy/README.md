@@ -2,6 +2,8 @@
 
 从 GitHub Releases 下载 `banira-vX.Y.Z.tar.gz` 及同名的 `.sha256` 校验文件。发布包包含已构建的正式版网页、HTML SDK 和已校验的判分沙箱，可用于 Docker Compose 或 systemd 部署。 [GitHub Releases](https://github.com/wd-fz/Banira/releases)
 
+新版本另附 `release-manifest.json`，记录源码提交、数据库修订、归档摘要与升级范围。部署配置已包含在同一归档中。SHA-256 用于核对下载内容。 [生命周期契约与验收](../docs/deployment-lifecycle-report.md)
+
 ## 一键部署
 
 [README 中的安装命令](../README.md#部署正式服务)适用于在 Linux 上首次安装。默认使用 SQLite，数据保存在 Compose 命名卷中。脚本需要 Bash、curl、OpenSSL、`flock`、`sha256sum` 和 `tar`。

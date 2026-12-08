@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Banira release manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "version",
+    "sourceCommit",
+    "channel",
+    "publishedAt",
+    "schemaRevision",
+    "archive",
+    "images",
+    "minDockerEngine",
+    "minComposeVersion",
+    "cliProtocol",
+    "agentProtocol",
+    "upgrade"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 80,
+      "pattern": "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "sourceCommit": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}([a-f0-9]{24})?$"
+    },
+    "channel": {
+      "enum": [
+        "stable",
+        "prerelease"
+      ]
+    },
+    "publishedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "schemaRevision": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{12,32}$"
+    },
+    "archive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "sha256",
+        "size"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 94,
+          "pattern": "^banira-v[0-9A-Za-z.-]+\\.tar\\.gz$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 536870912
+        }
+      }
+    },
+    "images": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "repository",
+            "base",
+            "postgres"
+          ],
+          "properties": {
+            "repository": {
+              "const": "ghcr.io/wd-fz/banira"
+            },
+            "base": {
+              "$ref": "#/$defs/image"
+            },
+            "postgres": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "18"
+              ],
+              "properties": {
+                "18": {
+                  "$ref": "#/$defs/image"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "minDockerEngine": {
+      "type": "string",
+      "maxLength": 24,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "minComposeVersion": {
+      "type": "string",
+      "maxLength": 24,
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "cliProtocol": {
+      "const": 1
+    },
+    "agentProtocol": {
+      "const": 1
+    },
+    "upgrade": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minimumVersion",
+        "manualMigration",
+        "rollback"
+      ],
+      "properties": {
+        "minimumVersion": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+        },
+        "manualMigration": {
+          "type": "boolean"
+        },
+        "rollback": {
+          "const": "verified-backup"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "digest",
+        "platforms"
+      ],
+      "properties": {
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "platforms": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "amd64",
+            "arm64"
+          ],
+          "properties": {
+            "amd64": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            },
+            "arm64": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}
