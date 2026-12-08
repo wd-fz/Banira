@@ -61,6 +61,9 @@ for operation in "$@"; do
     exit 87
   fi
 done
+if [[ $1 == load ]]; then
+  exec "$OFFLINE_TEST_DOCKER" "$@" 2>>"${0%/*}/load-errors"
+fi
 exec "$OFFLINE_TEST_DOCKER" "$@"
 SH
 chmod 700 "$work/tests/docker"
@@ -85,9 +88,17 @@ if "${cli[@]}" --require-attestation bundle verify "$work/offline"; then exit 1;
 printf 'modified' >> "$work/offline/README.txt"
 if "${cli[@]}" bundle verify "$work/offline"; then exit 1; fi
 truncate -s -8 "$work/offline/README.txt"
-"${cli[@]}" bundle import "$work/offline" | jq -e .verified
-"${cli[@]}" install --version v0.3.0 --offline --app-host "$app" --resource-host "$resource" \
-  --project "$project" "${install_pg[@]}" | jq -e '.runningVersion=="v0.3.0" and .digest==.runningDigest'
+if ! "${cli[@]}" bundle import "$work/offline" | tee "$work/import.json" | jq -e .verified; then
+  cat "$work/import.json"
+  if [[ -f $work/tests/load-errors ]]; then cat "$work/tests/load-errors"; fi
+  exit 1
+fi
+if ! "${cli[@]}" install --version v0.3.0 --offline --app-host "$app" --resource-host "$resource" \
+  --project "$project" "${install_pg[@]}" | tee "$work/install.json" |
+  jq -e '.runningVersion=="v0.3.0" and .digest==.runningDigest'; then
+  cat "$work/install.json"
+  exit 1
+fi
 service() { docker ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"; }
 for attempt in {1..20}; do
   if docker cp "$(service caddy):/data/caddy/pki/authorities/local/root.crt" "$root/config/ca.pem" 2>/dev/null; then break; fi
