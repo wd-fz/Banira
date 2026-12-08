@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -300,6 +300,7 @@ jobs:
             --build-arg "SOURCE_DATE_EPOCH=$epoch" \
             --build-arg "POSTGRES_CLIENT_MAJOR=$pg" "banira-$VERSION"
           docker load --input candidate.tar
+          python3 ../scripts/bundle_ci_candidate.py describe oci.tar "$ARCH" > "$VARIANT-$ARCH.json"
       - name: Smoke test the exact candidate
         run: bash scripts/release_image_smoke.sh "$PWD/release/banira-$VERSION" "$VERSION" "$VARIANT"
       - uses: anchore/sbom-action@cbc38865ddc58538a945a03d89c790e960422bf2 # v0.24.4
@@ -323,11 +324,23 @@ jobs:
           name: image-${{ matrix.variant }}-${{ matrix.runner.arch }}
           path: |
             release/image.tar.gz
-            release/oci.tar
             release/sbom.spdx.json
             release/vulnerabilities.json
           if-no-files-found: error
           compression-level: 0
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oci-${{ matrix.variant }}-${{ matrix.runner.arch }}
+          path: release/oci.tar
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oci-index-${{ matrix.variant }}-${{ matrix.runner.arch }}
+          path: release/${{ matrix.variant }}-${{ matrix.runner.arch }}.json
+          if-no-files-found: error
           overwrite: true
 
   offline-candidate:
@@ -344,6 +357,7 @@ jobs:
     env:
       ARCH: ${{ matrix.platform.arch }}
       DATABASE: ${{ matrix.database }}
+      VARIANT: ${{ matrix.database == 'postgresql' && 'pg18' || 'base' }}
     steps:
       - uses: actions/checkout@v7
         env:
@@ -360,13 +374,18 @@ jobs:
           path: native
       - uses: actions/download-artifact@v8
         with:
-          pattern: image-*
-          path: candidates
+          pattern: oci-index-*
+          merge-multiple: true
+          path: indexes
+      - uses: actions/download-artifact@v8
+        with:
+          name: oci-${{ env.VARIANT }}-${{ matrix.platform.arch }}
+          path: candidate
       - run: bash scripts/setup_test_compose.sh
       - name: Install, update and restore in the disconnected target namespace
         run: |
           (cd native && sha256sum --check "banira-linux-$ARCH.sha256" && chmod 755 "banira-linux-$ARCH")
-          BANIRA_CI_RELEASE="$PWD/release" BANIRA_CI_IMAGES="$PWD/candidates" \
+          BANIRA_CI_RELEASE="$PWD/release" BANIRA_CI_INDEXES="$PWD/indexes" BANIRA_CI_OCI="$PWD/candidate/oci.tar" \
             bash scripts/verify_experience_offline.sh "$PWD/native/banira-linux-$ARCH" "$DATABASE" "$ARCH"
 
   registry:

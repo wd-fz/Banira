@@ -6,7 +6,6 @@ import json
 import re
 import shutil
 import tarfile
-from contextlib import ExitStack
 from pathlib import Path
 
 
@@ -76,37 +75,32 @@ def file_identity(path):
         return {"sha256": hashlib.file_digest(stream, "sha256").hexdigest(), "size": path.stat().st_size}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("release", type=Path)
-    parser.add_argument("images", type=Path)
-    parser.add_argument("old", type=Path, help="Verified v0.3.0 bundle with the pinned Caddy image")
-    parser.add_argument("cli", type=Path)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--arch", required=True, choices=ARCHITECTURES)
-    parser.add_argument("--variant", required=True, choices=VARIANTS)
-    args = parser.parse_args()
-
+def assemble(args):
     release = json.loads((args.release / "release-manifest.json").read_bytes())
     args.output.mkdir()
     app = args.output / "application"
     indexes = {}
-    with ExitStack() as resources:
-        for variant in VARIANTS:
-            descriptors = []
-            for arch in ARCHITECTURES:
-                archive = resources.enter_context(tarfile.open(args.images / f"image-{variant}-{arch}/oci.tar"))
-                descriptor, manifest = load_platform(archive, arch)
-                descriptors.append(descriptor)
-                if (variant, arch) == (args.variant, args.arch):
-                    copy_platform(archive, manifest, app)
-            index = raw({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": descriptors})
-            indexes[variant] = {
-                "digest": checksum(index),
-                "platforms": {item["platform"]["architecture"]: item["digest"] for item in descriptors},
-            }
-            if variant == args.variant:
-                (app / "index.json").write_bytes(index)
+    with tarfile.open(args.oci) as archive:
+        selected, manifest = load_platform(archive, args.arch)
+        copy_platform(archive, manifest, app)
+    for variant in VARIANTS:
+        descriptors = []
+        for arch in ARCHITECTURES:
+            descriptor = json.loads((args.indexes / f"{variant}-{arch}.json").read_bytes())
+            expected = {"os": "linux", "architecture": arch}
+            blob_name(descriptor)
+            if descriptor["platform"] != expected:
+                raise ValueError("Candidate index has an invalid platform")
+            if (variant, arch) == (args.variant, args.arch) and descriptor != selected:
+                raise ValueError("Native OCI export differs from the tested descriptor")
+            descriptors.append(descriptor)
+        index = raw({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": descriptors})
+        indexes[variant] = {
+            "digest": checksum(index),
+            "platforms": {item["platform"]["architecture"]: item["digest"] for item in descriptors},
+        }
+        if variant == args.variant:
+            (app / "index.json").write_bytes(index)
 
     release["images"] = {"repository": "ghcr.io/wd-fz/banira", "base": indexes["base"], "postgres": {"18": indexes["pg18"]}}
     name = release["archive"]["name"]
@@ -124,6 +118,30 @@ def main():
         "pgMajor": 18 if args.variant == "pg18" else None,
         "files": files,
     }))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    describe = commands.add_parser("describe")
+    describe.add_argument("oci", type=Path)
+    describe.add_argument("arch", choices=ARCHITECTURES)
+    build = commands.add_parser("assemble")
+    build.add_argument("release", type=Path)
+    build.add_argument("indexes", type=Path)
+    build.add_argument("oci", type=Path)
+    build.add_argument("old", type=Path, help="Verified v0.3.0 bundle with the pinned Caddy image")
+    build.add_argument("cli", type=Path)
+    build.add_argument("output", type=Path)
+    build.add_argument("--arch", required=True, choices=ARCHITECTURES)
+    build.add_argument("--variant", required=True, choices=VARIANTS)
+    args = parser.parse_args()
+    if args.command == "describe":
+        with tarfile.open(args.oci) as archive:
+            descriptor, _ = load_platform(archive, args.arch)
+        print(json.dumps(descriptor, sort_keys=True))
+    else:
+        assemble(args)
 
 
 if __name__ == "__main__":

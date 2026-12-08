@@ -60,8 +60,8 @@ fi
 next_version=
 if [[ -n ${BANIRA_CI_RELEASE:-} ]]; then
   next_version=$(jq -er .version "$BANIRA_CI_RELEASE/release-manifest.json")
-  python3 "$repo/scripts/bundle_ci_candidate.py" "$BANIRA_CI_RELEASE" "${BANIRA_CI_IMAGES:?OCI artifacts}" \
-    "$work/offline" "$native" "$work/candidate" --arch "$arch" --variant "$variant"
+  python3 "$repo/scripts/bundle_ci_candidate.py" assemble "$BANIRA_CI_RELEASE" "${BANIRA_CI_INDEXES:?OCI descriptors}" \
+    "${BANIRA_CI_OCI:?native OCI archive}" "$work/offline" "$native" "$work/candidate" --arch "$arch" --variant "$variant"
   mkdir "$work/proof-tools"
   ln -s "$(command -v gh)" "$work/proof-tools/gh"
   gh attestation trusted-root > "$work/trusted-root.jsonl"
@@ -138,8 +138,15 @@ if [[ -n $next_version ]]; then
   if "${proof_cli[@]}" prefetch --manifest "$work/changed-manifest.json" "${proof[@]}" > "$work/rejected-proof.json"; then exit 1; fi
   jq -e '.errorCode=="ATTESTATION_INVALID"' "$work/rejected-proof.json"
 fi
-if ! "${cli[@]}" install --version v0.3.0 --offline --app-host "$app" --resource-host "$resource" \
-  --project "$project" --tls-mode internal "${install_pg[@]}" | tee "$work/install.json" |
+install=(install --version v0.3.0 --offline --app-host "$app" --resource-host "$resource"
+  --project "$project" --tls-mode internal "${install_pg[@]}")
+image=$(jq -er '.application.imageId|sub("^sha256:";"banira-offline:")' "$work/import.json")
+docker image rm "$image"
+if "${cli[@]}" "${install[@]}" > "$work/missing-image.json"; then exit 1; fi
+jq -e '.errorCode=="OFFLINE_IMAGE_MISSING"' "$work/missing-image.json"
+test ! -f "$root/config/instance.json"
+"${cli[@]}" bundle import "$work/offline" | jq -e .verified
+if ! "${cli[@]}" "${install[@]}" | tee "$work/install.json" |
   jq -e '.runningVersion=="v0.3.0" and .digest!=null and .digest==.runningDigest and (.tls.sha256|length==64)'; then
   cat "$work/install.json"
   exit 1
@@ -153,6 +160,11 @@ saved=$("${cli[@]}" backup --json | jq -er .id)
 if [[ -n $next_version ]]; then
   "${cli[@]}" bundle verify "$work/candidate" | jq -e --arg version "$next_version" '.verified and .version==$version'
   "${cli[@]}" bundle import "$work/candidate" | jq -e .verified
+  mv "$root/config/ca.pem" "$work/initial-ca.pem"
+  if "${cli[@]}" update --offline --version "$next_version" --yes > "$work/rejected-tls.json"; then exit 1; fi
+  mv "$work/initial-ca.pem" "$root/config/ca.pem"
+  jq -e '.phase=="FAILED_SAFE" and (.writesOpened | not)' "$work/rejected-tls.json"
+  test ! -e "$root/config/maintenance/enabled"
   "${cli[@]}" update --offline --version "$next_version" --dry-run | jq -e '.phase=="PREFLIGHT"'
   for phase in maintenance migration; do
     printf '%s\n' "$phase" > "$work/tests/interrupt"

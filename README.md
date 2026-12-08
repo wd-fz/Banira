@@ -40,6 +40,8 @@ npm --prefix frontend run preview:pages
 
 Linux Compose 部署需要 Docker Engine 26+、Docker Compose 2.40.3+、Bash、curl 和 SHA-256 校验工具。原生 CLI 支持 amd64、arm64，运维主机无需 Python。准备两个不同的主机名，解析到服务所在主机并开放 TCP 80 和 443。
 
+以下入口从首个提供原生 CLI 的正式发行版起可直接使用。验证发行候选时，可下载 Actions 中对应架构的二进制和校验文件，通过 `--cli` 与 `--cli-checksum` 传入引导脚本。历史发行版随标签提供当时的安装说明。 [发行版](https://github.com/wd-fz/Banira/releases) · [安装参数](deploy/README.md#一键部署)
+
 ```sh
 curl -fsSLo banira-install.sh https://raw.githubusercontent.com/wd-fz/Banira/main/deploy/install.sh && \
   bash banira-install.sh
