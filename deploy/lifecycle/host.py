@@ -69,7 +69,7 @@ def env_text(**values):
 def hostname(value):
     value = value.lower().rstrip(".")
     label = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-    if not matches(value, f"(?:{label}\\.)+{label}", 253) or not re.search("[a-z]", value.rsplit(".", 1)[1]):
+    if not matches(value, f"(?:{label}\.)+{label}", 253) or not re.search("[a-z]", value.rsplit(".", 1)[1]):
         raise OperationError("INVALID_DOMAIN", "Use a DNS hostname without a scheme, port or path", exit_code=3)
     return value
 
@@ -132,6 +132,8 @@ class Instance:
 
     @contextmanager
     def locked(self, project):
+        if not matches(project, r"[a-z0-9][a-z0-9_-]*", 60):
+            raise OperationError("INVALID_PROJECT", exit_code=3)
         # Compose project and daemon are a host-level resource, even when two paths target it.
         path = Path("/tmp", "banira-compose-" + project + ".lock")
         try:
@@ -169,9 +171,9 @@ class Docker:
                             if not key.startswith(("BANIRA_", "COMPOSE_"))}
         self.process_env["COMPOSE_ANSI"] = "never"
 
-    def run(self, *args, cwd=None, stdin=None, stdout=None, timeout=180, interactive=False):
+    def run(self, *args, cwd=None, stdin=None, stdout=None, timeout=180, interactive=False, env=None):
         try:
-            result = subprocess.run(["docker", *map(str, args)], cwd=cwd, env=self.process_env, stdin=stdin,
+            result = subprocess.run(["docker", *map(str, args)], cwd=cwd, env={**self.process_env, **(env or {})}, stdin=stdin,
                                     stdout=None if interactive else stdout or subprocess.PIPE,
                                     stderr=None if interactive else subprocess.PIPE, timeout=timeout, check=False)
         except (OSError, subprocess.TimeoutExpired):
@@ -185,7 +187,7 @@ class Docker:
         compose = self.run("compose", "version", "--short").decode().strip().lstrip("v")
         for selected, expected in [(info["Version"], manifest.get("minDockerEngine", MIN_DOCKER)),
                                    (compose, manifest.get("minComposeVersion", MIN_COMPOSE))]:
-            number = re.match(r"^([0-9]+\\.[0-9]+\\.[0-9]+)", selected)
+            number = re.match(r"^([0-9]+\.[0-9]+\\.[0-9]+)", selected)
             if not number or version_key("v" + number[1]) < version_key("v" + expected):
                 raise OperationError("TOOLS_TOO_OLD", f"Requires Docker {manifest.get('minDockerEngine', MIN_DOCKER)} and "
                                                        f"Compose {manifest.get('minComposeVersion', MIN_COMPOSE)}", exit_code=3)
@@ -215,7 +217,8 @@ class Docker:
         custom = self.instance.config / "compose.host.yaml"
         if custom.is_file() and release["mode"] != "legacy":
             prefix.extend(("-f", custom))
-        return self.run(*prefix, *args, **options)
+        env = {"BANIRA_IMAGE": self.image(release)} if release["mode"] == "image" else None
+        return self.run(*prefix, *args, env=env, **options)
 
     def services(self, release):
         output = self.compose(release, "ps", "-a", "--format", "json").decode().strip()

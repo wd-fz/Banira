@@ -21,13 +21,14 @@ MANAGE = ("python", "/opt/banira/scripts/manage.py")
 PROBE = '''
 import json
 from pathlib import Path
+from flask import current_app
 from sqlalchemy import text
 from banira import create_app
 from banira.maintenance import pg_matching
 from banira.models import db
-with create_app().app_context() as app:
+with create_app().app_context():
     root = Path("/opt/banira/release-version")
-    database = app.config["DATABASE_KIND"]
+    database = current_app.config["DATABASE_KIND"]
     schema = db.session.scalar(text("SELECT version_num FROM alembic_version"))
     server = int(db.session.scalar(text("SHOW server_version_num"))) // 10000 if database == "postgresql" else None
     try:
@@ -39,7 +40,7 @@ with create_app().app_context() as app:
         compatible = False
     print(json.dumps(dict(version=root.read_text().strip() if root.is_file() else None,
                           schema=schema, database=database, postgresMajor=server, matchingClient=compatible,
-                          sandbox=app.config["PYTHON_WASM"].is_file())))
+                          sandbox=current_app.config["PYTHON_WASM"].is_file())))
 '''
 FIXED_VOLUME = ("data", "caddy-data", "caddy-config")
 
