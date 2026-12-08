@@ -380,6 +380,9 @@ pub struct InstallPlan {
 }
 
 pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> {
+    if !args.dry_run && args.teacher.is_some() && !io::stdin().is_terminal() {
+        return fail("INTERACTIVE_TEACHER_REQUIRED", 3);
+    }
     let app = hostname(
         args.app_host
             .as_deref()
