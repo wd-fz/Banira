@@ -1,5 +1,6 @@
 import { computed, reactive, ref } from 'vue'
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
+import type { UpdateRequest } from '../app/admin'
 import type { Pages, Resource, UiController } from '../app/controller'
 import { formatScore, hasAnswer } from '../app/format'
 import type { AuthorQuestion, BankQuestion, BankRevision, HomeworkDocument, TeacherDraft } from '../app/homeworkEditor'
@@ -107,6 +108,7 @@ export function createDemoController(router: Router) {
   const users = reactive(previous?.users ?? { student: { ...personas.student }, teacher: { ...personas.teacher } })
   const role = ref<SchoolRole>(previous?.role ?? 'student')
   const viewer = ref(users[role.value])
+  const administrator: Viewer = { id: 'demo-admin', role: 'admin', displayName: '演示管理员', username: 'demo-admin' }
   const classInfo = reactive(previous?.classInfo ?? structuredClone(sampleClasses))
   const rosters = reactive(previous?.rosters ?? structuredClone(sampleRosters))
   const classOptions = computed(() => classInfo.map(item => ({ id: item.id, text: item.name })))
@@ -185,11 +187,16 @@ export function createDemoController(router: Router) {
 
   router.beforeEach(to => {
     if (to.name === 'login' || to.name === 'change-password') return { name: home.student, replace: true }
+    if (to.name === 'admin-home' && to.query.tab !== 'updates') return { name: 'admin-home', query: { tab: 'updates' }, replace: true }
   })
   router.afterEach((to, _from, failure) => {
-    if (failure || !to.meta.role || to.meta.role === 'admin') return
-    role.value = to.meta.role
-    viewer.value = users[role.value]
+    if (failure) return
+    if (to.meta.role === 'admin') {
+      viewer.value = { ...administrator, appearance: users[role.value].appearance }
+    } else if (to.meta.role) {
+      role.value = to.meta.role
+      viewer.value = users[role.value]
+    }
   })
 
   function history() {
@@ -212,6 +219,18 @@ export function createDemoController(router: Router) {
   }
 
   const pages: NonNullable<UiController['pages']> = {
+    'admin-home': () => {
+      const archived: UpdateRequest = { requestId: 'd'.repeat(32), revision: 5, state: 'SUCCEEDED', phase: 'SUCCEEDED',
+        targetVersion: 'v0.3.0', notBefore: day(-10), expiresAt: day(-9), updatedAt: day(-10), errorCode: null }
+      return ready({ tab: 'updates', data: {
+        status: { schemaVersion: 1, currentVersion: 'v0.3.0', currentDigest: 'sha256:' + '4'.repeat(64),
+          schemaRevision: 'fe51b93d2c40', mode: 'image', schoolTimeZone: 'Asia/Shanghai', agent: 'online',
+          agentLastSeenAt: day(0), candidate: { version: 'v0.3.1', digest: 'sha256:' + '5'.repeat(64),
+            schemaRevision: 'fe51b93d2c40', notes: '演示发行说明。更清楚地显示计划维护和最近一次验证。' },
+          checkedAt: day(0), checkErrorCode: null, phase: 'SUCCEEDED', backupAt: day(-10), canRequest: false, activeRequest: null },
+        history: list([archived]),
+      } })
+    },
     'student-live': () => ready(live.list(false)),
     'student-learn': () => ready({ enabled: false, allowed: false, items: list([]) }),
     'student-learn-session': () => ({ status: 'error', message: '前端演示未启用 AI 学习助手。' }),
@@ -390,6 +409,7 @@ export function createDemoController(router: Router) {
           return { ok: true }
         case 'profile:appearance':
           users[role.value].appearance = { ...action.appearance }
+          if (viewer.value.role === 'admin') viewer.value = { ...administrator, appearance: users[role.value].appearance }
           return { ok: true, message: '已保存当前演示的外观。' }
         case 'review:mark':
           reviewStates[action.id] = action.state

@@ -43,6 +43,7 @@ def content(schema, mime="application/json"):
 def specification():
     from banira.api.account import Appearance, Login, PasswordChange, Profile
     from banira.api.admin import Authorize, NewTeacher, SettingsInput
+    from banira.api.admin_updates import UpdateCancelInput, UpdateCheckInput, UpdateRequestInput
     from banira.api.ai import (
         AcceptInput,
         ConversationInput,
@@ -81,6 +82,7 @@ def specification():
                   CommitDraft, CreateDraft, DraftRevision, EditDraft, AddToDraft, AssemblyInput, BankEdit,
                   BankInput, ImportVersion, TagQuestions, ScheduleEdit, ScheduleInput, ScheduleRevision,
                   SupplementInput, SupplementPreview, CommitImport, Authorize, NewTeacher, SettingsInput,
+                  UpdateCheckInput, UpdateRequestInput, UpdateCancelInput,
                   PracticeAnswers, PracticeInput, ReviewStatus, LiveAnswerInput, LiveQuizControl, LiveQuizInput,
                   AcceptInput, ConversationInput, GenerationInput, LearningInput, LearningSettings, ExportAuthorization, ExportInput):
         schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
@@ -250,6 +252,22 @@ def specification():
     add("GET", "/admin/backups", "查看备份记录与校验值",
         page(merge(admin_job, cleanupAfter=nullable(D), sha256=nullable(S))), parameters=pg, **admin)
     add("POST", "/admin/backups", "排队执行受控备份", obj(id=S, message=S), body="Authorize", status=202, **admin)
+    update_request = obj(requestId=S, revision=I, state=S, phase=nullable(S), targetVersion=nullable(S),
+                         notBefore=nullable(D), expiresAt=nullable(D), updatedAt=nullable(D), errorCode=nullable(S))
+    add("GET", "/admin/updates/status", "查看运行版本与维护代理状态",
+        obj(schemaVersion=I, currentVersion=nullable(S), currentDigest=nullable(S), mode=S, schoolTimeZone=S,
+            schemaRevision=nullable(S), agent=S, agentLastSeenAt=nullable(D), checkedAt=nullable(D),
+            checkErrorCode=nullable(S), phase=S, backupAt=nullable(D), canRequest=B, activeRequest=nullable(update_request),
+            candidate=nullable(obj(version=S, digest=S, schemaRevision=S, notes=S))), **admin)
+    add("POST", "/admin/updates/check", "请求维护代理检查正式版本", obj(id=S, message=S),
+        body="UpdateCheckInput", status=202, **admin)
+    add("GET", "/admin/updates/requests", "查询更新历史", page(update_request), parameters=pg, **admin)
+    add("POST", "/admin/updates/requests", "申请维护窗口并等待宿主机审批", obj(id=S, message=S),
+        body="UpdateRequestInput", status=202, **admin)
+    add("GET", "/admin/updates/requests/{identity}", "查询更新申请及撤销状态",
+        merge(update_request, cancelPending=B, cancelErrorCode=nullable(S)), **admin)
+    add("POST", "/admin/updates/requests/{identity}/cancel", "申请撤销尚未执行的更新", obj(id=S, message=S),
+        body="UpdateCancelInput", status=202, **admin)
 
     classes = "/teacher/classes"
     roster = classes + "/{class_id}/students"

@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { adminTabs, type AccountOperation, type AdminAccount, type AdminPage, type AdminSettings } from '../../app/admin'
-import type { UiAction } from '../../app/controller'
+import { useUiController, type UiAction } from '../../app/controller'
 import { formatDate } from '../../app/format'
 import { roleLabel } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
@@ -10,10 +10,12 @@ import { useQuery } from '../../app/useQuery'
 import LitePagination from '../../lite/LitePagination.vue'
 import EditorButton from '../teacher/editor/EditorButton.vue'
 import EditorField from '../teacher/editor/EditorField.vue'
+import AdminUpdates from './AdminUpdates.vue'
 
 const props = defineProps<{ model: AdminPage; lite?: boolean }>()
+const { demo } = useUiController()
 const Pagination = defineAsyncComponent(() => import('../../ui/components/AppPagination.vue'))
-const labels = { overview: '概况', users: '账号', settings: '系统设置', jobs: '后台任务', audit: '操作日志', backups: '备份' }
+const labels = { overview: '概况', users: '账号', settings: '系统设置', jobs: '后台任务', audit: '操作日志', backups: '备份', updates: '系统更新' }
 const actions = { deactivate: '停用账号', 'reset-password': '重置密码', 'revoke-sessions': '撤销所有会话' }
 const { page, update, field } = useQuery()
 const { error, pending, notice, run, clear } = useOperation()
@@ -71,7 +73,7 @@ async function confirm() {
 <template>
   <div class="page-stack">
     <header class="page-heading"><div><h1 v-if="!lite" id="page-title" tabindex="-1">管理后台</h1></div></header>
-    <nav aria-label="管理后台" class="button-row">
+    <nav v-if="!demo" aria-label="管理后台" class="button-row">
       <RouterLink v-for="tab in adminTabs" :key="tab" :to="{ name: 'admin-home', query: tab === 'overview' ? {} : { tab } }"
         :aria-current="model.tab === tab ? 'page' : undefined">{{ labels[tab] }}</RouterLink>
     </nav>
@@ -166,6 +168,7 @@ async function confirm() {
         </li>
       </ul>
     </section>
+    <AdminUpdates v-else-if="model.tab === 'updates'" :model="model.data" :lite="lite" />
     <template v-if="rows">
       <LitePagination v-if="lite" :rows="rows" />
       <Pagination v-else :total="rows.total" :page="rows.page" :page-size="rows.pageSize" @page="page" />

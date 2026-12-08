@@ -151,6 +151,7 @@ async function logout() {
         前端演示（虚构数据）
         <button type="button" :aria-pressed="viewer?.role === 'student'" @click="choose('student')">学生端</button>
         <button type="button" :aria-pressed="viewer?.role === 'teacher'" @click="choose('teacher')">教师端</button>
+        <RouterLink :to="{ name: 'admin-home', query: { tab: 'updates' } }">系统更新演示</RouterLink>
       </p>
       <nav v-if="viewer && !route.meta.bare && canRead" aria-label="主导航">
         <ul>

@@ -1,6 +1,6 @@
 import { ref, shallowRef, watch } from 'vue'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded, Router } from 'vue-router'
-import { adminTabs, type AdminPage, type AdminTab } from './admin'
+import { adminTabs, type AdminPage, type AdminTab, type UpdatePage } from './admin'
 import { ApiFailure, createApi } from './api'
 import type { Outcome, Pages, Resource, UiAction, UiController } from './controller'
 import { createDraftSession, removeDraft } from './draftSession'
@@ -188,6 +188,14 @@ export function createServiceController(router: Router, options: { lite?: boolea
     return Boolean(account && !account.mustChangePassword && route.meta.role === account.role && Object.hasOwn(endpoints, route.name as PageName))
   }
 
+  async function updatePage(route: RouteLocationNormalized, signal?: AbortSignal): Promise<AdminPage> {
+    const [status, history] = await Promise.all([
+      api.get<UpdatePage['status']>('/admin/updates/status', { signal }),
+      api.get<UpdatePage['history']>('/admin/updates/requests' + query(route, ['page']), { signal }),
+    ])
+    return { tab: 'updates', data: { status, history } }
+  }
+
   async function readPage(route: RouteLocationNormalized, signal: AbortSignal) {
     const name = route.name as PageName
     const url = endpoint(name, route)
@@ -219,6 +227,7 @@ export function createServiceController(router: Router, options: { lite?: boolea
         return { kind: 'page' as const, data: { quizzes } satisfies Pages['student-live'] }
       }
       if (name === 'admin-home') {
+        if (adminTab(route) === 'updates') return { kind: 'page' as const, data: await updatePage(route, signal) }
         const data = await api.get<AdminPage['data']>(url, { signal })
         return { kind: 'page' as const, data: { tab: adminTab(route), data } as AdminPage }
       }
@@ -544,6 +553,21 @@ export function createServiceController(router: Router, options: { lite?: boolea
         return mutate(`/admin/users/${action.id}/${action.operation}`, 'POST', { password: action.password, reason: action.reason })
       case 'admin:settings':
         return mutate('/admin/settings', 'PATCH', { ...action.settings, password: action.password, reason: action.reason })
+      case 'admin:update-check':
+        return api.change<Payload>('/admin/updates/check', 'POST', { requestId: action.requestId })
+      case 'admin:update-request':
+        return api.change<Payload>('/admin/updates/requests', 'POST', action.input)
+      case 'admin:update-cancel':
+        return api.change<Payload>('/admin/updates/requests/' + action.id + '/cancel', 'POST',
+          { expectedRevision: action.expectedRevision, password: action.password, reason: action.reason })
+      case 'admin:update-poll': {
+        const route = router.currentRoute.value
+        if (route.name !== 'admin-home' || route.fullPath !== action.path || adminTab(route) !== 'updates') return {}
+        const account = viewer.value?.id
+        const data = await updatePage(route)
+        if (viewer.value?.id === account && router.currentRoute.value === route) storePage('admin-home', action.path, data)
+        return {}
+      }
       case 'excel:export':
         return mutate('/teacher/exports', 'POST', action.input)
       case 'excel:download': {
