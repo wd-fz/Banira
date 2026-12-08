@@ -38,14 +38,16 @@ npm --prefix frontend run preview:pages
 
 ## 部署正式服务
 
-在装有 Docker Engine 26+、支持卷子路径的 Docker Compose 插件、curl 和 OpenSSL 的 Linux 服务器上运行安装命令。先将两个不同的域名解析到服务器，开放 TCP 80 和 443，再将命令中的示例域名换成自己的域名。
+Linux Compose 部署需要 Docker Engine 26+、Docker Compose 2.40.3+、Bash、curl 和 SHA-256 校验工具。原生 CLI 支持 amd64、arm64，运维主机无需 Python。准备两个不同的主机名，解析到服务所在主机并开放 TCP 80 和 443。
+
+以下入口从首个提供原生 CLI 的正式发行版起可直接使用。验证发行候选时，可下载 Actions 中对应架构的二进制和校验文件，通过 `--cli` 与 `--cli-checksum` 传入引导脚本。历史发行版随标签提供当时的安装说明。 [发行版](https://github.com/wd-fz/Banira/releases) · [安装参数](deploy/README.md#一键部署)
 
 ```sh
 curl -fsSLo banira-install.sh https://raw.githubusercontent.com/wd-fz/Banira/main/deploy/install.sh && \
-  bash banira-install.sh banira.example.edu.cn banira-res.example.net --teacher teacher
+  bash banira-install.sh
 ```
 
-脚本校验最新正式 Release 的安装包，在 `~/banira` 生成密钥和配置，再用 Docker Compose 启动主站、资源站和后台 worker。按提示填写教师姓名和初始密码，等 Caddy 签发证书后用主站域名登录。已有源码时，在仓库根目录用 `bash deploy/install.sh` 加上同样的参数即可。 [安装参数、升级与手动部署](deploy/README.md) · [下载发布包](https://github.com/wd-fz/Banira/releases)
+引导脚本从提供 Rust CLI 的正式发行版下载并校验对应架构的二进制。向导支持公网 ACME、内网 CA、学校自有证书，以及在线或已导入的离线发行。脚本也接受原有的双域名位置参数。 [安装参数、升级与手动部署](deploy/README.md) · [下载发布包](https://github.com/wd-fz/Banira/releases)
 
 推送 `v0.1.0` 这类版本标签会自动发布 GitHub Release。可在 Actions 手动运行 **Publish Banira release** 试打包并下载产物。 [发布工作流](.github/workflows/release.yml) · [维护者发布步骤](deploy/README.md#发布新版本)
 

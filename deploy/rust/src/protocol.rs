@@ -2,7 +2,7 @@
 
 use crate::host::{Result, fail, secure_file};
 use crate::manifest::{digest, hex, strict_json, tag, utc};
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -49,7 +49,7 @@ impl Request {
     pub fn read(
         path: &Path,
         instance: &str,
-        clock: DateTime<Utc>,
+        clock: Timestamp,
         owner: u32,
     ) -> Result<(Self, Value)> {
         let encoded = strict_json(&secure_file(path, REQUEST_LIMIT, Some(owner))?)?;
@@ -72,8 +72,8 @@ impl Request {
             || record.reason.chars().count() > 400
             || record.reason.chars().any(|character| character < ' ')
             || end <= start
-            || end > clock + TimeDelta::days(31)
-            || end - start > TimeDelta::hours(4)
+            || end > clock + SignedDuration::from_hours(31 * 24)
+            || end.duration_since(start) > SignedDuration::from_hours(4)
         {
             return fail("INVALID_BRIDGE_REQUEST", 3);
         }
@@ -81,7 +81,7 @@ impl Request {
             Action::Check => {
                 record.target_version.is_none()
                     && record.expected_revision.is_none()
-                    && end - start <= TimeDelta::minutes(10)
+                    && end.duration_since(start) <= SignedDuration::from_mins(10)
             }
             Action::Update => {
                 record

@@ -71,17 +71,19 @@ printf 'basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSi
 openssl x509 -req -in "$work/intermediate.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" \
   -set_serial 1 -days 2 -extfile "$work/intermediate.ext" -out "$work/intermediate.pem" 2>/dev/null
 lease() {
-  local serial=$1 sans=$2
+  local serial=$1 sans=$2 days=${3:-1}
   openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$app" \
     -out "$work/leaf-$serial.csr" -keyout "$work/leaf-$serial.key" 2>/dev/null
   printf 'subjectAltName=%s\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n' "$sans" > "$work/leaf.ext"
   openssl x509 -req -in "$work/leaf-$serial.csr" -CA "$work/intermediate.pem" -CAkey "$work/intermediate.key" \
-    -set_serial "$serial" -days 1 -extfile "$work/leaf.ext" -out "$work/leaf-$serial.pem" 2>/dev/null
+    -set_serial "$serial" -days "$days" -extfile "$work/leaf.ext" -out "$work/leaf-$serial.pem" 2>/dev/null
   cat "$work/leaf-$serial.pem" "$work/intermediate.pem" > "$work/chain-$serial.pem"
 }
 lease 10 "DNS:$app,DNS:$resource"
 lease 11 "DNS:$app"
 lease 12 "DNS:$app,DNS:$resource"
+lease 13 "DNS:$app,DNS:$resource" 0
+sleep 1
 cert=(--tls-mode custom --ca-file "$work/ca.pem")
 rejected() {
   local code=$1
@@ -93,6 +95,7 @@ rejected() {
 rejected TLS_KEY_MISMATCH_OR_UNSUPPORTED --cert-file "$work/chain-10.pem" --key-file "$work/leaf-12.key"
 rejected TLS_CERT_HOSTNAME --cert-file "$work/chain-11.pem" --key-file "$work/leaf-11.key"
 rejected TLS_CERT_UNTRUSTED --cert-file "$work/leaf-10.pem" --key-file "$work/leaf-10.key"
+rejected TLS_CERT_EXPIRED --cert-file "$work/chain-13.pem" --key-file "$work/leaf-13.key"
 "$cli" --root "$root" install "${args[@]}" "${cert[@]}" --cert-file "$work/chain-10.pem" --key-file "$work/leaf-10.key" --dry-run |
   jq -e '.tlsMode=="custom" and .database=="sqlite"'
 test ! -e "$root"

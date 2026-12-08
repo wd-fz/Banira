@@ -1,6 +1,6 @@
 //! The on-disk release contract also consumed by the v0.3.0 client.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use semver::Version;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -96,11 +96,11 @@ pub fn tag(value: &str) -> io::Result<Version> {
     Err(invalid("Invalid release tag"))
 }
 
-pub fn utc(value: &str) -> io::Result<DateTime<Utc>> {
+pub fn utc(value: &str) -> io::Result<Timestamp> {
     if value.len() == 20
         && value.as_bytes().get(10) == Some(&b'T')
         && value.ends_with('Z')
-        && let Ok(timestamp) = value.parse::<DateTime<Utc>>()
+        && let Ok(timestamp) = value.parse::<Timestamp>()
     {
         return Ok(timestamp);
     }

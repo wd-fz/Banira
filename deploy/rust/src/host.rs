@@ -1,7 +1,7 @@
 //! Private instance paths, shared project locking and bounded host process execution.
 
 use crate::manifest::{IMAGE, Manifest, hex, limited_file, limited_read, strict_json, tag};
-use chrono::Utc;
+use jiff::Timestamp;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -86,7 +86,7 @@ pub fn random(bytes: usize) -> Result<String> {
 }
 
 pub fn now() -> String {
-    Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+    Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
 pub fn conform(value: &str, regex: &str, limit: usize) -> bool {
@@ -657,7 +657,7 @@ impl<'a> Docker<'a> {
         files: Compose<'_>,
     ) -> Result<Value> {
         let mut args = if detached {
-            vec!["run", "--rm", "--no-deps", "-T", "app"]
+            vec!["run", "--pull", "never", "--rm", "--no-deps", "-T", "app"]
         } else {
             vec!["exec", "-T", "app"]
         };

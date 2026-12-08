@@ -3,6 +3,8 @@ name: Publish Banira release
 on:
   push:
     tags: ['v*']
+  pull_request:
+    paths: ['deploy/rust/**', 'deploy/install.sh', 'scripts/*release*', 'scripts/*candidate*', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -10,7 +12,7 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -34,7 +36,7 @@ jobs:
             PYTHONPATH=deploy python3 -c 'import sys; from lifecycle.manifest import version_key; version_key(sys.argv[1])' "$GITHUB_REF_NAME"
             version="$GITHUB_REF_NAME"
           else
-            version="v0.0.0-ci.$GITHUB_RUN_NUMBER"
+            version="v0.4.0-ci.$GITHUB_RUN_NUMBER"
           fi
           printf 'name=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
@@ -169,6 +171,89 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/ci.yml
 
+  experience:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/deployment-experience.yml
+
+  native-dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: deploy/rust/Cargo.toml
+          arguments: --locked --config deploy/rust/deny.toml
+          command-arguments: advisories licenses sources
+
+  native-cli:
+    needs: [build, native-dependencies]
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - {runner: ubuntu-latest, arch: amd64, target: x86_64-unknown-linux-musl}
+          - {runner: ubuntu-24.04-arm, arch: arm64, target: aarch64-unknown-linux-musl}
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 20
+    env:
+      ARCH: ${{ matrix.platform.arch }}
+      TARGET: ${{ matrix.platform.target }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - name: Build the pinned musl binary
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          rustup toolchain install 1.93.0 --profile minimal --target "$TARGET"
+          BANIRA_BUILD_VERSION="${VERSION#v}" CC=musl-gcc RUSTFLAGS='-C target-feature=+crt-static -C linker=musl-gcc' \
+            cargo +1.93.0 build --release --locked --target "$TARGET" --manifest-path deploy/rust/Cargo.toml
+          mkdir -p native
+          install -m 0755 "deploy/rust/target/$TARGET/release/banira" "native/banira-linux-$ARCH"
+          readelf -h "native/banira-linux-$ARCH"
+          if readelf -l "native/banira-linux-$ARCH" | grep -w INTERP; then exit 1; fi
+          if readelf -d "native/banira-linux-$ARCH" | grep -w NEEDED; then exit 1; fi
+          (cd native && sha256sum "banira-linux-$ARCH" > "banira-linux-$ARCH.sha256")
+      - name: Test the binary and bootstrap on the native runner
+        run: |
+          test "$(docker version --format '{{.Server.Arch}}')" = "$ARCH"
+          docker pull alpine:3.22
+          docker run --rm --network none -v "$PWD/native:/native:ro" alpine:3.22 \
+            sh -ec '! command -v python3 && ! command -v python && /native/banira-linux-"$1" --version' sh "$ARCH" |
+            grep -Fx "banira ${VERSION#v}"
+          bash deploy/install.sh app.example.edu resources.example.net --directory "$RUNNER_TEMP/dry-run" \
+            --cli "native/banira-linux-$ARCH" --cli-checksum "native/banira-linux-$ARCH.sha256" \
+            --version "$VERSION" --dry-run --tls-mode internal --json | jq -e --arg version "$VERSION" \
+            '.appOrigin=="https://app.example.edu" and .resourceOrigin=="https://resources.example.net" and .tlsMode=="internal" and .version==$version'
+          test ! -e "$RUNNER_TEMP/dry-run"
+          printf '%064d  banira-linux-%s\n' 0 "$ARCH" > "$RUNNER_TEMP/invalid.sha256"
+          if bash deploy/install.sh --cli "native/banira-linux-$ARCH" --cli-checksum "$RUNNER_TEMP/invalid.sha256"; then exit 1; fi
+      - name: Inventory Rust dependencies for the native binary
+        run: |
+          mkdir -p native-sbom
+          cp deploy/rust/Cargo.lock "native/banira-linux-$ARCH" native-sbom/
+      - uses: anchore/sbom-action@cbc38865ddc58538a945a03d89c790e960422bf2 # v0.24.4
+        with:
+          path: native-sbom
+          format: spdx-json
+          output-file: native/banira-linux-${{ matrix.platform.arch }}.spdx.json
+          upload-artifact: false
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.platform.arch }}
+          path: native/
+          if-no-files-found: error
+          overwrite: true
+
   candidate:
     needs: build
     strategy:
@@ -194,6 +279,7 @@ jobs:
         with:
           name: banira-server
           path: release
+      - run: bash scripts/setup_test_compose.sh
       - name: Build the native candidate from the release archive
         run: |
           cd release
@@ -205,11 +291,16 @@ jobs:
           pg=""
           if [[ "$VARIANT" == pg18 ]]; then pg=18; fi
           epoch=$(git log -1 --format=%ct)
-          docker buildx build --load --platform "linux/$ARCH" --provenance=false \
+          docker buildx create --driver docker-container --name banira-release-candidate
+          docker buildx build --builder banira-release-candidate --platform "linux/$ARCH" --provenance=false \
+            --output "type=oci,oci-mediatypes=true,compression=gzip,dest=oci.tar" \
+            --output "type=docker,dest=candidate.tar" \
             -t banira-candidate:local -f "banira-$VERSION/deploy/Dockerfile" \
             --build-arg "BANIRA_VERSION=$VERSION" --build-arg "BANIRA_SOURCE_COMMIT=$GITHUB_SHA" \
             --build-arg "SOURCE_DATE_EPOCH=$epoch" \
             --build-arg "POSTGRES_CLIENT_MAJOR=$pg" "banira-$VERSION"
+          docker load --input candidate.tar
+          python3 ../scripts/bundle_ci_candidate.py describe oci.tar "$ARCH" > "$VARIANT-$ARCH.json"
       - name: Smoke test the exact candidate
         run: bash scripts/release_image_smoke.sh "$PWD/release/banira-$VERSION" "$VERSION" "$VARIANT"
       - uses: anchore/sbom-action@cbc38865ddc58538a945a03d89c790e960422bf2 # v0.24.4
@@ -238,10 +329,68 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           overwrite: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oci-${{ matrix.variant }}-${{ matrix.runner.arch }}
+          path: release/oci.tar
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oci-index-${{ matrix.variant }}-${{ matrix.runner.arch }}
+          path: release/${{ matrix.variant }}-${{ matrix.runner.arch }}.json
+          if-no-files-found: error
+          overwrite: true
+
+  offline-candidate:
+    needs: [build, native-cli, candidate]
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgresql]
+        platform:
+          - {runner: ubuntu-latest, arch: amd64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 22
+    env:
+      ARCH: ${{ matrix.platform.arch }}
+      DATABASE: ${{ matrix.database }}
+      VARIANT: ${{ matrix.database == 'postgresql' && 'pg18' || 'base' }}
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: banira-server
+          path: release
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-${{ matrix.platform.arch }}
+          path: native
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: oci-index-*
+          merge-multiple: true
+          path: indexes
+      - uses: actions/download-artifact@v8
+        with:
+          name: oci-${{ env.VARIANT }}-${{ matrix.platform.arch }}
+          path: candidate
+      - run: bash scripts/setup_test_compose.sh
+      - name: Install, update and restore in the disconnected target namespace
+        run: |
+          (cd native && sha256sum --check "banira-linux-$ARCH.sha256" && chmod 755 "banira-linux-$ARCH")
+          BANIRA_CI_RELEASE="$PWD/release" BANIRA_CI_INDEXES="$PWD/indexes" BANIRA_CI_OCI="$PWD/candidate/oci.tar" \
+            bash scripts/verify_experience_offline.sh "$PWD/native/banira-linux-$ARCH" "$DATABASE" "$ARCH"
 
   registry:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'wd-fz/Banira'
-    needs: [build, candidate, regression]
+    needs: [build, candidate, native-cli, offline-candidate, regression, experience]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -307,12 +456,18 @@ jobs:
         with:
           pattern: image-*
           path: evidence
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: release
       - name: Verify anonymous access and prepare the final manifest
         run: |
           while IFS= read -r digest; do
             docker buildx imagetools inspect "ghcr.io/wd-fz/banira@$digest" >/dev/null
           done < <(jq -r '[.base.digest, .postgres["18"].digest][]' images.json)
           uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py "$VERSION" release --images images.json
+          bash scripts/cli_release_manifest.sh "$VERSION" "$GITHUB_SHA" release
           for evidence_dir in evidence/image-*; do
             name=${evidence_dir##*/image-}
             cp "$evidence_dir/sbom.spdx.json" "release/banira-$name.spdx.json"
@@ -322,7 +477,7 @@ jobs:
             --slurpfile images images.json \
             '{
               schemaVersion:1, workflowRun:$run, images:$images[0],
-              checks:["native-amd64","native-arm64","sqlite","postgresql-18","historical-upgrade","tls","wasi-grading"],
+              checks:["static-native-amd64","static-native-arm64","sqlite","postgresql-18","historical-upgrade","offline-upgrade-rollback","tls","wasi-grading","rust-advisories-licenses"],
               scans:[inputs | {artifact:.ArtifactName, severities:([.Results[]?.Vulnerabilities[]?.Severity] |
                 group_by(.) | map({severity:.[0], count:length}))}]
             }' release/*.vulnerabilities.json > release/verification.json
@@ -333,6 +488,9 @@ jobs:
         with:
           subject-path: |
             release/banira-*.tar.gz
+            release/banira-linux-amd64
+            release/banira-linux-arm64
+            release/cli-manifest.json
             release/release-manifest.json
       - name: Publish the release and verified evidence
         working-directory: release
@@ -342,11 +500,16 @@ jobs:
           bundle="banira-$VERSION.tar.gz"
           sha256sum -c "$bundle.sha256"
           install -m 0644 "$ATTESTATION_BUNDLE" release-provenance.jsonl
+          for subject in "$bundle" release-manifest.json cli-manifest.json banira-linux-amd64 banira-linux-arm64; do
+            gh attestation verify "$subject" --bundle release-provenance.jsonl \
+              --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$VERSION"
+          done
           if ! gh release view "$VERSION" >/dev/null 2>&1; then
             gh release create "$VERSION" --draft --verify-tag --generate-notes --title "Banira $VERSION"
           fi
           if [[ $(gh release view "$VERSION" --json isDraft --jq .isDraft) == true ]]; then
-            gh release upload "$VERSION" "$bundle" "$bundle.sha256" release-manifest.json \
+            gh release upload "$VERSION" "$bundle" release-manifest.json \
+              banira-linux-amd64 banira-linux-arm64 ./*.sha256 cli-manifest.json \
               verification.json release-provenance.jsonl ./*.spdx.json ./*.vulnerabilities.json --clobber
             if [[ "$VERSION" == *-* ]]; then
               gh release edit "$VERSION" --draft=false --prerelease --latest=false
@@ -359,8 +522,12 @@ jobs:
             fi
           else
             mkdir -p existing
-            gh release download "$VERSION" --dir existing --pattern release-manifest.json --pattern "$bundle.sha256"
+            gh release download "$VERSION" --dir existing --pattern release-manifest.json --pattern "$bundle.sha256" --pattern 'banira-linux-*.sha256' --pattern cli-manifest.json
             cmp "$bundle.sha256" "existing/$bundle.sha256"
+            cmp cli-manifest.json existing/cli-manifest.json
+            for asset in banira-linux-amd64 banira-linux-arm64; do
+              cmp "$asset.sha256" "existing/$asset.sha256"
+            done
             diff -u <(jq -S 'del(.publishedAt)' release-manifest.json) <(jq -S 'del(.publishedAt)' existing/release-manifest.json)
           fi
 

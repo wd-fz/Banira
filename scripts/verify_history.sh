@@ -62,7 +62,7 @@ fi
 "${compose[@]}" exec -T app python - seed < "$repo/scripts/lifecycle_fixture.py" > "$workspace/fixture.json"
 "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/readback.json"
 cmp "$workspace/fixture.json" "$workspace/readback.json"
-if [[ -f $repo/deploy/banira ]]; then
+if [[ -f $repo/deploy/tests/fixtures/v0.3.0-launcher.py ]]; then
   # Exercise adoption while the real historical containers and volume are still running.
   printf 'BANIRA_APP_HOST=%s\nBANIRA_RESOURCE_HOST=%s\nBANIRA_SECRET_KEY=%s\nBANIRA_RESOURCE_KEY=%s\n' \
     "$BANIRA_APP_HOST" "$BANIRA_RESOURCE_HOST" "$BANIRA_SECRET_KEY" "$BANIRA_RESOURCE_KEY" > .env
@@ -73,7 +73,7 @@ if [[ -f $repo/deploy/banira ]]; then
   if [[ -n ${LIFECYCLE_NATIVE:-} ]]; then
     cli=("$LIFECYCLE_NATIVE" --root "$old_root")
   else
-    cli=(python3 "$repo/deploy/banira" --root "$old_root")
+    cli=(python3 "$repo/deploy/tests/fixtures/v0.3.0-launcher.py" --root "$old_root")
   fi
   "${cli[@]}" adopt --project "$project" --dry-run
   test ! -e "$old_root/config/instance.json"
@@ -180,7 +180,10 @@ PY
         sleep 1
       done
       test "$(jq -er .at "$old_root/bridge/status/heartbeat.json")" != "$before"
-      timeout 120 "${compose[@]}" start --wait app
+      timeout 120 "${compose[@]}" start app
+      curl -fsS --cacert "$old_root/config/ca.pem" --noproxy '*' --max-time 5 \
+        --retry 20 --retry-delay 2 --retry-max-time 90 --retry-connrefused \
+        "https://$BANIRA_APP_HOST/api/v1/health" >/dev/null
       python3 "$repo/scripts/verify_update_bridge.py" "$old_root" "https://$BANIRA_APP_HOST" "$web_tag"
       kill "$agent_pid"
       wait "$agent_pid" || true

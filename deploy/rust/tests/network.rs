@@ -58,3 +58,60 @@ fn truncated_response_resumes_with_verified_range_and_etag() {
     server.join().unwrap();
     assert_eq!(std::fs::read(&artifact).unwrap(), fixture);
 }
+
+#[test]
+fn rejected_credentials_and_modified_content_leave_no_trusted_download() {
+    for (reply, code) in [
+        (
+            "HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+            "NETWORK_ACCESS_DENIED",
+        ),
+        (
+            "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+            "NETWORK_ACCESS_DENIED",
+        ),
+        (
+            "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 5\r\n\r\nwrong",
+            "DOWNLOAD_DIGEST",
+        ),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(&mut stream);
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+            }
+            stream.write_all(reply.as_bytes()).unwrap();
+        });
+        let directory = tempfile::tempdir().unwrap();
+        let artifact = directory.path().join("release.tar.gz");
+        let client = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(2))
+            .build()
+            .unwrap();
+        let mut attempts = 0;
+        let error = download(
+            &artifact,
+            5,
+            &sha256(b"right".as_slice()).unwrap(),
+            |_, _| {
+                attempts += 1;
+                client
+                    .get(format!("http://{address}/fixture"))
+                    .send()
+                    .map_err(|error| transport(&error))
+            },
+        )
+        .unwrap_err();
+        server.join().unwrap();
+        assert_eq!(error.code, code);
+        assert_eq!(attempts, 1);
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+    }
+}

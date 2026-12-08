@@ -7,11 +7,11 @@ use crate::host::{
 use crate::manifest::{hex, sha256, tag};
 use crate::operations::{
     BACKUP_ID, Backup, PROBE, backup, identity, inspect, journal, prepare_gate, prepare_images,
-    probe, stage, start, tls_check, verify_backup, worker,
+    probe, stage, start, tls_check, verify_backup, verify_running_images, worker,
 };
 use crate::source::{Channel, ReleaseArgs, Source};
-use chrono::{DateTime, TimeDelta, Utc};
 use clap::Args;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -248,6 +248,7 @@ fn verify(
     {
         return fail("RUNTIME_DIGEST_MISMATCH", 4);
     }
+    verify_running_images(docker, release)?;
     docker.call(
         release,
         &["exec", "-T", "app", MANAGE[0], MANAGE[1], "check-data"],
@@ -256,7 +257,7 @@ fn verify(
     let recent = worker(docker, release)?;
     let heartbeat = recent["lastHeartbeatAt"]
         .as_str()
-        .and_then(|stamp| stamp.parse::<DateTime<Utc>>().ok())
+        .and_then(|stamp| stamp.parse::<Timestamp>().ok())
         .ok_or_else(|| Error::new("WORKER_HEARTBEAT", 4))?;
     let id_raw = docker.call(release, &["ps", "-q", "worker"], 30)?;
     let id = String::from_utf8_lossy(&id_raw);
@@ -265,10 +266,10 @@ fn verify(
     }
     let started = docker
         .text(&["inspect", "--format", "{{.State.StartedAt}}", id.trim()])?
-        .parse::<DateTime<Utc>>()
+        .parse::<Timestamp>()
         .map_err(|_| Error::new("WORKER_HEARTBEAT", 4))?;
-    if heartbeat < started - TimeDelta::seconds(1)
-        || !(0..=180).contains(&(Utc::now() - heartbeat).num_seconds())
+    if heartbeat < started - SignedDuration::from_secs(1)
+        || !(0..=180).contains(&Timestamp::now().duration_since(heartbeat).as_secs())
     {
         return fail("WORKER_HEARTBEAT", 4);
     }
@@ -620,7 +621,7 @@ pub fn restore(
         if pg.is_some() && docker.app(&target, EMPTY_PG, true, files)?["empty"] != true {
             return fail("POSTGRES_TARGET_NOT_EMPTY", 3);
         }
-        docker.compose(&target, files, &["run","--rm","--no-deps","-T","app","/bin/sh","-ec",
+        docker.compose(&target, files, &["run","--pull","never","--rm","--no-deps","-T","app","/bin/sh","-ec",
             "umask 077; cat > /tmp/banira-restore.zip; python /opt/banira/scripts/manage.py restore --yes /tmp/banira-restore.zip >&2; python /opt/banira/scripts/manage.py check-data >&2"],
             Run {input:Some(&File::open(&path)?),seconds:3900,..Run::default()})?;
         let actual = docker.app(&target, PROBE, true, files)?;

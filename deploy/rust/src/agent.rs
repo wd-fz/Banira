@@ -11,8 +11,8 @@ use crate::source::{Channel, ReleaseArgs, Source, copy_private};
 use crate::transaction::{
     Approval, Update, assert_idle, phase, pre_cutover, resume, terminal, update,
 };
-use chrono::{TimeDelta, Utc};
 use clap::Args;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
@@ -207,7 +207,7 @@ impl<'a> Agent<'a> {
         let path = self.with_id(&message.request_id)?;
         let stale = message.expected_current_version != release.version
             || message.expected_current_digest != release.digest;
-        let expired = utc(&message.expires_at)? <= Utc::now();
+        let expired = utc(&message.expires_at)? <= Timestamp::now();
         if message.action == Action::Cancel {
             if stale || expired {
                 return Ok(());
@@ -248,7 +248,7 @@ impl<'a> Agent<'a> {
                     && item["updatedAt"]
                         .as_str()
                         .and_then(|time| utc(time).ok())
-                        .is_some_and(|time| time > Utc::now() - TimeDelta::minutes(1))
+                        .is_some_and(|time| time > Timestamp::now() - SignedDuration::from_mins(1))
             })
         {
             ("REJECTED", Some("CHECK_RATE_LIMITED"))
@@ -293,7 +293,7 @@ impl<'a> Agent<'a> {
         batch.sort();
         for (action, id, path) in batch {
             if let Ok((message, data)) =
-                Request::read(&path, &self.settings.instance_id, Utc::now(), WEB_UID)
+                Request::read(&path, &self.settings.instance_id, Timestamp::now(), WEB_UID)
                 && message.request_id == id
                 && message.action == action
             {
@@ -382,8 +382,8 @@ impl<'a> Agent<'a> {
         };
         write_json(&self.ledger.join("candidate.json"), &value)?;
         policy["nextCheckAt"] = json!(
-            (Utc::now() + TimeDelta::seconds(86_400 + Self::jitter()?))
-                .format("%Y-%m-%dT%H:%M:%SZ")
+            (Timestamp::now() + SignedDuration::from_secs(86_400 + Self::jitter()?))
+                .strftime("%Y-%m-%dT%H:%M:%SZ")
                 .to_string()
         );
         write_json(&self.policy, policy)?;
@@ -442,7 +442,7 @@ impl<'a> Agent<'a> {
                 json!({"errorCode":"CURRENT_VERSION_CONFLICT"}),
             );
         }
-        if utc(item["notBefore"].as_str().unwrap_or_default())? > Utc::now()
+        if utc(item["notBefore"].as_str().unwrap_or_default())? > Timestamp::now()
             || !terminal(phase(&data))
         {
             return Ok(());
@@ -515,7 +515,7 @@ impl<'a> Agent<'a> {
                 self.save(item, "CHECKED", json!({"errorCode":checked["errorCode"]}))?;
             }
         }
-        if utc(policy["nextCheckAt"].as_str().unwrap_or_default())? <= Utc::now() {
+        if utc(policy["nextCheckAt"].as_str().unwrap_or_default())? <= Timestamp::now() {
             self.check(&release, &mut policy)?;
         }
         for item in &mut records {
@@ -624,7 +624,7 @@ impl<'a> Agent<'a> {
         write_json(
             &self.policy,
             &json!({"schemaVersion":1,"autoApproveStable":args.auto_approve_stable,"offline":offline,
-            "nextCheckAt":(Utc::now()+TimeDelta::seconds(Self::jitter()?)).format("%Y-%m-%dT%H:%M:%SZ").to_string()}),
+            "nextCheckAt":(Timestamp::now()+SignedDuration::from_secs(Self::jitter()?)).strftime("%Y-%m-%dT%H:%M:%SZ").to_string()}),
         )?;
         write_json(
             &instance.config.join("compose.agent.yaml"),
@@ -687,7 +687,7 @@ fn expired(value: &Value) -> bool {
     value["expiresAt"]
         .as_str()
         .and_then(|value| utc(value).ok())
-        .is_none_or(|value| value <= Utc::now())
+        .is_none_or(|value| value <= Timestamp::now())
 }
 
 fn unit_name(settings: &Settings) -> String {

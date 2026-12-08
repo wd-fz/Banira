@@ -3,140 +3,123 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-bash install.sh 主站域名 资源站域名 [选项]
+bash install.sh [主站域名 资源站域名] [选项]
 
-  --directory 路径   安装目录，默认 $HOME/banira
-  --version 版本     GitHub Release 标签，默认最新正式版本
-  --teacher 账号     启动后交互式创建首位教师
-  -h, --help         显示帮助
+  --directory 路径    安装目录（默认 ~/banira）
+  --version 版本      要安装的 Banira 版本
+  --cli-version 版本  要引导的原生 CLI（默认最新正式发布）
+  --cli 文件          使用已经下载的原生 CLI，须同时提供 --cli-checksum
+  --cli-checksum 文件 可信发行版提供的同名 SHA-256 文件
+  --require-attestation  使用 gh 校验引导程序和发行物的来源证明
+  --help             显示引导参数
+  其他参数传递给 banira install，可指定 --tls-mode、--dry-run、--teacher 等。
 EOF
 }
 
 fail() {
   printf 'Banira 安装失败。%s\n' "$1" >&2
-  exit 1
+  exit 3
 }
 
-valid_hostname() {
-  local LC_ALL=C
-  local label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
-  local hostname="^($label\.)+$label$"
-  [[ ${#1} -le 253 && $1 =~ $hostname && ${1##*.} =~ [a-z] ]]
-}
-
-case ${1:-} in
-  -h|--help) usage; exit 0 ;;
-esac
-if (( $# < 2 )); then
-  usage >&2
-  exit 2
-fi
-
-app_host=${1,,}
-resource_host=${2,,}
-shift 2
-directory=$HOME/banira
-version=''
-teacher=''
-while (( $# )); do
-  value=${2:-}
-  case $1 in
-    --directory) directory=$value ;;
-    --version) version=$value ;;
-    --teacher) teacher=$value ;;
-    *) fail "未知参数 $1。使用 --help 查看用法。" ;;
-  esac
-  [[ -n $value && $value != --* ]] || fail "$1 缺少参数。"
+release=https://github.com/wd-fz/Banira/releases
+version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+cli_version=
+local_cli=
+local_checksum=
+attestation=false
+args=()
+if [[ ${1:-} != -* && -n ${1:-} ]]; then
+  [[ ${2:-} != -* && -n ${2:-} ]] || fail '请提供两个不同的主机名。'
+  args=(--app-host "$1" --resource-host "$2")
   shift 2
+fi
+while (( $# )); do
+  case $1 in
+    -h|--help) usage; exit 0 ;;
+    --directory|--cli-version|--cli|--cli-checksum)
+      [[ -n ${2:-} && $2 != --* ]] || fail "$1 缺少参数。"
+      case $1 in
+        --directory) args+=(--root "$2") ;;
+        --cli-version) cli_version=$2 ;;
+        --cli) local_cli=$2 ;;
+        --cli-checksum) local_checksum=$2 ;;
+      esac
+      shift
+      ;;
+    --require-attestation) attestation=true; args+=("$1") ;;
+    *) args+=("$1") ;;
+  esac
+  shift
 done
 
-valid_hostname "$app_host" && valid_hostname "$resource_host" && [[ $app_host != "$resource_host" ]] \
-  || fail '请提供两个不同的域名，仅填写主机名。'
-version_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
-[[ -z $version || $version =~ $version_pattern ]] || fail '版本标签格式应为 v0.1.0 或 v0.1.0-rc.1。'
-[[ -z $teacher || ( -t 0 && -t 1 ) ]] || fail '请在交互式终端中使用 --teacher，以便输入姓名和初始密码。'
-
-for command in curl docker flock openssl sha256sum tar; do
-  command -v "$command" >/dev/null || fail "找不到 $command。"
-done
-docker compose version >/dev/null || fail '请安装支持 volume.subpath 和 up --wait 的 Docker Compose 插件。'
-engine=$(docker version --format '{{.Server.Version}}') || fail '无法连接 Docker Engine，请检查服务和当前用户权限。'
-[[ $engine =~ ^([0-9]+)\. ]] && (( BASH_REMATCH[1] >= 26 )) || fail '需要 Docker Engine 26 或更新版本。'
+[[ $(uname -s) == Linux ]] || fail '当前安装引导支持 Linux。'
+case $(uname -m) in
+  x86_64) arch=amd64 ;;
+  aarch64) arch=arm64 ;;
+  *) fail '当前 CPU 架构没有已发布的 Banira CLI。' ;;
+esac
+asset=banira-linux-$arch
+[[ -z $cli_version || ( ${#cli_version} -le 80 && $cli_version =~ $version_pattern ) ]] || fail 'CLI 标签格式无效。'
+if [[ $attestation == true ]]; then
+  command -v gh >/dev/null || fail '启用证明校验需要 GitHub CLI。'
+fi
+command -v docker >/dev/null || fail '请先安装 Docker Engine 和 Compose。'
+command -v sha256sum >/dev/null || fail '找不到 sha256sum。'
 
 umask 077
-exec 9>>"${XDG_RUNTIME_DIR:-$HOME}/.banira-install.lock"
-flock -n 9 || fail '当前用户已有一个 Banira 安装正在运行。'
-
-directory=${directory%/}
-[[ -n $directory && ! -e $directory && ! -L $directory ]] || fail '安装目录已存在，请按部署文档继续启动或升级。'
-containers=$(docker ps -aq --filter label=com.docker.compose.project=banira)
-volumes=$(docker volume ls --format '{{.Name}}')
-if [[ -n $containers ]] || grep -Eq '^banira_(data|caddy-data|caddy-config)$' <<< "$volumes"; then
-  fail 'Docker 已有 Banira 容器或数据卷，请按部署文档管理已有实例。'
-fi
-
-releases=https://github.com/wd-fz/Banira/releases
-fetch=(curl --fail --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 300 --retry 2)
-if [[ -z $version ]]; then
-  redirect=$("${fetch[@]}" --output /dev/null --write-out '%{redirect_url}' "$releases/latest") \
-    || fail '无法查询 GitHub 上的最新版本。'
-  version=${redirect#"$releases/tag/"}
-  [[ $version =~ $version_pattern ]] || fail '无法识别 GitHub 上的最新版本，请用 --version 指定标签。'
-fi
-
-parent=$(dirname -- "$directory")
-mkdir -p -- "$parent"
-staging=$(mktemp -d -- "$parent/.banira-install.XXXXXX")
-trap 'rm -rf -- "$staging"' EXIT
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-
-archive=banira-$version.tar.gz
-printf '正在下载 Banira %s 并校验安装包。\n' "$version"
-for asset in "$archive" "$archive.sha256"; do
-  "${fetch[@]}" --location --output "$staging/$asset" "$releases/download/$version/$asset" \
-    || fail "无法下载 $asset。"
-done
-read -r checksum filename < "$staging/$archive.sha256" || fail '校验文件格式错误。'
-[[ $checksum =~ ^[[:xdigit:]]{64}$ && $filename == "$archive" ]] || fail '校验文件与安装包不匹配。'
-(cd -- "$staging" && printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check --strict --status -) \
-  || fail '安装包 SHA-256 校验失败。'
-
-tar -xzf "$staging/$archive" --no-same-owner --same-permissions -C "$staging"
-bundle=$staging/banira-$version
-[[ -f $bundle/release-version && $(< "$bundle/release-version") == "$version" && -f $bundle/deploy/compose.yaml ]] \
-  || fail '安装包的版本或部署文件不完整。'
-if [[ -f $bundle/deploy/banira ]]; then
-  command -v python3 >/dev/null || fail '新版部署需要 Python 3.12 或更新版本。'
-  "${fetch[@]}" --location --output "$staging/release-manifest.json" "$releases/download/$version/release-manifest.json" \
-    || fail '无法下载发布清单。'
-  install=(python3 "$bundle/deploy/banira" --root "$directory" install --app-host "$app_host" --resource-host "$resource_host"
-    --version "$version" --manifest "$staging/release-manifest.json" --archive "$staging/$archive")
-  if [[ -n $teacher ]]; then install+=(--teacher "$teacher"); fi
-  "${install[@]}"
-  exit
+if [[ -n $local_cli || -n $local_checksum ]]; then
+  [[ -f $local_cli && -f $local_checksum ]] || fail '--cli 和 --cli-checksum 须同时指定。'
+  [[ $(wc -c < "$local_cli") -le 67108864 && $(wc -c < "$local_checksum") -le 1024 ]] || fail '引导文件过大。'
+  if [[ $attestation == true && -z $cli_version ]]; then
+    fail '校验本地 CLI 的证明需要明确指定 --cli-version。'
+  fi
+  cp -- "$local_cli" "$scratch/$asset"
+  cp -- "$local_checksum" "$scratch/$asset.sha256"
+else
+  command -v curl >/dev/null || fail '找不到 curl。'
+  fetch=(curl --fail --silent --show-error --proto '=https' --connect-timeout 10 --max-time 90 --retry 2 --retry-max-time 120)
+  if [[ -z $cli_version ]]; then
+    redirect=$("${fetch[@]}" --output /dev/null --write-out '%{redirect_url}' "$release/latest") ||
+      fail '无法查询最新正式发行版。'
+    cli_version=${redirect#"$release/tag/"}
+    [[ ${#cli_version} -le 80 && $cli_version =~ $version_pattern && $cli_version != *-* ]] ||
+      fail '无法识别最新正式发行标签。'
+  fi
+  download() {
+    local name=$1 limit=$2 url="$release/download/$cli_version/$1"
+    local result status next count
+    for count in {1..5}; do
+      result=$("${fetch[@]}" --max-filesize "$limit" --output "$scratch/$name" \
+        --write-out '%{http_code} %{redirect_url}' "$url") || return 1
+      read -r status next <<< "$result"
+      case $status in
+        200) return 0 ;;
+        301|302|303|307|308)
+          case $next in
+            https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*) url=$next ;;
+            *) return 1 ;;
+          esac ;;
+        *) return 1 ;;
+      esac
+    done
+    return 1
+  }
+  download "$asset.sha256" 1024 || fail '发行版没有 CLI 校验文件。请选用提供 Rust CLI 的发行标签。'
+  download "$asset" 67108864 || fail '下载原生 CLI 失败。'
 fi
-secret_key=$(openssl rand -hex 32)
-resource_key=$(openssl rand -hex 32)
-(set -o noclobber
- printf 'BANIRA_APP_HOST=%s\nBANIRA_RESOURCE_HOST=%s\nBANIRA_SECRET_KEY=%s\nBANIRA_RESOURCE_KEY=%s\n' \
-   "$app_host" "$resource_host" "$secret_key" "$resource_key" > "$bundle/deploy/.env")
-mv --no-clobber --no-target-directory -- "$bundle" "$directory"
-[[ ! -e $bundle ]] || fail '安装目录在下载期间已创建，请检查该目录。'
 
-cd -- "$directory/deploy"
-unset BANIRA_APP_HOST BANIRA_RESOURCE_HOST BANIRA_SECRET_KEY BANIRA_RESOURCE_KEY BANIRA_DATABASE_URL BANIRA_PG_MAJOR
-compose=(docker compose --project-name banira --env-file .env -f compose.yaml)
-if ! "${compose[@]}" up -d --build --wait; then
-  printf '修正启动错误后可保留当前配置继续安装。\n  cd %q && docker compose up -d --build --wait\n' "$PWD" >&2
-  exit 1
+read -r checksum filename < "$scratch/$asset.sha256" || fail 'CLI 校验文件格式错误。'
+[[ $checksum =~ ^[0-9a-f]{64}$ && $filename == "$asset" ]] || fail 'CLI 校验文件与当前架构不匹配。'
+(cd "$scratch" && printf '%s  %s\n' "$checksum" "$asset" | sha256sum --check --strict --status -) ||
+  fail 'CLI SHA-256 校验失败。'
+if [[ $attestation == true ]]; then
+  gh attestation verify "$scratch/$asset" --repo wd-fz/Banira \
+    --signer-workflow wd-fz/Banira/.github/workflows/release.yml --source-ref "refs/tags/$cli_version" >/dev/null ||
+    fail 'CLI 来源证明校验失败。'
 fi
-
-printf 'Banira %s 已启动。证书签发后打开 https://%s\n' "$version" "$app_host"
-create_teacher=(python /opt/banira/scripts/manage.py teacher create)
-if [[ -n $teacher ]]; then
-  "${compose[@]}" exec app "${create_teacher[@]}" -- "$teacher" && exit 0
-fi
-printf '在安装目录创建教师账号。\n  cd %q && docker compose exec app %s -- %q\n' \
-  "$PWD" "${create_teacher[*]}" "${teacher:-teacher}"
-[[ -z $teacher ]]
+chmod 700 "$scratch/$asset"
+"$scratch/$asset" install "${args[@]}"

@@ -25,6 +25,7 @@ cleanup() {
     fi
   done
   docker rm -fv "$project-postgres" 2>/dev/null
+  if mountpoint -q "$work/small"; then sudo umount "$work/small"; fi
   sudo ip netns del "$namespace" 2>/dev/null
   sudo ip link del banira-host 2>/dev/null
   rm -rf "$work"
@@ -33,27 +34,43 @@ cleanup() {
 trap cleanup EXIT
 pg=()
 install_pg=()
+variant=base
 if [[ $database == postgresql ]]; then
+  variant=pg18
   pg=(--pg-major 18)
   gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
   docker run -d --name "$project-postgres" -p "$gateway::5432" -e POSTGRES_DB=banira \
     -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-offline-ci postgres:18
+  # The image's initialization server only listens on the Unix socket.
   for attempt in {1..30}; do
-    if docker exec "$project-postgres" pg_isready -U banira; then break; fi
+    if docker exec "$project-postgres" pg_isready -h 127.0.0.1 -U banira -d banira; then break; fi
     sleep 1
   done
+  docker exec "$project-postgres" pg_isready -h 127.0.0.1 -U banira -d banira
   address=$(docker port "$project-postgres" 5432)
   printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-offline-ci@%s/banira\n' "$address" > "$work/pg.env"
   install_pg=(--pg-major 18 --env-file "$work/pg.env")
   docker exec "$project-postgres" createdb -U banira rehearsal
+  docker exec "$project-postgres" createdb -U banira crash_recovery
   printf 'postgresql://banira:banira-offline-ci@%s/rehearsal\n' "$address" > "$work/target.url"
+  printf 'postgresql://banira:banira-offline-ci@%s/crash_recovery\n' "$address" > "$work/crash.url"
 fi
 "$native" --root "$root" bundle create --version v0.3.0 --arch "$arch" \
   --compatibility-cli "$native" "${pg[@]}" --output "$work/offline"
+next_version=
+if [[ -n ${BANIRA_CI_RELEASE:-} ]]; then
+  next_version=$(jq -er .version "$BANIRA_CI_RELEASE/release-manifest.json")
+  python3 "$repo/scripts/bundle_ci_candidate.py" assemble "$BANIRA_CI_RELEASE" "${BANIRA_CI_INDEXES:?OCI descriptors}" \
+    "${BANIRA_CI_OCI:?native OCI archive}" "$work/offline" "$native" "$work/candidate" --arch "$arch" --variant "$variant"
+  mkdir "$work/proof-tools"
+  ln -s "$(command -v gh)" "$work/proof-tools/gh"
+  gh attestation trusted-root > "$work/trusted-root.jsonl"
+fi
 mkdir -p "$root/config" "$work/tests"
-sed '/^{\$BANIRA_.*HOST} {/a\    tls internal' "$repo/deploy/compose.Caddyfile" > "$root/config/compose.Caddyfile"
+mkdir "$work/small"
+sudo mount -t tmpfs -o "size=32m,uid=$(id -u),gid=$(id -g),mode=0700" tmpfs "$work/small"
 cat > "$work/tests/docker" <<'SH'
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
 for operation in "$@"; do
   if [[ $operation == pull || $operation == build || $operation == buildx ]]; then
@@ -61,6 +78,15 @@ for operation in "$@"; do
     exit 87
   fi
 done
+if [[ -f ${0%/*}/interrupt ]]; then
+  read -r phase < "${0%/*}/interrupt"
+  case "$phase:$*" in
+    maintenance:*' stop --timeout 70 app'|migration:*' up -d --no-build --pull never --wait --wait-timeout 180')
+      kill -KILL "$PPID"
+      exit 137
+      ;;
+  esac
+fi
 if [[ $1 == load ]]; then
   exec "$OFFLINE_TEST_DOCKER" "$@" >>"${0%/*}/load-results" 2>&1
 fi
@@ -79,9 +105,13 @@ printf '10.243.165.1 %s %s\n' "$app" "$resource" | sudo tee -a /etc/hosts >/dev/
 offline=(sudo ip netns exec "$namespace" runuser -u "$(id -un)" -- env "PATH=$work/tests:$PATH" "OFFLINE_TEST_DOCKER=$OFFLINE_TEST_DOCKER"
   HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= http_proxy= https_proxy= all_proxy= DOCKER_HOST=unix:///var/run/docker.sock)
 if "${offline[@]}" curl --max-time 2 -fsS https://api.github.com/ -o /dev/null; then exit 1; fi
-cli=("${offline[@]}" "$native" --root "$root")
+cli=("${offline[@]}" /usr/bin/env "PATH=$work/tests" "$native" --root "$root")
+"${offline[@]}" /usr/bin/env "PATH=$work/tests" /bin/bash -c '! command -v python && ! command -v python3 && ! command -v node'
+if "${cli[@]}" bundle create --version v0.3.0 --arch "$arch" --output "$work/small/bundle" > "$work/small-result.json"; then exit 1; fi
+jq -e '.errorCode=="DISK_SPACE"' "$work/small-result.json"
+sudo umount "$work/small"
 if "${cli[@]}" install --version v0.3.0 --offline --app-host "$app" --resource-host "$resource" \
-  --project "$project" "${install_pg[@]}"; then exit 1; fi
+  --project "$project" --tls-mode internal "${install_pg[@]}"; then exit 1; fi
 test ! -f "$root/config/instance.json"
 "${cli[@]}" bundle verify "$work/offline" | jq -e .verified
 cp "$work/offline/files.json" "$work/files.json"
@@ -98,28 +128,78 @@ if ! "${cli[@]}" bundle import "$work/offline" | tee "$work/import.json" | jq -e
   if [[ -f $work/tests/load-results ]]; then cat "$work/tests/load-results"; fi
   exit 1
 fi
-if ! "${cli[@]}" install --version v0.3.0 --offline --app-host "$app" --resource-host "$resource" \
-  --project "$project" "${install_pg[@]}" | tee "$work/install.json" |
-  jq -e '.runningVersion=="v0.3.0" and .digest==.runningDigest'; then
+if [[ -n $next_version ]]; then
+  proof_cli=("${offline[@]}" /usr/bin/env "PATH=$work/proof-tools:$work/tests" "$native" --root "$root" --require-attestation)
+  proof=(--offline --archive "$work/offline/banira-v0.3.0.tar.gz" --proof "$work/offline/release-provenance.jsonl"
+    --trusted-root "$work/trusted-root.jsonl" "${pg[@]}")
+  "${proof_cli[@]}" prefetch --manifest "$work/offline/release-manifest.json" "${proof[@]}" | jq -e .prefetched
+  cp "$work/offline/release-manifest.json" "$work/changed-manifest.json"
+  printf '\n' >> "$work/changed-manifest.json"
+  if "${proof_cli[@]}" prefetch --manifest "$work/changed-manifest.json" "${proof[@]}" > "$work/rejected-proof.json"; then exit 1; fi
+  jq -e '.errorCode=="ATTESTATION_INVALID"' "$work/rejected-proof.json"
+fi
+install=(install --version v0.3.0 --offline --app-host "$app" --resource-host "$resource"
+  --project "$project" --tls-mode internal "${install_pg[@]}")
+image=$(jq -er '.application.imageId|sub("^sha256:";"banira-offline:")' "$work/import.json")
+docker image rm "$image"
+if "${cli[@]}" "${install[@]}" > "$work/missing-image.json"; then exit 1; fi
+jq -e '.errorCode=="OFFLINE_IMAGE_MISSING"' "$work/missing-image.json"
+test ! -f "$root/config/instance.json"
+"${cli[@]}" bundle import "$work/offline" | jq -e .verified
+if ! "${cli[@]}" "${install[@]}" | tee "$work/install.json" |
+  jq -e '.runningVersion=="v0.3.0" and .digest!=null and .digest==.runningDigest and (.tls.sha256|length==64)'; then
   cat "$work/install.json"
   exit 1
 fi
 service() { docker ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"; }
-for attempt in {1..20}; do
-  if docker cp "$(service caddy):/data/caddy/pki/authorities/local/root.crt" "$root/config/ca.pem" 2>/dev/null; then break; fi
-  sleep 1
-done
+test -s "$root/config/ca.pem"
 docker exec -i "$(service app)" python - seed-program < "$repo/scripts/lifecycle_fixture.py" > "$work/graded.json"
 jq -e '.fixture.submissions[0][3]==300' "$work/graded.json"
 "${cli[@]}" doctor | jq -e .ok
 saved=$("${cli[@]}" backup --json | jq -er .id)
+if [[ -n $next_version ]]; then
+  "${cli[@]}" bundle verify "$work/candidate" | jq -e --arg version "$next_version" '.verified and .version==$version'
+  "${cli[@]}" bundle import "$work/candidate" | jq -e .verified
+  mv "$root/config/ca.pem" "$work/initial-ca.pem"
+  if "${cli[@]}" update --offline --version "$next_version" --yes > "$work/rejected-tls.json"; then exit 1; fi
+  mv "$work/initial-ca.pem" "$root/config/ca.pem"
+  jq -e '.phase=="FAILED_SAFE" and (.writesOpened | not)' "$work/rejected-tls.json"
+  test ! -e "$root/config/maintenance/enabled"
+  "${cli[@]}" update --offline --version "$next_version" --dry-run | jq -e '.phase=="PREFLIGHT"'
+  for phase in maintenance migration; do
+    printf '%s\n' "$phase" > "$work/tests/interrupt"
+    interrupted=0
+    "${cli[@]}" update --offline --version "$next_version" --yes || interrupted=$?
+    mv "$work/tests/interrupt" "$work/interrupt-$phase"
+    test "$interrupted" = 137
+    test -f "$root/config/maintenance/enabled"
+    if [[ $phase == maintenance ]]; then
+      "${cli[@]}" resume | jq -e '.phase=="FAILED_SAFE"'
+      test ! -e "$root/config/maintenance/enabled"
+    else
+      if "${cli[@]}" resume > "$work/recovery.json"; then exit 1; fi
+      jq -e '.phase=="RECOVERY_REQUIRED" and (.writesOpened | not)' "$work/recovery.json"
+      crash=()
+      if [[ $database == postgresql ]]; then crash=(--postgres-target "$work/crash.url"); fi
+      "${cli[@]}" rollback --backup "$(jq -er .backupId "$work/recovery.json")" "${crash[@]}" --apply --yes |
+        jq -e '.phase=="SUCCEEDED" and .applied'
+    fi
+    "${cli[@]}" doctor | jq -e .ok
+    docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/graded.json" -
+  done
+  "${cli[@]}" update --offline --version "$next_version" --yes | jq -e '.phase=="SUCCEEDED"'
+  "${cli[@]}" status | jq -e --arg version "$next_version" '.runningVersion==$version and .digest!=null and .digest==.runningDigest'
+  docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/graded.json" -
+  docker exec "$(service caddy)" cat /data/caddy/pki/authorities/local/root.crt | cmp "$root/config/ca.pem" -
+fi
 if [[ $database == postgresql ]]; then
   trial=(--postgres-target "$work/target.url")
 else
   trial=()
 fi
 "${cli[@]}" rollback --backup "$saved" "${trial[@]}" --apply --yes | jq -e '.phase=="SUCCEEDED" and .applied'
+"${cli[@]}" status | jq -e '.runningVersion=="v0.3.0" and .digest==.runningDigest'
 docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$work/restored.json"
 cmp "$work/graded.json" "$work/restored.json"
 docker exec "$(service caddy)" cat /data/caddy/pki/authorities/local/root.crt | cmp "$root/config/ca.pem" -
-echo "Disconnected $arch/$database installation, submission grading and separate rollback passed"
+echo "Disconnected $arch/$database installation, grading and rollback passed (${next_version:-historical release})"
