@@ -5,3 +5,10 @@
 - 历史基线为 `v0.2.0`，源码 `87d9603`，Alembic `92530ab46fa1`。原部署使用 `banira-server:local`，默认项目为 `banira`，卷为 `banira_data`、`banira_caddy-data`、`banira_caddy-config`。容器内维护命令位于 `/opt/banira/scripts/manage.py`。 [历史发行版](https://github.com/wd-fz/Banira/releases/tag/v0.2.0)
 - 发布流水线生成 `release-manifest.json`。归档同时承载部署配置。清单的结构与允许值由 JSON Schema 和宿主机校验器约束。镜像索引字段在进入 P1 后填入。 [Schema](../specifications/release-manifest.schema.json)
 - `PYTHONPATH=deploy python3 -m unittest discover -s deploy/tests` 本地通过 4 项清单、SemVer、摘要和归档类型测试。已用校验通过的 `v0.2.0` 归档，在 SQLite 写入并读回 2 个账号、2 个作业版本、1 份冻结名单、答卷、答案、成绩和附件，前后指纹一致。`bash scripts/verify_history.sh` 在 CI 的独立 Compose 项目重复验证。
+
+## P1 · GHCR 镜像与 Compose
+
+- 镜像矩阵在 amd64 与原生 arm64 runner 上分别构建 SQLite 版和 PostgreSQL 18 客户端版。每格使用同一个已校验的 Release 归档，验收 Compose、TLS 双 Origin、隔离、真实作答和 WASI。PG18 格额外用独立空库和临时目录试恢复。
+- 正式标签重用测试过的镜像归档，按平台摘要组成 OCI 索引。发布任务检查匿名读取，验证成功后发布清单、归档、SPDX、漏洞扫描和 GitHub 证明。稳定版发布成功后才调整 `latest`。
+- 归档内的 `compose.yaml` 保留本地构建入口。镜像部署叠加 `compose.image.yaml`，最终配置移除业务构建指令。Docker Compose 验证使用 2.40.3 及 CI runner 提供的版本。 [操作说明](../deploy/README.md#ghcr-镜像部署)
+- 首次 GHCR 发布的可见性和 GitHub 证明以正式或预发行流水线的实测结果为准。漏洞扫描生成报告供归档和维护审查。

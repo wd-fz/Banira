@@ -1,0 +1,8 @@
+services:
+  app:
+    image: ${BANIRA_IMAGE:?Use a verified Banira image digest}
+    build: !reset null
+  worker:
+    image: ${BANIRA_IMAGE:?Use a verified Banira image digest}
+  resources:
+    image: ${BANIRA_IMAGE:?Use a verified Banira image digest}

@@ -1,4 +1,5 @@
 **
+!release-version
 !backend/
 !backend/pyproject.toml
 !backend/uv.lock
@@ -23,3 +24,8 @@
 !runtime/*LICENSE
 !runtime/*NOTICE
 **/__pycache__/
+**/.env*
+**/*.sqlite3*
+**/*.pgdump
+**/*.pem
+**/*.key
