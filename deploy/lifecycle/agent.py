@@ -39,7 +39,7 @@ class Agent:
         self.policy = instance.config / "agent.json"
         self.cache = self.ledger / "candidate.json"
 
-    def provision(self, auto_approve):
+    def provision(self, auto_approve, offline=None):
         for directory, mode in ((self.bridge, 0o700), (self.inbox, 0o1733), (self.outbox, 0o755), (self.ledger, 0o700)):
             if directory.is_symlink():
                 raise OperationError("UNSAFE_BRIDGE_PATH")
@@ -47,7 +47,7 @@ class Agent:
             directory.chmod(mode)
         next_check = timestamp(self.clock() + timedelta(seconds=secrets.randbelow(3600)))
         atomic_json(self.policy, {"schemaVersion": PROTOCOL, "autoApproveStable": bool(auto_approve),
-                                  "nextCheckAt": next_check})
+                                  "offline": offline, "nextCheckAt": next_check})
         atomic_json(self.instance.config / "compose.agent.yaml", {"services": {"app": {
             "environment": {
                 "BANIRA_UPDATE_INSTANCE": self.settings["instanceId"],
@@ -71,6 +71,11 @@ class Agent:
     def heartbeat(self):
         write_file(self.outbox, "heartbeat.json", {"schemaVersion": PROTOCOL, "instanceId": self.settings["instanceId"],
                    "at": timestamp(self.clock())}, replace=True, limit=STATUS_BYTES)
+        journal = read_journal(self.instance)
+        write_file(self.outbox, "progress.json", {
+            "schemaVersion": PROTOCOL, "instanceId": self.settings["instanceId"],
+            "requestId": journal.get("operationId"), "phase": journal["phase"], "backupAt": journal.get("backupAt"),
+        }, replace=True, limit=STATUS_BYTES)
 
     def snapshot(self, release, records):
         previous = {}
@@ -87,6 +92,8 @@ class Agent:
         before = previous.get("lastCheck")
         if self.cache.is_file():
             before = read_json(self.cache)
+        if before and before.get("candidate") and version_key(before["candidate"]["version"]) <= version_key(release["version"]):
+            before["candidate"] = None
         journal = read_journal(self.instance)
         latest = sorted(records, key=lambda item: item["updatedAt"], reverse=True)[:32]
         backup = journal.get("backupId")
@@ -115,9 +122,10 @@ class Agent:
         write_file(self.outbox, item["requestId"] + ".json", self.public_record(item),
                    replace=True, limit=STATUS_BYTES)
 
-    def release_candidate(self, release, *, target=None):
+    def release_candidate(self, release, *, target=None, policy=None):
+        offline = (policy or {}).get("offline") or {}
         provider = source(SimpleNamespace(require_attestation=False), self.settings)
-        manifest = provider.manifest(target)
+        manifest = provider.manifest(target, offline=offline.get("manifest"), proof=offline.get("proof"))
         if (manifest["channel"] != "stable" or version_key(manifest["version"]) <= version_key(release["version"])
                 or version_key(manifest["version"])[0] != version_key(release["version"])[0]
                 or version_key(release["version"]) < version_key(manifest["upgrade"]["minimumVersion"])
@@ -127,19 +135,24 @@ class Agent:
         image = None if not images else (images["base"] if release["variant"] == "base"
                                         else images["postgres"].get(release["variant"][2:]))
         arch = self.docker.preflight(manifest)
+        if offline.get("localBuild"):
+            return {"version": manifest["version"], "digest": None, "schemaRevision": manifest["schemaRevision"],
+                    "archiveDigest": manifest["archive"]["sha256"], "notes": "由宿主机配置的离线发行包。"}
         if not image or arch not in image["platforms"]:
             return None
-        return {"version": manifest["version"], "digest": image["digest"], "schemaRevision": manifest["schemaRevision"]}
+        return {"version": manifest["version"], "digest": image["digest"], "schemaRevision": manifest["schemaRevision"],
+                "archiveDigest": manifest["archive"]["sha256"]}
 
     def check(self, release, policy):
         clock = self.clock()
         result = {"checkedAt": timestamp(clock), "errorCode": None, "candidate": None}
         try:
-            candidate = self.release_candidate(release)
-            if candidate:
+            candidate = self.release_candidate(release, policy=policy)
+            if candidate and not policy.get("offline"):
                 provider = source(SimpleNamespace(require_attestation=False), self.settings)
                 candidate["notes"] = provider.notes(candidate["version"])
-            result["candidate"] = candidate
+            if candidate:
+                result["candidate"] = {name: candidate.get(name) for name in ("version", "digest", "schemaRevision", "notes")}
         except FAILURES:
             result["errorCode"] = "UPDATE_SOURCE_UNAVAILABLE"
             if self.cache.is_file():
@@ -189,7 +202,10 @@ class Agent:
         if payload["action"] == "cancel":
             if path.is_file() and not expired and matches_current:
                 item = next((item for item in records if item["requestId"] == payload["requestId"]), None)
-                if item and item["state"] in PENDING and item["revision"] == payload["expectedRevision"]:
+                journal = read_journal(self.instance)
+                before_stop = (item and item["state"] == "EXECUTING" and journal.get("operationId") == item["requestId"]
+                               and journal["phase"] in {"CHECKING", "PREFLIGHT", "STAGED"})
+                if item and (item["state"] in PENDING or before_stop) and item["revision"] == payload["expectedRevision"]:
                     self.save(item, "CANCELLED", cancelledBy=payload["actorId"])
             return
         if path.is_file():
@@ -221,13 +237,13 @@ class Agent:
                 release["version"], release["digest"]):
             raise OperationError("STALE_REQUEST", exit_code=3)
         try:
-            candidate = self.release_candidate(release, target=item["targetVersion"])
+            candidate = self.release_candidate(release, target=item["targetVersion"], policy=read_json(self.policy))
         except FAILURES:
             raise OperationError("CANDIDATE_UNAVAILABLE", exit_code=3) from None
         if not candidate:
             raise OperationError("CANDIDATE_UNSUPPORTED", exit_code=3)
         self.save(item, "APPROVED", approvedAt=timestamp(self.clock()), approvedDigest=candidate["digest"],
-                  approval="stable-policy" if automatic else "host")
+                  approvedArchive=candidate.get("archiveDigest"), approval="stable-policy" if automatic else "host")
         return self.public_record(item)
 
     def execute(self, release, item):
@@ -247,11 +263,24 @@ class Agent:
         if time_value(item["notBefore"]) > self.clock() or journal["phase"] not in TERMINAL:
             return
         self.save(item, "EXECUTING", phase="CHECKING")
-        options = SimpleNamespace(version=item["targetVersion"], channel="stable", manifest=None, archive=None,
-                                  proof=None, local_build=False, offline=False, require_attestation=False, dry_run=False)
+        offline = read_json(self.policy).get("offline") or {}
+        options = SimpleNamespace(version=item["targetVersion"], channel="stable", manifest=offline.get("manifest"),
+                                  archive=offline.get("archive"), proof=offline.get("proof"),
+                                  local_build=bool(offline.get("localBuild")), offline=bool(offline),
+                                  require_attestation=False, dry_run=False)
+
+        def guard():
+            self.consume(release, [item])
+            if item["state"] == "CANCELLED":
+                raise OperationError("REQUEST_CANCELLED", exit_code=3)
+            if time_value(item["expiresAt"]) <= self.clock():
+                raise OperationError("WINDOW_EXPIRED", exit_code=3)
+
         result, _ = update(self.instance, self.docker, release, self.settings, options,
-                           approved_digest=item["approvedDigest"], request_id=item["requestId"])
-        self.save(item, result["phase"], phase=result["phase"], errorCode=result.get("errorCode"))
+                           approved_digest=item["approvedDigest"], approved_archive=item.get("approvedArchive"),
+                           request_id=item["requestId"], before_stop=guard)
+        if item["state"] != "CANCELLED":
+            self.save(item, result["phase"], phase=result["phase"], errorCode=result.get("errorCode"))
 
     def tick(self):
         self.settings = self.instance.settings_value()
@@ -288,7 +317,10 @@ class Agent:
 
         def beat():
             while not stopped.is_set():
-                self.heartbeat()
+                try:
+                    self.heartbeat()
+                except (OSError, ValueError):
+                    print("AGENT_STATUS_IO", file=sys.stderr, flush=True)
                 stopped.wait(INTERVAL)
 
         thread = Thread(target=beat, daemon=True)
@@ -307,13 +339,22 @@ class Agent:
             stopped.set()
             thread.join()
 
-    def install_service(self, auto_approve):
+    def install_service(self, auto_approve, manifest=None, archive=None, proof=None, local=False):
         assert_idle(self.instance)
         if self.instance.release()["mode"] == "legacy":
             raise OperationError("AGENT_REQUIRES_MANAGED_RELEASE", "Upgrade the legacy instance using the host CLI first")
-        self.provision(auto_approve)
+        if bool(manifest) != bool(archive) or (proof or local) and not manifest:
+            raise OperationError("OFFLINE_BUNDLE_REQUIRED", exit_code=3)
+        offline = None
+        if manifest:
+            provider = source(SimpleNamespace(require_attestation=False), self.settings)
+            value = provider.manifest(offline=manifest, proof=proof)
+            provider.archive(value, None, offline=archive)
+            offline = {"manifest": str(manifest.resolve()), "archive": str(archive.resolve()), "localBuild": local,
+                       "proof": str(proof.resolve()) if proof else None}
+        self.provision(auto_approve, offline)
         self.instance.install_cli(replace=True)
-        directory = Path.home() / ".config/systemd/user"
+        directory = Path(os.getenv("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "systemd/user"
         directory.mkdir(parents=True, exist_ok=True)
         arguments = [sys.executable, str(self.instance.bin / "banira"), "--root", str(self.instance.root), "agent", "run"]
         command = " ".join(json.dumps(arg.replace("%", "%%").replace("$", "$$"), ensure_ascii=False) for arg in arguments)

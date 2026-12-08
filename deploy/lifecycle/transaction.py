@@ -39,6 +39,26 @@ with create_app().app_context():
     }
     print(json.dumps({name: bool(db.session.scalar(query.limit(1))) for name, query in queries.items()}))
 """
+DATA_SIZE = """
+import json
+import os
+from flask import current_app
+from sqlalchemy import text
+from banira import create_app
+from banira.models import db
+with create_app().app_context():
+    size = 0
+    for directory, _, files in os.walk(current_app.config["DATA_DIR"], followlinks=False):
+        for name in files:
+            path = os.path.join(directory, name)
+            try:
+                size += os.stat(path, follow_symlinks=False).st_size
+            except FileNotFoundError:
+                pass
+    if current_app.config["DATABASE_KIND"] == "postgresql":
+        size += db.session.scalar(text("SELECT pg_database_size(current_database())"))
+    print(json.dumps(dict(bytes=size)))
+"""
 EMPTY_PG = """
 import json
 from sqlalchemy import text
@@ -173,7 +193,8 @@ def failed(instance, docker, old, settings, journal, code):
     return transition(instance, journal, "RECOVERY_REQUIRED", errorCode=code)
 
 
-def update(instance, docker, old, settings, options, *, approved_digest=None, request_id=None):
+def update(instance, docker, old, settings, options, *, approved_digest=None, approved_archive=None,
+           request_id=None, before_stop=None):
     assert_idle(instance)
     journal = new_journal(instance, old, request_id=request_id)
     emit = (lambda phase, **data: journal.update(phase=phase, **data)) if options.dry_run else (
@@ -197,8 +218,11 @@ def update(instance, docker, old, settings, options, *, approved_digest=None, re
         new = release_identity(manifest, arch, settings["database"], settings["postgresMajor"], local=options.local_build)
         if approved_digest is not None and new["digest"] != approved_digest:
             raise OperationError("APPROVED_DIGEST_CHANGED", exit_code=3)
+        if approved_archive is not None and new["archiveDigest"] != approved_archive:
+            raise OperationError("APPROVED_ARCHIVE_CHANGED", exit_code=3)
         emit("PREFLIGHT", targetVersion=new["version"], targetDigest=new["digest"], targetSchema=new["schema"])
-        docker.doctor_space(1024**3 + 2 * manifest["archive"]["size"])
+        estimated = docker.app(old, DATA_SIZE)["bytes"]
+        docker.doctor_space(1024**3 + 2 * manifest["archive"]["size"] + 3 * estimated)
         if inspect_contract(docker, old) != {field: settings[field] for field in ("origins", "volumes", "database")}:
             raise OperationError("INSTALLED_CONFIG_CHANGED", exit_code=3)
         if not set(settings["volumes"].values()) <= docker.volumes():
@@ -219,6 +243,8 @@ def update(instance, docker, old, settings, options, *, approved_digest=None, re
         if config_digest(instance) != journal["configSha256"]:
             raise OperationError("CONFIG_CHANGED", exit_code=3)
         teaching_window(docker, old)
+        if before_stop:
+            before_stop()
         emit("MAINTENANCE")
         stop_writes(instance, docker, old)
         teaching_window(docker, old, stopped=True)

@@ -10,7 +10,8 @@ import ssl
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.request import Request, urlopen
+from time import time
+from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 from zipfile import ZipFile
 
 from .host import DATABASE_FILES, SERVICES, Docker, OperationError, atomic_json, atomic_write, env_text, hostname, utc
@@ -102,12 +103,14 @@ def release_identity(manifest, arch, database, pg_major=None, local=False):
 
 def stage(instance, docker, manifest, release, provider, *, offline=None, offline_images=False):
     target = instance.releases / release["version"]
+    if offline is not None:
+        provider.archive(manifest, instance.cache / archive_name(release["version"]), offline)
     if target.is_dir():
         stored = instance.release(release["version"])
         if stored != release:
             raise OperationError("STAGED_SOURCE_CHANGED")
     else:
-        archive = provider.archive(manifest, instance.cache / archive_name(release["version"]), offline)
+        archive = Path(offline) if offline else provider.archive(manifest, instance.cache / archive_name(release["version"]))
         with TemporaryDirectory(dir=instance.releases) as temporary:
             unpacked = unpack_archive(archive, Path(temporary), release["version"])
             deploy = unpacked / "deploy"
@@ -209,9 +212,10 @@ def read_probe(docker, release):
 def tls_check(instance, origins):
     custom = instance.config / "ca.pem"
     context = ssl.create_default_context(cafile=str(custom) if custom.is_file() else None)
+    opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context))
     for service, path in (("app", "/api/v1/health"), ("resource", "/sdk/banira.js")):
-        with urlopen(Request(origins[service] + path, headers={"User-Agent": "Banira-Deployment/1"}),
-                     timeout=8, context=context) as response:
+        with opener.open(Request(origins[service] + path, headers={"User-Agent": "Banira-Deployment/1"}),
+                         timeout=8) as response:
             if response.url != origins[service] + path:
                 raise OperationError("REDIRECTED_ORIGIN")
             if service == "app":
@@ -254,6 +258,7 @@ def doctor(instance, docker, release, settings):
         "python": lambda: bool(result["runtime"] and result["runtime"]["sandbox"]),
         "worker": lambda: bool(result["worker"] and result["worker"].get("lastHeartbeatAt")),
         "postgres": lambda: bool(result["runtime"] and result["runtime"]["matchingClient"]),
+        "backup": lambda: backup_health(instance, settings),
     }.items():
         try:
             checks[label] = {"ok": action() is not False}
@@ -262,6 +267,17 @@ def doctor(instance, docker, release, settings):
     result["checks"] = checks
     result["ok"] = all(item["ok"] for item in checks.values())
     return result
+
+
+def backup_health(instance, settings):
+    policy = settings.get("backupPolicy") or {}
+    free = shutil.disk_usage(instance.backups).free
+    minimum = int(policy.get("minimumFreeBytes", 2 * 1024**3))
+    if free < minimum:
+        return False
+    age_days = int(policy.get("warnAfterDays", 30))
+    stamps = [path.stat().st_mtime for path in instance.backups.glob("*.json") if path.with_suffix(".zip").is_file()]
+    return not stamps or max(stamps) >= time() - age_days * 86400
 
 
 def adopt(instance, options):
@@ -334,6 +350,8 @@ def install(instance, options):
             raise OperationError("SAME_ORIGIN", exit_code=3)
         provider = source(options)
         if options.archive and not options.manifest:
+            if options.require_attestation:
+                raise OperationError("ATTESTED_MANIFEST_REQUIRED", exit_code=3)
             manifest = baseline()
             if options.version and options.version != manifest["version"]:
                 raise OperationError("OFFLINE_MANIFEST_REQUIRED")

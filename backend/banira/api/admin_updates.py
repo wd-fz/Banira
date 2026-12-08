@@ -14,6 +14,7 @@ from banira_update_protocol import (
     DIGEST,
     ID,
     PENDING,
+    PRE_CUTOVER,
     PROTOCOL,
     VERSION,
     match,
@@ -204,14 +205,15 @@ def detail(identity):
 @confirm(UpdateCancelInput)
 def cancel(identity, body):
     public, actual = bridge.public_status(), runtime()
-    connected(public, actual, write_request=True)
+    connected(public, actual)
     entry = bridge.record(identity)
     if not entry or not entry["targetVersion"]:
         not_found()
     existing = db.session.get(UpdateOutbox, (identity, "cancel"))
     if existing and existing.envelope["expectedRevision"] == body.expectedRevision:
         return response(existing)
-    if entry["state"] not in PENDING or entry["revision"] != body.expectedRevision:
+    before_stop = entry["state"] == "EXECUTING" and entry["phase"] in PRE_CUTOVER
+    if (entry["state"] not in PENDING and not before_stop) or entry["revision"] != body.expectedRevision:
         raise ApiError(409, "UPDATE_REQUEST_CONFLICT", "该申请状态已变化，当前无法撤销。")
     if existing:
         raise ApiError(409, "UPDATE_REQUEST_CONFLICT", "已有撤销操作，请刷新后查看实际状态。")

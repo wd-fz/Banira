@@ -24,7 +24,7 @@ export interface UpdateRequest {
 export interface UpdateStatus {
   schemaVersion: number; currentVersion: string | null; currentDigest: string | null; mode: string; schoolTimeZone: string
   schemaRevision: string | null; agent: 'disabled' | 'offline' | 'online'; agentLastSeenAt: string | null
-  candidate: { version: string; digest: string; schemaRevision: string; notes: string } | null
+  candidate: { version: string; digest: string | null; schemaRevision: string; notes: string } | null
   checkedAt: string | null; checkErrorCode: string | null; phase: string; backupAt: string | null; canRequest: boolean
   activeRequest: UpdateRequest | null
 }

@@ -76,6 +76,10 @@ def arguments():
     service = agent.add_subparsers(dest="agent_command", required=True)
     provision = service.add_parser("install")
     provision.add_argument("--auto-approve-stable", action="store_true")
+    provision.add_argument("--offline-manifest", type=Path)
+    provision.add_argument("--offline-archive", type=Path)
+    provision.add_argument("--offline-proof", type=Path)
+    provision.add_argument("--offline-local-build", action="store_true")
     provision.add_argument("--yes", action="store_true")
     service.add_parser("enable").add_argument("--yes", action="store_true")
     service.add_parser("run")
@@ -100,6 +104,9 @@ def check_update(instance, settings, release, options):
     images = candidate["images"]
     image = None if not images else (
         images["base"] if variant == "base" else images["postgres"].get(variant[2:]))
+    if candidate["version"] == release["version"] and release["digest"] and (
+            not image or image["digest"] != release["digest"]):
+        raise OperationError("PUBLISHED_DIGEST_CHANGED", exit_code=3)
     return {"schemaVersion": 1, "current": release["version"], "currentDigest": release["digest"], "available": is_new,
             "candidate": candidate["version"] if is_new else None, "candidateDigest": image["digest"] if image else None,
             "channel": options.channel}
@@ -142,7 +149,8 @@ def execute(instance, options):
             if options.agent_command == "once":
                 return bridge.tick(), 0
             confirm("Change the host maintenance service configuration?", options.yes)
-            return (bridge.install_service(options.auto_approve_stable) if options.agent_command == "install"
+            return (bridge.install_service(options.auto_approve_stable, options.offline_manifest, options.offline_archive,
+                                           options.offline_proof, options.offline_local_build) if options.agent_command == "install"
                     else bridge.enable()), 0
         if options.command == "resume":
             return resume(instance, docker, settings)

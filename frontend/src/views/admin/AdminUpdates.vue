@@ -64,6 +64,11 @@ function label(item: UpdateRequest) {
   return states[item.phase ?? ''] ?? states[item.state] ?? item.state
 }
 
+function cancellable(item: UpdateRequest) {
+  return ['PENDING_APPROVAL', 'APPROVED'].includes(item.state) ||
+    (item.state === 'EXECUTING' && ['CHECKING', 'PREFLIGHT', 'STAGED'].includes(item.phase ?? ''))
+}
+
 function choose(action: 'request' | UpdateRequest) {
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   clear()
@@ -186,7 +191,7 @@ async function submit() {
           <p>维护时段 {{ date(item.notBefore) }} 至 {{ date(item.expiresAt) }}（{{ state.schoolTimeZone }}）</p>
           <p>申请编号 <code>{{ item.requestId.slice(0, 8) }}<wbr>{{ item.requestId.slice(8, 16) }}<wbr>{{ item.requestId.slice(16, 24) }}<wbr>{{ item.requestId.slice(24) }}</code></p>
         </details>
-        <EditorButton v-if="!controller.demo && !reconnecting && state.canRequest && ['PENDING_APPROVAL', 'APPROVED'].includes(item.state)"
+        <EditorButton v-if="!controller.demo && !reconnecting && state.agent === 'online' && cancellable(item)"
           :lite="lite" :disabled="pending" @click="choose(item)">撤销申请</EditorButton>
       </li>
     </ul>

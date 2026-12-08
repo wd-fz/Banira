@@ -59,6 +59,8 @@ python3 deploy/banira --root "$HOME/banira" adopt
 
 Web 管理员可从「管理后台 → 系统更新」检查发行版、选择学校时区下的维护时段并输入当前密码。申请与审计先提交到业务数据库，由主站的持久队列补送。批准后仍需等到维护窗口。切换期间主站可能离线，重新连接后页面会读取代理记录。在代理开始停写之前可撤销，遇到修订冲突时以最新代理状态为准。现有一键部署、手动 Compose 和独立 systemd 部署均可照常使用。
 
+离线校园可在宿主机用 `banira agent install --offline-manifest 文件 --offline-archive 文件 --yes` 指定批准源。相应镜像须已加载。若预先构建了 `banira-server:版本`，再加 `--offline-local-build`。审批记录会固定归档 SHA-256，并在停写前再次检查维护截止时间。
+
 ## Docker Compose 手动部署
 
 服务器需要 Docker Engine 26 或更新版本，以及支持卷子路径挂载的 Docker Compose v2。准备两个不同的域名并解析到服务器，开放 TCP 80 和 443 供 Caddy 申请证书。首次构建需要访问基础镜像仓库和 Python 软件包仓库。

@@ -24,11 +24,14 @@ jobs:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Select version
         id: version
         shell: bash
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+            PYTHONPATH=deploy python3 -c 'import sys; from lifecycle.manifest import version_key; version_key(sys.argv[1])' "$GITHUB_REF_NAME"
             version="$GITHUB_REF_NAME"
           else
             version="v0.0.0-ci.$GITHUB_RUN_NUMBER"
@@ -201,9 +204,11 @@ jobs:
           docker compose version
           pg=""
           if [[ "$VARIANT" == pg18 ]]; then pg=18; fi
+          epoch=$(git log -1 --format=%ct)
           docker buildx build --load --platform "linux/$ARCH" --provenance=false \
             -t banira-candidate:local -f "banira-$VERSION/deploy/Dockerfile" \
             --build-arg "BANIRA_VERSION=$VERSION" --build-arg "BANIRA_SOURCE_COMMIT=$GITHUB_SHA" \
+            --build-arg "SOURCE_DATE_EPOCH=$epoch" \
             --build-arg "POSTGRES_CLIENT_MAJOR=$pg" "banira-$VERSION"
       - name: Smoke test the exact candidate
         run: bash scripts/release_image_smoke.sh "$PWD/release/banira-$VERSION" "$VERSION" "$VARIANT"
@@ -271,10 +276,11 @@ jobs:
           overwrite: true
 
   publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'wd-fz/Banira'
     needs: [build, registry]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency: banira-release-publication
     permissions:
       contents: write
       id-token: write
@@ -312,6 +318,8 @@ jobs:
             cp "$evidence_dir/sbom.spdx.json" "release/banira-$name.spdx.json"
             cp "$evidence_dir/vulnerabilities.json" "release/banira-$name.vulnerabilities.json"
           done
+      - name: Install with a clean Docker configuration
+        run: bash scripts/verify_registry.sh release
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
@@ -328,9 +336,13 @@ jobs:
           if [[ $(gh release view "$VERSION" --json isDraft --jq .isDraft) == true ]]; then
             gh release upload "$VERSION" "$bundle" "$bundle.sha256" release-manifest.json ./*.spdx.json ./*.vulnerabilities.json --clobber
             if [[ "$VERSION" == *-* ]]; then
-              gh release edit "$VERSION" --draft=false --prerelease
+              gh release edit "$VERSION" --draft=false --prerelease --latest=false
             else
-              gh release edit "$VERSION" --draft=false --latest
+              latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name || true)
+              promote=$(PYTHONPATH=../deploy python3 -c \
+                'import sys; from lifecycle.manifest import version_key; tag, old = sys.argv[1:]; print(str(not old or version_key(tag) > version_key(old)).lower())' \
+                "$VERSION" "$latest")
+              gh release edit "$VERSION" --draft=false --latest="$promote"
             fi
           else
             mkdir -p existing

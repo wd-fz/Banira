@@ -11,8 +11,12 @@ permissions:
 
 jobs:
   deployment-history:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgresql]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -45,7 +49,18 @@ jobs:
           uv run --project backend --locked --no-dev --python 3.12 python examples/package_html.py
           uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.3.0-ci.1 "$RUNNER_TEMP/lifecycle"
           uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.3.0-ci.1 "$RUNNER_TEMP/lifecycle"
-      - run: bash scripts/verify_history.sh "$RUNNER_TEMP/lifecycle"
+      - if: matrix.database == 'sqlite'
+        name: Create the offline candidate for the agent upgrade
+        run: |
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.3.0 "$RUNNER_TEMP/lifecycle-web"
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.3.0 "$RUNNER_TEMP/lifecycle-web"
+      - name: Exercise the historical upgrade and independent rollback
+        env:
+          DATABASE: ${{ matrix.database }}
+        run: |
+          args=("$RUNNER_TEMP/lifecycle" "$DATABASE")
+          if [[ $DATABASE == sqlite ]]; then args+=("$RUNNER_TEMP/lifecycle-web"); fi
+          bash scripts/verify_history.sh "${args[@]}"
 
   verify:
     runs-on: ubuntu-latest

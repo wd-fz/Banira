@@ -51,6 +51,16 @@ def code(value):
     return value if match(ERROR, value) else None
 
 
+def progress(bridge):
+    try:
+        value = read_file(bridge[1] / "progress.json", STATUS_BYTES)
+        if value["schemaVersion"] == PROTOCOL and value["instanceId"] == bridge[0] and value["phase"] in PHASES:
+            return value
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {}
+
+
 def record(identity, bridge=None):
     bridge = bridge or configured()
     if not bridge or not match(ID, identity):
@@ -60,8 +70,10 @@ def record(identity, bridge=None):
         if (value["requestId"] != identity or value["state"] not in STATES
                 or type(value["revision"]) is not int or value["revision"] <= 0):
             return None
+        live = progress(bridge) if value["state"] == "EXECUTING" else {}
+        phase = live["phase"] if live.get("requestId") == identity else value.get("phase")
         return {"requestId": identity, "revision": value["revision"], "state": value["state"],
-                "phase": value.get("phase") if value.get("phase") in PHASES else None,
+                "phase": phase if phase in PHASES else None,
                 "targetVersion": value.get("targetVersion") if match(VERSION, value.get("targetVersion")) else None,
                 "notBefore": optional_time(value.get("notBefore")), "expiresAt": optional_time(value.get("expiresAt")),
                 "updatedAt": optional_time(value.get("updatedAt")), "errorCode": code(value.get("errorCode"))}
@@ -90,19 +102,22 @@ def public_status():
         check = value.get("lastCheck") or {}
         candidate = check.get("candidate")
         if (not isinstance(candidate, dict) or not match(VERSION, candidate.get("version"))
-                or not match(REVISION, candidate.get("schemaRevision")) or not match(DIGEST, candidate.get("digest"))):
+                or not match(REVISION, candidate.get("schemaRevision"))
+                or (candidate.get("digest") is not None and not match(DIGEST, candidate["digest"]))):
             candidate = None
         else:
-            candidate = {name: candidate[name] for name in ("version", "digest", "schemaRevision")} | {
+            candidate = {name: candidate.get(name) for name in ("version", "digest", "schemaRevision")} | {
                 "notes": candidate["notes"][:4000] if isinstance(candidate.get("notes"), str) else ""}
         active = []
         for item in value.get("requests", [])[:32]:
             if isinstance(item, dict) and (published := record(item.get("requestId"), bridge)):
                 active.append(published)
+        live = progress(bridge)
         return {"agent": "online" if online else "offline", "agentLastSeenAt": seen,
                 "candidate": candidate, "checkedAt": optional_time(check.get("checkedAt")),
-                "checkErrorCode": code(check.get("errorCode")), "phase": value["phase"] if value["phase"] in PHASES else "IDLE",
-                "backupAt": optional_time(value.get("backupAt")), "requests": active,
+                "checkErrorCode": code(check.get("errorCode")),
+                "phase": live.get("phase") or (value["phase"] if value["phase"] in PHASES else "IDLE"),
+                "backupAt": optional_time(live.get("backupAt")) or optional_time(value.get("backupAt")), "requests": active,
                 "canRequest": bool(online and value.get("canRequest") is True)}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {"agent": "offline", "agentLastSeenAt": seen, "candidate": None, "checkedAt": None,

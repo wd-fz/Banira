@@ -4,9 +4,11 @@ umask 077
 workspace=$(mktemp -d)
 repo=$(cd "$(dirname "$0")/.." && pwd)
 candidate=${1:-}
+database=${2:-sqlite}
+web_candidate=${3:-}
 version=v0.2.0
 archive="banira-$version.tar.gz"
-project="banira-history-${GITHUB_RUN_ID:-$$}"
+project="banira-history-${GITHUB_RUN_ID:-$$}-$database"
 export BANIRA_APP_HOST=banira.test BANIRA_RESOURCE_HOST=banira-res.test
 export BANIRA_SECRET_KEY="$(openssl rand -hex 32)" BANIRA_RESOURCE_KEY="$(openssl rand -hex 32)"
 cd "$workspace"
@@ -30,6 +32,10 @@ YAML
 fi
 cleanup() {
   status=$?
+  if [[ -n ${agent_pid:-} ]]; then
+    kill "$agent_pid" 2>/dev/null || true
+    wait "$agent_pid" 2>/dev/null || true
+  fi
   if [[ -n $candidate && -n ${old_root:-} && -d $old_root/state ]]; then
     cat "$old_root/state/transaction.json" 2>/dev/null || true
     if [[ -f $old_root/config/compose.storage.yaml ]]; then
@@ -38,8 +44,20 @@ cleanup() {
   fi
   if (( status )); then "${compose[@]}" logs --no-color; fi
   "${compose[@]}" down --volumes
+  if [[ $database == postgresql ]]; then docker rm -fv "$project-pg"; fi
 }
 trap cleanup EXIT
+if [[ $database == postgresql ]]; then
+  gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+  docker run -d --name "$project-pg" -p "$gateway::5432" \
+    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-history-only -e POSTGRES_DB=banira_history postgres:18
+  for attempt in {1..30}; do
+    if docker exec "$project-pg" pg_isready -U banira -d banira_history; then break; fi
+    sleep 1
+  done
+  address=$(docker port "$project-pg" 5432)
+  export BANIRA_DATABASE_URL="postgresql://banira:banira-history-only@$address/banira_history" BANIRA_PG_MAJOR=18
+fi
 "${compose[@]}" up -d --build --wait --wait-timeout 120
 "${compose[@]}" exec -T app python - seed < "$repo/scripts/lifecycle_fixture.py" > "$workspace/fixture.json"
 "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/readback.json"
@@ -48,13 +66,16 @@ if [[ -f $repo/deploy/banira ]]; then
   # Exercise adoption while the real historical containers and volume are still running.
   printf 'BANIRA_APP_HOST=%s\nBANIRA_RESOURCE_HOST=%s\nBANIRA_SECRET_KEY=%s\nBANIRA_RESOURCE_KEY=%s\n' \
     "$BANIRA_APP_HOST" "$BANIRA_RESOURCE_HOST" "$BANIRA_SECRET_KEY" "$BANIRA_RESOURCE_KEY" > .env
+  if [[ $database == postgresql ]]; then
+    printf 'BANIRA_DATABASE_URL=%s\nBANIRA_PG_MAJOR=%s\n' "$BANIRA_DATABASE_URL" "$BANIRA_PG_MAJOR" >> .env
+  fi
   old_root=$(cd .. && pwd)
   cli=(python3 "$repo/deploy/banira" --root "$old_root")
   "${cli[@]}" adopt --project "$project" --dry-run
   test ! -e "$old_root/config/instance.json"
   "${cli[@]}" adopt --project "$project"
-  "${cli[@]}" status --json | jq -e '.schema == "92530ab46fa1" and .runtime.database == "sqlite"'
-  "${cli[@]}" backup --json | jq -e '.database == "sqlite" and (.sha256 | length == 64)'
+  "${cli[@]}" status --json | jq -e --arg database "$database" '.schema == "92530ab46fa1" and .runtime.database == $database'
+  "${cli[@]}" backup --json | jq -e --arg database "$database" '.database == $database and (.sha256 | length == 64)'
   "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/adopted.json"
   cmp "$workspace/fixture.json" "$workspace/adopted.json"
   if [[ -n $candidate ]]; then
@@ -62,15 +83,86 @@ if [[ -f $repo/deploy/banira ]]; then
     "${cli[@]}" doctor | jq -e '.ok'
     bundle=("$candidate"/banira-*.tar.gz)
     release=(--manifest "$candidate/release-manifest.json" --archive "${bundle[0]}" --local-build)
+    tag=$(jq -er .version "$candidate/release-manifest.json")
+    build_local_image() {
+      local target=$1 archive=$2
+      tar --no-same-owner -xzf "$archive" -C "$workspace"
+      docker build -f "$workspace/banira-$target/deploy/Dockerfile" \
+        --build-arg "POSTGRES_CLIENT_MAJOR=${BANIRA_PG_MAJOR:-}" -t "banira-server:$target" "$workspace/banira-$target"
+    }
+    build_local_image "$tag" "${bundle[0]}"
+    caddy=$(docker compose -f "$workspace/banira-$tag/deploy/compose.yaml" config --images | grep '^caddy:')
+    docker pull "$caddy"
+    release+=(--offline)
     "${cli[@]}" update "${release[@]}" --dry-run | jq -e '.phase == "PREFLIGHT" and .dryRun'
+    cp -p "${bundle[0]}" "$workspace/corrupt.tar.gz"
+    printf 'corrupt' >> "$workspace/corrupt.tar.gz"
+    if "${cli[@]}" update "${release[@]}" --archive "$workspace/corrupt.tar.gz" --yes; then exit 1; fi
+    "${cli[@]}" status --json | jq -e '.transaction.phase == "FAILED_SAFE" and .desiredVersion == "v0.2.0"'
     "${cli[@]}" update "${release[@]}" --yes | tee "$workspace/update.json" | jq -e '.phase == "SUCCEEDED" and .writesOpened'
     "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/upgraded.json"
     cmp <(jq -S .fixture "$workspace/fixture.json") <(jq -S .fixture "$workspace/upgraded.json")
     backup_id=$(jq -er .backupId "$workspace/update.json")
-    "${cli[@]}" rollback --backup "$backup_id" | jq -e '.trialPassed and (.applied | not)'
-    "${cli[@]}" rollback --backup "$backup_id" --apply --yes | jq -e '.phase == "SUCCEEDED" and .applied'
+    if [[ -n $web_candidate ]]; then
+      web_tag=$(jq -er .version "$web_candidate/release-manifest.json")
+      web_archive="$web_candidate/banira-$web_tag.tar.gz"
+      build_local_image "$web_tag" "$web_archive"
+      "${compose[@]}" exec -T app python - <<'PY'
+from werkzeug.security import generate_password_hash
+from banira import create_app
+from banira.models import User, db
+with create_app().app_context():
+    db.session.add(User(username="lifecycle-ci-admin", username_key="lifecycle-ci-admin", display_name="CI Admin",
+                        role="admin", password_hash=generate_password_hash("Synthetic-maintenance-ci-account-only")))
+    db.session.commit()
+PY
+      XDG_CONFIG_HOME="$workspace/xdg" "${cli[@]}" agent install --yes --offline-local-build \
+        --offline-manifest "$web_candidate/release-manifest.json" --offline-archive "$web_archive"
+      "${cli[@]}" restart --yes
+      "${compose[@]}" exec -T app sh -ec 'test -w /run/banira-update/requests && test ! -w /run/banira-update/status && test ! -S /var/run/docker.sock'
+      for service in worker resources; do
+        "${compose[@]}" exec -T "$service" sh -ec 'test ! -e /run/banira-update && test ! -S /var/run/docker.sock'
+      done
+      "${cli[@]}" agent run > "$workspace/agent.log" 2>&1 &
+      agent_pid=$!
+      for attempt in {1..20}; do
+        if test -s "$old_root/bridge/status/status.json"; then break; fi
+        sleep 1
+      done
+      "${compose[@]}" stop app
+      before=$(jq -er .at "$old_root/bridge/status/heartbeat.json")
+      for attempt in {1..15}; do
+        if [[ $(jq -er .at "$old_root/bridge/status/heartbeat.json") != "$before" ]]; then break; fi
+        sleep 1
+      done
+      test "$(jq -er .at "$old_root/bridge/status/heartbeat.json")" != "$before"
+      "${compose[@]}" start app --wait
+      python3 "$repo/scripts/verify_update_bridge.py" "$old_root" "https://$BANIRA_APP_HOST" "$web_tag"
+      kill "$agent_pid"
+      wait "$agent_pid" || true
+      agent_pid=''
+    fi
+    trial=()
+    apply=()
+    if [[ $database == postgresql ]]; then
+      docker exec "$project-pg" createdb -U banira banira_trial
+      docker exec "$project-pg" createdb -U banira banira_restore
+      printf 'postgresql://banira:banira-history-only@%s/banira_trial\n' "$address" > "$workspace/trial.url"
+      printf 'postgresql://banira:banira-history-only@%s/banira_restore\n' "$address" > "$workspace/restore.url"
+      printf '%s\n' "$BANIRA_DATABASE_URL" > "$workspace/history.url"
+      trial=(--postgres-target "$workspace/trial.url")
+      apply=(--postgres-target "$workspace/restore.url")
+      if "${cli[@]}" rollback --backup "$backup_id" --postgres-target "$workspace/history.url"; then exit 1; fi
+    fi
+    "${cli[@]}" rollback --backup "$backup_id" "${trial[@]}" | jq -e '.trialPassed and (.applied | not)'
+    "${cli[@]}" rollback --backup "$backup_id" "${apply[@]}" --apply --yes | jq -e '.phase == "SUCCEEDED" and .applied'
     "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/restored.json"
     cmp "$workspace/fixture.json" "$workspace/restored.json"
+    if [[ $database == postgresql ]]; then
+      docker exec "$project-pg" psql -U banira -d banira_history -Atc 'select count(*) from submissions' | grep '^1$'
+      docker exec "$project-pg" psql -U banira -d banira_trial -Atc 'select count(*) from submissions' | grep '^1$'
+      docker exec "$project-pg" psql -U banira -d banira_restore -Atc 'select count(*) from submissions' | grep '^1$'
+    fi
     "${compose[@]}" exec -T caddy cat /data/caddy/pki/authorities/local/root.crt | cmp "$old_root/config/ca.pem" -
   fi
 fi
