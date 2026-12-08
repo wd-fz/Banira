@@ -53,6 +53,8 @@ python3 deploy/banira --root "$HOME/banira" adopt
 
 检查备份容量时，`banira doctor` 默认使用 2 GiB 可用空间及 30 天备份年龄阈值。可在宿主机 `config/instance.json` 的 `backupPolicy` 中配置 `minimumFreeBytes` 和 `warnAfterDays`。升级前还会根据当前数据库及附件大小估算额外空间。
 
+`banira prune-backups` 预览超龄备份，默认保留期限为 90 天，可用 `backupPolicy.retainDays` 覆盖。用 `--apply --yes` 执行清理。保留最近的有效备份、当前与上一版本各自最近的有效备份，以及事务关联的备份。`banira resume` 返回退出码 5 时需要宿主机恢复。
+
 ### 宿主机维护代理
 
 默认部署只需 CLI。启用 Web 申请时，在持有该实例与 Docker 权限的专用运维账号下执行 `banira agent install --yes` 和 `banira agent enable --yes`。Linux 用户服务需要有效的 systemd 用户会话。需要开机后台运行时由宿主机管理员为该账号执行 `loginctl enable-linger 运维账号`。安装后的 Web 申请默认等待 `banira approve 申请编号 --yes`。可在宿主机安装时显式选择 `--auto-approve-stable`，代理仍会检查镜像摘要、当前版本、维护期和教学状态。

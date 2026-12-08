@@ -45,6 +45,9 @@ def wait_for(callback, message, seconds=240):
             value = callback()
             if value:
                 return value
+        except HTTPError as error:
+            if error.code < 500:
+                raise
         except (URLError, FileNotFoundError):
             pass
         sleep(2)

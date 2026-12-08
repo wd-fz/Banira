@@ -8,14 +8,18 @@ import shutil
 import socket
 import ssl
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import time
 from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 from zipfile import ZipFile
 
-from .host import DATABASE_FILES, SERVICES, Docker, OperationError, atomic_json, atomic_write, env_text, hostname, utc
-from .manifest import archive_name, package_sha, unpack_archive, version_key
+from .host import (
+    DATABASE_FILES, SERVICES, Docker, OperationError, atomic_json, atomic_write, env_text, hostname, read_json,
+    sync_directory, utc,
+)
+from .manifest import archive_name, matches, package_sha, unpack_archive, version_key
 from .source import Source, baseline
 
 MANAGE = ("python", "/opt/banira/scripts/manage.py")
@@ -44,6 +48,7 @@ with create_app().app_context():
                           sandbox=current_app.config["PYTHON_WASM"].is_file())))
 '''
 FIXED_VOLUME = ("data", "caddy-data", "caddy-config")
+BACKUP_ID = r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}"
 
 
 def source(options, settings=None):
@@ -288,6 +293,46 @@ def backup_health(instance, settings):
     return not stamps or max(stamps) >= time() - age_days * 86400
 
 
+def prune_backups(instance, release, settings, days, *, apply):
+    """Remove only verified, aged snapshots, retaining the essentials for recovery."""
+    days = days if days is not None else int((settings.get("backupPolicy") or {}).get("retainDays", 90))
+    if not 1 <= days <= 3650:
+        raise OperationError("INVALID_RETENTION", exit_code=3)
+    valid = []
+    for path in instance.backups.glob("*.json"):
+        if not matches(path.stem, BACKUP_ID) or path.is_symlink():
+            continue
+        archive = path.with_suffix(".zip")
+        if not archive.is_file() or archive.is_symlink():
+            continue
+        metadata = read_json(path)
+        if (metadata["id"] != path.stem or metadata["database"] != settings["database"]
+                or metadata["size"] != archive.stat().st_size or metadata["sha256"] != package_sha(archive)):
+            continue
+        stamp = datetime.fromisoformat(metadata["createdAt"])
+        if stamp.tzinfo is not None:
+            valid.append((stamp, path, metadata["version"]))
+    valid.sort(reverse=True)
+    journal = read_journal(instance)
+    protected = {journal.get("backupId"), journal.get("beforeRestoreBackup")}
+    if valid:
+        protected.add(valid[0][1].stem)
+    successful = [record for file in instance.history.glob("*.json") if (record := read_json(file)).get("phase") == "SUCCEEDED"]
+    previous = max(successful, key=lambda record: record["updatedAt"], default={}).get("oldVersion")
+    for version in {release["version"], previous}:
+        newest = next((path for _, path, recorded in valid if recorded == version), None)
+        if newest:
+            protected.add(newest.stem)
+    threshold = datetime.now(UTC) - timedelta(days=days)
+    expired = [path for stamp, path, _ in valid if stamp < threshold and path.stem not in protected]
+    if apply:
+        for path in expired:
+            path.with_suffix(".zip").unlink()
+            path.unlink()
+        sync_directory(instance.backups)
+    return {"retentionDays": days, "applied": apply, "eligible": [path.stem for path in expired]}
+
+
 def adopt(instance, options):
     old = instance.root / "deploy"
     if not (old / "compose.yaml").is_file() or not (old / ".env").is_file() or instance.settings.exists():
@@ -428,6 +473,4 @@ def sanitized_logs(instance, docker, release, service):
 
 
 def read_journal(instance):
-    from .host import read_json
-
     return read_json(instance.journal) if instance.journal.is_file() else {"phase": "IDLE"}

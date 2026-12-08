@@ -12,7 +12,7 @@ from zipfile import BadZipFile
 from .host import SERVICES, OperationError, atomic_json, atomic_write, matches, read_json, sync_directory, utc
 from .manifest import InvalidRelease, package_sha, version_key
 from .operations import (
-    MANAGE, PROBE, backup, backup_verify, datetime_id, inspect_contract, prepare_archive, read_journal, read_probe,
+    BACKUP_ID, MANAGE, PROBE, backup, backup_verify, datetime_id, inspect_contract, prepare_archive, read_journal, read_probe,
     release_identity, source, stage, start, tls_check,
 )
 
@@ -320,7 +320,7 @@ def recover_from_backup(instance, docker, old, settings, options):
     previous = read_journal(instance)
     if previous["phase"] not in TERMINAL | {"RECOVERY_REQUIRED"}:
         raise OperationError("TRANSACTION_ACTIVE", exit_code=5)
-    if not matches(options.backup, r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}"):
+    if not matches(options.backup, BACKUP_ID):
         raise OperationError("INVALID_BACKUP_ID", exit_code=3)
     saved = read_json(instance.backups / (options.backup + ".json"))
     path = instance.backups / (options.backup + ".zip")
