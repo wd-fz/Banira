@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -52,6 +53,20 @@ def create_app(overrides=None):
     @app.before_request
     def request_context():
         g.request_id = uuid4().hex
+        maintenance = os.getenv("BANIRA_MAINTENANCE_FILE")
+        if maintenance and Path(maintenance).is_file() and request.path != "/api/v1/health":
+            if request.path.startswith("/api/"):
+                response = error_response(ApiError(503, "MAINTENANCE", "系统维护中，请稍后重新连接。"))
+            else:
+                response = app.response_class(
+                    "<!doctype html><html lang=zh-CN><meta charset=utf-8>"
+                    "<meta name=viewport content='width=device-width, initial-scale=1'>"
+                    "<title>Banira 系统维护</title><h1>系统维护中</h1><p>请稍后重新连接。</p>",
+                    status=503, mimetype="text/html",
+                )
+            response.headers["Retry-After"] = "60"
+            response.headers["Cache-Control"] = "no-store"
+            return response
         if request.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}:
             origin = request.headers.get("Origin")
             if origin and origin != app.config["APP_ORIGIN"]:

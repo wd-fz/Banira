@@ -43,6 +43,14 @@ python3 deploy/banira --root "$HOME/banira" adopt
 
 如果启动失败，修正命令显示的错误，再进入安装目录的 `deploy/` 执行 `docker compose up -d --build --wait`。已有安装按下面的备份和升级步骤操作。校内证书、PostgreSQL 和 WebDAV 的配置见手动部署步骤。
 
+### 更新和恢复
+
+`banira update --dry-run` 下载并校验候选包，检查当前服务、数据库、剩余空间、证书和教学活动。选择维护时段后运行 `banira update --yes`。旧安装首次切换期间，升级页面可能短暂不可达。内部 CA 放在实例的 `config/ca.pem`，实例沿用原 Caddy 配置和证书卷。
+
+离线更新先准备 `release-manifest.json`、对应归档和固定摘要镜像。传入 `--manifest 文件 --archive 文件 --offline`，需要证明时同时传入 `--proof 文件`。离线 Docker 需已具备清单中的镜像以及 Compose 指定的 Caddy。已加载的本地构建另加 `--local-build`。
+
+遇到中断先查看 `banira status`，再运行 `banira resume`。若返回 `RECOVERY_REQUIRED`，记录事务和备份编号。`banira rollback --backup 编号` 在独立卷试恢复。核对快照时间和受影响的数据后，用 `--apply --yes` 切换。PostgreSQL 额外需要 `--postgres-target 文件`，文件权限为 `0600`，内容为专用空数据库的连接 URL。每次试恢复需使用独立空库，试恢复后的库留给运维员复核。原生产卷和旧库保留。若故障库无法备份，在确认原库、卷和日志保全后可明确使用 `--retain-unhealthy`。
+
 ## Docker Compose 手动部署
 
 服务器需要 Docker Engine 26 或更新版本，以及支持卷子路径挂载的 Docker Compose v2。准备两个不同的域名并解析到服务器，开放 TCP 80 和 443 供 Caddy 申请证书。首次构建需要访问基础镜像仓库和 Python 软件包仓库。

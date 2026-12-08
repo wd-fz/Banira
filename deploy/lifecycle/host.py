@@ -202,21 +202,29 @@ class Docker:
         return set(self.run("volume", "ls", "--format", "{{.Name}}").decode().splitlines())
 
     def image(self, release):
+        if release["mode"] == "legacy":
+            return release["legacyImage"]
         if release["mode"] == "archive":
             return f"banira-server:{release['version']}"
         return f"{IMAGE}@{release['digest']}"
 
-    def compose(self, release, *args, directory=None, envfile=None, **options):
+    def compose(self, release, *args, directory=None, envfile=None, extra=None, **options):
         directory = directory or (self.instance.releases / release["version"] / "deploy")
         envfile = envfile or self.instance.envfile
         prefix = ["compose", "--project-name", self.project, "--project-directory", directory,
                   "--env-file", envfile, "-f", directory / "compose.yaml"]
-        if release["mode"] != "legacy":
+        if release["mode"] != "legacy" or "legacyImage" in release:
             overlay = directory / ("compose.image.yaml" if release["mode"] == "image" else "compose.local.yaml")
             prefix.extend(("-f", overlay))
         custom = self.instance.config / "compose.host.yaml"
         if custom.is_file() and release["mode"] != "legacy":
             prefix.extend(("-f", custom))
+        for layer in ("maintenance", "storage", "agent"):
+            managed = self.instance.config / f"compose.{layer}.yaml"
+            if managed.is_file() and (layer == "storage" or release["mode"] != "legacy"):
+                prefix.extend(("-f", managed))
+        if extra:
+            prefix.extend(("-f", extra))
         env = {"BANIRA_IMAGE": self.image(release)} if release["mode"] == "image" else None
         return self.run(*prefix, *args, env=env, **options)
 

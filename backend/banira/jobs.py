@@ -1,11 +1,13 @@
 """Database-backed work. Domain services enqueue jobs inside their own write transactions."""
 
 import json
+import os
 import re
 from collections.abc import Callable
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from signal import SIGTERM, signal
 from threading import Event
 
@@ -183,7 +185,11 @@ def run_job(lease: Lease, handler: Handler, *, clock=now):
 
 def work(app, stop, handlers, poll_interval):
     kinds = tuple(handlers)
+    maintenance = os.getenv("BANIRA_MAINTENANCE_FILE")
     while not stop.is_set():
+        if maintenance and Path(maintenance).is_file():
+            stop.wait(poll_interval)
+            continue
         try:
             with app.app_context():
                 lease = claim(kinds) if kinds else None

@@ -49,8 +49,8 @@ def source(options, settings=None):
     return Source(attestation=options.require_attestation or (settings or {}).get("requireAttestation", False))
 
 
-def inspect_contract(docker, release, *, directory=None, envfile=None):
-    config = json.loads(docker.compose(release, "config", "--format", "json", directory=directory, envfile=envfile))
+def inspect_contract(docker, release, *, directory=None, envfile=None, extra=None):
+    config = json.loads(docker.compose(release, "config", "--format", "json", directory=directory, envfile=envfile, extra=extra))
     services = config["services"]
     if set(services) - set(SERVICES):
         raise OperationError("EXTRA_SERVICES", "Manage only the four supported Banira services")
@@ -81,8 +81,8 @@ def inspect_contract(docker, release, *, directory=None, envfile=None):
     return {"origins": origins, "volumes": volumes, "database": database}
 
 
-def start(docker, release, *, include_caddy=True):
-    option = "--no-build" if release["mode"] == "image" else "--build"
+def start(docker, release, *, include_caddy=True, staged=False):
+    option = "--no-build" if staged or release["mode"] == "image" else "--build"
     services = () if include_caddy else SERVICES[:3]
     docker.compose(release, "up", "-d", option, "--wait", "--wait-timeout", "180", *services, timeout=1200)
 
@@ -100,7 +100,7 @@ def release_identity(manifest, arch, database, pg_major=None, local=False):
             "archiveDigest": manifest["archive"]["sha256"], "variant": variant}
 
 
-def stage(instance, docker, manifest, release, provider, *, offline=None):
+def stage(instance, docker, manifest, release, provider, *, offline=None, offline_images=False):
     target = instance.releases / release["version"]
     if target.is_dir():
         stored = instance.release(release["version"])
@@ -125,8 +125,25 @@ def stage(instance, docker, manifest, release, provider, *, offline=None):
             unpacked.replace(target)
         instance.record(release)
     if release["mode"] == "image":
-        docker.pull(docker.image(release))
+        if offline_images:
+            docker.run("image", "inspect", docker.image(release))
+        else:
+            docker.pull(docker.image(release))
     return inspect_contract(docker, release)
+
+
+def prepare_archive(docker, release, pg_major, offline=False):
+    if release["mode"] == "archive":
+        if offline:
+            docker.run("image", "inspect", docker.image(release))
+        else:
+            args = ("--build-arg", f"POSTGRES_CLIENT_MAJOR={pg_major}") if pg_major else ()
+            docker.compose(release, "build", *args, "app", timeout=1500)
+    caddy = json.loads(docker.compose(release, "config", "--format", "json"))["services"]["caddy"]["image"]
+    if offline:
+        docker.run("image", "inspect", caddy)
+    else:
+        docker.pull(caddy)
 
 
 def backup_verify(path, database):
@@ -221,7 +238,7 @@ def status(instance, docker, release, settings):
     return {"schemaVersion": 1, "instanceId": settings["instanceId"], "mode": release["mode"],
             "desiredVersion": release["version"], "runningVersion": runtime["version"] if runtime else None,
             "schema": runtime["schema"] if runtime else None, "runtime": runtime, "worker": worker,
-            "services": services, "digest": release["digest"]}
+            "services": services, "digest": release["digest"], "transaction": read_journal(instance)}
 
 
 def doctor(instance, docker, release, settings):
@@ -272,8 +289,13 @@ def adopt(instance, options):
         summary = {"schemaVersion": 1, "version": version, "schema": info["schema"], **expected}
         if options.dry_run:
             return summary
+        app_id = docker.compose(release, "ps", "-q", "app", directory=old, envfile=old / ".env").decode().strip()
+        running_image = docker.run("inspect", "--format", "{{.Image}}", app_id).decode().strip()
+        release["legacyImage"] = f"banira-legacy-{options.project}:{version}"
+        docker.run("image", "tag", running_image, release["legacyImage"])
         instance.initialize()
-        backup(instance, docker, release, info["database"], directory=old, envfile=old / ".env")
+        backup(instance, docker, {key: value for key, value in release.items() if key != "legacyImage"},
+               info["database"], directory=old, envfile=old / ".env")
         target = instance.releases / version
         with TemporaryDirectory(dir=instance.releases) as scratch:
             incoming = Path(scratch, version)
@@ -284,6 +306,9 @@ def adopt(instance, options):
                     shutil.copytree(source_path, incoming / entry, ignore=shutil.ignore_patterns(".venv", "node_modules", "__pycache__"))
                 elif source_path.is_file():
                     shutil.copy2(source_path, incoming / entry)
+            atomic_write(incoming / "deploy/compose.local.yaml", (
+                "services:\n" + "".join(f"  {name}:\n    image: {release['legacyImage']}\n" for name in SERVICES[:3])
+            ).encode())
             incoming.replace(target)
         for name in (".env", ".env.app", "compose.Caddyfile"):
             if (old / name).is_file():
@@ -329,7 +354,8 @@ def install(instance, options):
         pg = options.pg_major
         release = release_identity(manifest, arch, "postgresql" if pg else "sqlite", pg,
                                    local=options.local_build or manifest["images"] is None)
-        expected = stage(instance, docker, manifest, release, provider, offline=options.archive)
+        expected = stage(instance, docker, manifest, release, provider, offline=options.archive,
+                         offline_images=options.offline)
         if bool(pg) != (expected["database"] == "postgresql"):
             raise OperationError("DATABASE_VARIANT", "Use --pg-major for the configured PostgreSQL server")
         instance.record(release)
@@ -338,7 +364,11 @@ def install(instance, options):
         settings = {"instanceId": secrets.token_hex(16), "project": options.project,
                     "requireAttestation": options.require_attestation, "postgresMajor": pg, **expected}
         atomic_json(instance.settings, settings)
-        start(docker, release)
+        from .transaction import prepare_gate
+
+        prepare_gate(instance)
+        prepare_archive(docker, release, pg, options.offline)
+        start(docker, release, staged=True)
         actual = read_probe(docker, release)
         if not actual["matchingClient"] or (pg is not None and actual["postgresMajor"] != pg):
             raise OperationError("DATABASE_VARIANT", "The PostgreSQL client and configured server major must match")
