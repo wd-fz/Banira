@@ -40,7 +40,8 @@ class Agent:
         self.cache = self.ledger / "candidate.json"
 
     def provision(self, auto_approve, offline=None):
-        for directory, mode in ((self.bridge, 0o700), (self.inbox, 0o1733), (self.outbox, 0o755), (self.ledger, 0o700)):
+        # The private parent secures host access. The app gets only the inbox bind mount and can fsync it.
+        for directory, mode in ((self.bridge, 0o700), (self.inbox, 0o1777), (self.outbox, 0o755), (self.ledger, 0o700)):
             if directory.is_symlink():
                 raise OperationError("UNSAFE_BRIDGE_PATH")
             directory.mkdir(mode=mode, exist_ok=True)

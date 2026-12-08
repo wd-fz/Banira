@@ -4,6 +4,7 @@ import io
 import json
 import sys
 from datetime import timedelta
+from time import monotonic, sleep
 from zipfile import ZipFile
 
 from sqlalchemy import select, text
@@ -18,7 +19,7 @@ USERNAMES = ("lifecycle-ci-teacher", "lifecycle-ci-student")
 PASSWORD = "Synthetic-deployment-fixture-only"
 
 
-def seed(app):
+def seed(app, program=False):
     origin = app.config["APP_ORIGIN"]
     teacher, pupil = (app.test_client() for _ in USERNAMES)
 
@@ -46,7 +47,18 @@ def seed(app):
 
     questions = [{"id": "answer", "type": "true_false", "content": "测试题", "maxScoreUnits": 100,
                   "grading": {"answer": True}}]
-    native = {"schemaVersion": 1, "title": "部署验收题", "renderer": "native", "questions": questions}
+    submitted = {"answer": True}
+    native_questions = list(questions)
+    if program:
+        native_questions.append({
+            "id": "python", "type": "programming_full", "content": "输出输入整数的两倍。", "maxScoreUnits": 200,
+            "language": "python", "starterCode": "", "grading": {"tests": [
+                {"input": "7\n", "output": "14\n", "scoreUnits": 100},
+                {"input": "-31\n", "output": "-62\n", "scoreUnits": 100},
+            ]},
+        })
+        submitted["python"] = "print(2 * int(input()))"
+    native = {"schemaVersion": 2, "title": "部署验收题", "renderer": "native", "questions": native_questions}
     imported = request(teacher, "/teacher/homeworks/import", status=201,
                        files={"file": (io.BytesIO(json.dumps(native).encode()), "fixture.json")})
     fragment = b"<!doctype html><meta charset=utf-8><p>Fixture</p><script src=/sdk/banira.js></script>"
@@ -58,10 +70,21 @@ def seed(app):
         "versionId": imported["versionId"], "classIds": [classroom], "expectedAudienceCount": 1,
         "deadlineLocal": (now() + timedelta(days=3)).isoformat(timespec="minutes"),
     })
-    result = request(pupil, f"/student/assignments/{assignment['id']}/submit", status=201, data={
-        "baseRevision": 0, "requestId": "lifecycle-ci-fixture", "answers": {"answer": True},
+    result = request(pupil, f"/student/assignments/{assignment['id']}/submit", status=202 if program else 201, data={
+        "baseRevision": 0, "requestId": "lifecycle-ci-fixture", "answers": submitted,
     })
-    assert result["totalScoreUnits"] == 100, result
+    if not program:
+        assert result["totalScoreUnits"] == 100, result
+        return
+    deadline = monotonic() + 90
+    while monotonic() < deadline:
+        with app.app_context():
+            score = db.session.get(Submission, result["id"]).total_units
+            if score is not None:
+                assert score == 300, score
+                return
+        sleep(1)
+    raise AssertionError("The production worker did not grade the synthetic Python submission")
 
 
 def snapshot(app):
@@ -87,8 +110,8 @@ def snapshot(app):
 
 mode, = sys.argv[1:]
 application = create_app()
-if mode == "seed":
-    seed(application)
+if mode in {"seed", "seed-program"}:
+    seed(application, program=mode == "seed-program")
 elif mode != "snapshot":
     raise SystemExit("Expected seed or snapshot")
 print(json.dumps(snapshot(application), ensure_ascii=False, sort_keys=True))

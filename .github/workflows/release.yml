@@ -318,23 +318,36 @@ jobs:
             cp "$evidence_dir/sbom.spdx.json" "release/banira-$name.spdx.json"
             cp "$evidence_dir/vulnerabilities.json" "release/banira-$name.vulnerabilities.json"
           done
+          jq -n --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --slurpfile images images.json \
+            '{
+              schemaVersion:1, workflowRun:$run, images:$images[0],
+              checks:["native-amd64","native-arm64","sqlite","postgresql-18","historical-upgrade","tls","wasi-grading"],
+              scans:[inputs | {artifact:.ArtifactName, severities:([.Results[]?.Vulnerabilities[]?.Severity] |
+                group_by(.) | map({severity:.[0], count:length}))}]
+            }' release/*.vulnerabilities.json > release/verification.json
       - name: Install with a clean Docker configuration
         run: bash scripts/verify_registry.sh release
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        id: provenance
         with:
           subject-path: |
             release/banira-*.tar.gz
             release/release-manifest.json
       - name: Publish the release and verified evidence
         working-directory: release
+        env:
+          ATTESTATION_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
         run: |
           bundle="banira-$VERSION.tar.gz"
           sha256sum -c "$bundle.sha256"
+          install -m 0644 "$ATTESTATION_BUNDLE" release-provenance.jsonl
           if ! gh release view "$VERSION" >/dev/null 2>&1; then
             gh release create "$VERSION" --draft --verify-tag --generate-notes --title "Banira $VERSION"
           fi
           if [[ $(gh release view "$VERSION" --json isDraft --jq .isDraft) == true ]]; then
-            gh release upload "$VERSION" "$bundle" "$bundle.sha256" release-manifest.json ./*.spdx.json ./*.vulnerabilities.json --clobber
+            gh release upload "$VERSION" "$bundle" "$bundle.sha256" release-manifest.json \
+              verification.json release-provenance.jsonl ./*.spdx.json ./*.vulnerabilities.json --clobber
             if [[ "$VERSION" == *-* ]]; then
               gh release edit "$VERSION" --draft=false --prerelease --latest=false
             else

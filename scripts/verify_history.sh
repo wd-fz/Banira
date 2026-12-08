@@ -95,6 +95,28 @@ if [[ -f $repo/deploy/banira ]]; then
     docker pull "$caddy"
     release+=(--offline)
     "${cli[@]}" update "${release[@]}" --dry-run | jq -e '.phase == "PREFLIGHT" and .dryRun'
+    if [[ $database == sqlite ]]; then
+      "${compose[@]}" exec -T app python - <<'PY'
+from sqlalchemy import select
+from banira import create_app
+from banira.common import now
+from banira.models import LiveQuiz, User, db
+with create_app().app_context():
+    owner = db.session.scalar(select(User.id).where(User.username == "lifecycle-ci-teacher"))
+    db.session.add(LiveQuiz(id="a"*32, owner_id=owner, title="Lifecycle CI",
+                           state="LOBBY", revision=0, position=0, duration_seconds=45, allow_changes=True, created_at=now()))
+    db.session.commit()
+PY
+      if "${cli[@]}" update "${release[@]}" --yes; then exit 1; fi
+      "${cli[@]}" status | jq -e '.transaction.errorCode == "TEACHING_WINDOW" and .transaction.phase == "FAILED_SAFE"'
+      "${compose[@]}" exec -T app python - <<'PY'
+from banira import create_app
+from banira.models import LiveQuiz, db
+with create_app().app_context():
+    db.session.delete(db.session.get(LiveQuiz, "a"*32))
+    db.session.commit()
+PY
+    fi
     cp -p "${bundle[0]}" "$workspace/corrupt.tar.gz"
     printf 'corrupt' >> "$workspace/corrupt.tar.gz"
     if "${cli[@]}" update "${release[@]}" --archive "$workspace/corrupt.tar.gz" --yes; then exit 1; fi
