@@ -657,7 +657,7 @@ impl<'a> Docker<'a> {
         files: Compose<'_>,
     ) -> Result<Value> {
         let mut args = if detached {
-            vec!["run", "--rm", "--no-deps", "-T", "app"]
+            vec!["run", "--pull", "never", "--rm", "--no-deps", "-T", "app"]
         } else {
             vec!["exec", "-T", "app"]
         };

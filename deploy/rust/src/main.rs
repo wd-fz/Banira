@@ -11,9 +11,14 @@ use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+const VERSION: &str = match option_env!("BANIRA_BUILD_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 /// Maintain a Banira Docker Compose instance.
 #[derive(Parser)]
-#[command(version, args_override_self = true)]
+#[command(name = "banira", version = VERSION, args_override_self = true)]
 struct Cli {
     #[arg(long, global = true)]
     root: Option<PathBuf>,

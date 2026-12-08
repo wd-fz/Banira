@@ -165,6 +165,8 @@ class Instance:
         atomic_write(bundle / protocol.name, protocol.read_bytes())
         entry = here.parent / "banira"
         if not entry.is_file():
+            entry = here.parent / "tests/fixtures/v0.3.0-launcher.py"
+        if not entry.is_file():
             entry = self.bin / "banira"
         pending = self.bin / (".runtime-" + bundle.name)
         pending.symlink_to(bundle.relative_to(self.bin), target_is_directory=True)

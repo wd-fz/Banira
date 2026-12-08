@@ -35,3 +35,9 @@ P3 的四格断网矩阵、Rust 检查和历史迁移已通过。 [P3 验收](ht
 TTY 向导和显式参数共享预检。预览显示两个 HTTPS 入口、当前 DNS 解析、监听端口、数据库、发行来源和备份策略。Caddy 公网模式自动取得 ACME 证书，内网模式使用 Caddy 的持久 CA 卷并导出其公开根证书。学校证书通过 Rustls 验证信任链、双 SAN、有效期与私钥匹配之后才写入配置。
 
 `banira tls renew` 通过同一项目锁切换证书并重新加载 Caddy。更新和回退使用宿主站点层，保留证书挂载和数据卷。已有自定义 Caddy 配置保留在管理员接管的 `site` 模式。HTTP 演示沿用 Pages 的合成数据入口。验收入口为 `bash scripts/verify_experience_tls.sh /path/to/banira`，涵盖内网根证书、提供错误密钥或不完整链时的失败、证书续换和 Pebble ACME。 [校园 HTTPS 操作说明](../deploy/README.md#校园-https-向导)
+
+## P5 · 原生发行与验收
+
+发布工作流在 Linux amd64 和 arm64 原生构建并核对 musl 静态链接，运行依赖公告和许可证检查，生成每个架构的 SHA-256 与 SPDX SBOM。发布归档、Rust CLI 和原版清单由同一个标签对应的正式工作流生成证明。额外的 `cli-manifest.json` v1 记录 `version`、`sourceCommit` 与 `linux.amd64`、`linux.arm64` 的文件名、大小和 SHA-256。
+
+发布候选从同一构建输出的 OCI 平台内容生成离线验收输入。四格矩阵完成 v0.3.0 安装、真实 WASI 判分、离线升级至候选和独立数据库恢复，比较业务快照与 CA。执行 Rust 运维命令的 PATH 仅含受控 Docker 入口。Alpine smoke 另验证无 Python 环境可直接执行正式产物。历史 v0.2.0 接管、v0.3.0 CLI/代理迁移及故障恢复继续运行在两个原生架构。 [发布验收工作流](../.github/workflows/release.yml)

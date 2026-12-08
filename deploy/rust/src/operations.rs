@@ -791,7 +791,7 @@ pub fn backup(
     let zip = dir.join(format!("{id}.zip"));
     let mut pending = tempfile::NamedTempFile::new_in(dir)?;
     // This fixed script only runs inside the published app image. No host input is interpolated.
-    docker.compose(release, files, &["run", "--rm", "--no-deps", "-T", "app", "/bin/sh", "-ec",
+    docker.compose(release, files, &["run", "--pull", "never", "--rm", "--no-deps", "-T", "app", "/bin/sh", "-ec",
         "umask 077; python /opt/banira/scripts/manage.py backup /tmp/banira-backup.zip >&2; cat /tmp/banira-backup.zip"],
         Run { output: Some(pending.as_file()), seconds: 3900, ..Run::default() })?;
     pending.flush()?;
@@ -934,6 +934,46 @@ pub fn journal(instance: &Instance) -> Result<Value> {
     }
 }
 
+pub fn verify_running_images(docker: &Docker<'_>, release: &Release) -> Result<()> {
+    let Some(images) = &release.local_images else {
+        return Ok(());
+    };
+    let raw = docker.call(release, &["ps", "-q"], 30)?;
+    let containers =
+        std::str::from_utf8(&raw).map_err(|_| Error::new("RUNTIME_DIGEST_MISMATCH", 4))?;
+    let mut args = vec![
+        "inspect",
+        "--format",
+        r#"{{index .Config.Labels "com.docker.compose.service"}} {{.Image}}"#,
+    ];
+    args.extend(
+        containers
+            .lines()
+            .filter(|id| conform(id, r"^[0-9a-f]{12,64}$", 64)),
+    );
+    if args.len() != 3 + SERVICES.len() {
+        return fail("RUNTIME_DIGEST_MISMATCH", 4);
+    }
+    let inspected = docker.text(&args)?;
+    let found: BTreeMap<_, _> = inspected
+        .lines()
+        .filter_map(|row| row.split_once(' '))
+        .collect();
+    if !SERVICES.iter().all(|name| {
+        found.get(name).is_some_and(|id| {
+            let receipt = if *name == "caddy" {
+                &images.caddy
+            } else {
+                &images.application
+            };
+            receipt.matches(id)
+        })
+    }) {
+        return fail("RUNTIME_DIGEST_MISMATCH", 4);
+    }
+    Ok(())
+}
+
 pub fn status(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Result<Value> {
     let services = docker.services(release)?;
     let running = |role| {
@@ -957,10 +997,10 @@ pub fn status(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
         })
         .filter_map(|item| item["Image"].as_str())
         .collect();
-    let actual = release
-        .digest
-        .as_ref()
-        .filter(|_| images == BTreeSet::from([docker.image(release).as_str()]));
+    let actual = release.digest.as_ref().filter(|_| {
+        images == BTreeSet::from([docker.image(release).as_str()])
+            && verify_running_images(docker, release).is_ok()
+    });
     Ok(
         json!({"schemaVersion":1,"instanceId":settings.instance_id,"mode":release.mode,"desiredVersion":release.version,
         "runningVersion":runtime.as_ref().map(|info| &info["version"]), "schema":runtime.as_ref().map(|info| &info["schema"]),

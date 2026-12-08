@@ -7,7 +7,7 @@ use crate::host::{
 use crate::manifest::{hex, sha256, tag};
 use crate::operations::{
     BACKUP_ID, Backup, PROBE, backup, identity, inspect, journal, prepare_gate, prepare_images,
-    probe, stage, start, tls_check, verify_backup, worker,
+    probe, stage, start, tls_check, verify_backup, verify_running_images, worker,
 };
 use crate::source::{Channel, ReleaseArgs, Source};
 use chrono::{DateTime, TimeDelta, Utc};
@@ -248,6 +248,7 @@ fn verify(
     {
         return fail("RUNTIME_DIGEST_MISMATCH", 4);
     }
+    verify_running_images(docker, release)?;
     docker.call(
         release,
         &["exec", "-T", "app", MANAGE[0], MANAGE[1], "check-data"],
@@ -620,7 +621,7 @@ pub fn restore(
         if pg.is_some() && docker.app(&target, EMPTY_PG, true, files)?["empty"] != true {
             return fail("POSTGRES_TARGET_NOT_EMPTY", 3);
         }
-        docker.compose(&target, files, &["run","--rm","--no-deps","-T","app","/bin/sh","-ec",
+        docker.compose(&target, files, &["run","--pull","never","--rm","--no-deps","-T","app","/bin/sh","-ec",
             "umask 077; cat > /tmp/banira-restore.zip; python /opt/banira/scripts/manage.py restore --yes /tmp/banira-restore.zip >&2; python /opt/banira/scripts/manage.py check-data >&2"],
             Run {input:Some(&File::open(&path)?),seconds:3900,..Run::default()})?;
         let actual = docker.app(&target, PROBE, true, files)?;

@@ -224,6 +224,10 @@ pub struct Receipt {
 }
 
 impl Receipt {
+    pub fn matches(&self, id: &str) -> bool {
+        id == self.image_id || id == self.platform_digest
+    }
+
     pub fn name(&self) -> Result<String> {
         if !digest(&self.image_id) || !digest(&self.index_digest) || !digest(&self.platform_digest)
         {
@@ -239,7 +243,7 @@ impl Receipt {
         let info = strict_json(&output)?;
         // The classic store identifies images by config digest. The containerd
         // store identifies them by the imported manifest's descriptor digest.
-        if (info[0]["Id"] != self.image_id && info[0]["Id"] != self.platform_digest)
+        if !info[0]["Id"].as_str().is_some_and(|id| self.matches(id))
             || info[0]["Os"] != "linux"
             || info[0]["Architecture"] != self.architecture
             || info[0]["RootFS"]["Layers"] != json!(self.rootfs)

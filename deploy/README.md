@@ -18,17 +18,19 @@ docker compose -f compose.yaml -f compose.image.yaml up -d --no-build --wait
 
 ## 一键部署
 
-[README 中的安装命令](../README.md#部署正式服务)适用于在 Linux 上首次安装。默认使用 SQLite，数据保存在 Compose 命名卷中。脚本需要 Bash、curl、OpenSSL、`flock`、`sha256sum` 和 `tar`。
+[README 中的安装命令](../README.md#部署正式服务)适用于 Linux amd64 和 arm64。默认使用 SQLite，数据保存在 Compose 命名卷中。引导需要 Docker Engine 26+、Compose 2.40.3+、Bash、curl 和 `sha256sum`。启用 `--require-attestation` 时另需 GitHub CLI。
+
+首次引导信任 GitHub 的 HTTPS 连接和固定的 `wd-fz/Banira` 发行路径。脚本核对原生 CLI 的 SHA-256。启用证明策略后同时校验发行工作流与标签。可以用 `--cli-version` 固定 CLI 版本，`--version` 选择应用版本。离线主机使用介质上已验证的 `banira-linux-amd64` 或 `banira-linux-arm64`，直接执行 `bundle verify`、`bundle import` 和 `install --offline`。
 
 ## 宿主机维护命令
 
-Rust CLI 的迁移与验收见 [部署体验实施记录](../docs/deployment-experience-report.md)。从 v0.3.0 迁移时使用可信发行提供的独立二进制，运行 `banira --root "$HOME/banira" upgrade-cli --yes`。使用 `--restore-previous` 可将同一实例的启动器和代理单元恢复到切换前。业务数据库的恢复仍由 `rollback` 实施。
+从 v0.3.0 迁移时，下载并校验发行版的独立二进制。运行 `./banira-linux-amd64 --root "$HOME/banira" upgrade-cli --checksum ./banira-linux-amd64.sha256 --yes`。arm64 使用对应产物。`--restore-previous` 可恢复同一实例以前的启动器和代理单元。业务数据的恢复由 `rollback` 实施。 [部署体验实施记录](../docs/deployment-experience-report.md)
 
-新版安装需要宿主机 Python 3.12+，CLI 安装在 `~/banira/bin/banira`。从已解压的新版发行包也可以直接运行 `python3 deploy/banira`，用 `--root` 指定目录。`config/` 只对宿主机维护者开放，`state/`、`backups/` 和 `releases/` 存放事务记录、已验证备份和部署文件。
+安装后的 Rust CLI 位于 `~/banira/bin/banira`，用 `--root` 可指定其他实例。`config/` 只对宿主机维护者开放，`state/`、`backups/` 和 `releases/` 存放事务记录、已验证备份和部署文件。
 
 ```sh
-python3 deploy/banira --root "$HOME/banira" adopt --dry-run
-python3 deploy/banira --root "$HOME/banira" adopt
+./banira-linux-amd64 --root "$HOME/banira" adopt --dry-run
+./banira-linux-amd64 --root "$HOME/banira" adopt
 ~/banira/bin/banira status --json
 ~/banira/bin/banira check-update
 ~/banira/bin/banira doctor
@@ -91,7 +93,7 @@ python3 deploy/banira --root "$HOME/banira" adopt
 
 默认部署只需 CLI。启用 Web 申请时，在持有该实例与 Docker 权限的专用运维账号下执行 `banira agent install --yes` 和 `banira agent enable --yes`。Linux 用户服务需要有效的 systemd 用户会话。需要开机后台运行时由宿主机管理员为该账号执行 `loginctl enable-linger 运维账号`。安装后的 Web 申请默认等待 `banira approve 申请编号 --yes`。可在宿主机安装时显式选择 `--auto-approve-stable`，代理仍会检查镜像摘要、当前版本、维护期和教学状态。
 
-状态与请求是两个独立的文件目录，只有主站容器看到它们，状态目录只读。从旧版接管的实例先由宿主机 CLI 完成一次升级，再启用代理。代理用户日志通过 `journalctl --user -u 单元名` 查看。CLI 独立升级可运行可信发行包中的 `deploy/banira --root 实例目录 upgrade-cli --yes`，若启用了代理，更新后重启同一用户单元。
+状态与请求是两个独立的文件目录，只有主站容器看到它们，状态目录只读。从旧版接管的实例先由宿主机 CLI 完成一次升级，再启用代理。代理用户日志通过 `journalctl --user -u 单元名` 查看。CLI 独立升级由可信发行的原生二进制执行 `upgrade-cli`，并在切换时验证同一用户单元的心跳。
 
 Web 管理员可从「管理后台 → 系统更新」检查发行版、选择学校时区下的维护时段并输入当前密码。申请与审计先提交到业务数据库，由主站的持久队列补送。批准后仍需等到维护窗口。切换期间主站可能离线，重新连接后页面会读取代理记录。在代理开始停写之前可撤销，遇到修订冲突时以最新代理状态为准。现有一键部署、手动 Compose 和独立 systemd 部署均可照常使用。
 
@@ -153,18 +155,18 @@ docker compose exec app python /opt/banira/scripts/manage.py check-data
 
 ## 发布新版本
 
-维护者推送版本标签后，Actions 会构建并试运行发布包，再把压缩包与校验文件上传到 GitHub Release。
+维护者在验收全部通过后推送版本标签。Actions 验证两个原生静态二进制、两个数据库变体、断网升级与独立恢复，发布归档、镜像索引、CLI、SHA-256、SPDX SBOM 和来源证明。`cli-manifest.json` 记录同一标签及提交的 CLI 资产和摘要。历史客户端沿用原 `release-manifest.json` v1。
 
 ```sh
 git tag -a v0.1.0 -m "Banira v0.1.0"
 git push origin v0.1.0
 ```
 
-`v0.1.0-rc.1` 这样的标签发布为预发行版。手动运行 **Publish Banira release** 可在 Actions 下载试打包产物。 [发布工作流](../.github/workflows/release.yml)
+带 `-rc.1` 的标签发布为预发行版。手动运行 **Publish Banira release** 可在 Actions 下载试打包产物。 [发布工作流](../.github/workflows/release.yml)
 
 ## systemd 部署
 
-以下步骤以 Ubuntu 24.04 和 Debian 12 为例。配置原理和维护命令见 [部署与运维](../docs/deployment.md)。
+以下步骤直接在 Ubuntu 24.04 或 Debian 12 上运行 Flask 应用，因此应用进程需要 Python。Compose 的宿主机运维使用前述 Rust CLI。配置原理和维护命令见 [部署与运维](../docs/deployment.md)。
 
 | 文件 | 放到哪里 | 作用 |
 |---|---|---|
