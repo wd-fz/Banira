@@ -37,6 +37,8 @@ pub struct AgentInstall {
     #[arg(long)]
     pub offline_proof: Option<PathBuf>,
     #[arg(long)]
+    pub offline_trusted_root: Option<PathBuf>,
+    #[arg(long)]
     pub offline_local_build: bool,
     #[arg(long)]
     pub yes: bool,
@@ -310,15 +312,14 @@ impl<'a> Agent<'a> {
             manifest: offline["manifest"].as_str().map(PathBuf::from),
             archive: offline["archive"].as_str().map(PathBuf::from),
             proof: offline["proof"].as_str().map(PathBuf::from),
+            trusted_root: offline["trustedRoot"].as_str().map(PathBuf::from),
             offline: !offline.is_null(),
             local_build: offline["localBuild"] == true,
         }
     }
 
-    fn source(&self) -> Source {
-        Source {
-            attest: self.settings.require_attestation,
-        }
+    fn source(&self) -> Result<Source> {
+        Source::new(self.instance(), self.settings.require_attestation)
     }
 
     fn candidate(
@@ -328,7 +329,7 @@ impl<'a> Agent<'a> {
         wanted: Option<&str>,
     ) -> Result<Option<Value>> {
         let args = Self::args(policy, wanted);
-        let manifest = self.source().manifest(&args, Channel::Stable)?;
+        let manifest = self.source()?.manifest(&args, Channel::Stable)?;
         let current = tag(&release.version)?;
         let next = tag(&manifest.version)?;
         if manifest.channel != "stable"
@@ -366,7 +367,7 @@ impl<'a> Agent<'a> {
             if let Some(item) = candidate.as_mut() {
                 item.as_object_mut().unwrap().remove("archiveDigest");
                 if policy["offline"].is_null() {
-                    item["notes"] = json!(self.source().notes(item["version"].as_str().unwrap())?);
+                    item["notes"] = json!(self.source()?.notes(item["version"].as_str().unwrap())?);
                 }
             }
             Ok::<_, Error>(candidate)
@@ -571,7 +572,9 @@ impl<'a> Agent<'a> {
             return fail("AGENT_REQUIRES_MANAGED_RELEASE", 3);
         }
         if args.offline_manifest.is_some() != args.offline_archive.is_some()
-            || (args.offline_proof.is_some() || args.offline_local_build)
+            || (args.offline_proof.is_some()
+                || args.offline_trusted_root.is_some()
+                || args.offline_local_build)
                 && args.offline_manifest.is_none()
         {
             return fail("OFFLINE_BUNDLE_REQUIRED", 3);
@@ -579,7 +582,7 @@ impl<'a> Agent<'a> {
         let offline = if let (Some(manifest), Some(archive)) =
             (&args.offline_manifest, &args.offline_archive)
         {
-            let source = self.source();
+            let source = self.source()?;
             let path = fs::canonicalize(manifest)?;
             let archive = fs::canonicalize(archive)?;
             let proof = args
@@ -587,16 +590,22 @@ impl<'a> Agent<'a> {
                 .as_ref()
                 .map(fs::canonicalize)
                 .transpose()?;
+            let trusted_root = args
+                .offline_trusted_root
+                .as_ref()
+                .map(fs::canonicalize)
+                .transpose()?;
             let manifest = source.manifest(
                 &ReleaseArgs {
                     manifest: Some(path.clone()),
                     proof: proof.clone(),
+                    trusted_root: trusted_root.clone(),
                     ..ReleaseArgs::default()
                 },
                 Channel::Stable,
             )?;
             source.archive(&manifest, &instance.cache, Some(&archive))?;
-            json!({"manifest":path,"archive":archive,"proof":proof,"localBuild":args.offline_local_build})
+            json!({"manifest":path,"archive":archive,"proof":proof,"trustedRoot":trusted_root,"localBuild":args.offline_local_build})
         } else {
             Value::Null
         };

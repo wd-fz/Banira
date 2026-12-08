@@ -235,6 +235,7 @@ pub fn identity(manifest: &Manifest, arch: &str, pg: Option<u32>, local: bool) -
         variant: Some(variant),
         archive_digest: Some(manifest.archive.sha256.clone()),
         legacy_image: None,
+        local_images: None,
     })
 }
 
@@ -277,6 +278,12 @@ pub fn stage(
         if release.mode == "archive" {
             local_overlay(&unpacked.join("deploy"), &docker.image(release))?;
         }
+        if let Some(images) = &release.local_images {
+            write_json(
+                &unpacked.join("deploy/compose.offline.yaml"),
+                &json!({"services":{"caddy":{"image":images.caddy.name()?,"pull_policy":"never"}}}),
+            )?;
+        }
         fs::rename(unpacked, target)?;
         sync_dir(&instance.releases)?;
         instance.record(release)?;
@@ -284,7 +291,9 @@ pub fn stage(
     site_layer(instance)?;
     if release.mode == "image" {
         let image = docker.image(release);
-        if args.offline {
+        if let Some(images) = &release.local_images {
+            images.application.inspect(docker)?;
+        } else if args.offline {
             docker
                 .run(&["image", "inspect", &image], Run::timeout(30))
                 .map_err(|_| Error::new("OFFLINE_IMAGE_MISSING", 3))?;
@@ -323,7 +332,9 @@ pub fn prepare_images(
     let caddy = rendered["services"]["caddy"]["image"]
         .as_str()
         .ok_or_else(|| Error::new("CADDY_IMAGE_MISSING", 3))?;
-    if offline {
+    if let Some(images) = &release.local_images {
+        images.caddy.inspect(docker)?;
+    } else if offline {
         docker
             .run(&["image", "inspect", caddy], Run::timeout(30))
             .map_err(|_| Error::new("OFFLINE_IMAGE_MISSING", 3))?;
@@ -334,6 +345,10 @@ pub fn prepare_images(
 }
 
 pub fn start(docker: &Docker<'_>, release: &Release) -> Result<()> {
+    if let Some(images) = &release.local_images {
+        images.application.inspect(docker)?;
+        images.caddy.inspect(docker)?;
+    }
     docker.call(
         release,
         &[
@@ -352,7 +367,8 @@ pub fn start(docker: &Docker<'_>, release: &Release) -> Result<()> {
 }
 
 pub fn install(instance: &Instance, args: &Install, attestation: bool) -> Result<Value> {
-    args.release.verify()?;
+    let resolved = crate::bundle::cached_args(instance, &args.release, args.pg_major)?;
+    resolved.verify()?;
     let _guard = lock(&args.project)?;
     if instance.config.join("instance.json").exists()
         || instance.root.join("deploy/compose.yaml").exists()
@@ -373,9 +389,7 @@ pub fn install(instance: &Instance, args: &Install, attestation: bool) -> Result
     if app == resource {
         return fail("SAME_ORIGIN", 3);
     }
-    let source = Source {
-        attest: attestation,
-    };
+    let source = Source::new(instance, attestation)?;
     let manifest = if args.release.archive.is_some() && args.release.manifest.is_none() {
         if args
             .release
@@ -387,7 +401,7 @@ pub fn install(instance: &Instance, args: &Install, attestation: bool) -> Result
         }
         source.baseline()?
     } else {
-        source.manifest(&args.release, Channel::Stable)?
+        source.manifest(&resolved, Channel::Stable)?
     };
     let arch = docker.preflight(Some(&manifest))?;
     instance.initialize()?;
@@ -408,13 +422,14 @@ pub fn install(instance: &Instance, args: &Install, attestation: bool) -> Result
         }
         atomic(&instance.envfile, content.as_bytes(), 0o600)?;
     }
-    let release = identity(
+    let mut release = identity(
         &manifest,
         &arch,
         args.pg_major,
         args.release.local_build || manifest.images.is_none(),
     )?;
-    let layout = stage(&docker, &manifest, &release, &source, &args.release)?;
+    crate::bundle::attach_images(&docker, &manifest, &mut release, &resolved, &arch, &source)?;
+    let layout = stage(&docker, &manifest, &release, &source, &resolved)?;
     if args.pg_major.is_some() != (layout.database == "postgresql")
         || layout.origins["app"] != format!("https://{app}")
         || layout.origins["resource"] != format!("https://{resource}")
@@ -492,6 +507,7 @@ pub fn adopt(instance: &Instance, args: &Adopt, attestation: bool) -> Result<Val
         variant: None,
         archive_digest: None,
         legacy_image: None,
+        local_images: None,
     };
     let files = Compose {
         directory: Some(&legacy),
@@ -1051,5 +1067,146 @@ pub fn check_update(source: &Source, release: &Release, channel: Channel) -> Res
         json!({"schemaVersion":1,"current":release.version,"currentDigest":release.digest,"available":available,
         "candidate":available.then_some(&candidate.version),"candidateDigest":image.map(|entry| &entry.digest),"channel":channel.label()}),
         if available { 0 } else { 2 },
+    ))
+}
+
+pub fn prefetch(
+    instance: &Instance,
+    args: &ReleaseArgs,
+    pg: Option<u32>,
+    attest: bool,
+) -> Result<Value> {
+    let settings = instance.settings().ok();
+    let pg = pg.or(settings.as_ref().and_then(|state| state.postgres_major));
+    let project = settings
+        .as_ref()
+        .map_or("banira", |state| state.project.as_str());
+    // Use a separate cache lock. Running business containers and backup commands keep their own project lock.
+    let cache_lock = format!(
+        "cache-{}",
+        &crate::manifest::sha256(instance.root.as_os_str().as_encoded_bytes())?[..40]
+    );
+    let _cache = lock(&cache_lock)?;
+    instance.initialize()?;
+    let docker = Docker::new(instance, project)?;
+    let provider = Source::new(
+        instance,
+        attest
+            || settings
+                .as_ref()
+                .is_some_and(|state| state.require_attestation),
+    )?;
+    let args = crate::bundle::cached_args(instance, args, pg)?;
+    let manifest = provider.manifest(&args, Channel::Stable)?;
+    let arch = docker.preflight(Some(&manifest))?;
+    let mut release = identity(&manifest, &arch, pg, args.local_build)?;
+    let archive = provider.archive(&manifest, &instance.cache, args.archive.as_deref())?;
+    crate::bundle::attach_images(&docker, &manifest, &mut release, &args, &arch, &provider)?;
+    let proxy = crate::bundle::caddy_digest(&manifest, &archive, &instance.cache)?;
+    if !args.offline && release.mode == "image" && release.local_images.is_none() {
+        docker.pull(&docker.image(&release))?;
+        docker.pull(&format!("caddy@{proxy}"))?;
+    }
+    let directory = crate::bundle::cache_path(
+        instance,
+        &manifest.version,
+        release.variant.as_deref().unwrap_or("base"),
+    );
+    fs::create_dir_all(&directory)?;
+    for (original, filename) in [
+        (Some(archive.as_path()), manifest.archive.name.as_str()),
+        (args.proof.as_deref(), "release-provenance.jsonl"),
+        (args.trusted_root.as_deref(), "trusted-root.jsonl"),
+    ] {
+        if let Some(path) = original
+            && path != directory.join(filename)
+        {
+            crate::source::copy_private(path, &directory.join(filename))?;
+        }
+    }
+    let raw = if let Some(file) = &args.manifest {
+        crate::manifest::limited_file(file, crate::manifest::MAX_MANIFEST)?
+    } else {
+        if let Ok(proof) = provider.get(&format!(
+            "{}/{}/release-provenance.jsonl",
+            crate::source::DOWNLOAD,
+            manifest.version
+        )) {
+            atomic(
+                &directory.join("release-provenance.jsonl"),
+                &limited_read(proof, 16 * 1024 * 1024)?,
+                0o600,
+            )?;
+        }
+        limited_read(
+            provider.get(&format!(
+                "{}/{}/release-manifest.json",
+                crate::source::DOWNLOAD,
+                manifest.version
+            ))?,
+            crate::manifest::MAX_MANIFEST,
+        )?
+    };
+    if serde_json::to_value(Manifest::load(&raw, false)?)? != serde_json::to_value(&manifest)? {
+        return fail("PUBLISHED_MANIFEST_CHANGED", 3);
+    }
+    atomic(&directory.join("release-manifest.json"), &raw, 0o600)?;
+    Ok(
+        json!({"prefetched":true,"version":manifest.version,"arch":arch,"databaseVariant":release.variant,"digest":release.digest}),
+    )
+}
+
+pub fn network_doctor(instance: &Instance, attest: bool) -> Result<(Value, u8)> {
+    let source = Source::new(instance, attest)?;
+    let settings = instance.settings().ok();
+    let docker = Docker::new(
+        instance,
+        settings
+            .as_ref()
+            .map_or("banira", |state| state.project.as_str()),
+    )?;
+    let dns = ["api.github.com", "ghcr.io"]
+        .map(|host| {
+            (
+                host,
+                (host, 443)
+                    .to_socket_addrs()
+                    .is_ok_and(|mut found| found.next().is_some()),
+            )
+        })
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+    let release = source.latest(Channel::Stable);
+    let registry = crate::oci::Registry::official(&source.network, true);
+    let tool = docker.preflight(None);
+    let daemon = docker
+        .run(&["info", "--format", "{{json .}}"], Run::timeout(20))
+        .ok()
+        .and_then(|value| strict_json(&value).ok())
+        .unwrap_or(Value::Null);
+    let daemon_proxy = ["HTTPProxy", "HTTPSProxy"]
+        .iter()
+        .any(|name| daemon[name].as_str().is_some_and(|item| !item.is_empty()));
+    let from_env = ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some());
+    let check = |result: &dyn Fn() -> Option<&'static str>| match result() {
+        Some(code) => json!({"ok":false,"errorCode":code}),
+        None => json!({"ok":true}),
+    };
+    let tls = settings
+        .as_ref()
+        .map(|state| tls_check(instance, &state.layout.origins));
+    let ok = release.is_ok()
+        && registry.is_ok()
+        && tool.is_ok()
+        && tls.as_ref().is_none_or(Result::is_ok);
+    Ok((
+        json!({"ok":ok,"dns":dns,"release":check(&||release.as_ref().err().map(|error|error.code)),
+        "ghcr":check(&||registry.as_ref().err().map(|error|error.code)),"docker":check(&||tool.as_ref().err().map(|error|error.code)),
+        "originTls":tls.map(|outcome|check(&||outcome.as_ref().err().map(|error|error.code))),
+        "cliProxy":if source.network.proxy.is_some(){"host-config"}else if from_env{"environment"}else{"direct"},
+        "dockerDaemonProxyConfigured":daemon_proxy}),
+        if ok { 0 } else { 3 },
     ))
 }

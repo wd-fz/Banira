@@ -1,6 +1,9 @@
 pub mod agent;
+pub mod bundle;
 pub mod host;
 pub mod manifest;
+pub mod network;
+pub mod oci;
 pub mod operations;
 pub mod protocol;
 pub mod source;

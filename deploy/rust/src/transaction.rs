@@ -336,22 +336,22 @@ pub fn update(
     must_attest: bool,
     mut approval: Approval<'_>,
 ) -> Result<(Value, u8)> {
-    options.release.verify()?;
     let instance = docker.instance;
+    let args = crate::bundle::cached_args(instance, &options.release, settings.postgres_major)?;
+    args.verify()?;
     assert_idle(instance)?;
     let mut transaction = Transaction::new(instance, old, "update", approval.id, options.dry_run)?;
     transaction.enter("CHECKING", Value::Null)?;
     let result = (|| {
-        let source = Source {
-            attest: must_attest || settings.require_attestation,
-        };
-        let manifest = source
-            .manifest(&options.release, options.channel)
-            .map_err(|error| match error.code {
-                "UPDATE_SOURCE_UNAVAILABLE" => Error::new(error.code, 4),
-                "PREFLIGHT_OR_IO" => Error::new("UPDATE_VERIFICATION_FAILED", 4),
-                _ => error,
-            })?;
+        let source = Source::new(instance, must_attest || settings.require_attestation)?;
+        let manifest =
+            source
+                .manifest(&args, options.channel)
+                .map_err(|error| match error.code {
+                    "UPDATE_SOURCE_UNAVAILABLE" => Error::new(error.code, 4),
+                    "PREFLIGHT_OR_IO" => Error::new("UPDATE_VERIFICATION_FAILED", 4),
+                    _ => error,
+                })?;
         let new_version = tag(&manifest.version)?;
         let old_version = tag(&old.version)?;
         if new_version == old_version {
@@ -370,7 +370,7 @@ pub fn update(
         }
         transaction.enter("PREFLIGHT", Value::Null)?;
         let arch = docker.preflight(Some(&manifest))?;
-        let release = identity(
+        let mut release = identity(
             &manifest,
             &arch,
             settings.postgres_major,
@@ -410,10 +410,11 @@ pub fn update(
         }
         let services = verify(docker, old, settings)?;
         teaching_window(docker, old, false)?;
+        crate::bundle::attach_images(docker, &manifest, &mut release, &args, &arch, &source)?;
         if !options.dry_run {
             prepare_gate(instance)?;
         }
-        let layout = stage(docker, &manifest, &release, &source, &options.release)?;
+        let layout = stage(docker, &manifest, &release, &source, &args)?;
         if layout != settings.layout {
             return fail("NEW_CONFIG_INCOMPATIBLE", 3);
         }

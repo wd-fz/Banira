@@ -88,3 +88,22 @@ jobs:
           args=("$RUNNER_TEMP/native" "$DATABASE")
           if [[ $DATABASE == sqlite ]]; then args+=("$RUNNER_TEMP/native-web"); fi
           bash scripts/verify_history.sh "${args[@]}"
+
+  offline:
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgresql]
+        platform:
+          - {runner: ubuntu-latest, arch: amd64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
+      - run: bash scripts/verify_experience_offline.sh "$PWD/deploy/rust/target/debug/banira" "${{ matrix.database }}" "${{ matrix.platform.arch }}"

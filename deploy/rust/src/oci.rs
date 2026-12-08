@@ -1,0 +1,475 @@
+//! Select and verify registry objects by digest, including the selected platform and every layer.
+
+use crate::host::{Docker, Error, Result, Run, atomic, fail, free_space, sync_dir};
+use crate::manifest::{digest, limited_file, limited_read, sha256, strict_json};
+use crate::network::{Network, download, response_status, safe_https, transport};
+use flate2::read::MultiGzDecoder;
+use reqwest::Url;
+use reqwest::blocking::{Client, Response};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::io::{self, Read, Seek};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const ACCEPT: &str = concat!(
+    "application/vnd.oci.image.index.v1+json, ",
+    "application/vnd.docker.distribution.manifest.list.v2+json, ",
+    "application/vnd.oci.image.manifest.v1+json, ",
+    "application/vnd.docker.distribution.manifest.v2+json"
+);
+const DOC_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_BLOB: u64 = 750 * 1024 * 1024;
+const MAX_IMAGE: u64 = 2 * 1024 * 1024 * 1024;
+
+pub struct Registry {
+    http: Client,
+    endpoint: Url,
+    repository: &'static str,
+    token: Option<String>,
+    credentials: Option<(String, String)>,
+    mirror: bool,
+}
+
+impl Registry {
+    pub fn official(network: &Network, application: bool) -> Result<Self> {
+        let (query, service, endpoint, repository) = if application {
+            (
+                "https://ghcr.io/token",
+                "ghcr.io",
+                "https://ghcr.io/",
+                "wd-fz/banira",
+            )
+        } else {
+            (
+                "https://auth.docker.io/token",
+                "registry.docker.io",
+                "https://registry-1.docker.io/",
+                "library/caddy",
+            )
+        };
+        let http = network.client()?;
+        let response = http
+            .get(query)
+            .query(&[
+                ("service", service),
+                ("scope", &format!("repository:{repository}:pull")),
+            ])
+            .send()
+            .map_err(|error| transport(&error))?;
+        response_status(response.status())?;
+        let session = strict_json(&limited_read(response, 64 * 1024)?)?;
+        let token = session["token"]
+            .as_str()
+            .filter(|token| token.len() < 16_384)
+            .ok_or_else(|| Error::new("REGISTRY_AUTHENTICATION", 3))?;
+        Ok(Self {
+            http,
+            endpoint: Url::parse(endpoint).unwrap(),
+            repository,
+            token: Some(token.into()),
+            credentials: None,
+            mirror: false,
+        })
+    }
+
+    pub fn application(network: &Network) -> Result<Self> {
+        if let Some(endpoint) = &network.image_mirror {
+            return Ok(Self {
+                http: network.client()?,
+                endpoint: endpoint.clone(),
+                repository: "wd-fz/banira",
+                token: None,
+                credentials: network
+                    .mirror_user
+                    .clone()
+                    .zip(network.mirror_password.clone()),
+                mirror: true,
+            });
+        }
+        Self::official(network, true)
+    }
+
+    fn request(
+        &self,
+        area: &str,
+        identity: &str,
+        offset: u64,
+        validator: Option<&str>,
+    ) -> Result<Response> {
+        if !digest(identity) || !matches!(area, "manifests" | "blobs") {
+            return fail("REGISTRY_INVALID_DIGEST", 3);
+        }
+        let mut uri = self
+            .endpoint
+            .join(&format!("v2/{}/{area}/{identity}", self.repository))
+            .map_err(|_| Error::new("UNTRUSTED_MIRROR", 3))?;
+        for _ in 0..5 {
+            let origin = uri.origin() == self.endpoint.origin();
+            let redirect_allowed = area == "blobs"
+                && !self.mirror
+                && match uri.host_str() {
+                    Some(
+                        "pkg-containers.githubusercontent.com"
+                        | "production.cloudflare.docker.com"
+                        | "production.cloudfront.docker.com",
+                    ) => true,
+                    Some(name) => {
+                        name.ends_with(".r2.cloudflarestorage.com") && name.starts_with("docker-")
+                    }
+                    None => false,
+                };
+            if !safe_https(&uri) || !origin && !redirect_allowed {
+                return fail("UNTRUSTED_REGISTRY_REDIRECT", 3);
+            }
+            let mut request = self
+                .http
+                .get(uri.clone())
+                .header(reqwest::header::ACCEPT, ACCEPT)
+                .timeout(Duration::from_secs(75));
+            if origin {
+                if let Some(token) = &self.token {
+                    request = request.bearer_auth(token);
+                }
+                if let Some((user, password)) = &self.credentials {
+                    request = request.basic_auth(user, Some(password));
+                }
+            }
+            if let Some(tag) = validator.filter(|_| offset != 0) {
+                request = request
+                    .header(reqwest::header::RANGE, format!("bytes={offset}-"))
+                    .header(reqwest::header::IF_RANGE, tag);
+            }
+            let response = request.send().map_err(|error| transport(&error))?;
+            if !response.status().is_redirection() {
+                return Ok(response);
+            }
+            uri = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| uri.join(value).ok())
+                .ok_or_else(|| Error::new("UNTRUSTED_REGISTRY_REDIRECT", 3))?;
+        }
+        fail("UNTRUSTED_REGISTRY_REDIRECT", 3)
+    }
+
+    fn index(&self, dir: &Path, name: &str) -> Result<Value> {
+        let reply = self.request("manifests", name, 0, None)?;
+        response_status(reply.status())?;
+        let buffer = limited_read(reply, DOC_BYTES)?;
+        check_bytes(&buffer, name)?;
+        atomic(&dir.join("index.json"), &buffer, 0o600)?;
+        Ok(strict_json(&buffer)?)
+    }
+
+    pub fn export(
+        &self,
+        dir: &Path,
+        index: &str,
+        platform: Option<&str>,
+        architecture: &str,
+    ) -> Result<Verified> {
+        fs::create_dir_all(dir.join("blobs/sha256"))?;
+        let indexed = self.index(dir, index)?;
+        let selected = select(&indexed, architecture, platform)?;
+        let reply = self.request("manifests", &selected.digest, 0, None)?;
+        response_status(reply.status())?;
+        let buffer = limited_read(reply, DOC_BYTES)?;
+        check_bytes(&buffer, &selected.digest)?;
+        if buffer.len() as u64 != selected.size {
+            return fail("REGISTRY_LENGTH", 3);
+        }
+        atomic(&dir.join("platform.json"), &buffer, 0o600)?;
+        let document = as_image(strict_json(&buffer)?)?;
+        for object in std::iter::once(&document.config).chain(document.layers.iter()) {
+            let path = blob(dir, &object.digest)?;
+            download(
+                &path,
+                object.size,
+                &object.digest[7..],
+                |offset, validator| self.request("blobs", &object.digest, offset, validator),
+            )?;
+        }
+        verify(dir, index, platform, architecture)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Descriptor {
+    digest: String,
+    size: u64,
+    media_type: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImageDocument {
+    schema_version: u32,
+    config: Descriptor,
+    layers: Vec<Descriptor>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Receipt {
+    pub index_digest: String,
+    pub platform_digest: String,
+    pub image_id: String,
+    pub architecture: String,
+    pub rootfs: Vec<String>,
+}
+
+impl Receipt {
+    pub fn name(&self) -> Result<String> {
+        if !digest(&self.image_id) || !digest(&self.index_digest) || !digest(&self.platform_digest)
+        {
+            return fail("IMAGE_RECEIPT_INVALID", 3);
+        }
+        Ok(format!("banira-offline:{}", &self.image_id[7..]))
+    }
+
+    pub fn inspect(&self, docker: &Docker<'_>) -> Result<()> {
+        let output = docker
+            .run(&["image", "inspect", &self.name()?], Run::timeout(30))
+            .map_err(|_| Error::new("OFFLINE_IMAGE_MISSING", 3))?;
+        let info = strict_json(&output)?;
+        if info[0]["Id"] != self.image_id
+            || info[0]["Os"] != "linux"
+            || info[0]["Architecture"] != self.architecture
+            || info[0]["RootFS"]["Layers"] != json!(self.rootfs)
+        {
+            return fail("OFFLINE_IMAGE_IDENTITY", 3);
+        }
+        Ok(())
+    }
+}
+
+pub struct Verified {
+    pub receipt: Receipt,
+    document: ImageDocument,
+}
+
+fn check_bytes(content: &[u8], expected: &str) -> Result<()> {
+    if !digest(expected) || sha256(content)? != expected[7..] {
+        return fail("REGISTRY_DIGEST", 3);
+    }
+    Ok(())
+}
+
+fn select(index: &Value, arch: &str, platform: Option<&str>) -> Result<Descriptor> {
+    if !matches!(arch, "amd64" | "arm64") || index["schemaVersion"] != 2 {
+        return fail("WRONG_ARCHITECTURE", 3);
+    }
+    let entries = index["manifests"]
+        .as_array()
+        .ok_or_else(|| Error::new("REGISTRY_INDEX", 3))?;
+    let mut descriptors = entries.iter().filter(|descriptor| {
+        descriptor["platform"]["os"] == "linux"
+            && descriptor["platform"]["architecture"] == arch
+            && descriptor["platform"]["variant"]
+                .as_str()
+                .is_none_or(|variant| arch == "arm64" && variant == "v8")
+    });
+    let selected = descriptors
+        .next()
+        .ok_or_else(|| Error::new("WRONG_ARCHITECTURE", 3))?;
+    if descriptors.next().is_some() {
+        return fail("REGISTRY_INDEX_AMBIGUOUS", 3);
+    }
+    let chosen: Descriptor = serde_json::from_value(selected.clone())?;
+    if !digest(&chosen.digest)
+        || platform.is_some_and(|wanted| chosen.digest != wanted)
+        || chosen.size > DOC_BYTES as u64
+    {
+        return fail("REGISTRY_PLATFORM_DIGEST", 3);
+    }
+    Ok(chosen)
+}
+
+fn as_image(data: Value) -> Result<ImageDocument> {
+    let document: ImageDocument = serde_json::from_value(data)?;
+    let mut size = 0u64;
+    for part in std::iter::once(&document.config).chain(document.layers.iter()) {
+        size = size.saturating_add(part.size);
+        if !digest(&part.digest) || part.size == 0 || part.size > MAX_BLOB || size > MAX_IMAGE {
+            return fail("REGISTRY_SIZE_LIMIT", 3);
+        }
+    }
+    if document.schema_version != 2
+        || document.layers.is_empty()
+        || document.layers.len() > 80
+        || document.config.size > DOC_BYTES as u64
+        || !matches!(
+            document.config.media_type.as_str(),
+            "application/vnd.docker.container.image.v1+json"
+                | "application/vnd.oci.image.config.v1+json"
+        )
+        || document.layers.iter().any(|item| {
+            !matches!(
+                item.media_type.as_str(),
+                "application/vnd.docker.image.rootfs.diff.tar.gzip"
+                    | "application/vnd.oci.image.layer.v1.tar+gzip"
+                    | "application/vnd.oci.image.layer.v1.tar"
+            )
+        })
+    {
+        return fail("REGISTRY_MEDIA_TYPE", 3);
+    }
+    Ok(document)
+}
+
+fn blob(dir: &Path, identity: &str) -> Result<PathBuf> {
+    if !digest(identity) {
+        return fail("REGISTRY_INVALID_DIGEST", 3);
+    }
+    Ok(dir.join("blobs/sha256").join(&identity[7..]))
+}
+
+pub fn verify(
+    dir: &Path,
+    index_digest: &str,
+    platform: Option<&str>,
+    arch: &str,
+) -> Result<Verified> {
+    let index = limited_file(&dir.join("index.json"), DOC_BYTES)?;
+    check_bytes(&index, index_digest)?;
+    let selected = select(&strict_json(&index)?, arch, platform)?;
+    let manifest = limited_file(&dir.join("platform.json"), DOC_BYTES)?;
+    check_bytes(&manifest, &selected.digest)?;
+    if selected.size != manifest.len() as u64 {
+        return fail("REGISTRY_LENGTH", 3);
+    }
+    let document = as_image(strict_json(&manifest)?)?;
+    let config_path = blob(dir, &document.config.digest)?;
+    let config = limited_file(&config_path, DOC_BYTES)?;
+    if document.config.size != config.len() as u64 {
+        return fail("REGISTRY_LENGTH", 3);
+    }
+    check_bytes(&config, &document.config.digest)?;
+    let config = strict_json(&config)?;
+    let rootfs: Vec<String> = serde_json::from_value(config["rootfs"]["diff_ids"].clone())?;
+    if config["os"] != "linux"
+        || config["architecture"] != arch
+        || config["rootfs"]["type"] != "layers"
+        || rootfs.len() != document.layers.len()
+        || rootfs.iter().any(|entry| !digest(entry))
+    {
+        return fail("REGISTRY_CONFIG", 3);
+    }
+    let mut files = BTreeSet::from([document.config.digest[7..].to_string()]);
+    for item in &document.layers {
+        let path = blob(dir, &item.digest)?;
+        if path.is_symlink()
+            || path.metadata()?.len() != item.size
+            || sha256(File::open(path)?)? != item.digest[7..]
+        {
+            return fail("REGISTRY_DIGEST", 3);
+        }
+        files.insert(item.digest[7..].into());
+    }
+    let found = fs::read_dir(dir.join("blobs/sha256"))?
+        .map(|item| Ok(item?.file_name().to_string_lossy().into_owned()))
+        .collect::<io::Result<BTreeSet<_>>>()?;
+    if files != found {
+        return fail("REGISTRY_EXTRA_FILES", 3);
+    }
+    Ok(Verified {
+        document,
+        receipt: Receipt {
+            index_digest: index_digest.into(),
+            architecture: arch.into(),
+            platform_digest: selected.digest,
+            image_id: format!("sha256:{}", sha256(File::open(config_path)?)?),
+            rootfs,
+        },
+    })
+}
+
+fn append(builder: &mut tar::Builder<File>, name: &str, data: impl Read, size: u64) -> Result<()> {
+    let mut header = tar::Header::new_gnu();
+    header.set_mode(0o600);
+    header.set_size(size);
+    header.set_cksum();
+    builder.append_data(&mut header, name, data)?;
+    Ok(())
+}
+
+impl Verified {
+    /// Docker's transport archive is rebuilt from the verified OCI blobs. Local tags are only aliases.
+    pub fn load(self, docker: &Docker<'_>, dir: &Path, scratch: &Path) -> Result<Receipt> {
+        if self.receipt.inspect(docker).is_ok() {
+            return Ok(self.receipt);
+        }
+        if free_space(scratch)? < MAX_IMAGE {
+            return fail("DISK_SPACE", 3);
+        }
+        let image = tempfile::NamedTempFile::new_in(scratch)?;
+        let mut tar = tar::Builder::new(image.as_file().try_clone()?);
+        let config = format!("{}.json", &self.document.config.digest[7..]);
+        append(
+            &mut tar,
+            &config,
+            File::open(blob(dir, &self.document.config.digest)?)?,
+            self.document.config.size,
+        )?;
+        let mut files = Vec::new();
+        let mut total = 0u64;
+        for (position, (descriptor, expected)) in self
+            .document
+            .layers
+            .iter()
+            .zip(&self.receipt.rootfs)
+            .enumerate()
+        {
+            let compressed = File::open(blob(dir, &descriptor.digest)?)?;
+            let reader: Box<dyn Read> = if descriptor.media_type.ends_with("gzip") {
+                Box::new(MultiGzDecoder::new(compressed))
+            } else {
+                Box::new(compressed)
+            };
+            let mut layer = tempfile::tempfile_in(scratch)?;
+            let size = io::copy(
+                &mut reader.take(MAX_IMAGE.saturating_sub(total) + 1),
+                &mut layer,
+            )?;
+            total = total.saturating_add(size);
+            layer.rewind()?;
+            if total > MAX_IMAGE || sha256(&mut layer)? != expected[7..] {
+                return fail("REGISTRY_LAYER_IDENTITY", 3);
+            }
+            layer.rewind()?;
+            let name = format!("layers/{position}/layer.tar");
+            append(&mut tar, &name, layer, size)?;
+            files.push(name);
+        }
+        let data = serde_json::to_vec(
+            &json!([{"Config":config,"RepoTags":[self.receipt.name()?],"Layers":files}]),
+        )?;
+        append(
+            &mut tar,
+            "manifest.json",
+            data.as_slice(),
+            data.len() as u64,
+        )?;
+        tar.finish()?;
+        image.as_file().sync_all()?;
+        docker.run(
+            &[
+                "load",
+                "--input",
+                image
+                    .path()
+                    .to_str()
+                    .ok_or_else(|| Error::new("UNSAFE_PATH", 3))?,
+            ],
+            Run::timeout(1500),
+        )?;
+        self.receipt.inspect(docker)?;
+        sync_dir(scratch)?;
+        Ok(self.receipt)
+    }
+}
