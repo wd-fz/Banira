@@ -36,6 +36,8 @@ TTY 向导和显式参数共享预检。预览显示两个 HTTPS 入口、当前
 
 `banira tls renew` 通过同一项目锁切换证书并重新加载 Caddy。更新和回退使用宿主站点层，保留证书挂载和数据卷。已有自定义 Caddy 配置保留在管理员接管的 `site` 模式。HTTP 演示沿用 Pages 的合成数据入口。验收入口为 `bash scripts/verify_experience_tls.sh /path/to/banira`，涵盖内网根证书、提供错误密钥或不完整链时的失败、证书续换和 Pebble ACME。 [校园 HTTPS 操作说明](../deploy/README.md#校园-https-向导)
 
+P4 已通过双 Origin HTTPS、Pebble ACME、历史迁移和四格断网回归。 [P4 验收](https://github.com/wd-fz/Banira/actions/runs/48102821453)
+
 ## P5 · 原生发行与验收
 
 发布工作流在 Linux amd64 和 arm64 原生构建并核对 musl 静态链接，运行依赖公告和许可证检查，生成每个架构的 SHA-256 与 SPDX SBOM。ZIP 已升级至受支持版本，验证本地头与中央目录一致性。UTC 时间改用 Jiff，保持事务和代理的时间戳格式。发布归档、Rust CLI 和原版清单由同一个标签对应的正式工作流生成证明。额外的 `cli-manifest.json` v1 记录 `version`、`sourceCommit` 与 `linux.amd64`、`linux.arm64` 的文件名、大小和 SHA-256。
