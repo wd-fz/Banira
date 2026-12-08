@@ -36,7 +36,7 @@ jq -er '.archive.sha256' "$manifest" | xargs -I '{}' printf '%s  %s\n' '{}' "$bu
 tar --no-same-owner -xzf "$bundle" -C "$stage"
 old=(python3 "$stage/banira-v0.3.0/deploy/banira" --root "$root")
 "${old[@]}" --help > "$stage/help"
-jq -r '.commands[]' "$golden" | while IFS= read -r command; do rg -q "^[[:space:]]+$command[[:space:]]" "$stage/help"; done
+jq -r '.commands[]' "$golden" | while IFS= read -r command; do grep -Eq "^[[:space:]]+$command[[:space:]]" "$stage/help"; done
 sed '/^{\$BANIRA_.*HOST} {/a\    tls internal' "$stage/banira-v0.3.0/deploy/compose.Caddyfile" > "$root/config/compose.Caddyfile"
 printf '127.0.0.1 %s %s\n' "$app" "$resource" | sudo tee -a /etc/hosts >/dev/null
 pg_args=()
