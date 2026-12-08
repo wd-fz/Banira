@@ -13,7 +13,7 @@ from banira import create_app
 from banira.ai.provider import Completion
 from banira.auth import hash_password
 from banira.jobs import claim, run_job
-from banira.models import SystemSettings, User, db
+from banira.models import Preference, SystemSettings, User, db
 from banira.resources import create_resource_app
 
 main_port = int(os.getenv("BANIRA_TEST_APP_PORT", "4361"))
@@ -72,6 +72,13 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
                 display_name=f"AI 测试 {role}", password_hash=hash_password("classroom-initial-2026"),
                 must_change_password=False,
             ))
+        for engine in ("md3e", "miuix", "konsta", "html"):
+            username = "update-admin-" + engine
+            user = User(username=username, username_key=username, role="admin", display_name="更新测试管理员",
+                        password_hash=hash_password("classroom-initial-2026"), must_change_password=False)
+            db.session.add(user)
+            db.session.flush()
+            db.session.add(Preference(user_id=user.id, ui_engine=engine, animations=False))
         db.session.add(SystemSettings(id=1, revision=1, values={"personalDrafts": True, "aiEnabled": True}))
         db.session.commit()
     app.extensions["banira_ai_provider"] = BrowserTeachingProvider()

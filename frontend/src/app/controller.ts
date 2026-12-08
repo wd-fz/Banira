@@ -2,7 +2,7 @@ import { inject } from 'vue'
 import type { Theme } from '../../../sdk/src/protocol'
 import type { InjectionKey, Ref } from 'vue'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded } from 'vue-router'
-import type { AccountOperation, AdminPage, AdminSettings, Authorization } from './admin'
+import type { AccountOperation, AdminPage, AdminSettings, Authorization, UpdateInput } from './admin'
 import type {
   ConversationDetail, ConversationInput, ConversationList, Generation, GenerationInput, GenerationList, LearningInput,
 } from './ai'
@@ -112,6 +112,10 @@ export type UiAction =
   | ({ type: 'admin:account'; id: string; operation: AccountOperation } & Authorization)
   | ({ type: 'admin:settings'; settings: AdminSettings } & Authorization)
   | ({ type: 'admin:backup'; retryId?: string } & Authorization)
+  | { type: 'admin:update-poll'; path: string }
+  | { type: 'admin:update-check'; requestId: string }
+  | { type: 'admin:update-request'; input: UpdateInput }
+  | ({ type: 'admin:update-cancel'; id: string; expectedRevision: number } & Authorization)
   | { type: 'review:mark'; id: string; state: ReviewState }
   | { type: 'practice:create'; topic?: string; count?: 1 | 5 | 10 | 20; reviewId?: string }
   | { type: 'practice:submit'; id: string; requestId: string; answers: Answers }

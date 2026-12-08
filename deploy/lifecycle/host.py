@@ -239,7 +239,9 @@ class Docker:
                 prefix.extend(("-f", managed))
         if extra:
             prefix.extend(("-f", extra))
-        env = {"BANIRA_IMAGE": self.image(release)} if release["mode"] == "image" else None
+        env = {"BANIRA_DEPLOYMENT_MODE": release["mode"], "BANIRA_RESOLVED_DIGEST": release["digest"] or ""}
+        if release["mode"] == "image":
+            env["BANIRA_IMAGE"] = self.image(release)
         return self.run(*prefix, *args, env=env, **options)
 
     def services(self, release):

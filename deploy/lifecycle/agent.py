@@ -53,7 +53,6 @@ class Agent:
                 "BANIRA_UPDATE_INSTANCE": self.settings["instanceId"],
                 "BANIRA_UPDATE_REQUESTS": "/run/banira-update/requests",
                 "BANIRA_UPDATE_STATUS": "/run/banira-update/status",
-                "BANIRA_DEPLOYMENT_MODE": self.instance.release()["mode"],
             },
             "volumes": [
                 {"type": "bind", "source": str(self.inbox), "target": "/run/banira-update/requests"},

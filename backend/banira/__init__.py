@@ -133,6 +133,7 @@ def create_app(overrides=None):
     from .api import (
         account,
         admin,
+        admin_updates,
         ai,
         bank,
         classes,
@@ -153,7 +154,7 @@ def create_app(overrides=None):
     for blueprint in (
         account.bp, admin.bp, ai.bp, bank.bp, classes.bp, editor.bp, homework.bp, live.bp, practice.bp,
         schedule.bp, spreadsheet.bp, exports.bp,
-        teacher.bp, student.bp, analytics_bp,
+        teacher.bp, student.bp, analytics_bp, admin_updates.bp,
     ):
         app.register_blueprint(blueprint, url_prefix="/api/v1")
     register_cli(app)

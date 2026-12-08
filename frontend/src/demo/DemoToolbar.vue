@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { BookOpen, GraduationCap } from '@lucide/vue'
+import { RouterLink } from 'vue-router'
 import type { SchoolRole } from '../app/models'
 
 defineProps<{ role: SchoolRole }>()
@@ -20,6 +21,7 @@ const emit = defineEmits<{ choose: [role: SchoolRole] }>()
         <GraduationCap :size="17" aria-hidden="true" /> 教师端
       </button>
     </div>
+    <RouterLink :to="{ name: 'admin-home', query: { tab: 'updates' } }">系统更新演示</RouterLink>
   </section>
 </template>
 

@@ -337,6 +337,16 @@ class SystemSettings(db.Model):
     revision: Mapped[int]
 
 
+class UpdateOutbox(db.Model):
+    __tablename__ = "update_outbox"
+    request_id: Mapped[str] = mapped_column(db.String(32), primary_key=True)
+    action: Mapped[str] = mapped_column(db.String(8), primary_key=True)
+    envelope: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    created_at: Mapped[datetime] = mapped_column(index=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(index=True)
+    error_code: Mapped[str | None] = mapped_column(db.String(40))
+
+
 class BackgroundJob(db.Model):
     __tablename__ = "background_jobs"
     id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
