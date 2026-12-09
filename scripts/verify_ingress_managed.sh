@@ -105,8 +105,8 @@ docker rm -f "$project-occupied" >/dev/null
   jq -e '.ok and .ingress.endpoint.httpPort == null'
 caddy=$(service caddy)
 test "$(docker port "$caddy")" = "443/tcp -> 127.0.0.1:$new_https"
-docker exec "$caddy" wget -qO- http://127.0.0.1:2019/config/apps/http/servers/ |
-  jq -e '[.[].listen[]] == [":443"]'
+docker exec "$caddy" netstat -ltn > "$work/listeners"
+awk '$4 ~ /:443$/ {https=1} $4 ~ /:80$/ {http=1} END {exit !(https && !http)}' "$work/listeners"
 if curl --max-time 2 -fsS "http://$app:$host_http"; then exit 1; fi
 if https "$origin/api/v1/health"; then exit 1; fi
 https "https://$app:$new_https/api/v1/health" | jq -e '.status == "ok"'

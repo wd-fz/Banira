@@ -375,13 +375,20 @@ impl Ingress {
             .collect()
     }
 
-    pub fn check_ports(ports: &BTreeMap<String, &str>) -> Result<()> {
+    pub fn check_ports(docker: &Docker<'_>, ports: &BTreeMap<String, &str>) -> Result<()> {
         for state in ports.values() {
             match *state {
                 "available" | "current" => (),
                 "in-use" => return fail("HTTPS_PORT_IN_USE", 3),
                 "address-not-assigned" => return fail("INGRESS_ADDRESS_NOT_ASSIGNED", 3),
-                "permission-denied" => return fail("INGRESS_BIND_PERMISSION", 3),
+                "permission-denied" => {
+                    // Docker publishes ports from the daemon's namespace and with its own UID.
+                    let security =
+                        docker.text(&["info", "--format", "{{json .SecurityOptions}}"])?;
+                    if security.contains("name=rootless") {
+                        return fail("INGRESS_BIND_PERMISSION", 3);
+                    }
+                }
                 _ => return fail("INGRESS_BIND_UNAVAILABLE", 3),
             }
         }
@@ -694,7 +701,7 @@ pub fn configure(
     if args.dry_run || new == current {
         return Ok(plan);
     }
-    Ingress::check_ports(&ports)?;
+    Ingress::check_ports(docker, &ports)?;
     if operations::inspect(docker, release, Compose::default())? != settings.layout {
         return fail("INSTALLED_CONFIG_CHANGED", 3);
     }

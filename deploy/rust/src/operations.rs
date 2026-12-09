@@ -534,7 +534,7 @@ pub fn install(
                 "Resolve both hostnames and make ports 80 and 443 reachable for ACME, or select internal HTTPS.",
             ));
         }
-        Ingress::check_ports(&ingress.ports(&[]))?;
+        Ingress::check_ports(&docker, &ingress.ports(&[]))?;
     }
     let source = Source::new(instance, attestation)?;
     let manifest = if args.release.archive.is_some() && args.release.manifest.is_none() {
