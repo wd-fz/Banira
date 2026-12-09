@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "version": "v0.4.0",
+  "sourceCommit": "a9163e164c7ac08fd34cbb4464fd811145058f978febf132f1e5d96d8ae91b0c",
+  "channel": "stable",
+  "publishedAt": "2026-12-08T17:46:28Z",
+  "schemaRevision": "fe51b93d2c40",
+  "archive": {
+    "name": "banira-v0.4.0.tar.gz",
+    "sha256": "e4a8ce6277612a05c33b97475707d045fb7513eebdb261f1955ca6fc50627a2d",
+    "size": 25097465
+  },
+  "images": {
+    "repository": "ghcr.io/wd-fz/banira",
+    "base": {
+      "digest": "sha256:927314ea67aad2be9fc58db9ce77d26f0c405bfdc9651c46fd47678a3faf3959",
+      "platforms": {
+        "amd64": "sha256:5cb33aab6e87782e2efb01f2a17eb8c61f16c4363c64dc99cd901d6b01615a16",
+        "arm64": "sha256:cae3a5d8d558e9465074eb8d6408cb058908d70bd3b4a7d24e683aebedc1a986"
+      }
+    },
+    "postgres": {
+      "18": {
+        "digest": "sha256:f686903e50032bc473876f8333a0718aeca0f61410bce18ed436c6aa19391620",
+        "platforms": {
+          "amd64": "sha256:3fdd9156a254029466ffdf1235be6fdf0bc6583fdae86443f39cdd4884d013d2",
+          "arm64": "sha256:742452ded4a8295d20b624c6fd889ec4193d97701f65c07d5497740f05dae0d9"
+        }
+      }
+    }
+  },
+  "minDockerEngine": "26.0.0",
+  "minComposeVersion": "2.40.3",
+  "cliProtocol": 1,
+  "agentProtocol": 1,
+  "upgrade": {
+    "minimumVersion": "v0.2.0",
+    "manualMigration": false,
+    "rollback": "verified-backup"
+  }
+}

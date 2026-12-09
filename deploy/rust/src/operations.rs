@@ -182,23 +182,32 @@ pub fn inspect(docker: &Docker<'_>, release: &Release, files: Compose<'_>) -> Re
             return fail("MIXED_IMAGES", 3);
         }
     }
-    let origins = ["app", "resource"]
-        .into_iter()
-        .map(|name| {
-            let origin = app["environment"][format!("BANIRA_{}_ORIGIN", name.to_uppercase())]
-                .as_str()
-                .ok_or_else(|| Error::new("INVALID_ORIGINS", 3))?;
-            if origin
-                .strip_prefix("https://")
-                .is_none_or(|domain| hostname(domain).ok().as_deref() != Some(domain))
-            {
-                return fail("INVALID_ORIGINS", 3);
-            }
-            Ok((name.to_string(), origin.to_string()))
-        })
-        .collect::<Result<BTreeMap<_, _>>>()?;
-    if origins["app"] == origins["resource"] {
+    let service_origin = |service: &Value, key| {
+        service["environment"][key]
+            .as_str()
+            .ok_or_else(|| Error::new("INVALID_ORIGINS", 3))
+            .and_then(crate::ingress::Origin::parse)
+    };
+    let app_origin = service_origin(app, "BANIRA_APP_ORIGIN")?;
+    let resource_origin = service_origin(app, "BANIRA_RESOURCE_ORIGIN")?;
+    if app_origin.hostname() == resource_origin.hostname() {
         return fail("INVALID_ORIGINS", 3);
+    }
+    for service in [worker, resources] {
+        if app_origin != service_origin(service, "BANIRA_APP_ORIGIN")?
+            || resource_origin != service_origin(service, "BANIRA_RESOURCE_ORIGIN")?
+        {
+            return fail("INVALID_ORIGINS", 3);
+        }
+    }
+    let origins = BTreeMap::from([
+        ("app".into(), app_origin.to_string()),
+        ("resource".into(), resource_origin.to_string()),
+    ]);
+    if crate::ingress::Ingress::load(docker.instance)?
+        .is_some_and(|ingress| ingress.origins() != origins)
+    {
+        return fail("INGRESS_COMPOSE_MISMATCH", 3);
     }
     let volumes = VOLUMES
         .into_iter()

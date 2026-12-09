@@ -1,6 +1,7 @@
 use banira_maintenance::manifest::{Manifest, strict_json, tag};
 
 const PUBLISHED: &[u8] = include_bytes!("fixtures/v0.3.0-manifest.json");
+const PUBLISHED_NATIVE: &[u8] = include_bytes!("fixtures/v0.4.0-manifest.json");
 
 #[test]
 fn reads_unmodified_published_manifest() {
@@ -9,6 +10,13 @@ fn reads_unmodified_published_manifest() {
     assert_eq!(published.schema_revision, "fe51b93d2c40");
     assert_eq!(published.image("pg18").unwrap().platforms.len(), 2);
     assert_eq!(published.archive.size, 25_002_158);
+
+    let published = Manifest::load(PUBLISHED_NATIVE, true).unwrap();
+    assert_eq!(published.version, "v0.4.0");
+    assert_eq!(published.schema_revision, "fe51b93d2c40");
+    assert_eq!(published.image("base").unwrap().platforms.len(), 2);
+    assert_eq!(published.image("pg18").unwrap().platforms.len(), 2);
+    assert_eq!(published.archive.size, 25_097_465);
 }
 
 #[test]

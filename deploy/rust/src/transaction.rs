@@ -103,6 +103,15 @@ fn config_digest(instance: &Instance) -> Result<String> {
             hash.update(digest.finalize());
         }
     }
+    // Keep the digest of pre-ingress instances and their in-flight journals unchanged.
+    if crate::ingress::Ingress::load(instance)?.is_some() {
+        let name = crate::ingress::FILE;
+        hash.update(name.as_bytes());
+        hash.update([0]);
+        let mut digest = Sha256::new();
+        std::io::copy(&mut File::open(instance.config.join(name))?, &mut digest)?;
+        hash.update(digest.finalize());
+    }
     Ok(format!("{:x}", hash.finalize()))
 }
 

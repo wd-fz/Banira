@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "version": "v0.4.0",
+  "sourceCommit": "a9163e164c7ac08fd34cbb4464fd811145058f978febf132f1e5d96d8ae91b0c",
+  "linux": {
+    "amd64": {
+      "name": "banira-linux-amd64",
+      "sha256": "04db7949e77393bd95497c9238286d1a0946a57fd804e21f6bd638e1c65c3171",
+      "size": 8415160
+    },
+    "arm64": {
+      "name": "banira-linux-arm64",
+      "sha256": "8152b2753a50caa24829eb9fb0513522402627f685c01d5b985d1732fb8d22a0",
+      "size": 7083424
+    }
+  }
+}
