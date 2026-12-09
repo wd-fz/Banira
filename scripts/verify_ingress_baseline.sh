@@ -14,7 +14,12 @@ export NO_PROXY="$app,$resource,127.0.0.1,${NO_PROXY:-}"
 cleanup() {
   local result=$?
   set +e
-  if (( result )); then docker ps -a --filter "label=com.docker.compose.project=$project"; fi
+  if (( result )); then
+    if [[ -s $stage/installed.json ]]; then jq 'select(.ok == false)' "$stage/installed.json"; fi
+    docker ps -a --filter "label=com.docker.compose.project=$project"
+    docker ps -aq --filter "label=com.docker.compose.project=$project" |
+      xargs -r docker inspect --format '{{.Name}} {{.State.Error}}'
+  fi
   docker ps -aq --filter "label=com.docker.compose.project=$project" | xargs -r docker rm -f >/dev/null
   docker network ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker network rm >/dev/null
   docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null
