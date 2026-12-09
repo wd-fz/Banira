@@ -58,6 +58,29 @@ jobs:
       - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
       - run: bash scripts/verify_ingress_baseline.sh "$PWD/deploy/rust/target/debug/banira"
 
+  ingress-managed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: bash scripts/setup_test_compose.sh
+      - run: npm ci --prefix frontend
+      - run: npm --prefix frontend exec -- playwright install --with-deps chromium
+      - run: sudo apt-get install -y libnss3-tools
+      - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
+      - run: bash scripts/verify_ingress_managed.sh "$PWD/deploy/rust/target/debug/banira"
+        env:
+          BANIRA_INGRESS_BROWSER: '1'
+
   rust-history:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 22

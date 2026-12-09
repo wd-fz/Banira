@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
+use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
 use std::os::unix::process::CommandExt;
@@ -392,6 +393,7 @@ pub struct Run<'a> {
     pub input: Option<&'a File>,
     pub output: Option<&'a File>,
     pub limit: usize,
+    pub project_lock: Option<&'a File>,
 }
 
 impl Default for Run<'_> {
@@ -402,6 +404,7 @@ impl Default for Run<'_> {
             input: None,
             output: None,
             limit: HOST_JSON_BYTES,
+            project_lock: None,
         }
     }
 }
@@ -422,6 +425,18 @@ pub fn run(
     unavailable: &'static str,
     failed: &'static str,
 ) -> Result<Vec<u8>> {
+    if let Some(lock) = options.project_lock {
+        let fd = lock.as_raw_fd();
+        // A Docker command that survives an interrupted CLI still owns the project.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::fcntl(fd, libc::F_SETFD, 0) == -1 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
     if !options.interactive {
         command
             .process_group(0)
@@ -629,6 +644,12 @@ impl<'a> Docker<'a> {
         }
         if let Some(extra) = path.extra {
             docker.arg("-f").arg(extra);
+        }
+        let ingress_overlay = crate::ingress::Ingress::load(self.instance)?
+            .map(|ingress| ingress.overlay())
+            .transpose()?;
+        if let Some(overlay) = &ingress_overlay {
+            docker.arg("-f").arg(overlay.path());
         }
         docker.env("BANIRA_DEPLOYMENT_MODE", &release.mode).env(
             "BANIRA_RESOLVED_DIGEST",

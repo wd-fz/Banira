@@ -72,6 +72,7 @@ pub fn phase(data: &Value) -> &str {
 }
 
 pub fn assert_idle(instance: &Instance) -> Result<()> {
+    crate::ingress::assert_idle(instance)?;
     if !terminal(phase(&journal(instance)?)) {
         return Err(Error::with_message(
             "TRANSACTION_ACTIVE",
@@ -169,7 +170,7 @@ impl<'a> Transaction<'a> {
     }
 }
 
-fn gate(instance: &Instance, closed: bool) -> Result<()> {
+pub(crate) fn gate(instance: &Instance, closed: bool) -> Result<()> {
     let maintenance = instance.config.join("maintenance");
     let flag = maintenance.join("enabled");
     if closed {
@@ -182,7 +183,7 @@ fn gate(instance: &Instance, closed: bool) -> Result<()> {
     Ok(())
 }
 
-fn teaching_window(docker: &Docker<'_>, release: &Release, stopped: bool) -> Result<()> {
+pub(crate) fn teaching_window(docker: &Docker<'_>, release: &Release, stopped: bool) -> Result<()> {
     let state = docker.app(release, GUARDS, stopped, Compose::default())?;
     if ["classroom", "deadline", "jobs"]
         .into_iter()
@@ -212,7 +213,7 @@ fn stop_writes(docker: &Docker<'_>, release: &Release) -> Result<()> {
     Ok(())
 }
 
-fn verify(
+pub(crate) fn verify(
     docker: &Docker<'_>,
     release: &Release,
     settings: &Settings,
@@ -592,6 +593,7 @@ pub fn restore(
     args: &Restore,
 ) -> Result<(Value, u8)> {
     let instance = docker.instance;
+    crate::ingress::assert_idle(instance)?;
     let previous = journal(instance)?;
     if !terminal(phase(&previous)) && phase(&previous) != "RECOVERY_REQUIRED" {
         return fail("TRANSACTION_ACTIVE", 5);

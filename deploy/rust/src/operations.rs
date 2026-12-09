@@ -5,6 +5,7 @@ use crate::host::{
     atomic, conform, fail, free_space, hostname, lock, now, random, read_json, read_text, sync_dir,
     write_json,
 };
+use crate::ingress::{CertificateMode, Ingress, Listen, Origin};
 use crate::manifest::{BASELINE, Manifest, hex, limited_read, sha256, strict_json, tag, utc};
 use crate::source::{Channel, ReleaseArgs, Source, checked_client, optional_copy};
 use crate::tls::{self, InstallTls, Mode};
@@ -67,6 +68,8 @@ pub struct Install {
     pub teacher: Option<String>,
     #[command(flatten)]
     pub https: InstallTls,
+    #[command(flatten)]
+    pub listen: Listen,
     #[arg(
         long,
         help = "Review the deployment without writing or starting services"
@@ -186,7 +189,7 @@ pub fn inspect(docker: &Docker<'_>, release: &Release, files: Compose<'_>) -> Re
         service["environment"][key]
             .as_str()
             .ok_or_else(|| Error::new("INVALID_ORIGINS", 3))
-            .and_then(crate::ingress::Origin::parse)
+            .and_then(Origin::parse)
     };
     let app_origin = service_origin(app, "BANIRA_APP_ORIGIN")?;
     let resource_origin = service_origin(app, "BANIRA_RESOURCE_ORIGIN")?;
@@ -204,10 +207,35 @@ pub fn inspect(docker: &Docker<'_>, release: &Release, files: Compose<'_>) -> Re
         ("app".into(), app_origin.to_string()),
         ("resource".into(), resource_origin.to_string()),
     ]);
-    if crate::ingress::Ingress::load(docker.instance)?
-        .is_some_and(|ingress| ingress.origins() != origins)
-    {
-        return fail("INGRESS_COMPOSE_MISMATCH", 3);
+    if let Some(ingress) = Ingress::load(docker.instance)? {
+        if ingress.origins() != origins
+            || [app, worker, resources].iter().any(|service| {
+                service["ports"]
+                    .as_array()
+                    .is_some_and(|ports| !ports.is_empty())
+            })
+        {
+            return fail("INGRESS_COMPOSE_MISMATCH", 3);
+        }
+        let rendered = services["caddy"]["ports"]
+            .as_array()
+            .ok_or_else(|| Error::new("INGRESS_COMPOSE_MISMATCH", 3))?;
+        let listeners = ingress.listeners();
+        if rendered.len() != listeners.len()
+            || listeners.iter().any(|(ip, port, target)| {
+                !rendered.iter().any(|binding| {
+                    binding["host_ip"] == ip.to_string()
+                        && binding["published"]
+                            .as_str()
+                            .and_then(|value| value.parse::<u16>().ok())
+                            == Some(*port)
+                        && binding["target"] == *target
+                        && binding["protocol"] == "tcp"
+                })
+            })
+        {
+            return fail("INGRESS_COMPOSE_MISMATCH", 3);
+        }
     }
     let volumes = VOLUMES
         .into_iter()
@@ -360,12 +388,22 @@ pub fn prepare_images(
 }
 
 pub fn start(docker: &Docker<'_>, release: &Release) -> Result<()> {
+    start_with(docker, release, Compose::default(), None)
+}
+
+pub(crate) fn start_with(
+    docker: &Docker<'_>,
+    release: &Release,
+    files: Compose<'_>,
+    project_lock: Option<&File>,
+) -> Result<()> {
     if let Some(images) = &release.local_images {
         images.application.inspect(docker)?;
         images.caddy.inspect(docker)?;
     }
-    docker.call(
+    docker.compose(
         release,
+        files,
         &[
             "up",
             "-d",
@@ -376,7 +414,10 @@ pub fn start(docker: &Docker<'_>, release: &Release) -> Result<()> {
             "--wait-timeout",
             "180",
         ],
-        1200,
+        Run {
+            project_lock,
+            ..Run::timeout(1200)
+        },
     )?;
     Ok(())
 }
@@ -385,6 +426,8 @@ pub struct InstallPlan {
     app: String,
     resource: String,
     https: tls::Plan,
+    ingress: Ingress,
+    preserve_site: bool,
     pub summary: Value,
 }
 
@@ -415,15 +458,24 @@ pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> 
         return fail("POSTGRES_ENV_FILE_REQUIRED", 3);
     }
     let https = tls::Plan::new(instance, &args.https, [&app, &resource])?;
-    let site_mode = if https.site_override {
-        json!("site")
+    let mode = if https.site_override {
+        CertificateMode::Site
     } else {
-        json!(https.mode)
+        https.mode.into()
     };
+    let preserve_site = https.site_override || instance.config.join("compose.host.yaml").exists();
+    if preserve_site && args.listen.specified() {
+        return fail("INGRESS_ADMIN_OVERRIDE", 3);
+    }
+    let ingress = args
+        .listen
+        .apply(Ingress::managed(&app, &resource, mode)?)?;
+    let ports = ingress.ports(&[]);
     let summary = json!({
-        "appOrigin":format!("https://{app}"),"resourceOrigin":format!("https://{resource}"),
+        "appOrigin":ingress.app_origin,"resourceOrigin":ingress.resource_origin,
         "dns":{"app":tls::addresses(&app),"resource":tls::addresses(&resource)},
-        "listenPorts":[80,443],"localPorts":tls::ports(),"tlsMode":site_mode,
+        "listenPorts":ingress.listeners().iter().map(|(_,port,_)| *port).collect::<Vec<_>>(),
+        "localPorts":ports,"tlsMode":mode,"ingress":ingress,
         "database":if args.pg_major.is_some(){"postgresql"}else{"sqlite"},"postgresMajor":args.pg_major,
         "imageMode":if args.release.offline{"offline"}else if args.release.local_build{"local-build"}else{"pinned-images"},
         "version":args.release.version,"channel":"stable","root":instance.root,"project":args.project,
@@ -433,6 +485,8 @@ pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> 
         app,
         resource,
         https,
+        ingress,
+        preserve_site,
         summary,
     })
 }
@@ -464,6 +518,8 @@ pub fn install(
         app,
         resource,
         https,
+        ingress,
+        preserve_site,
         summary,
     } = plan;
     if !https.site_override {
@@ -478,16 +534,7 @@ pub fn install(
                 "Resolve both hostnames and make ports 80 and 443 reachable for ACME, or select internal HTTPS.",
             ));
         }
-        if ["80", "443"]
-            .iter()
-            .any(|port| summary["localPorts"][port] == "in-use")
-        {
-            return Err(Error::with_message(
-                "HTTPS_PORT_IN_USE",
-                3,
-                "Free local TCP ports 80 and 443 before starting Caddy.",
-            ));
-        }
+        Ingress::check_ports(&ingress.ports(&[]))?;
     }
     let source = Source::new(instance, attestation)?;
     let manifest = if args.release.archive.is_some() && args.release.manifest.is_none() {
@@ -529,11 +576,13 @@ pub fn install(
         args.release.local_build || manifest.images.is_none(),
     )?;
     https.configure(instance)?;
+    if !preserve_site {
+        ingress.save(instance)?;
+    }
     crate::bundle::attach_images(&docker, &manifest, &mut release, &resolved, &arch, &source)?;
     let layout = stage(&docker, &manifest, &release, &source, &resolved)?;
     if args.pg_major.is_some() != (layout.database == "postgresql")
-        || layout.origins["app"] != format!("https://{app}")
-        || layout.origins["resource"] != format!("https://{resource}")
+        || layout.origins != ingress.origins()
     {
         return fail("DATABASE_VARIANT_OR_ORIGINS", 3);
     }
@@ -1021,12 +1070,14 @@ pub fn status(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
         images == BTreeSet::from([docker.image(release).as_str()])
             && verify_running_images(docker, release).is_ok()
     });
-    Ok(
-        json!({"schemaVersion":1,"instanceId":settings.instance_id,"mode":release.mode,"desiredVersion":release.version,
+    let mut report = json!({"schemaVersion":1,"instanceId":settings.instance_id,"mode":release.mode,"desiredVersion":release.version,
         "runningVersion":runtime.as_ref().map(|info| &info["version"]), "schema":runtime.as_ref().map(|info| &info["schema"]),
         "runtime":runtime,"worker":jobs,"services":services,"digest":release.digest,"runningDigest":actual,
-        "transaction":journal(docker.instance)?}),
-    )
+        "transaction":journal(docker.instance)?});
+    if crate::ingress::pending(docker.instance)? {
+        report["ingressChange"] = json!("pending");
+    }
+    Ok(report)
 }
 
 pub fn tls_check(instance: &Instance, origins: &BTreeMap<String, String>) -> Result<()> {
@@ -1103,9 +1154,8 @@ pub fn doctor(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
         (
             "dns",
             settings.layout.origins.values().all(|origin| {
-                origin
-                    .strip_prefix("https://")
-                    .is_some_and(|name| !tls::addresses(name).is_empty())
+                Origin::parse(origin)
+                    .is_ok_and(|origin| !tls::addresses(origin.hostname()).is_empty())
             }),
         ),
         ("tls", https.is_ok()),
