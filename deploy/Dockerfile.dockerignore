@@ -5,10 +5,13 @@
 !backend/uv.lock
 !backend/banira/
 !backend/banira/**
+!backend/banira_ops/
+!backend/banira_ops/**
 !backend/migrations/
 !backend/migrations/**
 !backend/wsgi.py
 !backend/resource_wsgi.py
+!backend/ops_wsgi.py
 !backend/banira_update_protocol.py
 !scripts/
 !scripts/manage.py

@@ -28,6 +28,7 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
       rm -rf /var/lib/apt/lists/*; \
     fi; \
     chmod -R a+rX /opt/banira && \
+    test -s backend/ops_wsgi.py && test -s backend/banira_ops/auth.py && \
     test -s frontend/dist/index.html && test -s sdk/dist/banira.js && test -s runtime/python-3.12.0.wasm && \
     UV_PROJECT_ENVIRONMENT=/opt/venv UV_LINK_MODE=copy uv sync --project backend --locked --no-dev --no-install-project --system-certs --python /usr/local/bin/python && \
     groupadd --gid 10001 banira && \
