@@ -565,8 +565,8 @@ jobs:
           done < <(jq -r '[.base.digest, .postgres["18"].digest][]' images.json)
           uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py "$VERSION" release --images images.json
           bash scripts/cli_release_manifest.sh "$VERSION" "$GITHUB_SHA" release
-          dns_digest=$(jq -er .digest ingress-manifest.json)
-          docker buildx imagetools inspect "ghcr.io/wd-fz/banira-caddy-dns@$dns_digest" >/dev/null
+          dns_image=$(jq -er '.repository + "@" + .digest' ingress-manifest.json)
+          docker buildx imagetools inspect "$dns_image" >/dev/null
           cp ingress-manifest.json release/
           for evidence_dir in evidence/dns-image-*; do
             arch=${evidence_dir##*/dns-image-}

@@ -6,9 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from publish_images import ARCHITECTURES, docker, index, remote_digest, version_key
-
-REPOSITORY = "ghcr.io/wd-fz/banira-caddy-dns"
+from publish_images import ARCHITECTURES, IMAGE, docker, index, remote_digest, version_key
 
 
 def main():
@@ -19,7 +17,7 @@ def main():
     attempt = os.environ["GITHUB_RUN_ATTEMPT"]
     if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", commit) or not run.isdecimal() or not attempt.isdecimal():
         raise ValueError("Invalid workflow identity")
-    staging = f"candidate-{run}-{attempt}"
+    staging = f"candidate-{run}-{attempt}-caddy-dns"
     refs = []
     for arch in ARCHITECTURES:
         artifact = Path(candidates) / f"dns-image-{arch}" / "dns-image.tar.gz"
@@ -29,21 +27,21 @@ def main():
                        "banira-caddy-dns:ci").strip()
         if label != f"linux {arch} {commit}":
             raise ValueError("Tested DNS image architecture or commit mismatch")
-        reference = f"{REPOSITORY}:{staging}-{arch}"
+        reference = f"{IMAGE}:{staging}-{arch}"
         docker("tag", "banira-caddy-dns:ci", reference)
         pushed = re.search(r"digest: (sha256:[a-f0-9]{64})", docker("push", reference))
         if pushed is None:
             raise ValueError("Missing pushed DNS image digest")
-        refs.append(f"{REPOSITORY}@{pushed[1]}")
-    candidate = f"{REPOSITORY}:{staging}"
+        refs.append(f"{IMAGE}@{pushed[1]}")
+    candidate = f"{IMAGE}:{staging}"
     docker("buildx", "imagetools", "create", "-t", candidate, *refs)
     identity = index(candidate)
-    target = f"{REPOSITORY}:{version}"
+    target = f"{IMAGE}:{version}-caddy-dns"
     prior = remote_digest(target)
     if prior and prior != identity["digest"]:
         raise ValueError(f"Refusing to replace {target} with different content")
     if not prior:
-        docker("buildx", "imagetools", "create", "-t", target, f"{REPOSITORY}@{identity['digest']}")
+        docker("buildx", "imagetools", "create", "-t", target, f"{IMAGE}@{identity['digest']}")
     if index(target) != identity:
         raise ValueError("Published DNS image index changed")
     sources = json.loads(Path("deploy/caddy-dns/sources.json").read_text())
@@ -51,7 +49,7 @@ def main():
         "schemaVersion": 1,
         "version": version,
         "sourceCommit": commit,
-        "repository": REPOSITORY,
+        "repository": IMAGE,
         **identity,
         "caddy": sources["caddy"]["version"],
         "go": sources["go"],

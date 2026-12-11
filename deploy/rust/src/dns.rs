@@ -5,7 +5,7 @@ use crate::host::{
     secure_file, sync_dir,
 };
 use crate::ingress::Ingress;
-use crate::manifest::{Manifest, digest, hex, limited_read, sha256, strict_json};
+use crate::manifest::{IMAGE, Manifest, digest, hex, limited_read, sha256, strict_json};
 use crate::source::{DOWNLOAD, ReleaseArgs, Source};
 use clap::{Args, ValueEnum};
 use reqwest::blocking::Client;
@@ -21,7 +21,6 @@ use std::time::Duration;
 
 pub const MANIFEST: &str = "ingress-manifest.json";
 pub const PROOF: &str = "ingress-provenance.jsonl";
-pub const REPOSITORY: &str = "ghcr.io/wd-fz/banira-caddy-dns";
 pub const CADDY_VERSION: &str = "v2.11.9";
 pub const GO_VERSION: &str = "1.26.12";
 pub const CONTAINER_CREDENTIALS: &str = "/run/banira-dns/credentials.env";
@@ -502,7 +501,7 @@ impl Image {
         let image: Self = serde_json::from_value(strict_json(bytes)?)
             .map_err(|_| Error::new("INVALID_INGRESS_MANIFEST", 3))?;
         if image.schema_version != 1
-            || image.repository != REPOSITORY
+            || image.repository != IMAGE
             || image.version != release.version
             || image.source_commit != release.source_commit
             || !digest(&image.digest)
@@ -515,6 +514,11 @@ impl Image {
             || image.caddy != CADDY_VERSION
             || image.go != GO_VERSION
             || image.providers != modules()
+            || release.images.as_ref().is_some_and(|images| {
+                std::iter::once(&images.base)
+                    .chain(images.postgres.values())
+                    .any(|app| app.digest == image.digest)
+            })
         {
             return fail("INVALID_INGRESS_MANIFEST", 3);
         }
@@ -522,7 +526,7 @@ impl Image {
     }
 
     pub fn reference(&self) -> String {
-        format!("{REPOSITORY}@{}", self.digest)
+        format!("{IMAGE}@{}", self.digest)
     }
 }
 
@@ -887,7 +891,7 @@ mod tests {
         .unwrap();
         let hash = format!("sha256:{}", "1".repeat(64));
         let candidate = json!({
-            "schemaVersion":1,"sourceCommit":release.source_commit,"version":release.version,"repository":REPOSITORY,
+            "schemaVersion":1,"sourceCommit":release.source_commit,"version":release.version,"repository":IMAGE,
             "digest":hash,"platforms":{"amd64":hash,"arm64":hash},
             "providers":modules(),"caddy":CADDY_VERSION,"go":GO_VERSION,
         });
@@ -899,6 +903,10 @@ mod tests {
             ("providers", json!({"cloudflare":"v0.2.4"})),
             ("platforms", json!({"amd64":hash})),
             ("version", json!("v0.4.1")),
+            (
+                "digest",
+                json!(release.images.as_ref().unwrap().base.digest),
+            ),
         ] {
             let mut modified = candidate.clone();
             modified[key] = invalid;

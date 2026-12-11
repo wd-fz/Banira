@@ -103,7 +103,7 @@ DNS 镜像使用锁定 Go 模块构建，可核对 Caddy、四插件和 Huawei T
 
 ## 接入镜像、离线包和回退
 
-正式发布按应用和 DNS 镜像各自的 OCI index 摘要固定镜像。与发行版同 commit 的 `ingress-manifest.json` 记录 DNS 镜像的双架构摘要、Caddy 和插件版本。正式发行页同时提供 `ingress-provenance.jsonl`、SBOM 和漏洞/许可证扫描。配置了 `--require-attestation` 的离线目标还须用独立可信 Sigstore 根验证证明。
+正式发布按应用和 DNS 镜像各自的 OCI index 摘要固定镜像。DNS 镜像在公开 GHCR 包使用独立版本标签，例如 `ghcr.io/wd-fz/banira:v0.4.1-caddy-dns`。与发行版同 commit 的 `ingress-manifest.json` 记录 DNS 镜像的双架构摘要、Caddy 和插件版本。正式发行页同时提供 `ingress-provenance.jsonl`、SBOM 和漏洞/许可证扫描。配置了 `--require-attestation` 的离线目标还须用独立可信 Sigstore 根验证证明。
 
 已安装实例的 `prefetch` 和 `bundle create` 会从当前接入模式选择所需镜像。在准备机上也可显式指定：
 
