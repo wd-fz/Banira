@@ -1,0 +1,513 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Banira Operations host request v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "instanceId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "requestId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "actorId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "auditId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expiresAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "action": {
+      "enum": [
+        "status.refresh",
+        "network.diagnose",
+        "service.restart",
+        "database.check",
+        "database.maintain",
+        "jobs.retry",
+        "backup.create",
+        "backup.verify",
+        "backup.restore-drill",
+        "backup.apply",
+        "backup.prune",
+        "release.prefetch",
+        "release.preflight",
+        "release.update",
+        "tls.diagnose",
+        "tls.renew"
+      ]
+    },
+    "params": {
+      "type": "object"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "status.refresh"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          }
+        }
+      },
+      "x-banira-risk": "R1"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "network.diagnose"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          }
+        }
+      },
+      "x-banira-risk": "R1"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "service.restart"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "service"
+            ],
+            "properties": {
+              "service": {
+                "enum": [
+                  "app",
+                  "worker",
+                  "resources",
+                  "caddy"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "x-banira-risk": "R2"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "database.check"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          }
+        }
+      },
+      "x-banira-risk": "R1"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "database.maintain"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operation"
+            ],
+            "properties": {
+              "operation": {
+                "enum": [
+                  "analyze"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "x-banira-risk": "R3"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "jobs.retry"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "jobId"
+            ],
+            "properties": {
+              "jobId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{32}$"
+              }
+            }
+          }
+        }
+      },
+      "x-banira-risk": "R2"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "backup.create"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          }
+        }
+      },
+      "x-banira-risk": "R2"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "backup.verify"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "backupId"
+            ],
+            "properties": {
+              "backupId": {
+                "type": "string",
+                "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$"
+              }
+            }
+          }
+        }
+      },
+      "x-banira-risk": "R1"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "backup.restore-drill"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "backupId"
+            ],
+            "properties": {
+              "backupId": {
+                "type": "string",
+                "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$"
+              }
+            }
+          }
+        }
+      },
+      "x-banira-risk": "R2"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "backup.apply"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "backupId"
+            ],
+            "properties": {
+              "backupId": {
+                "type": "string",
+                "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$"
+              }
+            }
+          }
+        }
+      },
+      "x-banira-risk": "R3"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "backup.prune"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "backupId"
+            ],
+            "properties": {
+              "backupId": {
+                "type": "string",
+                "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$"
+              }
+            }
+          }
+        }
+      },
+      "x-banira-risk": "R3"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "release.prefetch"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version"
+            ],
+            "properties": {
+              "version": {
+                "type": "string",
+                "pattern": "^v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}$"
+              }
+            }
+          }
+        }
+      },
+      "x-banira-risk": "R1"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "release.preflight"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version"
+            ],
+            "properties": {
+              "version": {
+                "type": "string",
+                "pattern": "^v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}$"
+              }
+            }
+          }
+        }
+      },
+      "x-banira-risk": "R1"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "release.update"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version"
+            ],
+            "properties": {
+              "version": {
+                "type": "string",
+                "pattern": "^v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}$"
+              }
+            }
+          }
+        }
+      },
+      "x-banira-risk": "R2"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "tls.diagnose"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          }
+        }
+      },
+      "x-banira-risk": "R1"
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "tls.renew"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "params": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          }
+        }
+      },
+      "x-banira-risk": "R2"
+    }
+  ],
+  "$defs": {
+    "Approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "requestId",
+        "requestDigest",
+        "approvedAt",
+        "expiresAt"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "requestId": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "requestDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "State": {
+      "enum": [
+        "PENDING_APPROVAL",
+        "APPROVED",
+        "SCHEDULED",
+        "RUNNING",
+        "SUCCEEDED",
+        "FAILED_SAFE",
+        "RECOVERY_REQUIRED",
+        "CANCELLED",
+        "EXPIRED"
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "instanceId",
+    "requestId",
+    "actorId",
+    "auditId",
+    "createdAt",
+    "expiresAt",
+    "action",
+    "params"
+  ]
+}
