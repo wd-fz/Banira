@@ -31,6 +31,8 @@ cleanup() {
     if [[ -f $work/installed.json ]]; then jq 'select(.ok == false)' "$work/installed.json"; fi
     if [[ -f $work/proxy.log ]]; then tail -40 "$work/proxy.log"; fi
     docker ps -a --filter "label=com.docker.compose.project=$project"
+    worker=$(service worker)
+    if [[ -n $worker ]]; then docker logs --tail 25 "$worker" 2>&1; fi
   fi
   docker rm -f "$project-fixture-caddy" >/dev/null 2>&1
   docker ps -aq --filter "label=com.docker.compose.project=$project" | xargs -r docker rm -f >/dev/null

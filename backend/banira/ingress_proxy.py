@@ -1,10 +1,10 @@
 """Authenticate the host reverse proxy before applying trusted forwarding headers."""
 
+import os
+import re
 from hmac import compare_digest
 from ipaddress import ip_address
 from pathlib import Path
-import os
-import re
 from urllib.parse import urlsplit
 
 from werkzeug.middleware.proxy_fix import ProxyFix
