@@ -6,7 +6,13 @@ from flask import Blueprint, current_app, request
 from pydantic import StringConstraints, ValidationError
 from sqlalchemy import func, select
 
-from ..auth import hash_password, load_user, make_password, normalize_username, revoke_sessions
+from ..auth import (
+    hash_password,
+    make_password,
+    normalize_username,
+    require_teaching_writer,
+    revoke_sessions,
+)
 from ..common import (
     ApiError,
     Input,
@@ -182,8 +188,7 @@ def add_students(class_id, records, *, before_create=None):
     actor = teaching_owner_id()
     begin_write()
     try:
-        if not load_user(actor):
-            raise ApiError(401, "LOGIN_REQUIRED", "请先登录。")
+        require_teaching_writer(actor)
         class_owned(class_id, available=True)
         if before_create:
             before_create()
@@ -279,8 +284,7 @@ def reset_student_password(student_id):
     password = make_password()
     hashed = hash_password(password)
     begin_write()
-    if not load_user(actor):
-        raise ApiError(401, "LOGIN_REQUIRED", "请先登录。")
+    require_teaching_writer(actor)
     student = student_owned(student_id)
     if not student.active:
         not_found()

@@ -7,7 +7,7 @@ from flask import Blueprint, current_app, request
 from pydantic import Field, StringConstraints
 from sqlalchemy import func, select
 
-from ..auth import load_user
+from ..auth import require_teaching_writer
 from ..common import (
     ApiError,
     Input,
@@ -167,8 +167,7 @@ def persist(package, stage, homework_id):
     moved = False
     begin_write()
     try:
-        if not load_user(actor):
-            raise ApiError(401, "LOGIN_REQUIRED", "请先登录。")
+        require_teaching_writer(actor)
         homework = owned_homework(homework_id, active=True) if homework_id else None
         version = add_version(package, actor, homework)
         destination = Path(current_app.config["DATA_DIR"], "homeworks", "public", version.id)

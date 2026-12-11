@@ -91,7 +91,11 @@ class Input(BaseModel):
 
 def payload(schema):
     try:
-        return schema.model_validate(request.get_json())
+        data = request.get_json()
+        if isinstance(data, dict) and ops_actor() and "password" in schema.model_fields:
+            # The independently verified Operations identity does not have a business password.
+            data = {**data, "password": None}
+        return schema.model_validate(data)
     except ValidationError as exc:
         issues = [
             {"path": ".".join(map(str, item["loc"])), "message": "该字段的格式或取值无效。"}
