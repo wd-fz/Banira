@@ -1,6 +1,7 @@
 use banira_maintenance::agent::{self, Agent, AgentInstall, UpgradeCli};
 use banira_maintenance::bundle;
 use banira_maintenance::host::{Docker, Error, Instance, Result, lock, private_umask};
+use banira_maintenance::ingress;
 use banira_maintenance::operations::{self, Adopt, Install};
 use banira_maintenance::source::{Channel, Source};
 use banira_maintenance::tls::{self, Mode};
@@ -117,6 +118,11 @@ enum Operation {
     Tls {
         #[command(subcommand)]
         action: tls::Action,
+    },
+    /// Inspect the instance's network ingress.
+    Ingress {
+        #[command(subcommand)]
+        action: ingress::Action,
     },
 }
 
@@ -372,6 +378,12 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
         _ => {}
     }
     let settings = instance.settings()?;
+    if let Operation::Ingress {
+        action: ingress::Action::Show,
+    } = operation
+    {
+        return Ok((ingress::show(instance, &settings.layout)?, 0));
+    }
     let docker = Docker::new(instance, &settings.project)?;
     let release = instance.release(None)?;
     match operation {
