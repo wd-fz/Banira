@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Banira ingress v1",
+  "description": "Canonical ingress configuration. Rust checks DNS hostname boundaries, cross-field origin and port consistency, and file permissions.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "appOrigin": {
+      "$ref": "#/$defs/origin"
+    },
+    "resourceOrigin": {
+      "$ref": "#/$defs/origin"
+    },
+    "endpoint": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/managed"
+        },
+        {
+          "$ref": "#/$defs/external"
+        }
+      ]
+    },
+    "tlsMode": {
+      "enum": [
+        "public",
+        "internal",
+        "custom",
+        "site",
+        "external",
+        "dns"
+      ]
+    },
+    "externalCaSha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "dns": {
+      "$ref": "#/$defs/dns"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "appOrigin",
+    "resourceOrigin",
+    "endpoint",
+    "tlsMode"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "tlsMode": {
+            "const": "external"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "endpoint": {
+            "$ref": "#/$defs/external"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "endpoint": {
+            "$ref": "#/$defs/managed"
+          }
+        },
+        "not": {
+          "required": [
+            "externalCaSha256"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tlsMode": {
+            "const": "dns"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "dns"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "dns"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tlsMode": {
+            "const": "public"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "endpoint": {
+            "required": [
+              "httpPort"
+            ],
+            "properties": {
+              "httpPort": {
+                "const": 80
+              },
+              "httpsPort": {
+                "const": 443
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "origin": {
+      "type": "string",
+      "pattern": "^https://[a-z0-9.-]+(?::[1-9][0-9]{0,4})?$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "managed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "managed"
+        },
+        "listenAddress": {
+          "type": "string",
+          "format": "ipv4"
+        },
+        "httpPort": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/port"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "httpsPort": {
+          "$ref": "#/$defs/port"
+        }
+      },
+      "required": [
+        "mode",
+        "listenAddress",
+        "httpsPort"
+      ]
+    },
+    "external": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "external"
+        },
+        "appPort": {
+          "$ref": "#/$defs/port"
+        },
+        "resourcePort": {
+          "$ref": "#/$defs/port"
+        }
+      },
+      "required": [
+        "mode",
+        "appPort",
+        "resourcePort"
+      ]
+    },
+    "dns": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "enum": [
+            "cloudflare",
+            "tencentcloud",
+            "alidns",
+            "huaweicloud"
+          ]
+        },
+        "staging": {
+          "type": "boolean"
+        },
+        "propagationTimeout": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 600
+        },
+        "resolvers": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "anyOf": [
+              {
+                "format": "ipv4"
+              },
+              {
+                "format": "ipv6"
+              }
+            ]
+          }
+        },
+        "caSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "appChallengeDomain": {
+          "type": "string",
+          "format": "hostname"
+        },
+        "resourceChallengeDomain": {
+          "type": "string",
+          "format": "hostname"
+        }
+      },
+      "required": [
+        "provider",
+        "staging",
+        "propagationTimeout",
+        "resolvers"
+      ]
+    }
+  }
+}

@@ -107,3 +107,7 @@ banira prefetch --version v0.4.1 --ingress-mode dns
 目标机用 `bundle verify`、`bundle import` 验证并加载，再按对应模式执行 `install --offline --version v0.4.1` 或复用现有配置执行 `update --offline --version v0.4.1`。历史管理式 v1 离线包仍使用原命令。外部模式的包只携带业务镜像。DNS 模式使用已验证的 DNS-capable 镜像，主动申请和续期仍需要 DNS API 和 ACME 网络。生产数据库、证书私钥和 DNS 凭据由学校分开管理。
 
 升级前核对当前监听、双站、证书及镜像，与代理审批绑定的 DNS 镜像须保持同一摘要。回退演练在独立卷或空 PostgreSQL 目标运行恢复。实际切换要求目标版本可继续当前接入模式。有新接入配置的实例须保留识别该配置的维护 CLI。旧版本的备份仍可试恢复以检查历史数据。
+
+## 结构定义
+
+版本化 JSON Schema 描述主机监听、公开 Origin、证书模式和 DNS 委托字段。Rust 也验证同一实例内的端口冲突和双主机名的隔离。 [接入配置 v1](../specifications/ingress-v1.schema.json) · [v0.4.1 验收与发行说明](network-ingress-release.md)

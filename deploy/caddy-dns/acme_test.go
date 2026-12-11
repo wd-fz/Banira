@@ -30,10 +30,11 @@ type txtRecord struct {
 }
 
 type dnsLab struct {
-	mu       sync.Mutex
-	records  map[string]txtRecord
-	appended int
-	deleted  int
+	mu         sync.Mutex
+	records    map[string]txtRecord
+	appended   int
+	deleted    int
+	rejectNext bool
 }
 
 const delegated = "validation.ingress.test."
@@ -63,6 +64,10 @@ func (lab *dnsLab) api(req *http.Request) (*http.Response, error) {
 		}
 		return success(matches)
 	case req.Method == "POST" && req.URL.Path == prefix:
+		if lab.rejectNext {
+			lab.rejectNext = false
+			return response(req, http.StatusServiceUnavailable, `{"success":false,"errors":[{"message":"simulated DNS API outage"}]}`), nil
+		}
 		var record txtRecord
 		if err := json.NewDecoder(req.Body).Decode(&record); err != nil || record.Type != "TXT" ||
 			dns.Fqdn(record.Name) != delegated {
@@ -148,6 +153,7 @@ func startPebble(t *testing.T, binary, resolver string) (string, *x509.CertPool)
 	cfg, err := json.Marshal(map[string]any{"pebble": map[string]any{
 		"listenAddress": address, "managementListenAddress": "127.0.0.1:0",
 		"certificate": cert, "privateKey": key, "httpPort": 18080, "tlsPort": 18443,
+		"profiles": map[string]any{"default": map[string]any{"description": "short integration test certificates", "validityPeriod": 30}},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -230,10 +236,13 @@ func TestPebbleDNSIssuanceAndRenewal(t *testing.T) {
 	}
 	var config *certmagic.Config
 	cache := certmagic.NewCache(certmagic.CacheOptions{
-		GetConfigForCert: func(certmagic.Certificate) (*certmagic.Config, error) { return config, nil },
+		GetConfigForCert:   func(certmagic.Certificate) (*certmagic.Config, error) { return config, nil },
+		RenewCheckInterval: time.Second,
 	})
 	defer cache.Stop()
-	config = certmagic.New(cache, certmagic.Config{Storage: &certmagic.FileStorage{Path: t.TempDir()}})
+	config = certmagic.New(cache, certmagic.Config{
+		Storage: &certmagic.FileStorage{Path: t.TempDir()}, DisableARI: true, RenewalWindowRatio: 0.8,
+	})
 	issuer := certmagic.NewACMEIssuer(config, certmagic.ACMEIssuer{
 		CA: url, TestCA: url, Agreed: true, TrustedRoots: root, Email: "issuer@ingress.test",
 		DisableHTTPChallenge: true, DisableTLSALPNChallenge: true,
@@ -251,12 +260,25 @@ func TestPebbleDNSIssuanceAndRenewal(t *testing.T) {
 		if err != nil || first.Leaf.VerifyHostname(site) != nil {
 			t.Fatalf("initial certificate did not match %s", site)
 		}
-		if err := config.RenewCertSync(t.Context(), site, true); err != nil {
-			t.Fatal(err)
+		lab.mu.Lock()
+		lab.rejectNext = true
+		lab.mu.Unlock()
+		if err := config.RenewCertSync(t.Context(), site, true); err == nil {
+			t.Fatal("a failed DNS request unexpectedly renewed the certificate")
 		}
 		second, err := config.CacheManagedCertificate(t.Context(), site)
+		if err != nil || second.Leaf.SerialNumber.Cmp(first.Leaf.SerialNumber) != 0 {
+			t.Fatalf("DNS failure did not preserve the certificate for %s", site)
+		}
+		for until := time.Now().Add(25 * time.Second); time.Now().Before(until); {
+			time.Sleep(200 * time.Millisecond)
+			second, err = config.CacheManagedCertificate(t.Context(), site)
+			if err == nil && second.Leaf.SerialNumber.Cmp(first.Leaf.SerialNumber) != 0 {
+				break
+			}
+		}
 		if err != nil || second.Leaf.VerifyHostname(site) != nil || second.Leaf.SerialNumber.Cmp(first.Leaf.SerialNumber) == 0 {
-			t.Fatalf("renewed certificate did not replace the old one for %s", site)
+			t.Fatalf("automatic renewal did not replace the old certificate for %s", site)
 		}
 	}
 	lab.mu.Lock()

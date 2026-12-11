@@ -138,7 +138,11 @@ impl Registry {
                     && (uri.path() != object || uri.query().is_some() || uri.fragment().is_some())
                 || !origin && !redirect_allowed
             {
-                return fail("UNTRUSTED_REGISTRY_REDIRECT", 3);
+                return Err(Error::new("UNTRUSTED_REGISTRY_REDIRECT", 3).diagnostic(
+                    serde_json::json!({
+                        "registryHost": self.endpoint.host_str(), "redirectHost": uri.host_str()
+                    }),
+                ));
             }
             let mut request = self
                 .http
@@ -146,6 +150,7 @@ impl Registry {
                 .header(reqwest::header::ACCEPT, ACCEPT)
                 .timeout(Duration::from_secs(75));
             if origin {
+                request = request.header(reqwest::header::CACHE_CONTROL, "no-cache");
                 if let Some(token) = &self.token {
                     request = request.bearer_auth(token);
                 }

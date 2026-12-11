@@ -50,3 +50,19 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
     })
   })
 }
+
+test('PWA registration uses the deployed HTTPS origin and port', async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: app, serviceWorkers: 'allow' })
+  try {
+    const page = await context.newPage()
+    await login(page, 'md3e', 'student')
+    const expected = new URL('/', app!).href
+    await expect.poll(() => page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration()
+      return registration?.scope
+    }), { timeout: 45_000 }).toBe(expected)
+    expect(await page.evaluate(() => window.location.origin)).toBe(app)
+  } finally {
+    await context.close()
+  }
+})

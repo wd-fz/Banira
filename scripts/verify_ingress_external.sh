@@ -28,9 +28,11 @@ host_link=
 address=127.0.0.1
 instance=("$cli" --root "$root" --json)
 proxy=
+nss=
 cleanup() {
   local result=$?
   set +e
+  if [[ -n $nss ]]; then certutil -D -d "$nss" -n "$project"; fi
   if [[ -n $proxy ]]; then kill "$proxy"; wait "$proxy"; fi
   if (( result )); then
     if [[ -f $work/installed.json ]]; then jq 'select(.ok == false)' "$work/installed.json"; fi
@@ -208,6 +210,14 @@ for format in nginx caddy; do
   "${instance[@]}" doctor | jq -e '.ok and .ingressReadiness.state == "verified" and (.checks.tls.certificates.app.notAfter | length > 0)'
   if [[ $format == nginx ]]; then
     docker exec -i "$(service app)" python - seed-program < "$repo/scripts/lifecycle_fixture.py" > "$work/data.json"
+  fi
+  if [[ $format == caddy && ${BANIRA_INGRESS_BROWSER:-0} == 1 ]]; then
+    nss="sql:$HOME/.pki/nssdb"
+    mkdir -p "$HOME/.pki/nssdb"
+    if [[ ! -f $HOME/.pki/nssdb/cert9.db ]]; then certutil -N --empty-password -d "$nss"; fi
+    certutil -A -d "$nss" -n "$project" -t 'C,,' -i "$work/ca.pem"
+    BANIRA_TEST_APP_ORIGIN="$origin" BANIRA_TEST_RESOURCE_ORIGIN="$resources" NODE_EXTRA_CA_CERTS="$work/ca.pem" \
+      npm --prefix "$repo/frontend" exec -- playwright test --config "$repo/frontend/playwright.ingress.config.ts"
   fi
   https -c "$work/cookies" "$origin/api/v1/auth/csrf" > "$work/csrf.json"
   https -b "$work/cookies" -c "$work/cookies" -H "X-CSRF-Token: $(jq -er .csrfToken "$work/csrf.json")" \

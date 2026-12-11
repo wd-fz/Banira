@@ -595,7 +595,7 @@ pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> 
         "version":args.release.version,"channel":"stable","root":instance.root,"project":args.project,
         "backupPolicy":{"minimumFreeBytes":2147483648u64,"warnAfterDays":30,"retainDays":90}
     });
-    if args.dry_run && mode == CertificateMode::Dns {
+    if args.dry_run && !preserve_site && mode != CertificateMode::External {
         summary["caddyfile"] = json!(ingress.caddyfile()?);
     }
     Ok(InstallPlan {
