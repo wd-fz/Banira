@@ -75,6 +75,37 @@ def file_identity(path):
         return {"sha256": hashlib.file_digest(stream, "sha256").hexdigest(), "size": path.stat().st_size}
 
 
+def dns_image(args, release):
+    if args.dns_oci is None or args.dns_indexes is None:
+        raise ValueError("Native DNS image exports are required")
+    caddy = args.output / "caddy"
+    with tarfile.open(args.dns_oci) as archive:
+        selected, manifest = load_platform(archive, args.arch)
+        copy_platform(archive, manifest, caddy)
+    descriptors = []
+    for arch in ARCHITECTURES:
+        descriptor = json.loads((args.dns_indexes / f"dns-{arch}.json").read_bytes())
+        blob_name(descriptor)
+        if descriptor["platform"] != {"os": "linux", "architecture": arch} or (arch == args.arch and descriptor != selected):
+            raise ValueError("Native DNS OCI export differs from the tested descriptor")
+        descriptors.append(descriptor)
+    index = raw({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": descriptors})
+    (caddy / "index.json").write_bytes(index)
+    sources_file = Path(__file__).resolve().parents[1] / "deploy/caddy-dns/sources.json"
+    sources = json.loads(sources_file.read_bytes())
+    (args.output / "ingress-manifest.json").write_bytes(raw({
+        "schemaVersion": 1,
+        "version": release["version"],
+        "sourceCommit": release["sourceCommit"],
+        "repository": "ghcr.io/wd-fz/banira-caddy-dns",
+        "digest": checksum(index),
+        "platforms": {item["platform"]["architecture"]: item["digest"] for item in descriptors},
+        "caddy": sources["caddy"]["version"],
+        "go": sources["go"],
+        "providers": {name: item["version"] for name, item in sources["providers"].items()},
+    }))
+
+
 def assemble(args):
     release = json.loads((args.release / "release-manifest.json").read_bytes())
     args.output.mkdir()
@@ -107,17 +138,23 @@ def assemble(args):
     for asset in [name, f"{name}.sha256"]:
         shutil.copy2(args.release / asset, args.output / asset)
     shutil.copy2(args.cli, args.output / f"banira-linux-{args.arch}")
-    shutil.copytree(args.old / "caddy", args.output / "caddy")
+    if args.ingress_mode == "managed":
+        shutil.copytree(args.old / "caddy", args.output / "caddy")
+    elif args.ingress_mode == "dns":
+        dns_image(args, release)
     (args.output / "release-manifest.json").write_bytes(raw(release))
     (args.output / "README.txt").write_text("CI deployment candidate for disconnected acceptance.\n", encoding="ascii")
     files = {item.relative_to(args.output).as_posix(): file_identity(item) for item in args.output.rglob("*") if item.is_file()}
-    (args.output / "files.json").write_bytes(raw({
-        "schemaVersion": 1,
+    inventory = {
+        "schemaVersion": 1 if args.ingress_mode == "managed" else 2,
         "version": release["version"],
         "arch": args.arch,
         "pgMajor": 18 if args.variant == "pg18" else None,
         "files": files,
-    }))
+    }
+    if args.ingress_mode != "managed":
+        inventory["ingressMode"] = args.ingress_mode
+    (args.output / "files.json").write_bytes(raw(inventory))
 
 
 def main():
@@ -135,6 +172,9 @@ def main():
     build.add_argument("output", type=Path)
     build.add_argument("--arch", required=True, choices=ARCHITECTURES)
     build.add_argument("--variant", required=True, choices=VARIANTS)
+    build.add_argument("--ingress-mode", choices=("managed", "external", "dns"), default="managed")
+    build.add_argument("--dns-oci", type=Path)
+    build.add_argument("--dns-indexes", type=Path)
     args = parser.parse_args()
     if args.command == "describe":
         with tarfile.open(args.oci) as archive:

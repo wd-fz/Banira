@@ -50,7 +50,51 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
-          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t banira-caddy-dns:ci deploy/caddy-dns
+          mkdir -p dns-evidence
+          docker buildx create --driver docker-container --name banira-dns-candidate
+          docker buildx build --builder banira-dns-candidate --platform "linux/$ARCH" --provenance=false \
+            --output "type=oci,oci-mediatypes=true,compression=gzip,dest=dns-evidence/dns-oci.tar" \
+            --output "type=docker,dest=dns-evidence/dns-image.tar" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t banira-caddy-dns:ci deploy/caddy-dns
+          docker load -i dns-evidence/dns-image.tar
+          python3 scripts/bundle_ci_candidate.py describe dns-evidence/dns-oci.tar "$ARCH" > "dns-evidence/dns-$ARCH.json"
           test "$(docker image inspect -f '{{.Architecture}}' banira-caddy-dns:ci)" = "$ARCH"
           docker run --rm --network none banira-caddy-dns:ci caddy list-modules |
             sed -n 's/^dns\.providers\.//p' | diff -u <( { jq -r '.providers|keys[]' deploy/caddy-dns/sources.json; echo banira_huaweicloud; } | sort) -
+      - uses: anchore/sbom-action@cbc38865ddc58538a945a03d89c790e960422bf2 # v0.24.4
+        with:
+          image: banira-caddy-dns:ci
+          format: spdx-json
+          output-file: dns-evidence/dns.spdx.json
+          upload-artifact: false
+      - uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: banira-caddy-dns:ci
+          scanners: vuln,license
+          format: json
+          output: dns-evidence/dns.vulnerabilities.json
+          exit-code: '0'
+      - run: gzip -1 dns-evidence/dns-image.tar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dns-image-${{ matrix.arch }}
+          path: |
+            dns-evidence/dns-image.tar.gz
+            dns-evidence/dns.spdx.json
+            dns-evidence/dns.vulnerabilities.json
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dns-oci-${{ matrix.arch }}
+          path: dns-evidence/dns-oci.tar
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dns-index-${{ matrix.arch }}
+          path: dns-evidence/dns-${{ matrix.arch }}.json
+          if-no-files-found: error
+          overwrite: true

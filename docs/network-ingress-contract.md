@@ -91,3 +91,19 @@ banira install --app-host app.school.example --resource-host files.school.exampl
 `banira doctor` 显示证书有效期、当前签发模式和只读连接诊断。`banira tls dns-credentials --credentials-file /secure/new.env --zone school.example --yes` 用新权限验证指定 zone 的读取能力，然后切换 Caddy 的凭据文件。轮换通过且两站验证成功后，管理员可在服务商后台撤销旧凭据。轮换中断可运行 `banira resume` 恢复。离线时使用已有未过期的证书。证书和账户持久化在 Caddy 卷，DNS API 凭据通过受保护的文件挂载给 Caddy。宿主机 Docker 管理员能访问这些文件和进程。
 
 DNS 镜像使用锁定 Go 模块构建，可核对 Caddy、四插件和 Huawei TXT 适配器。CI 模拟四个服务商的 zone 请求，并用独立 Pebble CA 和模拟 DNS 验证签发与续期。四家生产服务需要各自的测试 zone 和凭据，当前未接入真实云服务签发测试。
+
+## 接入镜像、离线包和回退
+
+正式发布按应用和 DNS 镜像各自的 OCI index 摘要固定镜像。与发行版同 commit 的 `ingress-manifest.json` 记录 DNS 镜像的双架构摘要、Caddy 和插件版本。正式发行页同时提供 `ingress-provenance.jsonl`、SBOM 和漏洞/许可证扫描。配置了 `--require-attestation` 的离线目标还须用独立可信 Sigstore 根验证证明。
+
+已安装实例的 `prefetch` 和 `bundle create` 会从当前接入模式选择所需镜像。在准备机上也可显式指定：
+
+```sh
+banira bundle create --version v0.4.1 --arch amd64 --ingress-mode external --output /media/banira-external
+banira bundle create --version v0.4.1 --arch arm64 --pg-major 18 --ingress-mode dns --output /media/banira-dns
+banira prefetch --version v0.4.1 --ingress-mode dns
+```
+
+目标机用 `bundle verify`、`bundle import` 验证并加载，再按对应模式执行 `install --offline --version v0.4.1` 或复用现有配置执行 `update --offline --version v0.4.1`。历史管理式 v1 离线包仍使用原命令。外部模式的包只携带业务镜像。DNS 模式使用已验证的 DNS-capable 镜像，主动申请和续期仍需要 DNS API 和 ACME 网络。生产数据库、证书私钥和 DNS 凭据由学校分开管理。
+
+升级前核对当前监听、双站、证书及镜像，与代理审批绑定的 DNS 镜像须保持同一摘要。回退演练在独立卷或空 PostgreSQL 目标运行恢复。实际切换要求目标版本可继续当前接入模式。有新接入配置的实例须保留识别该配置的维护 CLI。旧版本的备份仍可试恢复以检查历史数据。

@@ -112,7 +112,11 @@ pub fn trust_file(instance: &Instance, ingress: &Ingress) -> Result<Option<PathB
 }
 
 pub fn compatible(release: &Release) -> Result<()> {
-    let version = tag(&release.version)?;
+    compatible_version(&release.version)
+}
+
+pub fn compatible_version(version: &str) -> Result<()> {
+    let version = tag(version)?;
     if (version.major, version.minor, version.patch) < (0, 4, 1) {
         return Err(Error::with_message(
             "INGRESS_RELEASE_UNSUPPORTED",

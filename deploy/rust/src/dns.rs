@@ -553,6 +553,46 @@ pub fn source_image(
     load_image(&file, release, source, args)
 }
 
+pub fn cache_assets(source: &Source, release: &Manifest, directory: &Path) -> Result<Image> {
+    let address = format!("{DOWNLOAD}/{}", release.version);
+    let manifest = directory.join(MANIFEST);
+    let bytes = limited_read(source.get(&format!("{address}/{MANIFEST}"))?, 16_384)?;
+    let image = Image::parse(&bytes, release)?;
+    atomic(&manifest, &bytes, 0o600)?;
+    let proof = directory.join(PROOF);
+    if let Ok(download) = source.get(&format!("{address}/{PROOF}")) {
+        atomic(&proof, &limited_read(download, 16 * 1024 * 1024)?, 0o600)?;
+    }
+    if source.attest && !proof.is_file() {
+        return fail("INGRESS_ATTESTATION_REQUIRED", 3);
+    }
+    source.verify_proof(
+        &manifest,
+        &release.version,
+        proof.is_file().then_some(proof.as_path()),
+        None,
+    )?;
+    Ok(image)
+}
+
+pub fn bundle_image(
+    source: &Source,
+    release: &Manifest,
+    directory: &Path,
+    trusted_root: Option<&Path>,
+) -> Result<Image> {
+    load_image(
+        &directory.join(MANIFEST),
+        release,
+        source,
+        &ReleaseArgs {
+            offline: true,
+            trusted_root: trusted_root.map(Path::to_owned),
+            ..ReleaseArgs::default()
+        },
+    )
+}
+
 fn load_image(
     file: &Path,
     release: &Manifest,
@@ -623,4 +663,40 @@ pub fn diagnostics(docker: &Docker<'_>, config: &Config) -> Value {
         "acmeReachable":reachable(config.directory_url()),
         "providerApiReachable":reachable(config.provider.api()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn companion_manifest_binds_release_to_the_reviewed_oci_platforms() {
+        let release = Manifest::load(
+            include_bytes!("../tests/fixtures/v0.4.0-manifest.json"),
+            true,
+        )
+        .unwrap();
+        let hash = format!("sha256:{}", "1".repeat(64));
+        let candidate = json!({
+            "schemaVersion":1,"sourceCommit":release.source_commit,"version":release.version,"repository":REPOSITORY,
+            "digest":hash,"platforms":{"amd64":hash,"arm64":hash},
+            "providers":modules(),"caddy":CADDY_VERSION,"go":GO_VERSION,
+        });
+        let serialize = |value: &Value| serde_json::to_vec(value).unwrap();
+        assert!(Image::parse(&serialize(&candidate), &release).is_ok());
+        for (key, invalid) in [
+            ("sourceCommit", json!("0".repeat(64))),
+            ("repository", json!("docker.io/library/caddy")),
+            ("providers", json!({"cloudflare":"v0.2.4"})),
+            ("platforms", json!({"amd64":hash})),
+            ("version", json!("v0.4.1")),
+        ] {
+            let mut modified = candidate.clone();
+            modified[key] = invalid;
+            assert!(
+                Image::parse(&serialize(&modified), &release).is_err(),
+                "{key}"
+            );
+        }
+    }
 }

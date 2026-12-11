@@ -35,19 +35,22 @@ pub struct Registry {
 
 impl Registry {
     pub fn official(network: &Network, application: bool) -> Result<Self> {
-        let (query, service, endpoint, repository) = if application {
-            (
-                "https://ghcr.io/token",
-                "ghcr.io",
-                "https://ghcr.io/",
-                "wd-fz/banira",
-            )
+        let repository = if application {
+            "wd-fz/banira"
+        } else {
+            "library/caddy"
+        };
+        Self::pull_registry(network, repository)
+    }
+
+    fn pull_registry(network: &Network, repository: &'static str) -> Result<Self> {
+        let (query, service, endpoint) = if repository != "library/caddy" {
+            ("https://ghcr.io/token", "ghcr.io", "https://ghcr.io/")
         } else {
             (
                 "https://auth.docker.io/token",
                 "registry.docker.io",
                 "https://registry-1.docker.io/",
-                "library/caddy",
             )
         };
         let http = network.client()?;
@@ -76,11 +79,19 @@ impl Registry {
     }
 
     pub fn application(network: &Network) -> Result<Self> {
+        Self::project(network, "wd-fz/banira")
+    }
+
+    pub fn dns(network: &Network) -> Result<Self> {
+        Self::project(network, "wd-fz/banira-caddy-dns")
+    }
+
+    fn project(network: &Network, repository: &'static str) -> Result<Self> {
         if let Some(endpoint) = &network.image_mirror {
             return Ok(Self {
                 http: network.client()?,
                 endpoint: endpoint.clone(),
-                repository: "wd-fz/banira",
+                repository,
                 token: None,
                 credentials: network
                     .mirror_user
@@ -89,7 +100,7 @@ impl Registry {
                 mirror: true,
             });
         }
-        Self::official(network, true)
+        Self::pull_registry(network, repository)
     }
 
     fn request(

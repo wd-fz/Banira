@@ -112,6 +112,10 @@ fn config_digest(instance: &Instance) -> Result<String> {
         let mut digest = Sha256::new();
         std::io::copy(&mut File::open(instance.config.join(name))?, &mut digest)?;
         hash.update(digest.finalize());
+        if let Some(generation) = crate::tls::generation(instance)? {
+            hash.update(b"tls/current\0");
+            hash.update(generation.as_bytes());
+        }
     }
     Ok(format!("{:x}", hash.finalize()))
 }
@@ -134,14 +138,18 @@ impl<'a> Transaction<'a> {
         if !hex(&identity, 32) {
             return fail("INVALID_REQUEST_ID", 3);
         }
-        Ok(Self {
+        let mut result = Self {
             instance,
             dry_run,
             record: json!({
                 "schemaVersion":1,"operationId":identity,"kind":kind,"startedAt":now(),"oldVersion":old.version,
                 "oldDigest":old.digest,"oldSchema":old.schema,"configSha256":config_digest(instance)?,"writesOpened":false
             }),
-        })
+        };
+        if let Some(image) = &old.dns_image {
+            result.record["oldIngressDigest"] = json!(image.digest);
+        }
+        Ok(result)
     }
 
     fn enter(&mut self, next: &str, details: Value) -> Result<()> {
@@ -338,6 +346,7 @@ pub struct Approval<'a> {
     pub id: Option<&'a str>,
     pub approved_digest: Option<Option<&'a str>>,
     pub archive: Option<&'a str>,
+    pub ingress_digest: Option<&'a str>,
     pub before_stop: Option<&'a mut dyn FnMut() -> Result<()>>,
 }
 
@@ -350,7 +359,9 @@ pub fn update(
     mut approval: Approval<'_>,
 ) -> Result<(Value, u8)> {
     let instance = docker.instance;
-    let args = crate::bundle::cached_args(instance, &options.release, settings.postgres_major)?;
+    let proxy = crate::bundle::instance_proxy(instance)?;
+    let args =
+        crate::bundle::cached_args(instance, &options.release, settings.postgres_major, proxy)?;
     args.verify()?;
     assert_idle(instance)?;
     let mut transaction = Transaction::new(instance, old, "update", approval.id, options.dry_run)?;
@@ -394,6 +405,12 @@ pub fn update(
                 instance, &manifest, &source, &args,
             )?);
         }
+        if let Some(image) = &release.dns_image {
+            if approval.id.is_some() && approval.ingress_digest != Some(&image.digest) {
+                return fail("APPROVED_INGRESS_DIGEST_CHANGED", 3);
+            }
+            transaction.record["targetIngressDigest"] = json!(image.digest);
+        }
         if approval
             .approved_digest
             .is_some_and(|value| value != release.digest.as_deref())
@@ -428,7 +445,15 @@ pub fn update(
         }
         let services = verify(docker, old, settings)?;
         teaching_window(docker, old, false)?;
-        crate::bundle::attach_images(docker, &manifest, &mut release, &args, &arch, &source)?;
+        crate::bundle::attach_images(
+            docker,
+            &manifest,
+            &mut release,
+            &args,
+            &arch,
+            &source,
+            proxy,
+        )?;
         if !options.dry_run {
             prepare_gate(instance)?;
         }
@@ -522,6 +547,12 @@ pub fn resume(docker: &Docker<'_>, settings: &Settings) -> Result<(Value, u8)> {
             .as_str()
             .ok_or_else(|| Error::new("INVALID_TRANSACTION", 5))?;
         let release = instance.release(Some(version))?;
+        if transaction.record["kind"] == "update"
+            && transaction.record["targetIngressDigest"]
+                != json!(release.dns_image.as_ref().map(|image| &image.digest))
+        {
+            return fail("INGRESS_IMAGE_CHANGED", 5);
+        }
         let mut effective = settings.clone();
         if transaction.record["kind"] == "restore" {
             let layout = inspect(docker, &release, Compose::default())?;
@@ -623,6 +654,15 @@ pub fn restore(
     if target.schema != saved.schema || target.variant != old.variant {
         return fail("BACKUP_RELEASE_MISMATCH", 3);
     }
+    if args.apply {
+        match crate::bundle::instance_proxy(instance)? {
+            crate::bundle::Proxy::External => crate::external::compatible(&target)?,
+            crate::bundle::Proxy::Dns if target.dns_image.is_none() => {
+                return fail("INGRESS_ROLLBACK_UNSUPPORTED", 3);
+            }
+            _ => (),
+        }
+    }
     let pg = postgres_target(args, &saved.database)?;
     docker.space((512 * 1024 * 1024).max(saved.size.saturating_mul(4)))?;
     let volume = format!("{}_recovery_{}", docker.project, random(8)?);
@@ -632,6 +672,7 @@ pub fn restore(
     write_json(&layer, &storage)?;
     let files = Compose {
         extra: Some(&layer),
+        restore_trial: true,
         ..Compose::default()
     };
     let mut preserved = false;

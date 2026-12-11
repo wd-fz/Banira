@@ -496,6 +496,7 @@ pub struct Compose<'a> {
     pub directory: Option<&'a Path>,
     pub envfile: Option<&'a Path>,
     pub extra: Option<&'a Path>,
+    pub restore_trial: bool,
 }
 
 pub struct Docker<'a> {
@@ -641,15 +642,23 @@ impl<'a> Docker<'a> {
                 docker.arg("-f").arg(file);
             }
         }
-        if release.local_images.is_some() {
+        if release
+            .local_images
+            .as_ref()
+            .is_some_and(|images| images.caddy.is_some())
+        {
             docker.arg("-f").arg(directory.join("compose.offline.yaml"));
         }
         if let Some(extra) = path.extra {
             docker.arg("-f").arg(extra);
         }
-        let ingress_overlay = crate::ingress::Ingress::load(self.instance)?
-            .map(|ingress| ingress.overlay(self.instance, release, &self.image(release)))
-            .transpose()?;
+        let ingress_overlay = if path.restore_trial {
+            None
+        } else {
+            crate::ingress::Ingress::load(self.instance)?
+                .map(|ingress| ingress.overlay(self.instance, release, &self.image(release)))
+                .transpose()?
+        };
         if let Some(overlay) = &ingress_overlay {
             docker.arg("-f").arg(overlay.path());
         }
