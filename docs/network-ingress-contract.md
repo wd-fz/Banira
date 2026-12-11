@@ -66,3 +66,28 @@ banira ingress export --format nginx --cert-file /etc/school-tls/chain.pem \
 模板固定 Host、SNI、公开协议和端口，覆盖转发头，并从资源站请求删除 Cookie 和 Authorization。后端验证代理认证、公开 Host 和协议。外部代理容器自己的 127.0.0.1 指向该容器。上述配置供宿主进程使用，跨宿主接入和通用容器网络不在验收范围。
 
 运行 `banira doctor` 检查两站、证书到期时间和 SDK 的父 Origin。状态 `pending` 表示代理端到端验收未通过，维护代理会阻止批准更新。Banira 更新和回退不改动外部代理的配置、证书或进程。
+
+## DNS-01 自动 HTTPS
+
+管理式 DNS-01 可用于真实 DNS 域名解析到内网 IP 的场景。Caddy 使用 DNS API 创建临时 TXT 记录并向 Let's Encrypt 验证。两站可以关闭 HTTP 或使用非默认 HTTPS 端口，Caddy 会自动管理签发和续期。客户端仍须能通过 DNS 和 HTTPS 到达两站。
+
+```sh
+banira install --app-host app.school.example --resource-host files.school.example \
+  --tls-mode dns --dns-provider cloudflare --dns-credentials /run/user/1000/banira-dns.env \
+  --https-port 8443 --disable-http --dry-run
+```
+
+凭据文件须为普通文件并设置权限 `0600`。用每行一项的 `名称=值` 格式填写所选 provider 的必要字段，令牌授权限于相关 zone。正式签发前可用 `--dns-staging` 和验证过的 staging 根证书练习。移除 `--dry-run` 后 Caddy 自动申请证书。
+
+| 服务商 | `--dns-provider` | 文件字段 |
+| --- | --- | --- |
+| Cloudflare | `cloudflare` | `CF_API_TOKEN` |
+| 腾讯云 DNSPod | `tencentcloud` | `TENCENTCLOUD_SECRET_ID`、`TENCENTCLOUD_SECRET_KEY` |
+| 阿里云 | `alidns` | `ALIYUN_ACCESS_KEY_ID`、`ALIYUN_ACCESS_KEY_SECRET` |
+| 华为云 | `huaweicloud` | `HUAWEICLOUD_ACCESS_KEY_ID`、`HUAWEICLOUD_SECRET_ACCESS_KEY` |
+
+`--dns-resolver` 可指定用于传播检查的解析器 IP，最多四个。`--dns-propagation-timeout` 接受 15–600 秒。若学校使用 CNAME 委托，分别给 `--dns-app-challenge-domain` 和 `--dns-resource-challenge-domain` 对应的 TXT 目标，同时配置好两个原始 `_acme-challenge` 的 CNAME。Zone 写权限授给目标 DNS 服务商账户。华为云适配器按 TXT 值增减，保留同一记录集的其他值和 TTL。多个独立控制端使用各自的委托目标。
+
+`banira doctor` 显示证书有效期、当前签发模式和只读连接诊断。`banira tls dns-credentials --credentials-file /secure/new.env --zone school.example --yes` 用新权限验证指定 zone 的读取能力，然后切换 Caddy 的凭据文件。轮换通过且两站验证成功后，管理员可在服务商后台撤销旧凭据。轮换中断可运行 `banira resume` 恢复。离线时使用已有未过期的证书。证书和账户持久化在 Caddy 卷，DNS API 凭据通过受保护的文件挂载给 Caddy。宿主机 Docker 管理员能访问这些文件和进程。
+
+DNS 镜像使用锁定 Go 模块构建，可核对 Caddy、四插件和 Huawei TXT 适配器。CI 模拟四个服务商的 zone 请求，并用独立 Pebble CA 和模拟 DNS 验证签发与续期。四家生产服务需要各自的测试 zone 和凭据，当前未接入真实云服务签发测试。

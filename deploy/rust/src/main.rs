@@ -244,14 +244,33 @@ fn guide(args: &mut Install) -> Result<()> {
     let https = &mut args.https;
     if https.tls_mode.is_none() {
         https.tls_mode = Some(
-            match input("HTTPS mode (public/internal/custom/external)", "public")?.as_str() {
+            match input("HTTPS mode (public/internal/custom/external/dns)", "public")?.as_str() {
                 "public" => Mode::Public,
                 "internal" => Mode::Internal,
                 "custom" => Mode::Custom,
                 "external" => Mode::External,
+                "dns" => Mode::Dns,
                 _ => return Err(Error::new("INVALID_TLS_MODE", 3)),
             },
         );
+    }
+    if https.tls_mode == Some(Mode::Dns) {
+        if https.dns.dns_provider.is_none() {
+            let selected = input(
+                "DNS provider (cloudflare/tencentcloud/alidns/huaweicloud)",
+                "",
+            )?;
+            https.dns.dns_provider = Some(
+                banira_maintenance::dns::Provider::from_str(&selected, true)
+                    .map_err(|_| Error::new("DNS_PROVIDER_REQUIRED", 3))?,
+            );
+        }
+        if https.dns.dns_credentials.is_none() {
+            https.dns.dns_credentials = Some(PathBuf::from(input(
+                "Private DNS credentials file (0600)",
+                "",
+            )?));
+        }
     }
     if https.tls_mode == Some(Mode::Custom) {
         for (field, label) in [
@@ -304,7 +323,10 @@ fn guide(args: &mut Install) -> Result<()> {
                 .map_err(|_| Error::new("INGRESS_INVALID_ADDRESS", 3))?,
         );
     }
-    if matches!(https.tls_mode, Some(Mode::Internal | Mode::Custom)) {
+    if matches!(
+        https.tls_mode,
+        Some(Mode::Internal | Mode::Custom | Mode::Dns)
+    ) {
         if listen.https_port.is_none() {
             listen.https_port = Some(
                 input("HTTPS port", "443")?
@@ -492,6 +514,14 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
     let release = instance.release(None)?;
     match operation {
         Operation::Resume => {
+            if banira_maintenance::dns::rotation_pending(instance) {
+                return Ok((
+                    banira_maintenance::dns::recover_rotation(
+                        &docker, &release, &settings, &guard,
+                    )?,
+                    0,
+                ));
+            }
             if let Some(result) = ingress::resume(&docker, &release, &settings, &guard)? {
                 return Ok(result);
             }
@@ -579,6 +609,10 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
         }
         Operation::Tls { action } => match action {
             tls::Action::ExportCa => tls::export_ca(&docker, &release)?,
+            tls::Action::DnsCredentials(args) => {
+                confirmed("Verify and replace the DNS credentials?", args.yes)?;
+                banira_maintenance::dns::rotate(&docker, &release, &settings, args, &guard)?
+            }
             tls::Action::Renew {
                 cert_file,
                 key_file,

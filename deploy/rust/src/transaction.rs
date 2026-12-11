@@ -389,6 +389,11 @@ pub fn update(
             settings.postgres_major,
             options.release.local_build,
         )?;
+        if old.dns_image.is_some() {
+            release.dns_image = Some(crate::dns::source_image(
+                instance, &manifest, &source, &args,
+            )?);
+        }
         if approval
             .approved_digest
             .is_some_and(|value| value != release.digest.as_deref())

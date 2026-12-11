@@ -1,0 +1,33 @@
+{
+  "go": "1.26.12",
+  "xcaddy": {
+    "version": "v0.4.7",
+    "commit": "e0e8f68a0f4bef11bfd04c4fb3091052ad36132f"
+  },
+  "caddy": {
+    "version": "v2.11.9",
+    "commit": "0d98caea58f794f88e709b1bef2880996a471bca"
+  },
+  "providers": {
+    "alidns": {
+      "version": "v1.0.29",
+      "commit": "c8c945ded9ace193e86f063842ba59981b35146b",
+      "license": "MIT"
+    },
+    "cloudflare": {
+      "version": "v0.2.4",
+      "commit": "a8737d095ad5a48ca031cea6ab704057dbc2d250",
+      "license": "Apache-2.0"
+    },
+    "huaweicloud": {
+      "version": "v1.0.1",
+      "commit": "bffa7ff3e9e45861f0a1ba8943e2c231e5a962f7",
+      "license": "MIT"
+    },
+    "tencentcloud": {
+      "version": "v0.4.3",
+      "commit": "e1d4c80e2ffc2777aee0f06969fc27fb8a928ec8",
+      "license": "MIT"
+    }
+  }
+}

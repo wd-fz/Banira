@@ -315,6 +315,7 @@ impl<'a> Agent<'a> {
             trusted_root: offline["trustedRoot"].as_str().map(PathBuf::from),
             offline: !offline.is_null(),
             local_build: offline["localBuild"] == true,
+            ..ReleaseArgs::default()
         }
     }
 
