@@ -40,3 +40,15 @@ jobs:
       - run: uv run --project backend --locked --python 3.12 python scripts/openapi.py
       - run: git diff --exit-code -- specifications
       - run: cargo +stable test --locked --manifest-path deploy/rust/Cargo.toml
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm --prefix frontend ci
+      - run: npm --prefix frontend run typecheck
+      - run: npm --prefix frontend run build:ops
+      - if: matrix.runner == 'ubuntu-latest'
+        run: npm --prefix frontend exec -- playwright install --with-deps chromium
+      - if: matrix.runner == 'ubuntu-latest'
+        run: BANIRA_OPS_BROWSER=1 npm --prefix frontend exec -- playwright test --config frontend/playwright.ops.config.ts

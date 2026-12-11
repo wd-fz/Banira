@@ -1,0 +1,41 @@
+import { createHmac } from 'node:crypto'
+import { expect, test } from '@playwright/test'
+
+test.skip(process.env.BANIRA_OPS_BROWSER !== '1', 'Runs against the independent Operations fixture.')
+
+function currentCode(source: string) {
+  let value = 0
+  let bits = 0
+  const decoded: number[] = []
+  for (const letter of source) {
+    const digit = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(letter)
+    value = (value << 5) | digit
+    bits += 5
+    if (bits >= 8) { bits -= 8; decoded.push((value >>> bits) & 255) }
+  }
+  const counter = Buffer.alloc(8)
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)))
+  const mac = createHmac('sha1', Buffer.from(decoded)).update(counter).digest()
+  return String((mac.readUInt32BE(mac[mac.length - 1]! & 15) & 0x7fffffff) % 1_000_000).padStart(6, '0')
+}
+
+test('an independent Operations login survives reload and keeps truthful unavailable status', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await page.getByLabel('运维账号').fill('ops-browser')
+  await page.getByLabel('运维密码').fill('browser-fixture-ops-only')
+  await page.getByRole('button', { name: '继续' }).click()
+  await page.getByRole('button', { name: '设置身份验证器' }).click()
+  const secret = await page.getByLabel('身份验证器密钥').inputValue()
+  await page.getByLabel('六位验证码').fill(currentCode(secret))
+  await page.getByRole('button', { name: '验证', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '运行概况', exact: true })).toBeVisible()
+  await expect(page.getByText('等待宿主代理采样')).toBeVisible()
+  await page.getByRole('link', { name: '安全审计' }).click()
+  await expect(page.getByText('accepted', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '安全审计', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '安全审计' })).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('button', { name: '退出登录' }).click()
+  await expect(page.getByRole('heading', { name: '登录运维控制台', exact: true })).toBeVisible()
+})

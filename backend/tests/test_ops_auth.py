@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import struct
+from datetime import datetime, timedelta, timezone
 from secrets import token_hex
 
 import cbor2
@@ -32,6 +33,7 @@ def console(tmp_path):
     app = create_app({
         "TESTING": True, "OPS_ORIGIN": ORIGIN, "OPS_INSTANCE": snapshot["instanceId"],
         "OPS_CONTROL": control, "OPS_DATABASE": tmp_path / "ops.sqlite",
+        "OPS_STATUS": tmp_path,
     })
     return app.test_client(), snapshot, control
 
@@ -110,9 +112,32 @@ def test_operations_openapi(console):
     described = {(path, verb.upper()) for path, routes in data["paths"].items() for verb in routes}
     actual = {
         (rule.rule, method) for rule in client.application.url_map.iter_rules()
+        if rule.rule.startswith("/api/")
         for method in rule.methods - {"HEAD", "OPTIONS"}
     }
     assert actual == described
+
+
+def test_monitor_is_authenticated_and_reports_age(console):
+    client, snapshot, control = console
+    path = "/api/v1/ops/status"
+    monitor = control.with_name("monitor.json")
+    assert client.get(path, base_url=ORIGIN).status_code == 401
+    begin(client)
+    enrollment = post(client, "/totp/enroll", {}).json
+    assert post(client, "/totp/verify", {"code": code(enrollment["secret"], auth.stamp())}).status_code == 200
+    assert client.get(path, base_url=ORIGIN).json["state"] == "unavailable"
+    data = {
+        "schemaVersion": 1, "instanceId": snapshot["instanceId"], "source": "banira-host-agent",
+        "sampledAt": datetime.now(timezone.utc).isoformat(), "samples": [],
+        "credentials": "unlisted-field", "version": "v0.4.1",
+    }
+    monitor.write_text(json.dumps(data))
+    current = client.get(path, base_url=ORIGIN).json
+    assert current["state"] == "current" and "credentials" not in current
+    data["sampledAt"] = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()
+    monitor.write_text(json.dumps(data))
+    assert client.get(path, base_url=ORIGIN).json["state"] == "stale"
 
 
 def b64(raw):

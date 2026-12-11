@@ -165,6 +165,11 @@ impl<'a> Agent<'a> {
     fn snapshot(&self, release: &Release, records: &[Value]) -> Result<Value> {
         let previous: Value = read_json(&self.statuses.join("status.json")).unwrap_or(Value::Null);
         let installed = status(&self.docker, release, &self.settings).unwrap_or(Value::Null);
+        if let Err(error) =
+            crate::ops_monitor::publish(&self.docker, &self.settings, &installed, false)
+        {
+            eprintln!("{}", error.code);
+        }
         let current = if installed["runningVersion"].is_null()
             && release.mode == "legacy"
             && installed["schema"].is_string()

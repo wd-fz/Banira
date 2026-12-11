@@ -55,6 +55,7 @@ jobs:
       - run: npm --prefix frontend ci
       - run: npm --prefix frontend run typecheck
       - run: npm --prefix frontend run build
+      - run: npm --prefix frontend run build:ops
       - uses: actions/cache@v6
         with:
           path: runtime/python-3.12.0.wasm

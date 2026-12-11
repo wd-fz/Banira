@@ -91,6 +91,7 @@ npm --prefix sdk test
 npm --prefix frontend run lint
 npm --prefix frontend run typecheck
 npm --prefix frontend run build
+npm --prefix frontend run build:ops
 npm --prefix frontend exec -- playwright install chromium
 python examples/package_html.py
 npm --prefix frontend test

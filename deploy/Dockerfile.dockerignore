@@ -20,6 +20,8 @@
 !frontend/
 !frontend/dist/
 !frontend/dist/**
+!frontend/dist-ops/
+!frontend/dist-ops/**
 !sdk/
 !sdk/dist/
 !sdk/dist/**

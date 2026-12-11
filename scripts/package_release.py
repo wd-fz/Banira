@@ -37,7 +37,8 @@ def main():
     if not VERSION.fullmatch(args.version):
         parser.error("Use a version tag such as v0.1.0 or v0.1.0-rc.1.")
 
-    for name in ("frontend/dist/index.html", "frontend/dist/lite.html", "frontend/dist/python-runner.html", "sdk/dist/banira.js",
+    for name in ("frontend/dist/index.html", "frontend/dist/lite.html", "frontend/dist/python-runner.html",
+                 "frontend/dist-ops/index.html", "sdk/dist/banira.js",
                  "examples/conditional-branches.zip"):
         if not (ROOT / name).is_file():
             parser.error(f"Missing {name}. Build the production frontend, SDK and sample ZIP first.")
@@ -64,7 +65,7 @@ def main():
 
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--cached"], cwd=ROOT).split(b"\0")
     files = [Path(os.fsdecode(path)) for path in tracked if path]
-    builds = [Path("frontend/dist"), Path("sdk/dist"), Path("examples/conditional-branches.zip"),
+    builds = [Path("frontend/dist"), Path("frontend/dist-ops"), Path("sdk/dist"), Path("examples/conditional-branches.zip"),
               runtime.relative_to(ROOT)]
     parents = {parent for path in files + builds for parent in path.parents}
     name = f"banira-{args.version}"

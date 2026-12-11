@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
 from cryptography.fernet import Fernet
-from flask import Flask, g, jsonify, request
+from flask import Flask, abort, g, jsonify, request, send_from_directory
 
 HEX_ID = re.compile(r"[0-9a-f]{32}")
 ROLES = ("viewer", "operator", "owner")
@@ -96,6 +96,8 @@ def create_app(settings=None):
         OPS_INSTANCE=os.environ.get("BANIRA_OPS_INSTANCE"),
         OPS_CONTROL="/run/banira-ops/control/control.json",
         OPS_DATABASE="/var/lib/banira-ops/identity.sqlite3",
+        OPS_STATUS="/run/banira-ops/status",
+        OPS_UI=str(Path(__file__).resolve().parents[2] / "frontend" / "dist-ops"),
         MAX_CONTENT_LENGTH=128 * 1024 * 1024,
     )
     app.config.update(settings or {})
@@ -134,7 +136,10 @@ def create_app(settings=None):
         response.headers.update({
             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
             "X-Frame-Options": "DENY", "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
-            "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+            "Content-Security-Policy": (
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+            ),
         })
         return response
 
@@ -156,7 +161,19 @@ def create_app(settings=None):
         store().execute("SELECT 1")
         return {"status": "ok"}
 
+    @app.get("/", defaults={"path": ""})
+    @app.get("/<path:path>")
+    def ui(path):
+        if path.startswith("api/"):
+            abort(404)
+        directory = app.config["OPS_UI"]
+        if path.startswith("assets/") or "." in path.rsplit("/", 1)[-1]:
+            return send_from_directory(directory, path)
+        return send_from_directory(directory, "index.html")
+
     from .auth import register_auth
+    from .monitor import register_monitor
 
     register_auth(app)
+    register_monitor(app)
     return app

@@ -1226,7 +1226,7 @@ pub fn tls_check(instance: &Instance, origins: &BTreeMap<String, String>) -> Res
     check_origins(instance, origins, false).map(|_| ())
 }
 
-fn check_origins(
+pub(crate) fn check_origins(
     instance: &Instance,
     origins: &BTreeMap<String, String>,
     certificates: bool,
