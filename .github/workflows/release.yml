@@ -441,6 +441,7 @@ jobs:
     env:
       ARCH: ${{ matrix.platform.arch }}
       VARIANT: ${{ matrix.variant }}
+      BANIRA_CI_OPERATIONS: '1'
     steps:
       - uses: actions/checkout@v7
         env:

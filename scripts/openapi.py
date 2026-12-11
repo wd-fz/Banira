@@ -559,6 +559,7 @@ def operations_specification():
         paths.setdefault(path, {})[method] = operation
 
     add("get", "/api/v1/ops/health", "管理服务健康检查", obj(status={"const": "ok"}))
+    add("get", "/api/v1/python-runner", "Owner 通过独立资源站运行教学 Python", obj(url=S), cookie="opsSession")
     add("get", auth + "/session", "读取当前运维会话与 CSRF 令牌", session)
     add("post", auth + "/login", "校验独立运维密码", stage, obj(username=S, password=S))
     add("post", auth + "/reauth", "发起敏感操作再次认证", stage, obj(password=S), "opsSession")
@@ -570,6 +571,9 @@ def operations_specification():
     state = {"enum": ["current", "stale", "unavailable"]}
     add("get", "/api/v1/ops/status", "查看脱敏宿主状态", obj(
         state=state, sampledAt=nullable(D), source=nullable(S), version=nullable(S), desiredVersion=nullable(S),
+        uptimeSeconds=nullable(I), candidate=nullable(obj(
+            version=nullable(S), digest=nullable(S), checkedAt=nullable(D), errorCode=nullable(S),
+        )),
         services=nullable(array(obj(name=S, state=S, health=nullable(S)))), database=nullable({"type": "object"}),
         jobs=nullable({"type": "object"}), backup=nullable({"type": "object"}),
         transaction=nullable({"type": "object"}), network=nullable({"type": "object"}),

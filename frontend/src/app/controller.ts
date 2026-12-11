@@ -172,6 +172,7 @@ export type Outcome =
 
 export interface UiController {
   operations?: boolean
+  download?: (path: string) => Promise<string | undefined>
   viewer: Readonly<Ref<Viewer | null>>
   demo?: boolean
   /** Read destination data without changing the displayed page until the router confirms it. */

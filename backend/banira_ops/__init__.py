@@ -195,7 +195,7 @@ def create_app(settings=None):
             return send_from_directory(directory, path)
         return send_from_directory(directory, "index.html")
 
-    from .auth import register_auth
+    from .auth import register_auth, require_session
     from .business import register_business
     from .monitor import register_monitor
     from .queue import register_queue
@@ -204,4 +204,12 @@ def create_app(settings=None):
     register_monitor(app)
     register_queue(app)
     register_business(app)
+
+    @app.get("/api/v1/python-runner")
+    @require_session("owner")
+    def python_runner():
+        if not resource:
+            raise OpsError(503, "OPS_RESOURCE_UNAVAILABLE")
+        return {"url": f"{resource}/python-runner.html"}
+
     return app

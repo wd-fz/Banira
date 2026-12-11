@@ -38,7 +38,8 @@ def register_monitor(app):
     @require_session()
     def status():
         data, _, state = observation()
-        fields = ("sampledAt", "source", "version", "desiredVersion", "services", "database", "jobs", "backup", "transaction", "network", "logs")
+        fields = ("sampledAt", "source", "version", "desiredVersion", "uptimeSeconds", "candidate", "services",
+                  "database", "jobs", "backup", "transaction", "network", "logs")
         try:
             path = Path(current_app.config["OPS_STATUS"]) / "lifecycle.json"
             with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:

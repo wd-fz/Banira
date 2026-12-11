@@ -1,9 +1,10 @@
 //! Bounded, allowlisted observations published by the host agent.
 
-use crate::host::{Docker, Instance, Result, Settings, read_json, write_json_mode};
-use crate::manifest::utc;
+use crate::host::{Docker, Instance, Result, Settings, read_json, secure_file, write_json_mode};
+use crate::manifest::{sha256, utc};
 use crate::{ingress, operations, ops, ops_action, tls};
 use jiff::{SignedDuration, Timestamp};
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::ffi::CString;
@@ -69,16 +70,49 @@ fn capacity(value: Option<(u64, u64)>) -> Value {
     )
 }
 
-fn last_backup(instance: &Instance) -> Option<String> {
-    fs::read_dir(&instance.backups)
-        .ok()?
+fn backups(instance: &Instance) -> Vec<Value> {
+    let mut manifests = fs::read_dir(&instance.backups)
+        .ok()
+        .into_iter()
+        .flatten()
         .filter_map(|entry| {
-            let entry = entry.ok()?;
-            let filename = entry.file_name();
-            let id = filename.to_str()?.strip_suffix(".json")?;
-            crate::host::conform(id, operations::BACKUP_ID, 30).then_some(id.to_string())
+            let path = entry.ok()?.path();
+            let id = path.file_name()?.to_str()?.strip_suffix(".json")?;
+            crate::host::conform(id, operations::BACKUP_ID, 30).then_some(path)
         })
-        .max()
+        .collect::<Vec<_>>();
+    manifests.sort_unstable_by(|left, right| right.cmp(left));
+    manifests.into_iter().take(24).filter_map(|path| {
+        let record: operations::Backup = read_json(&path).ok()?;
+        if path.file_stem()?.to_str()? != record.id || utc(&record.created_at).is_err() {
+            return None;
+        }
+        let archive = fs::symlink_metadata(path.with_extension("zip")).ok();
+        let state = match archive {
+            Some(archive) if archive.is_file() && archive.len() == record.size => "available",
+            Some(_) => "size-mismatch",
+            None => "missing",
+        };
+        Some(json!({
+            "id":record.id,"version":record.version,"createdAt":record.created_at,"sizeBytes":record.size,"state":state,
+        }))
+    }).collect()
+}
+
+fn management_certificate(instance: &Instance) -> Option<Value> {
+    let pem = secure_file(
+        &ops::directory(instance).join("tls/cert.pem"),
+        128 * 1024,
+        None,
+    )
+    .ok()?;
+    let leaf = CertificateDer::from_pem_slice(&pem).ok()?;
+    let (_, details) = x509_parser::parse_x509_certificate(&leaf).ok()?;
+    Some(json!({
+        "notAfter":Timestamp::from_second(details.validity().not_after.timestamp()).ok()?.to_string(),
+        "notBefore":Timestamp::from_second(details.validity().not_before.timestamp()).ok()?.to_string(),
+        "sha256":sha256(leaf.as_ref()).ok()?,
+    }))
 }
 
 pub fn publish(
@@ -133,15 +167,28 @@ pub fn publish(
         })
         .collect::<Vec<_>>();
     let jobs = ["QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED"]
-        .map(|state| (state, installed["worker"]["states"][state].as_u64()))
+        .map(|state| {
+            (
+                state,
+                installed["worker"]["states"]
+                    .as_object()
+                    .map(|counts| counts.get(state).and_then(Value::as_u64).unwrap_or(0)),
+            )
+        })
         .into_iter()
         .collect::<std::collections::BTreeMap<_, _>>();
-    let tls = match operations::check_origins(instance, &settings.layout.origins, true) {
+    let mut tls = match operations::check_origins(instance, &settings.layout.origins, true) {
         Ok(certificates) => {
             json!({"ok":true,"mode":tls::describe(instance)?,"certificates":certificates})
         }
         Err(error) => json!({"ok":false,"mode":tls::describe(instance)?,"errorCode":error.code}),
     };
+    if let Some(certificate) = management_certificate(instance) {
+        if !tls["certificates"].is_object() {
+            tls["certificates"] = json!({});
+        }
+        tls["certificates"]["operations"] = certificate;
+    }
     let ingress = ingress::show(instance, &settings.layout)?;
     let release = instance.release(None)?;
     let database =
@@ -180,14 +227,27 @@ pub fn publish(
         }
     }
     let (idle, total) = cpu.unzip();
+    let backups = backups(instance);
+    let candidate: Value =
+        read_json(&instance.state.join("agent/candidate.json")).unwrap_or(Value::Null);
+    let uptime = fs::read_to_string("/proc/uptime").ok().and_then(|data| {
+        data.split_whitespace()
+            .next()?
+            .split('.')
+            .next()?
+            .parse::<u64>()
+            .ok()
+    });
     let snapshot = json!({
         "schemaVersion":1,"instanceId":settings.instance_id,"sampledAt":at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
-        "source":"banira-host-agent","version":installed["runningVersion"],"desiredVersion":installed["desiredVersion"],
+        "source":"banira-host-agent","version":installed["runningVersion"],"desiredVersion":installed["desiredVersion"],"uptimeSeconds":uptime,
+        "candidate":{"version":candidate["candidate"]["version"],"digest":candidate["candidate"]["digest"],"checkedAt":candidate["checkedAt"],"errorCode":candidate["errorCode"]},
         "services":services,"database":{"engine":settings.layout.database,"schema":installed["schema"],"diagnostics":database},
         "jobs":{"states":jobs,"oldestReadyAt":installed["worker"]["oldestReadyAt"],"heartbeatAt":installed["worker"]["lastHeartbeatAt"],"recent":tasks["items"]},
-        "backup":{"latestId":last_backup(instance),"lastTransactionBackupAt":installed["transaction"]["backupAt"]},
+        "backup":{"latestId":backups.first().map(|item| &item["id"]),"items":backups,"lastTransactionBackupAt":installed["transaction"]["backupAt"]},
         "transaction":{"phase":installed["transaction"]["phase"],"errorCode":installed["transaction"]["errorCode"]},
-        "network":{"origins":settings.layout.origins,"ingress":ingress["ingress"],"tls":tls},
+        "network":{"origins":settings.layout.origins,"endpoint":ingress["ingress"]["endpoint"],
+            "dnsProvider":ingress["ingress"]["dns"]["provider"],"tls":tls},
         "logs":logs.into_iter().rev().take(100).collect::<Vec<_>>(),
         "cpuIdle":idle,"cpuTotal":total,"samples":timeline,
     });

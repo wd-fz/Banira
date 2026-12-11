@@ -106,16 +106,30 @@ def check_deployed(args, argv):
     assert not (root / "config/ops").exists()
     instance = json.loads((root / "config/instance.json").read_text())
     project = "banira-ops-" + instance["instanceId"]
-    ca, key = args.work / "ops.pem", args.work / "ops.key"
+    ca, ca_key = args.work / "ops-ca.pem", args.work / "ops-ca.key"
+    cert, key, csr = (args.work / f"ops.{kind}" for kind in ("pem", "key", "csr"))
     subprocess.run([
         "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-        "-subj", f"/CN={args.hostname}", "-addext", f"subjectAltName=DNS:{args.hostname}",
-        "-keyout", key, "-out", ca,
+        "-subj", "/CN=Banira Operations CI CA", "-keyout", ca_key, "-out", ca,
+        "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign",
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    cli(argv, "agent", "install", "--yes")
+    subprocess.run([
+        "openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes",
+        "-subj", f"/CN={args.hostname}", "-keyout", key, "-out", csr,
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    extensions = args.work / "ops-tls.ext"
+    extensions.write_text("basicConstraints=critical,CA:FALSE\n"
+                          "keyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n"
+                          f"subjectAltName=DNS:{args.hostname}\n")
+    subprocess.run([
+        "openssl", "x509", "-req", "-in", csr, "-CA", ca, "-CAkey", ca_key, "-CAcreateserial",
+        "-out", cert, "-days", "1", "-extfile", extensions,
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not args.no_queue:
+        cli(argv, "agent", "install", "--yes")
     terminal([
         *argv, "ops", "enable", "--yes", "--bind", args.bind, "--port", str(args.port), "--host", args.hostname,
-        "--cert-file", str(ca), "--key-file", str(key), "--ca-file", str(ca), "--owner", OWNER,
+        "--cert-file", str(cert), "--key-file", str(key), "--ca-file", str(ca), "--owner", OWNER,
     ], [("New Operations password:", PASSWORD), ("Confirm Operations password:", PASSWORD)])
     assert cli(argv, "ops", "status")["runtime"]["state"] == "running"
 
@@ -137,6 +151,8 @@ def check_deployed(args, argv):
     site.call("/api/v1/ops/auth/login", {"username": OWNER, "password": PASSWORD}, origin=args.app_origin, code=403)
     assert site.call("/api/v1/ops/auth/login", {"username": OWNER, "password": PASSWORD})["stage"] == "enroll"
     secret = site.call("/api/v1/ops/auth/totp/enroll", {})["secret"]
+    if time.time() % 30 > 28:
+        time.sleep(2)
     counter = int(time.time()) // 30
     session = site.call("/api/v1/ops/auth/totp/verify", {"code": totp(secret, counter - 1)})
     assert session["user"]["role"] == "owner"
@@ -158,6 +174,8 @@ def check_deployed(args, argv):
     cli(argv, "ops", "refresh")
     assert site.call("/api/v1/ops/status")["state"] == "current"
     assert site.call("/api/v1/ops/metrics")["samples"]
+    if args.no_queue:
+        return
     status_id = uuid4().hex
     create_backup = uuid4().hex
     queue = "/api/v1/ops/requests"
@@ -188,16 +206,18 @@ def check_deployed(args, argv):
 def check_rollback(args, argv):
     assert cli(argv, "ops", "status")["enabled"] is False
     assert cli(argv, "ops", "status")["runtime"]["errorCode"] == "OPS_RELEASE_UNSUPPORTED"
-    site = Operations(f"https://{args.hostname}:{args.port}", str(args.work / "ops.pem"))
+    site = Operations(f"https://{args.hostname}:{args.port}", str(args.work / "ops-ca.pem"))
     try:
         site.call("/api/v1/ops/health")
     except urllib.error.URLError:
         pass
     else:
         raise AssertionError("The historical release still has a management listener")
+    cli(argv, "ops", "disable-user", OWNER)
     terminal([*argv, "ops", "import-security", str(args.work / "ops-security.bak"), "--yes"],
              [("Operations backup passphrase:", BACKUP_PASSWORD)])
-    assert cli(argv, "ops", "list-users")["users"][0]["username"] == OWNER
+    owner = cli(argv, "ops", "list-users")["users"][0]
+    assert owner["username"] == OWNER and not owner["active"]
     output = args.work / "ops-audit.json"
     cli(argv, "ops", "export-audit", str(output))
     assert output.stat().st_mode & 0o777 == 0o600
@@ -215,6 +235,7 @@ def main():
     parser.add_argument("--bind", required=True)
     parser.add_argument("--port", type=int, default=19443)
     parser.add_argument("--app-origin", required=True)
+    parser.add_argument("--no-queue", action="store_true")
     args, argv = parser.parse_known_args()
     assert argv and argv.pop(0) == "--"
     action = check_deployed if args.phase == "candidate" else check_rollback
