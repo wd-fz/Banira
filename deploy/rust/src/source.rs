@@ -37,6 +37,14 @@ impl Channel {
 
 #[derive(Clone, Default, Args)]
 pub struct ReleaseArgs {
+    #[arg(long, help = "Companion DNS image manifest for a local release")]
+    pub ingress_manifest: Option<PathBuf>,
+    #[arg(
+        long,
+        requires = "ingress_manifest",
+        help = "Attestation bundle for the DNS image manifest"
+    )]
+    pub ingress_proof: Option<PathBuf>,
     #[arg(long)]
     pub version: Option<String>,
     #[arg(long)]

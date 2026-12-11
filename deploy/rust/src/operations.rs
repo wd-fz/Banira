@@ -1,6 +1,5 @@
 //! Installation, adoption, diagnostics and verified maintenance backups.
 
-use crate::external;
 use crate::host::{
     Compose, Docker, Error, Instance, Layout, MANAGE, Release, Result, Run, SERVICES, Settings,
     atomic, conform, fail, free_space, hostname, lock, now, random, read_json, read_text, sync_dir,
@@ -10,6 +9,7 @@ use crate::ingress::{CertificateMode, Endpoint, Ingress, Listen, Origin};
 use crate::manifest::{BASELINE, Manifest, hex, limited_read, sha256, strict_json, tag, utc};
 use crate::source::{Channel, ReleaseArgs, Source, checked_client, optional_copy};
 use crate::tls::{self, InstallTls, Mode};
+use crate::{dns, external};
 use clap::Args;
 use jiff::{SignedDuration, Timestamp};
 use regex::Regex;
@@ -337,6 +337,7 @@ pub fn identity(manifest: &Manifest, arch: &str, pg: Option<u32>, local: bool) -
         archive_digest: Some(manifest.archive.sha256.clone()),
         legacy_image: None,
         local_images: None,
+        dns_image: None,
     })
 }
 
@@ -436,7 +437,18 @@ pub fn prepare_images(
     let caddy = rendered["services"]["caddy"]["image"]
         .as_str()
         .ok_or_else(|| Error::new("CADDY_IMAGE_MISSING", 3))?;
-    if let Some(images) = &release.local_images {
+
+    let config = Ingress::load(docker.instance)?.and_then(|ingress| ingress.dns);
+    if let Some(config) = config {
+        if offline {
+            docker
+                .run(&["image", "inspect", caddy], Run::timeout(30))
+                .map_err(|_| Error::new("OFFLINE_DNS_IMAGE_MISSING", 3))?;
+        } else {
+            docker.pull(caddy)?;
+        }
+        dns::check_image(docker, caddy, config.provider)?;
+    } else if let Some(images) = &release.local_images {
         images.caddy.inspect(docker)?;
     } else if offline {
         docker
@@ -460,7 +472,7 @@ pub(crate) fn start_with(
 ) -> Result<()> {
     if let Some(images) = &release.local_images {
         images.application.inspect(docker)?;
-        if !external::active(docker.instance)? {
+        if release.dns_image.is_none() && !external::active(docker.instance)? {
             images.caddy.inspect(docker)?;
         }
     }
@@ -548,6 +560,7 @@ pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> 
             },
             tls_mode: mode,
             external_ca_sha256: https.external_ca.as_deref().map(sha256).transpose()?,
+            dns: None,
         }
         .validate()?
     } else {
@@ -555,10 +568,10 @@ pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> 
             return fail("EXTERNAL_PORTS_REQUIRE_EXTERNAL_TLS", 3);
         }
         args.listen
-            .apply(Ingress::managed(&app, &resource, mode)?)?
+            .apply(Ingress::managed(&app, &resource, mode, https.dns_config())?)?
     };
     let ports = ingress.ports(&[]);
-    let summary = json!({
+    let mut summary = json!({
         "appOrigin":ingress.app_origin,"resourceOrigin":ingress.resource_origin,
         "dns":{"app":tls::addresses(&app),"resource":tls::addresses(&resource)},
         "listenPorts":ingress.listeners().iter().map(|(_,port,_)| *port).collect::<Vec<_>>(),
@@ -568,6 +581,9 @@ pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> 
         "version":args.release.version,"channel":"stable","root":instance.root,"project":args.project,
         "backupPolicy":{"minimumFreeBytes":2147483648u64,"warnAfterDays":30,"retainDays":90}
     });
+    if args.dry_run && mode == CertificateMode::Dns {
+        summary["caddyfile"] = json!(ingress.caddyfile()?);
+    }
     Ok(InstallPlan {
         app,
         resource,
@@ -665,6 +681,9 @@ pub fn install(
     if https.mode == Mode::External {
         external::compatible(&release)?;
     }
+    if https.mode == Mode::Dns {
+        release.dns_image = Some(dns::source_image(instance, &manifest, &source, &resolved)?);
+    }
     https.configure(instance)?;
     if !preserve_site {
         ingress.save(instance)?;
@@ -699,7 +718,7 @@ pub fn install(
     } else {
         None
     };
-    if !https.site_override && https.mode != Mode::External {
+    if !https.site_override && !matches!(https.mode, Mode::External | Mode::Dns) {
         tls::wait_for_origins(
             instance,
             &settings.layout.origins,
@@ -764,6 +783,7 @@ pub fn adopt(instance: &Instance, args: &Adopt, attestation: bool) -> Result<Val
         archive_digest: None,
         legacy_image: None,
         local_images: None,
+        dns_image: None,
     };
     let files = Compose {
         directory: Some(&legacy),
@@ -1168,7 +1188,7 @@ pub fn status(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
     if crate::ingress::pending(docker.instance)? {
         report["ingressChange"] = json!("pending");
     }
-    if external::active(docker.instance)? {
+    if release.dns_image.is_some() || external::active(docker.instance)? {
         report["ingressReadiness"] = match tls_check(docker.instance, &settings.layout.origins) {
             Ok(()) => json!({"state":"verified"}),
             Err(error) => json!({"state":"pending","errorCode":error.code}),
@@ -1211,6 +1231,7 @@ fn check_origins(
                 .map_err(|_| Error::new("TLS_CERT_INVALID", 4))?;
             details[name] = json!({
                 "notAfter":Timestamp::from_second(cert.validity().not_after.timestamp()).map(|time| time.to_string()).ok(),
+                "notBefore":Timestamp::from_second(cert.validity().not_before.timestamp()).map(|time| time.to_string()).ok(),
                 "sha256":sha256(der)?,
             });
         }
@@ -1266,10 +1287,11 @@ fn backup_health(instance: &Instance, settings: &Settings) -> Result<bool> {
 
 pub fn doctor(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Result<Value> {
     let mut result = status(docker, release, settings)?;
+    let dns = Ingress::load(docker.instance)?.and_then(|ingress| ingress.dns);
     let https = check_origins(
         docker.instance,
         &settings.layout.origins,
-        external::active(docker.instance)?,
+        dns.is_some() || external::active(docker.instance)?,
     );
     let checks = BTreeMap::from([
         ("docker", docker.preflight(None).is_ok()),
@@ -1317,7 +1339,11 @@ pub fn doctor(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
             .map(|(key, value)| (key, json!({"ok":value})))
             .collect::<BTreeMap<_, _>>()
     );
+
     result["checks"]["tls"]["mode"] = tls::describe(docker.instance)?;
+    if let Some(config) = dns {
+        result["checks"]["tls"]["dns01"] = dns::diagnostics(docker, &config);
+    }
     match https {
         Ok(details) if details.as_object().is_some_and(|certs| !certs.is_empty()) => {
             result["checks"]["tls"]["certificates"] = details;
@@ -1359,6 +1385,9 @@ pub fn logs(docker: &Docker<'_>, release: &Release, service: Option<&str>) -> Re
         }
     }
     let urls = Regex::new(r"(?i)([a-z][a-z0-9+.-]*://)[^ /@]+@").unwrap();
+    if let Some(config) = Ingress::load(docker.instance)?.and_then(|ingress| ingress.dns) {
+        dns::redact(docker.instance, config.provider, &mut text)?;
+    }
     let parameters =
         Regex::new(r"(?i)(password|secret|token|key|authorization)(\s*[:=]\s*)([^\s,;]+)").unwrap();
     let text = urls.replace_all(&text, "${1}[redacted]@");

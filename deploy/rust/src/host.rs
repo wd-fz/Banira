@@ -203,6 +203,8 @@ pub struct Release {
     pub legacy_image: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_images: Option<crate::bundle::LocalImages>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_image: Option<crate::dns::Image>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

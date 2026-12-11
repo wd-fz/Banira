@@ -6,7 +6,7 @@ use crate::host::{
 };
 use crate::manifest::{hex, strict_json};
 use crate::tls;
-use crate::{external, operations, transaction};
+use crate::{dns, external, operations, transaction};
 use clap::{Args, Subcommand};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
@@ -181,6 +181,7 @@ pub enum CertificateMode {
     Custom,
     Site,
     External,
+    Dns,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,10 +213,17 @@ pub struct Ingress {
     pub tls_mode: CertificateMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_ca_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns: Option<dns::Config>,
 }
 
 impl Ingress {
-    pub fn managed(app: &str, resource: &str, tls_mode: CertificateMode) -> Result<Self> {
+    pub fn managed(
+        app: &str,
+        resource: &str,
+        tls_mode: CertificateMode,
+        dns: Option<dns::Config>,
+    ) -> Result<Self> {
         Self {
             schema_version: 1,
             app_origin: Origin::new(app, 443)?,
@@ -227,6 +235,7 @@ impl Ingress {
             },
             tls_mode,
             external_ca_sha256: None,
+            dns,
         }
         .validate()
     }
@@ -240,6 +249,11 @@ impl Ingress {
         }
         if self.app_origin.port() != self.resource_origin.port() {
             return fail("INGRESS_ORIGIN_PORT_MISMATCH", 3);
+        }
+        match (self.tls_mode, &self.dns) {
+            (CertificateMode::Dns, Some(config)) => config.validate()?,
+            (CertificateMode::Dns, None) | (_, Some(_)) => return fail("INVALID_DNS_CONFIG", 3),
+            _ => (),
         }
         if self
             .external_ca_sha256
@@ -328,6 +342,7 @@ impl Ingress {
             },
             tls_mode,
             external_ca_sha256: None,
+            dns: None,
         }
         .validate()
     }
@@ -435,33 +450,52 @@ impl Ingress {
             json!({"host_ip":ip,"published":port.to_string(),"target":target,"protocol":"tcp"})
         }).collect::<Vec<_>>();
         let configs = json!({"banira_ingress":{"content":self.caddyfile()?}});
-        let command = json!([
+        let mut command = vec![
             "caddy",
             "run",
             "--config",
             CADDYFILE,
             "--adapter",
-            "caddyfile"
-        ]);
+            "caddyfile",
+        ];
+        let dns_settings = if let Some(config) = &self.dns {
+            let image = release
+                .dns_image
+                .as_ref()
+                .filter(|image| crate::manifest::digest(&image.digest))
+                .ok_or_else(|| Error::new("INGRESS_MANIFEST_REQUIRED", 3))?;
+            dns::check_credentials(instance, config.provider)?;
+            command.extend(["--envfile", dns::CONTAINER_CREDENTIALS]);
+            let image = json!(image.reference());
+            let volume = json!([{"type":"bind","source":dns::credentials(instance),"target":dns::CONTAINER_CREDENTIALS,
+                "read_only":true,"bind":{"create_host_path":false}}]);
+            format!(
+                "    image: {image}\n    volumes: {volume}\n    cap_drop: [ALL]\n    cap_add: [NET_BIND_SERVICE]\n    security_opt: [no-new-privileges:true]\n"
+            )
+        } else {
+            String::new()
+        };
+        let command = json!(command);
         let mount = json!([{"source":"banira_ingress","target":CADDYFILE}]);
         write!(
             file,
-            "services:\n  app: {origins}\n  worker: {origins}\n  resources: {origins}\n  caddy:\n    ports: !override {}\n    command: {command}\n    configs: {mount}\nconfigs: {configs}\n",
+            "services:\n  app: {origins}\n  worker: {origins}\n  resources: {origins}\n  caddy:\n{dns_settings}    ports: !override {}\n    command: {command}\n    configs: {mount}\nconfigs: {configs}\n",
             json!(ports)
         )?;
         Ok(file)
     }
 
-    fn caddyfile(&self) -> Result<String> {
+    pub(crate) fn caddyfile(&self) -> Result<String> {
         let Endpoint::Managed { http_port, .. } = self.endpoint else {
             return fail("INGRESS_MUST_BE_MANAGED", 3);
         };
         let tls = match self.tls_mode {
-            CertificateMode::Public => "",
-            CertificateMode::Internal => "\ttls internal\n",
+            CertificateMode::Public => String::new(),
+            CertificateMode::Internal => "\ttls internal\n".into(),
             CertificateMode::Custom => {
-                "\ttls /run/banira-tls/current/chain.pem /run/banira-tls/current/key.pem\n"
+                "\ttls /run/banira-tls/current/chain.pem /run/banira-tls/current/key.pem\n".into()
             }
+            CertificateMode::Dns => String::new(),
             _ => return fail("INGRESS_TLS_MODE", 3),
         };
         let mut content = String::from(
@@ -471,6 +505,10 @@ impl Ingress {
             (&self.app_origin, "app:5000", false),
             (&self.resource_origin, "resources:5001", true),
         ] {
+            let tls = self
+                .dns
+                .as_ref()
+                .map_or_else(|| tls.clone(), |config| config.issuer(resource));
             let host = origin.hostname();
             let authority = origin.authority();
             if http_port.is_some() {
@@ -536,6 +574,9 @@ pub(crate) fn pending(instance: &Instance) -> Result<bool> {
 }
 
 pub(crate) fn assert_idle(instance: &Instance) -> Result<()> {
+    if dns::rotation_pending(instance) {
+        return fail("DNS_ROTATION_RECOVERY_REQUIRED", 5);
+    }
     if pending(instance)? {
         return Err(Error::with_message(
             "INGRESS_CHANGE_ACTIVE",

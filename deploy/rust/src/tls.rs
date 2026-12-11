@@ -1,5 +1,6 @@
 //! Host-owned Caddy HTTPS configuration and certificate verification.
 
+use crate::dns;
 use crate::host::{
     Docker, Error, Instance, Release, Result, atomic, fail, random, read_json, secure_file,
     sync_dir, write_json,
@@ -36,6 +37,7 @@ pub enum Mode {
     Internal,
     Custom,
     External,
+    Dns,
 }
 
 impl From<Mode> for CertificateMode {
@@ -45,6 +47,7 @@ impl From<Mode> for CertificateMode {
             Mode::Internal => Self::Internal,
             Mode::Custom => Self::Custom,
             Mode::External => Self::External,
+            Mode::Dns => Self::Dns,
         }
     }
 }
@@ -67,12 +70,16 @@ pub struct InstallTls {
     pub key_file: Option<PathBuf>,
     #[arg(long, help = "Private CA PEM for custom or external HTTPS")]
     pub ca_file: Option<PathBuf>,
+    #[command(flatten)]
+    pub dns: dns::Options,
 }
 
 #[derive(Subcommand)]
 pub enum Action {
     /// Export only the public root of the live Caddy internal CA.
     ExportCa,
+    /// Verify access to the selected DNS zones and replace Caddy's private credential file.
+    DnsCredentials(dns::Rotate),
     /// Validate and replace a managed school certificate in place.
     Renew {
         #[arg(long)]
@@ -97,6 +104,13 @@ pub struct Plan {
     pub site_override: bool,
     custom: Option<Credentials>,
     pub external_ca: Option<Vec<u8>>,
+    dns: Option<DnsSetup>,
+}
+
+struct DnsSetup {
+    config: dns::Config,
+    credentials: Vec<u8>,
+    ca: Option<Vec<u8>>,
 }
 
 struct Credentials {
@@ -280,8 +294,30 @@ impl Plan {
                 certificates(&pem)?;
                 Some(pem)
             }
-            (Mode::External | Mode::Custom, _) | (_, None) => None,
+            (Mode::External | Mode::Custom | Mode::Dns, _) | (_, None) => None,
             _ => return fail("TLS_CA_MODE", 3),
+        };
+        let dns = if mode == Mode::Dns {
+            let ca = tls
+                .ca_file
+                .as_ref()
+                .map(|path| -> Result<Vec<u8>> {
+                    let pem = secure_file(path, PEM_LIMIT, None)?;
+                    certificates(&pem)?;
+                    Ok(pem)
+                })
+                .transpose()?;
+            let (config, credentials) = tls.dns.plan(ca.as_deref())?;
+            Some(DnsSetup {
+                config,
+                credentials,
+                ca,
+            })
+        } else {
+            if tls.dns.specified() {
+                return fail("DNS_FLAGS_REQUIRE_DNS_MODE", 3);
+            }
+            None
         };
         if let Some(existing) = current(instance)? {
             let stored: CertificateConfig = read_json(&existing.join("settings.json"))?;
@@ -294,16 +330,23 @@ impl Plan {
             site_override,
             custom,
             external_ca,
+            dns,
         })
     }
 
     pub fn configure(&self, instance: &Instance) -> Result<()> {
         if self.mode == Mode::External {
             crate::external::configure(instance, self.external_ca.as_deref())?;
+        } else if let Some(dns) = &self.dns {
+            dns::configure(instance, &dns.credentials, dns.ca.as_deref())?;
         } else if self.mode != Mode::Public && current(instance)?.is_none() {
             write_config(instance, self.mode, self.custom.as_ref())?;
         }
         Ok(())
+    }
+
+    pub fn dns_config(&self) -> Option<dns::Config> {
+        self.dns.as_ref().map(|setup| setup.config.clone())
     }
 }
 
@@ -321,10 +364,13 @@ pub fn apply_site(instance: &Instance, services: &mut Value) -> Result<()> {
 }
 
 pub fn trust_file(instance: &Instance) -> Result<Option<PathBuf>> {
-    if let Some(ingress) = Ingress::load(instance)?
-        && ingress.tls_mode == CertificateMode::External
-    {
-        return crate::external::trust_file(instance, &ingress);
+    if let Some(ingress) = Ingress::load(instance)? {
+        if ingress.tls_mode == CertificateMode::External {
+            return crate::external::trust_file(instance, &ingress);
+        }
+        if let Some(config) = &ingress.dns {
+            return dns::trust_file(instance, config);
+        }
     }
     if !instance.config.join(SITE).is_file()
         && let Some(active) = current(instance)?
@@ -358,6 +404,9 @@ pub fn export_ca(docker: &Docker<'_>, release: &Release) -> Result<Value> {
     let mode = describe(docker.instance)?;
     if mode == "external" {
         return fail("TLS_MANAGED_BY_EXTERNAL_PROXY", 3);
+    }
+    if mode == "dns" {
+        return fail("TLS_DNS_RENEWS_AUTOMATICALLY", 3);
     }
     if mode != "internal" {
         return fail("TLS_MODE_MUST_BE_INTERNAL", 3);
@@ -444,8 +493,12 @@ pub fn renew(
     ca: Option<&Path>,
 ) -> Result<Value> {
     let instance = docker.instance;
-    if describe(instance)? == "external" {
+    let mode = describe(instance)?;
+    if mode == "external" {
         return fail("TLS_MANAGED_BY_EXTERNAL_PROXY", 3);
+    }
+    if mode == "dns" {
+        return fail("TLS_DNS_RENEWS_AUTOMATICALLY", 3);
     }
     let previous = current(instance)?.ok_or_else(|| Error::new("TLS_MODE_MUST_BE_CUSTOM", 3))?;
     if describe(instance)? != "custom" {

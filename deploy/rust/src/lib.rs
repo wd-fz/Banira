@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod bundle;
+pub mod dns;
 pub mod external;
 pub mod host;
 pub mod ingress;

@@ -1,0 +1,56 @@
+name: DNS ingress
+
+on:
+  pull_request:
+    paths: ['deploy/caddy-dns/**', 'deploy/rust/**', 'scripts/*ingress_dns*', '.github/workflows/dns-ingress.yml']
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  dns-caddy:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.12'
+          cache-dependency-path: deploy/caddy-dns/go.sum
+      - name: Build and verify locked DNS modules
+        working-directory: deploy/caddy-dns
+        env:
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+        run: |
+          go mod verify
+          go test -mod=readonly ./...
+          go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w' -o caddy .
+          go version -m caddy
+      - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
+      - run: bash scripts/verify_ingress_dns.sh "$PWD/deploy/rust/target/debug/banira" "$PWD/deploy/caddy-dns/caddy"
+      - run: bash scripts/verify_ingress_dns_acme.sh
+        env:
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+      - name: Build and inspect the DNS image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t banira-caddy-dns:ci deploy/caddy-dns
+          test "$(docker image inspect -f '{{.Architecture}}' banira-caddy-dns:ci)" = "$ARCH"
+          docker run --rm --network none banira-caddy-dns:ci caddy list-modules |
+            sed -n 's/^dns\.providers\.//p' | diff -u <( { jq -r '.providers|keys[]' deploy/caddy-dns/sources.json; echo banira_huaweicloud; } | sort) -
