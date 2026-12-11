@@ -97,6 +97,7 @@ def create_app(settings=None):
         OPS_CONTROL="/run/banira-ops/control/control.json",
         OPS_DATABASE="/var/lib/banira-ops/identity.sqlite3",
         OPS_STATUS="/run/banira-ops/status",
+        OPS_REQUESTS="/run/banira-ops/requests",
         OPS_UI=str(Path(__file__).resolve().parents[2] / "frontend" / "dist-ops"),
         MAX_CONTENT_LENGTH=128 * 1024 * 1024,
     )
@@ -173,7 +174,9 @@ def create_app(settings=None):
 
     from .auth import register_auth
     from .monitor import register_monitor
+    from .queue import register_queue
 
     register_auth(app)
     register_monitor(app)
+    register_queue(app)
     return app

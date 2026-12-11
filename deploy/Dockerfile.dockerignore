@@ -17,6 +17,7 @@
 !scripts/manage.py
 !specifications/
 !specifications/hwf-v1.schema.json
+!specifications/ops-request-v1.schema.json
 !frontend/
 !frontend/dist/
 !frontend/dist/**

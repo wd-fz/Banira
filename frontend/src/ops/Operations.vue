@@ -2,6 +2,7 @@
 import { Activity, Boxes, Clock3, Database, HardDrive, House, KeyRound, LogOut, Network, ShieldCheck } from '@lucide/vue'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import AuthForm from './AuthForm.vue'
+import RequestsPanel from './RequestsPanel.vue'
 import { errorReason, OpsFailure, request, type Identity, type Session } from './transport'
 import type { Sample } from './MetricChart.vue'
 
@@ -25,6 +26,7 @@ const menus = [
   { name: 'database', label: '数据库与任务', icon: Database },
   { name: 'backup', label: '备份与版本', icon: HardDrive },
   { name: 'network', label: '网络与证书', icon: Network },
+  { name: 'requests', label: '维护申请', icon: Clock3 },
   { name: 'audit', label: '安全审计', icon: ShieldCheck },
   { name: 'session', label: '个人会话', icon: KeyRound },
 ]
@@ -177,6 +179,7 @@ onUnmounted(() => {
           <template v-if="status.network?.tls.errorCode"><dt>诊断代码</dt><dd>{{ status.network.tls.errorCode }}</dd></template>
         </dl>
       </section>
+      <RequestsPanel v-if="currentPage === 'requests'" :identity="view" />
       <section v-if="currentPage === 'audit'" class="ops-card">
         <h2>最近的安全事件</h2>
         <div v-if="events.length" class="ops-table-wrap"><table><thead><tr><th scope="col">发生时间</th><th scope="col">运维身份</th><th scope="col">事件</th><th scope="col">结果</th></tr></thead>

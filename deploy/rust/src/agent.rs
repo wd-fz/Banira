@@ -518,7 +518,7 @@ impl<'a> Agent<'a> {
         Ok(())
     }
 
-    pub fn tick(&mut self) -> Result<Value> {
+    pub fn tick(&mut self, guard: &File) -> Result<Value> {
         self.validate_dirs()?;
         self.settings = self.instance().settings()?;
         let mut release = self.instance().release(None)?;
@@ -557,6 +557,9 @@ impl<'a> Agent<'a> {
                 self.settings = self.instance().settings()?;
             }
         }
+        if let Err(error) = crate::ops_queue::tick(&self.docker, &release, &self.settings, guard) {
+            eprintln!("{}", error.code);
+        }
         self.snapshot(&release, &records)
     }
 
@@ -579,8 +582,8 @@ impl<'a> Agent<'a> {
             }
         });
         loop {
-            if let Ok(_guard) = lock(self.docker.project)
-                && let Err(error) = self.tick()
+            if let Ok(guard) = lock(self.docker.project)
+                && let Err(error) = self.tick(&guard)
             {
                 eprintln!("{}", error.code);
             }
