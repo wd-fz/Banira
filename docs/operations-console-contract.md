@@ -84,3 +84,23 @@ Owner 在独立站点切换三个工作区。进入教学管理后先按教师�
 高级运维提供真实服务状态、数据库容量与固定完整性检查、后台任务状态与限定重试、备份验证、独立恢复演练和正式切换申请。安全日志展示固定字段、分类和采样时间；应用日志正文、凭据及学生内容留在各自受控存储。代理按参数、风险、宿主策略、有效期和教学窗口独立裁决，数据库写维护、备份清理和恢复切换继续要求宿主审批。
 
 PostgreSQL 恢复前，维护者在 `config/ops/postgres-trial-url` 或 `config/ops/postgres-recovery-url` 写入用于对应操作的独立目标库连接信息，文件权限为 0600。Web 申请使用备份 ID，宿主维护者在批准前确认备份点之后的数据影响。管理 HTTPS 手动续证使用宿主的 `config/ops/cert-next.pem`、`key-next.pem` 与 `ca-next.pem`，申请与审批绑定文件摘要。教学站自动续证沿用网络接入配置。离线更新读取受信的本地候选，在线查找也验证同一发行清单、镜像和 DNS 插件证明。
+
+## P5 生命周期与独立恢复
+
+业务升级、正式恢复之前，宿主机关停业务代管授权。切换完成后，Rust 从已确认运行的发行版本重建 Ops 服务，检查管理 HTTPS，再恢复代管。如果管理监听无法恢复，`banira ops status`、`banira doctor` 与管理界面显示独立状态。可通过 `banira ops refresh` 或运行中的维护代理重新协调。回退到 v0.4.0 等没有管理服务的版本时，宿主停止管理监听，撤销运维会话，保留身份卷与宿主账本。下一次升级后由维护者按需启用。
+
+```sh
+banira ops export-security /secure/offline/ops-security.bak
+banira ops disable
+banira ops import-security /secure/offline/ops-security.bak
+banira ops list-users
+banira ops activate-user school-operator
+banira ops export-audit /secure/offline/ops-audit.json
+banira ops prune-audit 365
+```
+
+安全名册以 Argon2id 派生密钥和 AES-256-GCM 加密，终端交互输入独立的备份口令。恢复只添加停用条目并保留已有记录的撤销状态。维护者核对人事与角色后，逐个设置新密码和登记新的 MFA。名册含上次管理地址供恢复时核对，也保留运维身份 ID 供审计关联。HTTPS 证书、私钥和网络准入规则按学校既有信任管理流程另行配置。普通教学备份仅覆盖教学数据。
+
+宿主导出同时包含独立登录与业务代管审计、审批者 UID、请求摘要与执行结果。导出文件权限为 0600，按学校记录政策存放。Ops 容器日志按三份 5 MiB 轮转。宿主可配置认证和业务审计留存期，变更留存会记录审计。数据库中的业务写入另存实体及经过脱敏的变更前后状态。Ops 身份库中的代管事件含操作者、归属、理由、结果及变更计数，教学回退后仍可调查。
+
+教程、清单与验收范围见[实施报告](operations-console-implementation.md)。

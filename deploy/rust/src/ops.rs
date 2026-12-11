@@ -18,6 +18,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
@@ -58,6 +59,31 @@ pub enum Action {
     },
     DisableUser {
         username: String,
+    },
+    /// Activate a recovered or disabled identity with a new password and fresh MFA.
+    ActivateUser {
+        username: String,
+    },
+    /// Write an encrypted, independent Operations security roster.
+    ExportSecurity {
+        output: PathBuf,
+    },
+    /// Import missing identities as disabled entries while Operations is stopped.
+    ImportSecurity {
+        input: PathBuf,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Export recent independent security events and host decisions to a private file.
+    ExportAudit {
+        output: PathBuf,
+    },
+    /// Remove expired console-security events under host retention policy.
+    PruneAudit {
+        #[arg(value_parser = clap::value_parser!(u16).range(7..=3650))]
+        retention_days: u16,
+        #[arg(long)]
+        yes: bool,
     },
     ListUsers,
     Status,
@@ -116,6 +142,24 @@ struct Control {
     origin: String,
     bind: Ipv4Addr,
     users: BTreeMap<String, User>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Identity {
+    username: String,
+    id: String,
+    role: Role,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SecurityRoster {
+    schema_version: u8,
+    instance_id: String,
+    origin: String,
+    bind: Ipv4Addr,
+    identities: Vec<Identity>,
 }
 
 pub fn directory(instance: &Instance) -> PathBuf {
@@ -212,6 +256,72 @@ impl Control {
             .get_mut(&username(name)?)
             .ok_or_else(|| Error::new("OPS_USER_NOT_FOUND", 3))
     }
+
+    fn export(&self) -> SecurityRoster {
+        SecurityRoster {
+            schema_version: 1,
+            instance_id: self.instance_id.clone(),
+            origin: self.origin.clone(),
+            bind: self.bind,
+            identities: self
+                .users
+                .values()
+                .map(|user| Identity {
+                    username: user.username.clone(),
+                    id: user.id.clone(),
+                    role: user.role,
+                })
+                .collect(),
+        }
+    }
+
+    fn recover(&mut self, roster: SecurityRoster) -> Result<usize> {
+        use crate::manifest::hex;
+        use std::collections::BTreeSet;
+
+        let mut names = BTreeSet::new();
+        let mut ids = BTreeSet::new();
+        if roster.schema_version != 1
+            || !hex(&roster.instance_id, 32)
+            || roster.identities.len() > 64
+            || !roster.identities.iter().all(|entry| {
+                username(&entry.username).is_ok_and(|name| name == entry.username)
+                    && hex(&entry.id, 32)
+                    && names.insert(&entry.username)
+                    && ids.insert(&entry.id)
+            })
+        {
+            return fail("OPS_SECURITY_INVALID", 3);
+        }
+        let missing: Vec<_> = roster
+            .identities
+            .into_iter()
+            .filter(|entry| !self.users.contains_key(&entry.username))
+            .collect();
+        if missing.len() + self.users.len() > 64
+            || missing
+                .iter()
+                .any(|entry| self.users.values().any(|user| user.id == entry.id))
+        {
+            return fail("OPS_SECURITY_IDENTITY_CONFLICT", 3);
+        }
+        let count = missing.len();
+        for entry in missing {
+            self.users.insert(
+                entry.username.clone(),
+                User {
+                    id: entry.id,
+                    username: entry.username,
+                    role: entry.role,
+                    active: false,
+                    password_hash: String::new(),
+                    generation: random(16)?,
+                    mfa_generation: random(16)?,
+                },
+            );
+        }
+        Ok(count)
+    }
 }
 
 fn username(name: &str) -> Result<String> {
@@ -228,8 +338,8 @@ fn username(name: &str) -> Result<String> {
 }
 
 fn password() -> Result<String> {
-    let first = rpassword::prompt_password("New Operations password: ")?;
-    let checked = rpassword::prompt_password("Confirm Operations password: ")?;
+    let first = Zeroizing::new(rpassword::prompt_password("New Operations password: ")?);
+    let checked = Zeroizing::new(rpassword::prompt_password("Confirm Operations password: ")?);
     if first != checked || !(14..=256).contains(&first.chars().count()) || first.trim().is_empty() {
         return fail("OPS_INVALID_PASSWORD", 3);
     }
@@ -357,7 +467,7 @@ fn compose(
     settings: &Settings,
     args: &[&str],
     seconds: u64,
-    guard: &fs::File,
+    guard: Option<&fs::File>,
 ) -> Result<Vec<u8>> {
     let path = directory(docker.instance).join("compose.json");
     let path = path.to_str().ok_or_else(|| Error::new("UNSAFE_PATH", 3))?;
@@ -367,7 +477,7 @@ fn compose(
     docker.run(
         &command,
         Run {
-            project_lock: Some(guard),
+            project_lock: guard,
             ..Run::timeout(seconds)
         },
     )
@@ -379,6 +489,29 @@ fn release_has_ops(instance: &Instance, release: &Release) -> bool {
         .join(&release.version)
         .join("backend/ops_wsgi.py")
         .is_file()
+}
+
+fn audit_command(
+    docker: &Docker<'_>,
+    settings: &Settings,
+    guard: &fs::File,
+    action: &[&str],
+) -> Result<Value> {
+    let mut args = vec![
+        "run",
+        "--rm",
+        "--no-deps",
+        "--pull",
+        "never",
+        "-T",
+        "ops",
+        "python",
+        "-m",
+        "banira_ops.audit_archive",
+    ];
+    args.extend(action);
+    let result = compose(docker, settings, &args, 60, Some(guard))?;
+    Ok(serde_json::from_slice(&result)?)
 }
 
 fn setup(
@@ -402,6 +535,7 @@ fn setup(
             "image":docker.image(release), "pull_policy":"never", "restart":"unless-stopped",
             "user":"10003:10003", "read_only":true, "tmpfs":["/tmp"], "cap_drop":["ALL"],
             "security_opt":["no-new-privileges:true"], "pids_limit":96, "mem_limit":"512m",
+            "logging":{"driver":"json-file","options":{"max-size":"5m","max-file":"3"}},
             "command":[
                 "gunicorn","--bind","0.0.0.0:9443","--workers","1","--threads","4","--timeout","90",
                 "--certfile","/run/banira-ops/tls/cert.pem","--keyfile","/run/banira-ops/tls/key.pem","ops_wsgi:app"
@@ -462,6 +596,127 @@ fn check_https(instance: &Instance, control: &Control, origin: &Origin) -> Resul
     fail("OPS_HTTPS_UNAVAILABLE", 4)
 }
 
+fn lifecycle(instance: &Instance) -> PathBuf {
+    directory(instance).join("status/lifecycle.json")
+}
+
+pub(crate) fn suspension(instance: &Instance, settings: &Settings) -> Result<()> {
+    if control_file(instance).is_file() && enabled(instance, settings)? {
+        business_gate(instance, settings, false)?;
+        write_json_mode(&lifecycle(instance), &json!({"state":"maintenance"}), 0o644)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn installed(instance: &Instance, settings: &Settings) -> Value {
+    if !control_file(instance).exists() {
+        return Value::Null;
+    }
+    let state: Value =
+        read_json(&lifecycle(instance)).unwrap_or_else(|_| json!({"state":"unavailable"}));
+    match Control::load(instance, settings) {
+        Ok(control) => json!({"enabled":control.enabled,"state":state["state"],
+            "version":state["version"],"errorCode":state["errorCode"]}),
+        Err(error) => json!({"state":"unavailable","errorCode":error.code}),
+    }
+}
+
+fn stop(
+    docker: &Docker<'_>,
+    settings: &Settings,
+    control: &mut Control,
+    code: Option<&str>,
+    guard: Option<&fs::File>,
+) -> Result<()> {
+    let instance = docker.instance;
+    let dir = directory(instance);
+    if dir.join("business").is_dir() {
+        business_gate(instance, settings, false)?;
+    }
+    control.enabled = false;
+    for user in control.users.values_mut() {
+        user.generation = random(16)?;
+    }
+    control.save(instance)?;
+    crate::ops_queue::disable(instance)?;
+    if dir.join("compose.json").is_file() {
+        if let Err(error) = compose(docker, settings, &["down"], 60, guard) {
+            write_json_mode(
+                &lifecycle(instance),
+                &json!({"state":"stopping","errorCode":error.code}),
+                0o644,
+            )?;
+            return Err(error);
+        }
+        write_json_mode(
+            &lifecycle(instance),
+            &json!({"state":"disabled","errorCode":code}),
+            0o644,
+        )?;
+    }
+    Ok(())
+}
+
+/// Run after a successful teaching cutover or from the native agent under the project lock.
+pub(crate) fn reconcile(
+    docker: &Docker<'_>,
+    release: &Release,
+    settings: &Settings,
+    guard: Option<&fs::File>,
+) -> Result<()> {
+    let instance = docker.instance;
+    if !control_file(instance).is_file() {
+        return Ok(());
+    }
+    let mut control = Control::load(instance, settings)?;
+    if !control.enabled {
+        if installed(instance, settings)["state"] == "stopping" {
+            stop(docker, settings, &mut control, None, guard)?;
+        }
+        return Ok(());
+    }
+    if !release_has_ops(instance, release) {
+        return stop(
+            docker,
+            settings,
+            &mut control,
+            Some("OPS_RELEASE_UNSUPPORTED"),
+            guard,
+        );
+    }
+    let running =
+        json!({"state":"running","version":release.version,"image":docker.image(release)});
+    if read_json::<Value>(&lifecycle(instance)).is_ok_and(|saved| saved == running) {
+        return Ok(());
+    }
+    let origin = Origin::parse(&control.origin)?;
+    business_gate(instance, settings, false)?;
+    let result = (|| {
+        ensure_business_network(docker, settings)?;
+        setup(docker, release, settings, &control, &origin)?;
+        compose(
+            docker,
+            settings,
+            &["up", "-d", "--pull", "never", "--no-build"],
+            60,
+            guard,
+        )?;
+        check_https(instance, &control, &origin)?;
+        business_gate(instance, settings, true)?;
+        write_json_mode(&lifecycle(instance), &running, 0o644)
+    })();
+    if let Err(error) = result {
+        business_gate(instance, settings, false)?;
+        write_json_mode(
+            &lifecycle(instance),
+            &json!({"state":"unavailable","errorCode":error.code}),
+            0o644,
+        )?;
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn enable(
     docker: &Docker<'_>,
     release: &Release,
@@ -491,8 +746,11 @@ fn enable(
     {
         return fail("OPS_DISTINCT_HOST_REQUIRED", 3);
     }
-    TcpListener::bind((args.bind, args.port))
-        .map_err(|_| Error::new("OPS_LISTENER_UNAVAILABLE", 3))?;
+    if let Err(error) = TcpListener::bind((args.bind, args.port))
+        && error.kind() != ErrorKind::AddrNotAvailable
+    {
+        return fail("OPS_LISTENER_UNAVAILABLE", 3);
+    }
     let material = crate::tls::credentials(
         &args.cert_file,
         &args.key_file,
@@ -526,25 +784,13 @@ fn enable(
         crate::host::sync_dir(&dir)?;
     }
     setup(docker, release, settings, control, &origin)?;
+    write_json_mode(&lifecycle(instance), &json!({"state":"starting"}), 0o644)?;
     control.enabled = true;
     control.save(instance)?;
     let result = refresh_business_services(docker, release, guard)
-        .and_then(|_| business_gate(instance, settings, true))
-        .and_then(|_| {
-            compose(
-                docker,
-                settings,
-                &["up", "-d", "--pull", "never", "--no-build"],
-                60,
-                guard,
-            )
-        })
-        .and_then(|_| check_https(instance, control, &origin));
+        .and_then(|_| reconcile(docker, release, settings, Some(guard)));
     if let Err(error) = result {
-        control.enabled = false;
-        control.save(instance)?;
-        business_gate(instance, settings, false)?;
-        compose(docker, settings, &["down"], 60, guard)?;
+        stop(docker, settings, control, Some(error.code), Some(guard))?;
         refresh_business_services(docker, release, guard)?;
         return Err(error);
     }
@@ -563,13 +809,16 @@ pub fn execute(
     match action {
         Action::Status => {
             return Ok(json!({
-                "enabled":control.enabled,"origin":control.origin,"bind":control.bind,"users":control.users.len()
+                "enabled":control.enabled,"origin":control.origin,"bind":control.bind,"users":control.users.len(),
+                "runtime":installed(instance, settings),
             }));
         }
         Action::Refresh => {
             if !control.enabled {
                 return fail("OPS_DISABLED", 3);
             }
+            transaction::assert_idle(instance)?;
+            reconcile(docker, release, settings, Some(guard))?;
             let installed = crate::operations::status(docker, release, settings)?;
             crate::ops_monitor::publish(docker, settings, &installed, true)?;
             return Ok(json!({"ok":true}));
@@ -588,24 +837,60 @@ pub fn execute(
         }
         Action::Disable { .. } => {
             let enabled = control.enabled;
-            control.enabled = false;
-            for user in control.users.values_mut() {
-                user.generation = random(16)?;
-            }
-            control.save(instance)?;
-            business_gate(instance, settings, false)?;
-            crate::ops_queue::disable(instance)?;
-            if directory(instance).join("compose.json").is_file() {
-                compose(docker, settings, &["down"], 60, guard)?;
-            }
+            stop(docker, settings, &mut control, None, Some(guard))?;
             if enabled
                 && transaction::assert_idle(instance).is_ok()
                 && transaction::teaching_window(docker, release, false).is_ok()
             {
                 refresh_business_services(docker, release, guard)?;
             }
+            return Ok(json!({"ok":true,"enabled":false}));
         }
         Action::CreateUser { username, role } => control.add(username, *role)?,
+        Action::ActivateUser { username } => {
+            let user = control.user(username)?;
+            if user.active {
+                return fail("OPS_USER_ALREADY_ACTIVE", 3);
+            }
+            user.password_hash = password()?;
+            user.active = true;
+            user.generation = random(16)?;
+            user.mfa_generation = random(16)?;
+        }
+        Action::ExportSecurity { output } => {
+            crate::ops_security::export(output, &control.export())?;
+            return Ok(json!({"exported":true,"users":control.users.len()}));
+        }
+        Action::ImportSecurity { input, .. } => {
+            if control.enabled {
+                return fail("OPS_DISABLE_BEFORE_SECURITY_IMPORT", 3);
+            }
+            let roster: SecurityRoster = crate::ops_security::import(input)?;
+            let source = roster.instance_id.clone();
+            let previous_origin = roster.origin.clone();
+            let previous_bind = roster.bind;
+            let imported = control.recover(roster)?;
+            control.save(instance)?;
+            return Ok(json!({"importedDisabled":imported,"sourceInstance":source,
+                "previousOrigin":previous_origin,"previousBind":previous_bind}));
+        }
+        Action::ExportAudit { output } => {
+            let mut archive = audit_command(docker, settings, guard, &["export"])?;
+            archive["instanceId"] = json!(settings.instance_id);
+            archive["hostRequests"] = json!(crate::ops_queue::audit(instance)?);
+            let mut data = serde_json::to_vec_pretty(&archive)?;
+            data.push(b'\n');
+            crate::ops_security::save_new(output, &data)?;
+            return Ok(json!({"exported":true}));
+        }
+        Action::PruneAudit { retention_days, .. } => {
+            return audit_command(
+                docker,
+                settings,
+                guard,
+                &["prune", &retention_days.to_string()],
+            );
+        }
         Action::ResetPassword { username } => {
             let user = control.user(username)?;
             user.password_hash = password()?;
@@ -621,13 +906,17 @@ pub fn execute(
             let user = control.user(username)?;
             user.role = *role;
             user.generation = random(16)?;
-            control.ensure_owner()?;
+            if control.enabled {
+                control.ensure_owner()?;
+            }
         }
         Action::DisableUser { username } => {
             let user = control.user(username)?;
             user.active = false;
             user.generation = random(16)?;
-            control.ensure_owner()?;
+            if control.enabled {
+                control.ensure_owner()?;
+            }
         }
     }
     control.save(instance)?;

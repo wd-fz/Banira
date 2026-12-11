@@ -1,9 +1,7 @@
 //! Fixed capabilities shared by the Operations queue and host telemetry.
 
 use crate::bundle::{self, Proxy};
-use crate::host::{
-    Docker, Release, Result, Settings, fail, read_json, secure_file, sync_dir,
-};
+use crate::host::{Docker, Release, Result, Settings, fail, read_json, secure_file, sync_dir};
 use crate::manifest::{sha256, strict_json};
 use crate::operations::{self, Backup};
 use crate::source::{Channel, ReleaseArgs, Source};

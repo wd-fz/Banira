@@ -142,6 +142,7 @@ dependencies = [
  "libc",
  "regex",
  "reqwest",
+ "ring",
  "rpassword",
  "rustls",
  "rustls-native-certs",
@@ -154,6 +155,7 @@ dependencies = [
  "url",
  "wait-timeout",
  "x509-parser",
+ "zeroize",
  "zip",
 ]
 

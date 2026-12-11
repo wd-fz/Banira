@@ -343,6 +343,7 @@ class OperationsBusinessAudit(db.Model):
     reason: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(index=True)
     status: Mapped[int | None]
+    changes: Mapped[list[dict[str, Any]] | None] = mapped_column(db.JSON)
 
 
 class SystemSettings(db.Model):

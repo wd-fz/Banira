@@ -11,12 +11,21 @@ project="banira-offline-${GITHUB_RUN_ID:-$$}-$database"
 namespace=banira-offline
 app=banira-offline.test
 resource=resource-offline.test
+baseline=${BANIRA_OFFLINE_BASELINE:-v0.3.0}
+case "$baseline" in v0.3.0|v0.4.0) ;; *) exit 2 ;; esac
+ops_checks=${BANIRA_CI_OPERATIONS:-0}
+ops_host=operations-offline.test
+ops_project=
 export OFFLINE_TEST_DOCKER
 OFFLINE_TEST_DOCKER=$(command -v docker)
 cleanup() {
   local result=$?
   set +e
-  if (( result )); then "$native" --root "$root" logs || true; fi
+  if (( result )); then
+    "$native" --root "$root" logs || true
+    docker ps -aq --filter "label=com.docker.compose.project=$project" |
+      xargs -r docker inspect --format '{{.Name}} {{.State.Status}} {{.State.Error}}'
+  fi
   for type in container network volume; do
     ids=$(docker "$type" ls -q -a --filter "label=com.docker.compose.project=$project" 2>/dev/null || \
       docker "$type" ls -q --filter "label=com.docker.compose.project=$project")
@@ -24,6 +33,12 @@ cleanup() {
       if [[ $type == container ]]; then docker rm -f $ids; else docker "$type" rm $ids; fi
     fi
   done
+  if [[ -n $ops_project ]]; then
+    docker ps -aq --filter "label=com.docker.compose.project=$ops_project" | xargs -r docker rm -f
+    docker volume ls -q --filter "label=com.docker.compose.project=$ops_project" | xargs -r docker volume rm
+    docker network ls -q --filter "label=com.docker.compose.project=$ops_project" | xargs -r docker network rm
+    docker network rm "$ops_project-business" 2>/dev/null
+  fi
   docker rm -fv "$project-postgres" 2>/dev/null
   if mountpoint -q "$work/small"; then sudo umount "$work/small"; fi
   sudo ip netns del "$namespace" 2>/dev/null
@@ -56,7 +71,7 @@ if [[ $database == postgresql ]]; then
   printf 'postgresql://banira:banira-offline-ci@%s/crash_recovery\n' "$address" > "$work/crash.url"
 fi
 for attempt in 1 2 3; do
-  if "$native" --root "$root" bundle create --version v0.3.0 --arch "$arch" \
+  if "$native" --root "$root" bundle create --version "$baseline" --arch "$arch" \
     --compatibility-cli "$native" "${pg[@]}" --output "$work/offline" > "$work/bundle-preparation.json"; then
     cat "$work/bundle-preparation.json"
     break
@@ -111,16 +126,16 @@ sudo ip link set banira-host up
 sudo ip netns exec "$namespace" ip addr add 10.243.165.2/30 dev banira-client
 sudo ip netns exec "$namespace" ip link set banira-client up
 sudo ip netns exec "$namespace" ip link set lo up
-printf '10.243.165.1 %s %s\n' "$app" "$resource" | sudo tee -a /etc/hosts >/dev/null
+printf '10.243.165.1 %s %s %s\n' "$app" "$resource" "$ops_host" | sudo tee -a /etc/hosts >/dev/null
 offline=(sudo ip netns exec "$namespace" runuser -u "$(id -un)" -- env "PATH=$work/tests:$PATH" "OFFLINE_TEST_DOCKER=$OFFLINE_TEST_DOCKER"
   HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= http_proxy= https_proxy= all_proxy= DOCKER_HOST=unix:///var/run/docker.sock)
 if "${offline[@]}" curl --max-time 2 -fsS https://api.github.com/ -o /dev/null; then exit 1; fi
-cli=("${offline[@]}" /usr/bin/env "PATH=$work/tests" "$native" --root "$root")
+cli=("${offline[@]}" /usr/bin/env "PATH=$work/tests" "XDG_CONFIG_HOME=$work/xdg" "$native" --root "$root")
 "${offline[@]}" /usr/bin/env "PATH=$work/tests" /bin/bash -c '! command -v python && ! command -v python3 && ! command -v node'
-if "${cli[@]}" bundle create --version v0.3.0 --arch "$arch" --output "$work/small/bundle" > "$work/small-result.json"; then exit 1; fi
+if "${cli[@]}" bundle create --version "$baseline" --arch "$arch" --output "$work/small/bundle" > "$work/small-result.json"; then exit 1; fi
 jq -e '.errorCode=="DISK_SPACE"' "$work/small-result.json"
 sudo umount "$work/small"
-if "${cli[@]}" install --version v0.3.0 --offline --app-host "$app" --resource-host "$resource" \
+if "${cli[@]}" install --version "$baseline" --offline --app-host "$app" --resource-host "$resource" \
   --project "$project" --tls-mode internal "${install_pg[@]}"; then exit 1; fi
 test ! -f "$root/config/instance.json"
 "${cli[@]}" bundle verify "$work/offline" | jq -e .verified
@@ -140,7 +155,7 @@ if ! "${cli[@]}" bundle import "$work/offline" | tee "$work/import.json" | jq -e
 fi
 if [[ -n $next_version ]]; then
   proof_cli=("${offline[@]}" /usr/bin/env "PATH=$work/proof-tools:$work/tests" "$native" --root "$root" --require-attestation)
-  proof=(--offline --archive "$work/offline/banira-v0.3.0.tar.gz" --proof "$work/offline/release-provenance.jsonl"
+  proof=(--offline --archive "$work/offline/banira-$baseline.tar.gz" --proof "$work/offline/release-provenance.jsonl"
     --trusted-root "$work/trusted-root.jsonl" "${pg[@]}")
   "${proof_cli[@]}" prefetch --manifest "$work/offline/release-manifest.json" "${proof[@]}" | jq -e .prefetched
   cp "$work/offline/release-manifest.json" "$work/changed-manifest.json"
@@ -148,8 +163,8 @@ if [[ -n $next_version ]]; then
   if "${proof_cli[@]}" prefetch --manifest "$work/changed-manifest.json" "${proof[@]}" > "$work/rejected-proof.json"; then exit 1; fi
   jq -e '.errorCode=="ATTESTATION_INVALID"' "$work/rejected-proof.json"
 fi
-install=(install --version v0.3.0 --offline --app-host "$app" --resource-host "$resource"
-  --project "$project" --tls-mode internal "${install_pg[@]}")
+install=(install --version "$baseline" --offline --app-host "$app" --resource-host "$resource"
+  --project "$project" --tls-mode internal --https-port 18474 --disable-http "${install_pg[@]}")
 image=$(jq -er '.application.imageId|sub("^sha256:";"banira-offline:")' "$work/import.json")
 docker image rm "$image"
 if "${cli[@]}" "${install[@]}" > "$work/missing-image.json"; then exit 1; fi
@@ -157,7 +172,7 @@ jq -e '.errorCode=="OFFLINE_IMAGE_MISSING"' "$work/missing-image.json"
 test ! -f "$root/config/instance.json"
 "${cli[@]}" bundle import "$work/offline" | jq -e .verified
 if ! "${cli[@]}" "${install[@]}" | tee "$work/install.json" |
-  jq -e '.runningVersion=="v0.3.0" and .digest!=null and .digest==.runningDigest and (.tls.sha256|length==64)'; then
+  jq -e --arg expected "$baseline" '.runningVersion==$expected and .digest!=null and .digest==.runningDigest and (.tls.sha256|length==64)'; then
   cat "$work/install.json"
   exit 1
 fi
@@ -204,6 +219,11 @@ if [[ -n $next_version ]]; then
   "${cli[@]}" ingress configure --https-port 18473 --disable-http --yes |
     jq -e '.ok and .ingress.endpoint.httpsPort==18473 and .ingress.endpoint.httpPort==null'
   "${cli[@]}" doctor | jq -e .ok
+  if [[ $ops_checks == 1 ]]; then
+    ops_project="banira-ops-$(jq -er .instanceId "$root/config/instance.json")"
+    ops_args=(--root "$root" --work "$work" --hostname "$ops_host" --bind 10.243.165.1 --app-origin "https://$app:18473")
+    python3 "$repo/scripts/verify_ops_deployment.py" candidate "${ops_args[@]}" -- "${cli[@]}"
+  fi
 fi
 if [[ $database == postgresql ]]; then
   trial=(--postgres-target "$work/target.url")
@@ -211,7 +231,10 @@ else
   trial=()
 fi
 "${cli[@]}" rollback --backup "$saved" "${trial[@]}" --apply --yes | jq -e '.phase=="SUCCEEDED" and .applied'
-"${cli[@]}" status | jq -e '.runningVersion=="v0.3.0" and .digest==.runningDigest'
+"${cli[@]}" status | jq -e --arg expected "$baseline" '.runningVersion==$expected and .digest==.runningDigest'
+if [[ -n $ops_project ]]; then
+  python3 "$repo/scripts/verify_ops_deployment.py" rollback "${ops_args[@]}" -- "${cli[@]}"
+fi
 docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$work/restored.json"
 cmp "$work/graded.json" "$work/restored.json"
 docker exec "$(service caddy)" cat /data/caddy/pki/authorities/local/root.crt | cmp "$root/config/ca.pem" -

@@ -803,6 +803,53 @@
                         }
                       ]
                     },
+                    "lifecycle": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "version": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "errorCode": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "version",
+                            "errorCode"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "logs": {
                       "anyOf": [
                         {
@@ -829,6 +876,7 @@
                     "backup",
                     "transaction",
                     "network",
+                    "lifecycle",
                     "logs"
                   ]
                 }
@@ -1006,7 +1054,7 @@
     },
     "/api/v1/ops/audit": {
       "get": {
-        "summary": "最近一百条独立认证审计记录",
+        "summary": "最近的独立认证与业务代管审计记录",
         "security": [
           {
             "opsSession": []
@@ -1056,10 +1104,78 @@
                           "result"
                         ]
                       }
+                    },
+                    "business": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "integer"
+                          },
+                          "actor": {
+                            "type": "string"
+                          },
+                          "teacher": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "method": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "changes": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "at",
+                          "actor",
+                          "teacher",
+                          "method",
+                          "path",
+                          "reason",
+                          "status",
+                          "changes"
+                        ]
+                      }
                     }
                   },
                   "required": [
-                    "items"
+                    "items",
+                    "business"
                   ]
                 }
               }

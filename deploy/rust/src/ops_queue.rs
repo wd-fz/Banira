@@ -362,6 +362,19 @@ fn list(instance: &Instance) -> Result<Vec<Record>> {
     Ok(all)
 }
 
+pub(crate) fn audit(instance: &Instance) -> Result<Vec<Value>> {
+    let mut records = list(instance)?;
+    records.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+    Ok(records.into_iter().take(4000).map(|item| {
+        json!({"request":item.request,"digest":item.digest,"state":item.phase,"revision":item.revision,
+            "updatedAt":item.updated_at,"errorCode":item.error_code,
+            "approval":item.approval.map(|approval| json!({
+                "requestDigest":approval.request_digest,"approvedAt":approval.approved_at,
+                "expiresAt":approval.expires_at,"hostUid":approval.host_uid,
+            }))})
+    }).collect())
+}
+
 fn uid_from_map(contents: &str, container_uid: u32) -> Option<u32> {
     contents.lines().find_map(|line| {
         let mut fields = line.split_whitespace().map(str::parse::<u32>);

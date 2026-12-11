@@ -1210,6 +1210,10 @@ pub fn status(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
         "runningVersion":runtime.as_ref().map(|info| &info["version"]), "schema":runtime.as_ref().map(|info| &info["schema"]),
         "runtime":runtime,"worker":jobs,"services":services,"digest":release.digest,"runningDigest":actual,
         "transaction":journal(docker.instance)?});
+    let ops = crate::ops::installed(docker.instance, settings);
+    if !ops.is_null() {
+        report["operationsConsole"] = ops;
+    }
     if crate::ingress::pending(docker.instance)? {
         report["ingressChange"] = json!("pending");
     }
@@ -1369,6 +1373,13 @@ pub fn doctor(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
     );
 
     result["checks"]["tls"]["mode"] = tls::describe(docker.instance)?;
+    if result["operationsConsole"]["enabled"] == true {
+        result["checks"]["operationsConsole"] = json!({
+            "ok":result["operationsConsole"]["state"] == "running",
+            "state":result["operationsConsole"]["state"],
+            "errorCode":result["operationsConsole"]["errorCode"],
+        });
+    }
     if let Some((ingress, config)) = dns {
         result["checks"]["tls"]["dns01"] = dns::diagnostics(docker, release, ingress, config);
     }

@@ -12,6 +12,7 @@ pub mod ops;
 mod ops_action;
 mod ops_monitor;
 pub mod ops_queue;
+mod ops_security;
 pub mod protocol;
 pub mod source;
 pub mod tls;

@@ -310,7 +310,15 @@ fn finish(
         json!({"services":services,"writesOpened":true}),
     )?;
     gate(docker.instance, false)?;
-    transaction.enter("SUCCEEDED", json!({"errorCode":null}))
+    transaction.enter("SUCCEEDED", json!({"errorCode":null}))?;
+    reconcile_operations(docker, release, settings);
+    Ok(())
+}
+
+fn reconcile_operations(docker: &Docker<'_>, release: &Release, settings: &Settings) {
+    if let Err(error) = crate::ops::reconcile(docker, release, settings, None) {
+        eprintln!("{}", error.code);
+    }
 }
 
 fn failure(
@@ -335,7 +343,9 @@ fn failure(
             gate(docker.instance, false)
         };
         if recover().is_ok() {
-            return transaction.enter("FAILED_SAFE", json!({"errorCode":code}));
+            transaction.enter("FAILED_SAFE", json!({"errorCode":code}))?;
+            reconcile_operations(docker, old, settings);
+            return Ok(());
         }
     }
     transaction.enter("RECOVERY_REQUIRED", json!({"errorCode":code}))
@@ -482,6 +492,7 @@ pub fn update(
             hook()?;
         }
         transaction.enter("MAINTENANCE", Value::Null)?;
+        crate::ops::suspension(instance, settings)?;
         stop_writes(docker, old)?;
         teaching_window(docker, old, true)?;
         transaction.enter("BACKING_UP", Value::Null)?;
@@ -526,6 +537,7 @@ pub fn resume(docker: &Docker<'_>, settings: &Settings) -> Result<(Value, u8)> {
     };
     let current = phase(&transaction.record);
     if terminal(current) {
+        reconcile_operations(docker, &instance.release(None)?, settings);
         return Ok((transaction.record, 0));
     }
     if pre_cutover(current) || can_restart(current) {
@@ -708,6 +720,7 @@ pub fn restore(
             "targetVolume":volume,"preservedVolume":settings.layout.volumes["data"],"backupId":saved.id,
             "backupSha256":saved.sha256,"backupAt":saved.created_at}))?;
         let changed = (|| {
+            crate::ops::suspension(instance, settings)?;
             stop_writes(docker, old)?;
             transaction.enter("BACKING_UP", Value::Null)?;
             if phase(&previous) != "RECOVERY_REQUIRED" || !args.retain_unhealthy {

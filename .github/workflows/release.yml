@@ -382,11 +382,13 @@ jobs:
           - {runner: ubuntu-latest, arch: amd64}
           - {runner: ubuntu-24.04-arm, arch: arm64}
     runs-on: ${{ matrix.platform.runner }}
-    timeout-minutes: 22
+    timeout-minutes: 32
     env:
       ARCH: ${{ matrix.platform.arch }}
       DATABASE: ${{ matrix.database }}
       VARIANT: ${{ matrix.database == 'postgresql' && 'pg18' || 'base' }}
+      BANIRA_OFFLINE_BASELINE: v0.4.0
+      BANIRA_CI_OPERATIONS: '1'
     steps:
       - uses: actions/checkout@v7
         env:
@@ -419,6 +421,9 @@ jobs:
 
   dns-candidate:
     uses: ./.github/workflows/dns-ingress.yml
+
+  operations:
+    uses: ./.github/workflows/operations-console.yml
 
   ingress-offline:
     needs: [build, candidate, native-cli, dns-candidate]
@@ -477,7 +482,7 @@ jobs:
 
   registry:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'wd-fz/Banira'
-    needs: [build, candidate, native-cli, offline-candidate, ingress-external, dns-candidate, ingress-offline, regression, experience]
+    needs: [build, candidate, native-cli, offline-candidate, ingress-external, dns-candidate, ingress-offline, regression, experience, operations]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -584,7 +589,7 @@ jobs:
             --slurpfile ingress ingress-manifest.json \
             '{
               schemaVersion:1, workflowRun:$run, images:$images[0], ingress:$ingress[0],
-              checks:["static-native-amd64","static-native-arm64","sqlite","postgresql-18","historical-upgrade","offline-upgrade-rollback","tls","wasi-grading","rust-advisories-licenses","managed-custom-listeners","external-nginx-caddy","browser-four-ui-engines-pwa","dns01-four-provider-contracts","dns01-pebble-issuance-renewal","ingress-offline-amd64-arm64-sqlite-pg18"],
+              checks:["static-native-amd64","static-native-arm64","sqlite","postgresql-18","historical-upgrade","offline-upgrade-rollback","tls","wasi-grading","rust-advisories-licenses","managed-custom-listeners","external-nginx-caddy","browser-four-ui-engines-pwa","dns01-four-provider-contracts","dns01-pebble-issuance-renewal","ingress-offline-amd64-arm64-sqlite-pg18","operations-owner-auth-approval-and-rollback"],
               scans:[inputs | {artifact:.ArtifactName, severities:([.Results[]?.Vulnerabilities[]?.Severity] |
                 group_by(.) | map({severity:.[0], count:length}))}]
             }' release/*.vulnerabilities.json > release/verification.json

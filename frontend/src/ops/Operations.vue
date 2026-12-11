@@ -20,10 +20,12 @@ interface Status {
     recent?: { id: string; kind: string; state: string; attempts: number; updatedAt: string; errorCode?: string }[] }
   backup?: { latestId?: string; lastTransactionBackupAt?: string }
   transaction?: { phase?: string; errorCode?: string }
+  lifecycle?: { state?: string; version?: string; errorCode?: string }
   network?: { origins: Record<string, string>; tls: { mode: string; ok: boolean; errorCode?: string; certificates?: Record<string, Certificate> } }
   logs?: { service: string; code: string; at?: number; requestId?: string }[]
 }
 interface AuditEvent { id: number; at: number; actor?: string; event: string; result: string }
+interface BusinessAudit { id: string; at: number; actor: string; teacher?: string; method: string; path: string; reason: string; status?: number; changes?: number }
 const menus = [
   { name: 'overview', label: '运行概况', icon: House },
   { name: 'monitor', label: '系统监控', icon: Activity },
@@ -68,6 +70,7 @@ watch(workspace, value => { if (value === 'teacher' && view.value?.role === 'own
 const status = ref<Status>({ state: 'unavailable' })
 const samples = ref<Sample[]>([])
 const events = ref<AuditEvent[]>([])
+const businessEvents = ref<BusinessAudit[]>([])
 const session = ref<Session>()
 const ready = ref(false)
 const error = ref('')
@@ -97,7 +100,11 @@ async function refresh() {
     ])
     status.value = data
     samples.value = history.samples
-    if (currentPage.value === 'audit') events.value = (await request<{ items: AuditEvent[] }>('/audit')).items
+    if (currentPage.value === 'audit') {
+      const audit = await request<{ items: AuditEvent[]; business: BusinessAudit[] }>('/audit')
+      events.value = audit.items
+      businessEvents.value = audit.business
+    }
     error.value = ''
   } catch (failure) {
     if (failure instanceof OpsFailure && failure.status === 401) session.value = undefined
@@ -221,7 +228,8 @@ onUnmounted(() => {
         <h2>备份与版本</h2>
         <dl class="ops-facts"><dt>当前版本</dt><dd>{{ status.version ?? '待采样' }}</dd>
           <dt>目标版本</dt><dd>{{ status.desiredVersion ?? '待采样' }}</dd><dt>最近快照</dt><dd>{{ status.backup?.latestId ?? '暂无记录' }}</dd>
-          <dt>事务状态</dt><dd>{{ status.transaction?.phase ?? '暂无事务' }}</dd><template v-if="status.transaction?.errorCode"><dt>错误代码</dt><dd>{{ status.transaction.errorCode }}</dd></template></dl>
+          <dt>事务状态</dt><dd>{{ status.transaction?.phase ?? '暂无事务' }}</dd><template v-if="status.transaction?.errorCode"><dt>错误代码</dt><dd>{{ status.transaction.errorCode }}</dd></template>
+          <template v-if="status.lifecycle?.state"><dt>控制台运行状态</dt><dd>{{ status.lifecycle.state }} {{ status.lifecycle.version }} {{ status.lifecycle.errorCode }}</dd></template></dl>
       </section>
       <section v-if="currentPage === 'network'" class="ops-card">
         <h2>网络与证书</h2>
@@ -245,6 +253,17 @@ onUnmounted(() => {
         <div v-if="events.length" class="ops-table-wrap"><table><thead><tr><th scope="col">发生时间</th><th scope="col">运维身份</th><th scope="col">事件</th><th scope="col">结果</th></tr></thead>
           <tbody><tr v-for="event in events" :key="event.id"><td>{{ local(event.at * 1000) }}</td><td>{{ event.actor ?? '匿名' }}</td><td>{{ event.event }}</td><td>{{ event.result }}</td></tr></tbody></table></div>
         <p v-else class="ops-muted">暂无审计记录。</p>
+      </section>
+      <section v-if="currentPage === 'audit' && view.role === 'owner'" class="ops-card">
+        <h2>业务代管审计</h2>
+        <div v-if="businessEvents.length" class="ops-table-wrap"><table><thead><tr>
+          <th scope="col">发生时间</th><th scope="col">运维身份</th><th scope="col">业务归属</th><th scope="col">操作</th><th scope="col">代管理由</th><th scope="col">结果</th>
+        </tr></thead><tbody><tr v-for="event in businessEvents" :key="event.id">
+          <td>{{ local(event.at * 1000) }}</td><td>{{ event.actor }}</td><td>{{ event.teacher ?? '系统管理' }}</td>
+          <td>{{ event.method }} {{ event.path }}</td><td>{{ event.reason || '—' }}</td>
+          <td>{{ event.status ?? '待核对' }}<span v-if="event.changes">（{{ event.changes }} 项变更）</span></td>
+        </tr></tbody></table></div>
+        <p v-else class="ops-muted">暂无业务代管记录。</p>
       </section>
       <section v-if="currentPage === 'session'" class="ops-card">
         <h2>独立运维会话</h2><dl class="ops-facts"><dt>账号</dt><dd>{{ view.username }}</dd><dt>身份 ID</dt><dd>{{ view.id }}</dd><dt>权限</dt><dd>{{ labels[view.role] }}</dd></dl>

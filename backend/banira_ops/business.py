@@ -17,6 +17,7 @@ from werkzeug.routing import Map, Rule
 from banira.ops_capabilities import business_capabilities
 from banira.ops_wire import HEADER, IDENTIFIER, SHARED, body_digest, location, seal
 
+from . import store
 from .auth import deny, require_session
 
 MAX_RESPONSE = 128 * 1024 * 1024
@@ -47,11 +48,16 @@ def private_request(path, headers, body, method):
     except (OSError, URLError):
         deny("OPS_BUSINESS_UNAVAILABLE", 503)
     with reply:
-        data = reply.read(MAX_RESPONSE + 1)
+        try:
+            data = reply.read(MAX_RESPONSE + 1)
+        except OSError:
+            deny("OPS_BUSINESS_UNAVAILABLE", 503)
         if len(data) > MAX_RESPONSE:
             deny("OPS_BUSINESS_RESPONSE_TOO_LARGE", 502)
         response_headers = {
-            name: reply.headers[name] for name in ("Content-Type", "Content-Disposition", "X-Request-Id", "Retry-After")
+            name: reply.headers[name] for name in (
+                "Content-Type", "Content-Disposition", "X-Request-Id", "Retry-After", "X-Banira-Ops-Change-Count",
+            )
             if name in reply.headers
         }
         return Response(data, status=reply.status, headers=response_headers)
@@ -106,4 +112,14 @@ def register_business(app):
         if media:
             headers["Content-Type"] = media
         sender = current_app.config.get("OPS_BUSINESS_SENDER", private_request)
-        return sender(path, headers, body, request.method)
+        with store() as db:
+            db.execute(
+                "INSERT INTO business_audit (id, at, actor, teacher, method, path, reason) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (envelope["nonce"], int(time.time()), envelope["actor"], teacher, request.method, request.path[:512], reason[:160]),
+            )
+        response = sender(path, headers, body, request.method)
+        count = response.headers.pop("X-Banira-Ops-Change-Count", "")
+        with store() as db:
+            db.execute("UPDATE business_audit SET status=?, changes=? WHERE id=?",
+                       (response.status_code, int(count) if re.fullmatch(r"[0-9]{1,3}", count) else None, envelope["nonce"]))
+        return response

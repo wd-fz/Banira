@@ -557,7 +557,14 @@ impl<'a> Agent<'a> {
                 self.settings = self.instance().settings()?;
             }
         }
-        if let Err(error) = crate::ops_queue::tick(&self.docker, &release, &self.settings, guard) {
+        let ops = if assert_idle(self.instance()).is_ok() {
+            crate::ops::reconcile(&self.docker, &release, &self.settings, Some(guard))
+        } else {
+            Ok(())
+        };
+        if let Err(error) =
+            ops.and_then(|_| crate::ops_queue::tick(&self.docker, &release, &self.settings, guard))
+        {
             eprintln!("{}", error.code);
         }
         self.snapshot(&release, &records)
