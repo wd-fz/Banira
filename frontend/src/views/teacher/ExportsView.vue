@@ -15,7 +15,7 @@ import EditorField from './editor/EditorField.vue'
 
 const props = defineProps<{ model: ExportsPage; lite?: boolean }>()
 const Pagination = defineAsyncComponent(() => import('../../ui/components/AppPagination.vue'))
-const { demo } = useUiController()
+const { demo, operations } = useUiController()
 const { run, pending, error, issues } = useOperation()
 const { page, field } = useQuery()
 const names: Record<ExportKind, string> = {
@@ -60,7 +60,7 @@ function open(item?: SpreadsheetExport) {
 }
 
 async function download() {
-  if (!selected.value || !password.value) return
+  if (!selected.value || (!operations && !password.value)) return
   const { id, kind } = selected.value
   const result = await run({ type: 'excel:download', id, password: password.value })
   password.value = ''
@@ -120,8 +120,8 @@ async function download() {
           <span v-if="item.state === 'FAILED'"> · {{ item.errorCode === 'EXPORT_LIMIT' ? '请缩小筛选范围后重试。' : '请重新生成。' }}</span>
           <EditorButton v-if="item.state === 'SUCCEEDED'" :lite="lite" :disabled="pending" @click="open(item)">下载工作簿</EditorButton>
           <form v-if="selected?.id === item.id" class="controls" @submit.prevent="download">
-            <EditorField v-model="password" :lite="lite" label="当前密码" type="password" :disabled="pending" />
-            <EditorButton :lite="lite" primary :disabled="pending || !password" @click="download">确认下载</EditorButton>
+            <EditorField v-if="!operations" v-model="password" :lite="lite" label="当前密码" type="password" :disabled="pending" />
+            <EditorButton :lite="lite" primary :disabled="pending || (!operations && !password)" @click="download">确认下载</EditorButton>
             <EditorButton :lite="lite" :disabled="pending" @click="open()">取消</EditorButton>
           </form>
         </li></ul>

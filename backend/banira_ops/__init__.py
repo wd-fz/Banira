@@ -12,6 +12,8 @@ from argon2 import PasswordHasher
 from cryptography.fernet import Fernet
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 
+from banira.config import origin as validated_origin
+
 HEX_ID = re.compile(r"[0-9a-f]{32}")
 ROLES = ("viewer", "operator", "owner")
 SCHEMA = """
@@ -98,6 +100,9 @@ def create_app(settings=None):
         OPS_DATABASE="/var/lib/banira-ops/identity.sqlite3",
         OPS_STATUS="/run/banira-ops/status",
         OPS_REQUESTS="/run/banira-ops/requests",
+        OPS_BUSINESS_KEY="/run/banira-ops/business/key",
+        OPS_APP_ORIGIN=os.environ.get("BANIRA_OPS_APP_ORIGIN"),
+        OPS_RESOURCE_ORIGIN=os.environ.get("BANIRA_OPS_RESOURCE_ORIGIN"),
         OPS_UI=str(Path(__file__).resolve().parents[2] / "frontend" / "dist-ops"),
         MAX_CONTENT_LENGTH=128 * 1024 * 1024,
     )
@@ -108,6 +113,17 @@ def create_app(settings=None):
             or parsed.path or parsed.query or parsed.fragment or not HEX_ID.fullmatch(app.config["OPS_INSTANCE"] or "")):
         raise RuntimeError("A valid, independent management HTTPS origin and instance are required")
     app.extensions["ops_rp_id"] = parsed.hostname
+    business = app.config.get("OPS_APP_ORIGIN")
+    if business:
+        business = validated_origin(business, "BANIRA_OPS_APP_ORIGIN")
+        if urlsplit(business).hostname == parsed.hostname:
+            raise RuntimeError("Operations and teaching require distinct hostnames")
+        app.extensions["ops_business_host"] = urlsplit(business).netloc
+    resource = app.config.get("OPS_RESOURCE_ORIGIN")
+    if resource:
+        resource = validated_origin(resource, "BANIRA_OPS_RESOURCE_ORIGIN")
+        if urlsplit(resource).scheme != "https" or urlsplit(resource).hostname == parsed.hostname:
+            raise RuntimeError("Operations and resources require distinct HTTPS hostnames")
     app.extensions["ops_password"] = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=1)
     app.extensions["ops_dummy_hash"] = app.extensions["ops_password"].hash(os.urandom(32))
     with app.app_context():
@@ -139,7 +155,8 @@ def create_app(settings=None):
             "X-Frame-Options": "DENY", "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
             "Content-Security-Policy": (
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; "
+                + (f"frame-src {resource}" if resource else "frame-src 'none'")
             ),
         })
         return response
@@ -173,10 +190,12 @@ def create_app(settings=None):
         return send_from_directory(directory, "index.html")
 
     from .auth import register_auth
+    from .business import register_business
     from .monitor import register_monitor
     from .queue import register_queue
 
     register_auth(app)
     register_monitor(app)
     register_queue(app)
+    register_business(app)
     return app

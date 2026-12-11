@@ -164,3 +164,8 @@ h1, h2, p { margin: 0; }
   .ops-facts { gap: 9px; }
 }
 .ops-request-id { display: block; font-size: .72rem; font-weight: 450; color: var(--ops-muted); padding-top: 5px; }
+.ops-workspaces, .ops-business-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.ops-workspaces a[aria-current], .ops-business-nav a[aria-current] { background: var(--ops-active); color: #3d2c96; }
+.ops-business { min-width: 0; padding: 0; }
+.ops-reason { margin: 14px 0; }
+.ops-scope { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin-bottom: 16px; }

@@ -36,7 +36,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - run: uv run --project backend --locked --python 3.12 pytest -q backend/tests/test_ops_auth.py backend/tests/test_ops_contract.py
+      - run: uv run --project backend --locked --python 3.12 pytest -q backend/tests/test_ops_auth.py backend/tests/test_ops_contract.py backend/tests/test_ops_business.py
       - run: uv run --project backend --locked --python 3.12 python scripts/openapi.py
       - run: git diff --exit-code -- specifications
       - run: cargo +stable test --locked --manifest-path deploy/rust/Cargo.toml

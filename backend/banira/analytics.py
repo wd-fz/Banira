@@ -1,7 +1,6 @@
 from urllib.parse import urlencode
 
 from flask import Blueprint, request
-from flask_login import current_user
 from sqlalchemy import case, exists, func, select
 
 from .api.teacher import (
@@ -27,6 +26,7 @@ from .models import (
     User,
     db,
 )
+from .ops_permit import owner_id as teaching_owner_id
 from .queries import submission_status, version_stats
 
 bp = Blueprint("analytics", __name__)
@@ -48,12 +48,12 @@ def options():
     current = exists().where(
         ClassMember.student_id == User.id,
         ClassRoom.id == ClassMember.class_id,
-        ClassRoom.owner_id == current_user.id,
+        ClassRoom.owner_id == teaching_owner_id(),
     )
     historic = exists().where(
         AssignmentStudent.student_id == User.id,
         Assignment.id == AssignmentStudent.assignment_id,
-        Assignment.owner_id == current_user.id,
+        Assignment.owner_id == teaching_owner_id(),
     )
     students = db.session.execute(
         select(User.id, User.display_name)
@@ -69,7 +69,7 @@ def options():
 
 def overview():
     """Every class with its students, and every assignment, each with its numbers: one click to the detail."""
-    teacher = current_user.id
+    teacher = teaching_owner_id()
     stats = version_stats()
     mine = Assignment.owner_id == teacher
     graded = Submission.total_units.is_not(None)
@@ -190,7 +190,7 @@ def facts(teacher_id=None, *, class_id=None, start=None, end=None, max_rows=None
     submission [assignment, student, submittedAt, status, totalUnits], an answer
     [submission, question, units] where units is null until graded.
     """
-    teacher = current_user.id if teacher_id is None else teacher_id
+    teacher = teaching_owner_id() if teacher_id is None else teacher_id
     conditions = [Assignment.owner_id == teacher]
     if start:
         conditions.append(Assignment.published_at >= start)
@@ -477,7 +477,7 @@ def by_student(student_id):
         not_found()
     start, end = time_range()
     metrics, rows = student_view(
-        student_id, current_user.id, selected_class(request.args.get("class")), start, end
+        student_id, teaching_owner_id(), selected_class(request.args.get("class")), start, end
     )
     chart = [
         {

@@ -1,7 +1,7 @@
 import { ref, shallowRef, watch } from 'vue'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded, Router } from 'vue-router'
 import { adminTabs, type AdminPage, type AdminTab, type UpdatePage } from './admin'
-import { ApiFailure, createApi } from './api'
+import { ApiFailure, createApi, type BaniraApi } from './api'
 import type { Outcome, Pages, Resource, UiAction, UiController } from './controller'
 import { createDraftSession, removeDraft } from './draftSession'
 import { clearPersonalDrafts, retainSessionDrafts, setPersonalDrafts } from './draftPersistence'
@@ -94,10 +94,14 @@ function upload(file: File, questionsFile?: File) {
   return form
 }
 
-export function createServiceController(router: Router, options: { lite?: boolean } = {}) {
+export function createServiceController(router: Router, options: {
+  lite?: boolean
+  api?: BaniraApi
+  operationsIdentity?: Viewer
+} = {}) {
   const endpoint = (name: PageName, route: RouteLocationNormalized) =>
     options.lite && name === 'teacher-analytics' ? liteAnalytics(route) : endpoints[name](route)
-  const api = createApi()
+  const api = options.api ?? createApi()
   const viewer = shallowRef<Viewer | null>(null)
   const ready = ref(false)
   const active = shallowRef<{ path: string; name: PageName; resource: Resource<PageData>; url?: string }>()
@@ -680,6 +684,7 @@ export function createServiceController(router: Router, options: { lite?: boolea
 
   const controller: UiController = {
     viewer, pages, preparePage, requestSubmit,
+    operations: Boolean(options.operationsIdentity),
     clearSubmitRequest() { requestSubmit.value = null },
     setAnswer(id, question, value) { if (id === attemptId) draft?.edit(question, value) },
     setFrame(id, frame) {
@@ -702,7 +707,7 @@ export function createServiceController(router: Router, options: { lite?: boolea
           if (error.code === 'LOGIN_REQUIRED' || error.code === 'SESSION_CHANGED') {
             setIdentity(null)
             api.resetToken()
-            void router.replace({ name: 'login' })
+            if (!options.operationsIdentity) void router.replace({ name: 'login' })
           }
           return { ok: false, message: error.message, code: error.code, issues: error.details.issues,
             currentDraft: error.details.current as TeacherDraft | undefined }
@@ -714,6 +719,10 @@ export function createServiceController(router: Router, options: { lite?: boolea
 
   async function initialize() {
     try {
+      if (options.operationsIdentity) {
+        await setIdentity(options.operationsIdentity)
+        return
+      }
       const result = await api.get<Viewer | { viewer: null }>('/auth/me')
       setIdentity('id' in result ? result : null)
     } catch {

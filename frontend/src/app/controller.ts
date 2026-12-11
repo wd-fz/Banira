@@ -171,6 +171,7 @@ export type Outcome =
   | { ok: false; message: string; code?: string; issues?: FieldIssue[]; currentDraft?: TeacherDraft }
 
 export interface UiController {
+  operations?: boolean
   viewer: Readonly<Ref<Viewer | null>>
   demo?: boolean
   /** Read destination data without changing the displayed page until the router confirms it. */

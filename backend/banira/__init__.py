@@ -15,6 +15,10 @@ from .common import ApiError, error_response, handle_db_error, role_required
 from .config import ROOT, config
 from .ingress_proxy import trust_proxy
 from .models import db
+from .ops_permit import actor as ops_actor
+from .ops_permit import admit as admit_operations
+from .ops_permit import finish as finish_operations
+from .ops_wire import HEADER as OPS_HEADER
 from .storage import inspect_settings
 
 csrf = CSRFProtect()
@@ -26,7 +30,17 @@ def create_app(overrides=None):
     app.config.update(config(overrides))
     inspect_settings(app.config)
     app.logger.setLevel(app.config["LOG_LEVEL"])
+    business_wsgi = app.wsgi_app
     trust_proxy(app, app.config["APP_ORIGIN"])
+    public_wsgi = app.wsgi_app
+    bridge_configured = app.config.get("OPS_BUSINESS_KEY") or os.getenv("BANIRA_OPS_BUSINESS_KEY_FILE")
+    if bridge_configured:
+        def isolated_proxy(environ, start_response):
+            # Operations traffic is admitted independently below. Invalid signed
+            # requests cannot enter any public route or retrieve a business session.
+            server = business_wsgi if "HTTP_" + OPS_HEADER.upper().replace("-", "_") in environ else public_wsgi
+            return server(environ, start_response)
+        app.wsgi_app = isolated_proxy
     app.extensions["banira_dummy_hash"] = generate_password_hash(uuid4().hex)
     db.init_app(app)
     login_manager.init_app(app)
@@ -66,12 +80,21 @@ def create_app(overrides=None):
             response.headers["Retry-After"] = "60"
             response.headers["Cache-Control"] = "no-store"
             return response
-        if request.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        if bridge_configured:
+            admit_operations()
+        if not ops_actor() and request.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}:
             origin = request.headers.get("Origin")
             if origin and origin != app.config["APP_ORIGIN"]:
                 raise ApiError(403, "BAD_ORIGIN", "请求来源未获允许。")
 
+    check_default_csrf = app.config.get("WTF_CSRF_CHECK_DEFAULT", True)
+    app.config["WTF_CSRF_CHECK_DEFAULT"] = False
     csrf.init_app(app)
+
+    @app.before_request
+    def verify_csrf():
+        if check_default_csrf and app.config["WTF_CSRF_ENABLED"] and not ops_actor():
+            csrf.protect(apply_exemptions=True)
 
     @app.errorhandler(CSRFError)
     def csrf_failed(_error):
@@ -96,6 +119,7 @@ def create_app(overrides=None):
 
     @app.after_request
     def response_headers(response):
+        finish_operations(response)
         resource = app.config["RESOURCE_ORIGIN"]
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -149,6 +173,7 @@ def create_app(overrides=None):
     from .cli import register_cli
     from .jobs import install_cli
     from .judging import handler as judge_handler
+    from .ops_jobs import register as register_operations_cli
 
     for blueprint in (
         account.bp, admin.bp, ai.bp, bank.bp, classes.bp, editor.bp, homework.bp, live.bp, practice.bp,
@@ -157,6 +182,7 @@ def create_app(overrides=None):
     ):
         app.register_blueprint(blueprint, url_prefix="/api/v1")
     register_cli(app)
+    register_operations_cli(app)
     app.extensions["banira_job_handlers"] = {
         "judge": judge_handler, "publication": schedule.handler, "backup": admin.backup_handler,
         "practice": practice.handler,

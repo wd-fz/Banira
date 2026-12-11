@@ -2,7 +2,7 @@
 
 use crate::host::{Docker, Instance, Result, Settings, read_json, write_json_mode};
 use crate::manifest::utc;
-use crate::{ingress, operations, ops, tls};
+use crate::{ingress, operations, ops, ops_action, tls};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -75,7 +75,7 @@ fn last_backup(instance: &Instance) -> Option<String> {
         .filter_map(|entry| {
             let entry = entry.ok()?;
             let filename = entry.file_name();
-            let id = filename.to_str()?;
+            let id = filename.to_str()?.strip_suffix(".json")?;
             crate::host::conform(id, operations::BACKUP_ID, 30).then_some(id.to_string())
         })
         .max()
@@ -143,15 +143,52 @@ pub fn publish(
         Err(error) => json!({"ok":false,"mode":tls::describe(instance)?,"errorCode":error.code}),
     };
     let ingress = ingress::show(instance, &settings.layout)?;
+    let release = instance.release(None)?;
+    let database =
+        ops_action::command(docker, &release, "ops-database", &["status"]).unwrap_or(Value::Null);
+    let tasks = ops_action::command(docker, &release, "ops-jobs", &["list"]).unwrap_or(Value::Null);
+    let mut logs = Vec::new();
+    for service in crate::external::services(instance)? {
+        let source = docker.call(
+            &release,
+            &[
+                "logs",
+                "--no-color",
+                "--no-log-prefix",
+                "--tail",
+                "60",
+                service,
+            ],
+            5,
+        );
+        let Ok(source) = source else { continue };
+        for line in String::from_utf8_lossy(&source).lines() {
+            if let Ok(event) = serde_json::from_str::<Value>(line) {
+                let code = match (event["logger"].as_str(), event["msg"].as_str()) {
+                    (Some("tls.renew"), Some("certificate renewed successfully")) => "TLS_RENEWED",
+                    (Some("tls.renew"), Some("could not get certificate from issuer")) => {
+                        "TLS_RENEW_FAILED"
+                    }
+                    _ => continue,
+                };
+                logs.push(json!({"service":service,"code":code,"at":event["ts"].as_u64()}));
+            } else if let Some((_, id)) = line.split_once("database operation failed request_id=")
+                && crate::manifest::hex(id.trim(), 32)
+            {
+                logs.push(json!({"service":service,"code":"DATABASE_OPERATION_FAILED","requestId":id.trim()}));
+            }
+        }
+    }
     let (idle, total) = cpu.unzip();
     let snapshot = json!({
         "schemaVersion":1,"instanceId":settings.instance_id,"sampledAt":at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
         "source":"banira-host-agent","version":installed["runningVersion"],"desiredVersion":installed["desiredVersion"],
-        "services":services,"database":{"engine":settings.layout.database,"schema":installed["schema"]},
-        "jobs":{"states":jobs,"oldestReadyAt":installed["worker"]["oldestReadyAt"],"heartbeatAt":installed["worker"]["lastHeartbeatAt"]},
+        "services":services,"database":{"engine":settings.layout.database,"schema":installed["schema"],"diagnostics":database},
+        "jobs":{"states":jobs,"oldestReadyAt":installed["worker"]["oldestReadyAt"],"heartbeatAt":installed["worker"]["lastHeartbeatAt"],"recent":tasks["items"]},
         "backup":{"latestId":last_backup(instance),"lastTransactionBackupAt":installed["transaction"]["backupAt"]},
         "transaction":{"phase":installed["transaction"]["phase"],"errorCode":installed["transaction"]["errorCode"]},
         "network":{"origins":settings.layout.origins,"ingress":ingress["ingress"],"tls":tls},
+        "logs":logs.into_iter().rev().take(100).collect::<Vec<_>>(),
         "cpuIdle":idle,"cpuTotal":total,"samples":timeline,
     });
     write_json_mode(&path, &snapshot, 0o644)

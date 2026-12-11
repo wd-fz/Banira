@@ -38,7 +38,7 @@ def register_monitor(app):
     @require_session()
     def status():
         data, _, state = observation()
-        fields = ("sampledAt", "source", "version", "desiredVersion", "services", "database", "jobs", "backup", "transaction", "network")
+        fields = ("sampledAt", "source", "version", "desiredVersion", "services", "database", "jobs", "backup", "transaction", "network", "logs")
         return {"state": state, **{field: data.get(field) for field in fields}}
 
     @app.get("/api/v1/ops/metrics")

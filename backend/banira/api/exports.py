@@ -7,7 +7,6 @@ from io import BytesIO
 from typing import Annotated, Literal
 
 from flask import Blueprint, send_file
-from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import delete, func, select
 
@@ -28,6 +27,7 @@ from ..common import (
 )
 from ..jobs import Handler, JobError, enqueue
 from ..models import Assignment, BackgroundJob, ClassRoom, SpreadsheetExport, User, db, identifier
+from ..ops_permit import owner_id as teaching_owner_id
 from ..spreadsheets import MEDIA, write_workbook
 from .bank import Kinds, search_questions
 from .spreadsheet import class_sheets, grade_sheets
@@ -61,7 +61,7 @@ class ExportInput(Input):
 
 
 class ExportAuthorization(Input):
-    password: Annotated[str, StringConstraints(min_length=1, max_length=256)]
+    password: Annotated[str, StringConstraints(min_length=1, max_length=256)] | None
 
 
 def expire():
@@ -77,7 +77,7 @@ def view(row, task):
 
 def owned(export_id):
     row = db.session.get(SpreadsheetExport, export_id)
-    if row is None or row.owner_id != current_user.id or row.expires_at <= now():
+    if row is None or row.owner_id != teaching_owner_id() or row.expires_at <= now():
         not_found()
     return row
 
@@ -87,7 +87,7 @@ def owned(export_id):
 def lists():
     query = (
         select(SpreadsheetExport, BackgroundJob).join(BackgroundJob, BackgroundJob.id == SpreadsheetExport.job_id)
-        .where(SpreadsheetExport.owner_id == current_user.id, SpreadsheetExport.expires_at > now())
+        .where(SpreadsheetExport.owner_id == teaching_owner_id(), SpreadsheetExport.expires_at > now())
         .order_by(SpreadsheetExport.created_at.desc(), SpreadsheetExport.id)
     )
     return {"items": page_of(query, lambda row: view(*row), scalars=False),
@@ -108,7 +108,7 @@ def create():
     if body.kind == "class" and not body.classId:
         raise ApiError(422, "CLASS_REQUIRED", "请选择要导出的班级。")
     filters = body.model_dump(exclude={"requestId"})
-    dedupe = f"{current_user.id}:{body.requestId}"
+    dedupe = f"{teaching_owner_id()}:{body.requestId}"
     if task := db.session.scalar(select(BackgroundJob).where(
         BackgroundJob.kind == "spreadsheet_export", BackgroundJob.dedupe_key == dedupe,
     )):
@@ -118,7 +118,7 @@ def create():
         return view(row, task), 202
     expire()
     query = select(func.count()).select_from(SpreadsheetExport)
-    if db.session.scalar(query) >= 30 or db.session.scalar(query.where(SpreadsheetExport.owner_id == current_user.id)) >= 5:
+    if db.session.scalar(query) >= 30 or db.session.scalar(query.where(SpreadsheetExport.owner_id == teaching_owner_id())) >= 5:
         raise ApiError(429, "EXPORT_LIMIT", "导出记录已达上限，请在旧文件过期后再试。")
     export_id = identifier()
     timestamp = now()
@@ -127,7 +127,7 @@ def create():
     cleanup_at = expires_at.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
     enqueue("spreadsheet_expiry", cleanup_at.strftime("%Y-%m-%dT%H"), {}, available_at=cleanup_at)
     row = SpreadsheetExport(
-        id=export_id, owner_id=current_user.id, job_id=job_id, filters=filters, created_at=timestamp, expires_at=expires_at,
+        id=export_id, owner_id=teaching_owner_id(), job_id=job_id, filters=filters, created_at=timestamp, expires_at=expires_at,
     )
     db.session.add(row)
     audit("request_export", "spreadsheet_export", export_id)

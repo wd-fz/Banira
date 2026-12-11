@@ -35,6 +35,8 @@ from ..models import (
     db,
     identifier,
 )
+from ..ops_permit import actor as ops_actor
+from ..ops_permit import owner_id as teaching_owner_id
 from ..settings import current_settings
 from .editor import create, validate_size
 
@@ -187,11 +189,11 @@ def queue(kind, document, conversation=None):
     end = conversation.expires_at if conversation else deadline()
     if end <= now():
         not_found()
-    reserve(current_user.id)
+    reserve(teaching_owner_id())
     item = AiRequest(
-        id=identifier(), owner_id=current_user.id, conversation_id=conversation.id if conversation else None,
+        id=identifier(), owner_id=teaching_owner_id(), conversation_id=conversation.id if conversation else None,
         kind=kind, state="PENDING", model=current_app.config["AI_MODEL"] or "configured",
-        request={**document, "sessionVersion": current_user.session_version}, created_at=now(), expires_at=end,
+        request={**document, "sessionVersion": db.session.get(User, teaching_owner_id()).session_version}, created_at=now(), expires_at=end,
     )
     item.job_id = enqueue("ai_request", item.id, {"requestId": item.id}, max_attempts=1)
     schedule_expiry(end)
@@ -215,7 +217,7 @@ def generation(item, *, details=False):
 
 def owned_generation(task_id):
     item = db.session.get(AiRequest, task_id)
-    if item is None or item.owner_id != current_user.id or item.kind != "generation" or item.expires_at <= now():
+    if item is None or item.owner_id != teaching_owner_id() or item.kind != "generation" or item.expires_at <= now():
         not_found()
     return item
 
@@ -223,6 +225,8 @@ def owned_generation(task_id):
 @bp.get("/ai/status")
 @role_required()
 def status():
+    if delegated := ops_actor():
+        return {"enabled": delegated.role == "teacher" and enabled()}
     if current_user.role == "student":
         return {"enabled": learning_enabled() and learning_allowed(current_user.id)}
     return {"enabled": current_user.role == "teacher" and enabled()}
@@ -232,7 +236,7 @@ def status():
 @role_required("teacher")
 def generations():
     query = select(AiRequest).where(
-        AiRequest.owner_id == current_user.id, AiRequest.kind == "generation", AiRequest.expires_at > now(),
+        AiRequest.owner_id == teaching_owner_id(), AiRequest.kind == "generation", AiRequest.expires_at > now(),
     ).order_by(AiRequest.created_at.desc(), AiRequest.id)
     return {"enabled": enabled(), "items": page_of(query, generation)}
 
@@ -246,7 +250,7 @@ def new_generation():
     require_consent(body.consent)
     checked_text(body.topic)
     checked_text(body.scope)
-    materials(current_user.id, body.materialIds)
+    materials(teaching_owner_id(), body.materialIds)
     document = body.model_dump(exclude={"consent"})
     item = queue("generation", document)
     audit("request_ai_generation", "ai_request", item.id)

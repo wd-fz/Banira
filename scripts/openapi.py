@@ -43,7 +43,11 @@ def content(schema, mime="application/json"):
 def specification():
     from banira.api.account import Appearance, Login, PasswordChange, Profile
     from banira.api.admin import Authorize, NewTeacher, SettingsInput
-    from banira.api.admin_updates import UpdateCancelInput, UpdateCheckInput, UpdateRequestInput
+    from banira.api.admin_updates import (
+        UpdateCancelInput,
+        UpdateCheckInput,
+        UpdateRequestInput,
+    )
     from banira.api.ai import (
         AcceptInput,
         ConversationInput,
@@ -235,7 +239,7 @@ def specification():
     count_map = {"type": "object", "additionalProperties": I}
     add("GET", "/admin/overview", "系统运行概况", obj(database=S, migration=S, users=count_map,
         classCount=I, jobs=count_map, sandboxInstalled=B, freeBytes=I,
-        releaseVersion=nullable(S), serverNow=D, workerLastSeen=nullable(D), workerOnline=B, lastBackupAt=nullable(D),
+        releaseVersion=nullable(S), serverNow=D, schoolTimeZone=S, workerLastSeen=nullable(D), workerOnline=B, lastBackupAt=nullable(D),
         ai=obj(configured=B, enabled=B, learningEnabled=B, monthRequests=I, monthLimit=I)), **admin)
     add("GET", "/admin/users", "查询账号", page(admin_user),
         parameters=(*pg, ("q", S, "query"), ("role", S, "query")), **admin)
@@ -569,6 +573,7 @@ def operations_specification():
         services=nullable(array(obj(name=S, state=S, health=nullable(S)))), database=nullable({"type": "object"}),
         jobs=nullable({"type": "object"}), backup=nullable({"type": "object"}),
         transaction=nullable({"type": "object"}), network=nullable({"type": "object"}),
+        logs=nullable(array({"type": "object"})),
     ), cookie="opsSession")
     capacity = obj(freeBytes=I, totalBytes=I)
     add("get", "/api/v1/ops/metrics", "有界宿主资源采样历史", obj(

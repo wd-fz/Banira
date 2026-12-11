@@ -5,7 +5,6 @@ from secrets import token_hex
 from typing import Annotated, Any, Literal
 
 from flask import Blueprint, current_app, request
-from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import and_, select
 
@@ -14,6 +13,7 @@ from ..common import ApiError, Input, audit, iso, not_found, now, page_of, paylo
 from ..homework_versions import version_document
 from ..hwf import canonical, knowledge_points, read_native
 from ..models import AssemblyRun, BankQuestion, BankRevision, BankTag, db, identifier
+from ..ops_permit import owner_id as teaching_owner_id
 from . import editor
 from .homework import owned_version
 
@@ -78,7 +78,7 @@ def latest_query(owner_id=None):
             BankRevision.question_id == BankQuestion.id,
             BankRevision.number == BankQuestion.revision_number,
         ))
-        .where(BankQuestion.owner_id == (current_user.id if owner_id is None else owner_id))
+        .where(BankQuestion.owner_id == (teaching_owner_id() if owner_id is None else owner_id))
     )
 
 
@@ -130,14 +130,14 @@ def add_revision(item, question, difficulty, chapter):
 
 
 def create_question(question, difficulty, chapter):
-    item = BankQuestion(id=identifier(), owner_id=current_user.id, revision_number=0, updated_at=now())
+    item = BankQuestion(id=identifier(), owner_id=teaching_owner_id(), revision_number=0, updated_at=now())
     db.session.add(item)
     db.session.flush()
     revision = add_revision(item, question, difficulty, chapter)
     duplicates = db.session.scalar(
         select(BankRevision.id).join(BankQuestion)
         .where(
-            BankQuestion.owner_id == current_user.id, BankQuestion.archived_at.is_(None),
+            BankQuestion.owner_id == teaching_owner_id(), BankQuestion.archived_at.is_(None),
             BankQuestion.id != item.id, BankRevision.number == BankQuestion.revision_number,
             BankRevision.content_hash == revision.content_hash,
         ).limit(1)
@@ -262,7 +262,7 @@ def add_to_draft():
     version = db.session.scalar(
         select(BankRevision).join(BankQuestion)
         .where(
-            BankRevision.id == body.revisionId, BankQuestion.owner_id == current_user.id,
+            BankRevision.id == body.revisionId, BankQuestion.owner_id == teaching_owner_id(),
             BankQuestion.archived_at.is_(None),
         )
     )
@@ -359,7 +359,7 @@ def new_assembly():
     draft = editor.create(document, origins=origins)
     db.session.flush()
     run = AssemblyRun(
-        id=identifier(), owner_id=current_user.id, draft_id=draft.id, seed=seed, algorithm_version=1,
+        id=identifier(), owner_id=teaching_owner_id(), draft_id=draft.id, seed=seed, algorithm_version=1,
         rules=body.model_dump(), selected_revision_ids=list(origins.values()), created_at=now(),
     )
     db.session.add(run)
@@ -371,7 +371,7 @@ def new_assembly():
 @role_required("teacher")
 def get_assembly(assembly_id):
     run = db.session.get(AssemblyRun, assembly_id)
-    if run is None or run.owner_id != current_user.id:
+    if run is None or run.owner_id != teaching_owner_id():
         not_found()
     return {
         "id": run.id, "draftId": run.draft_id, "seed": run.seed, "algorithmVersion": run.algorithm_version,

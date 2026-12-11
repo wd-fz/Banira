@@ -3,7 +3,6 @@ import io
 from typing import Annotated
 
 from flask import Blueprint, current_app, request
-from flask_login import current_user
 from pydantic import StringConstraints, ValidationError
 from sqlalchemy import func, select
 
@@ -22,6 +21,7 @@ from ..common import (
     write,
 )
 from ..models import ClassMember, ClassRoom, User, db, identifier
+from ..ops_permit import owner_id as teaching_owner_id
 
 bp = Blueprint("classes", __name__)
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -46,14 +46,14 @@ class StudentInput(Input):
 
 def class_owned(class_id, *, available=False):
     classroom = db.session.get(ClassRoom, class_id)
-    if not classroom or classroom.owner_id != current_user.id or (available and classroom.archived_at):
+    if not classroom or classroom.owner_id != teaching_owner_id() or (available and classroom.archived_at):
         not_found()
     return classroom
 
 
 def student_owned(student_id):
     student = db.session.get(User, student_id)
-    if not student or student.role != "student" or student.created_by != current_user.id:
+    if not student or student.role != "student" or student.created_by != teaching_owner_id():
         not_found()
     return student
 
@@ -78,7 +78,7 @@ def serialize_student(student):
         "username": student.username,
         "displayName": student.display_name,
         "active": student.active,
-        "managed": student.created_by == current_user.id,
+        "managed": student.created_by == teaching_owner_id(),
     }
 
 
@@ -92,7 +92,7 @@ def classes():
         counts, counts.c.class_id == ClassRoom.id
     )
     return page_of(
-        query.where(ClassRoom.owner_id == current_user.id).order_by(
+        query.where(ClassRoom.owner_id == teaching_owner_id()).order_by(
             ClassRoom.archived_at.is_not(None), ClassRoom.name, ClassRoom.id
         ),
         lambda row: serialize_class(*row),
@@ -106,7 +106,7 @@ def classes():
 def add_class():
     body = payload(ClassInput)
     classroom = ClassRoom(
-        id=identifier(), owner_id=current_user.id, name=body.name, grade=body.grade or None
+        id=identifier(), owner_id=teaching_owner_id(), name=body.name, grade=body.grade or None
     )
     db.session.add(classroom)
     audit("create_class", "class", classroom.id)
@@ -179,7 +179,7 @@ def add_students(class_id, records, *, before_create=None):
     check_names(records)
     temporary = [make_password() for _ in records]
     hashes = [hash_password(value) for value in temporary]
-    actor = current_user.id
+    actor = teaching_owner_id()
     begin_write()
     try:
         if not load_user(actor):
@@ -275,7 +275,7 @@ def remove_student(class_id, student_id):
 @role_required("teacher")
 def reset_student_password(student_id):
     student_owned(student_id)
-    actor = current_user.id
+    actor = teaching_owner_id()
     password = make_password()
     hashed = hash_password(password)
     begin_write()

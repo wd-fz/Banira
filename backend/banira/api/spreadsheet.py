@@ -3,7 +3,6 @@ from hashlib import sha256
 from pathlib import Path
 
 from flask import Blueprint, request, send_file
-from flask_login import current_user
 from pydantic import ValidationError
 from sqlalchemy import delete, select
 
@@ -11,6 +10,7 @@ from ..auth import normalize_username
 from ..common import ApiError, Input, audit, begin_write, iso, not_found, now, payload, role_required
 from ..hwf import read_native, read_upload
 from ..models import Answer, Grade, Question, SpreadsheetImport, Submission, User, Version, db, identifier
+from ..ops_permit import owner_id as teaching_owner_id
 from ..queries import receipt_status
 from ..spreadsheets import HEADERS, MEDIA, UPLOAD_LIMIT, fail, make, read
 from . import bank, editor
@@ -185,7 +185,7 @@ def preview():
     records, issues = student_records(rows.get("students", [])) if kind == "students" else questions_records(rows)
     if not records and not issues:
         fail("file", "工作簿没有可导入的内容。")
-    actor = current_user.id
+    actor = teaching_owner_id()
     begin_write()
     db.session.execute(delete(SpreadsheetImport).where(SpreadsheetImport.expires_at <= now()))
     item = SpreadsheetImport(
@@ -199,7 +199,7 @@ def preview():
 
 def get_import(import_id):
     item = db.session.get(SpreadsheetImport, import_id)
-    if item is None or item.owner_id != current_user.id or item.expires_at <= now():
+    if item is None or item.owner_id != teaching_owner_id() or item.expires_at <= now():
         not_found()
     if item.class_id:
         class_owned(item.class_id, available=True)

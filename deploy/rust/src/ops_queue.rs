@@ -5,7 +5,7 @@ use crate::host::{
     read_json, secure_file, write_json, write_json_mode,
 };
 use crate::manifest::{hex, sha256, strict_json, utc};
-use crate::{operations, ops, ops_monitor, transaction};
+use crate::{operations, ops, ops_action, ops_monitor, transaction};
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -29,11 +29,42 @@ pub(crate) enum Action {
     Backup,
     #[serde(rename = "backup.verify")]
     VerifyBackup,
+    #[serde(rename = "database.check")]
+    CheckDatabase,
+    #[serde(rename = "database.maintain")]
+    MaintainDatabase,
+    #[serde(rename = "jobs.retry")]
+    RetryJob,
+    #[serde(rename = "backup.restore-drill")]
+    RestoreDrill,
+    #[serde(rename = "backup.apply")]
+    ApplyBackup,
+    #[serde(rename = "backup.prune")]
+    PruneBackup,
+    #[serde(rename = "release.prefetch")]
+    Prefetch,
+    #[serde(rename = "release.preflight")]
+    Preflight,
+    #[serde(rename = "release.update")]
+    Update,
+    #[serde(rename = "tls.renew")]
+    RenewTls,
 }
 
 impl Action {
     fn approval(self) -> bool {
-        matches!(self, Self::Restart | Self::Backup)
+        matches!(
+            self,
+            Self::Restart
+                | Self::Backup
+                | Self::MaintainDatabase
+                | Self::RetryJob
+                | Self::RestoreDrill
+                | Self::ApplyBackup
+                | Self::PruneBackup
+                | Self::Update
+                | Self::RenewTls
+        )
     }
 }
 
@@ -87,11 +118,42 @@ struct BackupId {
     backup_id: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct JobId {
+    job_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Maintenance {
+    operation: MaintenanceKind,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum MaintenanceKind {
+    Analyze,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Version {
+    version: String,
+}
+
 enum Command {
     Sample,
     Restart(Service),
     Backup,
     VerifyBackup(String),
+    Database(&'static str),
+    RetryJob(String),
+    Restore(String, bool),
+    PruneBackup(String),
+    Prefetch(String),
+    Update(String, bool),
+    RenewTls,
 }
 
 impl Request {
@@ -131,12 +193,51 @@ impl Request {
                 serde_json::from_value::<Empty>(params)?;
                 Command::Backup
             }
-            Action::VerifyBackup => {
+            Action::VerifyBackup
+            | Action::RestoreDrill
+            | Action::ApplyBackup
+            | Action::PruneBackup => {
                 let id = serde_json::from_value::<BackupId>(params)?.backup_id;
                 if !conform(&id, operations::BACKUP_ID, 30) {
                     return fail("INVALID_BACKUP_ID", 3);
                 }
-                Command::VerifyBackup(id)
+                match self.action {
+                    Action::RestoreDrill => Command::Restore(id, false),
+                    Action::ApplyBackup => Command::Restore(id, true),
+                    Action::PruneBackup => Command::PruneBackup(id),
+                    _ => Command::VerifyBackup(id),
+                }
+            }
+            Action::CheckDatabase => {
+                serde_json::from_value::<Empty>(params)?;
+                Command::Database("check")
+            }
+            Action::MaintainDatabase => {
+                match serde_json::from_value::<Maintenance>(params)?.operation {
+                    MaintenanceKind::Analyze => Command::Database("analyze"),
+                }
+            }
+            Action::RetryJob => {
+                let id = serde_json::from_value::<JobId>(params)?.job_id;
+                if !hex(&id, 32) {
+                    return fail("OPS_INVALID_JOB_ID", 3);
+                }
+                Command::RetryJob(id)
+            }
+            Action::Prefetch | Action::Preflight | Action::Update => {
+                let version = serde_json::from_value::<Version>(params)?.version;
+                if !conform(&version, r"^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$", 23) {
+                    return fail("OPS_STABLE_VERSION_REQUIRED", 3);
+                }
+                if self.action == Action::Prefetch {
+                    Command::Prefetch(version)
+                } else {
+                    Command::Update(version, self.action == Action::Preflight)
+                }
+            }
+            Action::RenewTls => {
+                serde_json::from_value::<Empty>(params)?;
+                Command::RenewTls
             }
         })
     }
@@ -174,6 +275,8 @@ struct Approval {
     approved_at: String,
     expires_at: String,
     host_uid: u32,
+    #[serde(default)]
+    pinned: Value,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -392,6 +495,14 @@ pub(crate) fn approve(docker: &Docker<'_>, settings: &Settings, id: &str) -> Res
     {
         return fail("OPS_APPROVAL_CONFLICT", 3);
     }
+    let pinned = match item.request.command()? {
+        Command::Restore(id, _) | Command::PruneBackup(id) => json!({
+            "backup":ops_action::backup_identity(docker, settings, &id)?.sha256,
+        }),
+        Command::Update(version, false) => ops_action::pin_release(docker, settings, &version)?,
+        Command::RenewTls => ops_action::tls_material(docker)?,
+        _ => Value::Null,
+    };
     item.approval = Some(Approval {
         schema_version: 1,
         request_id: id.to_string(),
@@ -402,6 +513,7 @@ pub(crate) fn approve(docker: &Docker<'_>, settings: &Settings, id: &str) -> Res
             .strftime("%Y-%m-%dT%H:%M:%SZ")
             .to_string(),
         host_uid: unsafe { libc::geteuid() },
+        pinned,
     });
     change(instance, &mut item, Phase::Approved, None)?;
     Ok(json!({"requestId":id,"state":item.phase,"digest":item.digest}))
@@ -409,7 +521,24 @@ pub(crate) fn approve(docker: &Docker<'_>, settings: &Settings, id: &str) -> Res
 
 pub fn preview(instance: &Instance, id: &str) -> Result<Value> {
     let item: Record = read_json(&record(instance, id)?)?;
-    Ok(json!({"request":item.request,"state":item.phase,"requestDigest":item.digest}))
+    let impact = match item.request.action {
+        Action::ApplyBackup => {
+            "The restored backup replaces active teaching data. Changes made after the backup stay in the preserved prior storage."
+        }
+        Action::PruneBackup => {
+            "The named, verified backup is permanently removed when the host protection policy permits it."
+        }
+        Action::Update => {
+            "A verified release is staged and applied with the existing backup and recovery transaction."
+        }
+        Action::MaintainDatabase => {
+            "Run the database engine's fixed ANALYZE command during a safe teaching window."
+        }
+        _ => "Run the named action against the recorded instance and parameters.",
+    };
+    Ok(
+        json!({"request":item.request,"state":item.phase,"requestDigest":item.digest,"impact":impact}),
+    )
 }
 
 pub(crate) fn reject(instance: &Instance, id: &str) -> Result<Value> {
@@ -431,6 +560,7 @@ fn execute(
     release: &Release,
     settings: &Settings,
     command: Command,
+    item: &Record,
     guard: &File,
 ) -> Result<Value> {
     match command {
@@ -468,13 +598,67 @@ fn execute(
             Ok(json!({"backupId":backup.id,"size":backup.size,"sha256":backup.sha256}))
         }
         Command::VerifyBackup(id) => {
-            operations::verify_backup(
-                &docker.instance.backups.join(format!("{id}.zip")),
-                &settings.layout.database,
-            )?;
+            ops_action::backup_identity(docker, settings, &id)?;
             Ok(json!({"backupId":id,"verified":true}))
         }
+        Command::Database(operation) => {
+            if operation == "analyze" {
+                transaction::teaching_window(docker, release, false)?;
+            }
+            ops_action::command(docker, release, "ops-database", &[operation])
+        }
+        Command::RetryJob(id) => {
+            transaction::teaching_window(docker, release, false)?;
+            ops_action::command(docker, release, "ops-jobs", &["retry", &id])
+        }
+        Command::Restore(id, apply) => {
+            transaction::teaching_window(docker, release, false)?;
+            ops_action::restore(
+                docker,
+                release,
+                settings,
+                &id,
+                apply,
+                approved_value(item, "backup")?,
+            )
+        }
+        Command::PruneBackup(id) => {
+            transaction::teaching_window(docker, release, false)?;
+            ops_action::prune(docker, settings, &id, approved_value(item, "backup")?)
+        }
+        Command::Prefetch(version) => ops_action::prefetch(docker, settings, &version),
+        Command::Update(version, dry_run) => ops_action::update(
+            docker,
+            release,
+            settings,
+            &item.request.request_id,
+            &version,
+            dry_run,
+            item.approval
+                .as_ref()
+                .map_or(&Value::Null, |approval| &approval.pinned),
+        ),
+        Command::RenewTls => {
+            transaction::teaching_window(docker, release, false)?;
+            ops_action::renew(
+                docker,
+                release,
+                settings,
+                &item
+                    .approval
+                    .as_ref()
+                    .ok_or_else(|| Error::new("OPS_APPROVAL_REQUIRED", 3))?
+                    .pinned,
+            )
+        }
     }
+}
+
+fn approved_value<'a>(item: &'a Record, field: &str) -> Result<&'a str> {
+    item.approval
+        .as_ref()
+        .and_then(|approval| approval.pinned[field].as_str())
+        .ok_or_else(|| Error::new("OPS_APPROVAL_REQUIRED", 3))
 }
 
 pub(crate) fn disable(instance: &Instance) -> Result<()> {
@@ -552,14 +736,19 @@ pub(crate) fn tick(
                     executed = true;
                     let command = item.request.command()?;
                     change(instance, item, Phase::Running, None)?;
-                    match execute(docker, release, settings, command, guard) {
+                    match execute(docker, release, settings, command, item, guard) {
                         Ok(data) => {
                             item.result = data;
                             change(instance, item, Phase::Succeeded, None)?;
                         }
                         Err(error) => {
-                            let phase = if matches!(item.request.action, Action::Restart)
-                                && error.exit != 3
+                            let phase = if matches!(
+                                item.request.action,
+                                Action::Restart
+                                    | Action::ApplyBackup
+                                    | Action::Update
+                                    | Action::RenewTls
+                            ) && error.exit != 3
                             {
                                 Phase::RecoveryRequired
                             } else {

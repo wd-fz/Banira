@@ -10,6 +10,8 @@ from tempfile import TemporaryDirectory
 from argon2 import PasswordHasher
 from werkzeug.serving import run_simple
 
+from banira import create_app as create_business_app
+from banira.models import ClassRoom, User, db
 from banira_ops import create_app
 
 parser = argparse.ArgumentParser()
@@ -37,8 +39,38 @@ with TemporaryDirectory(prefix="banira-ops-browser-") as work:
         "schemaVersion": 1, "instanceId": instance, "enabled": True,
         "origin": origin, "users": {identity["username"]: identity},
     }))
+    bridge_key, bridge_gate = path / "business-key", path / "business-gate"
+    bridge_key.write_text(token_hex(32))
+    bridge_gate.write_text(instance + "\nenabled\n")
+    business_origin = "https://classroom.ops-fixture.test"
+    teaching = create_business_app({
+        "TESTING": True, "SECRET_KEY": token_hex(32), "DATA_DIR": path / "teaching",
+        "DATABASE": path / "teaching.sqlite3", "APP_ORIGIN": business_origin,
+        "RESOURCE_ORIGIN": "https://files.ops-fixture.test",
+        "OPS_BUSINESS_KEY": bridge_key, "OPS_BUSINESS_GATE": bridge_gate,
+    })
+    upgraded = teaching.test_cli_runner().invoke(args=["db", "upgrade"])
+    if upgraded.exit_code:
+        raise RuntimeError(upgraded.output)
+    with teaching.app_context():
+        teacher_id = token_hex(16)
+        db.session.add(User(
+            id=teacher_id, username="teacher-browser", username_key="teacher-browser",
+            display_name="合成教师", role="teacher", password_hash=token_hex(32),
+        ))
+        db.session.flush()
+        db.session.add(ClassRoom(id=token_hex(16), owner_id=teacher_id, name="运维验收班"))
+        db.session.commit()
+
+    def send(path, headers, body, method):
+        assert headers["Host"] == "classroom.ops-fixture.test"
+        return teaching.test_client(use_cookies=False).open(
+            path, base_url=business_origin, headers=headers, data=body, method=method,
+        )
+
     app = create_app({
         "OPS_ORIGIN": origin, "OPS_INSTANCE": instance, "OPS_CONTROL": control,
         "OPS_DATABASE": path / "identity.sqlite3", "OPS_STATUS": path, "OPS_REQUESTS": request_directory,
+        "OPS_BUSINESS_KEY": bridge_key, "OPS_BUSINESS_SENDER": send, "OPS_APP_ORIGIN": business_origin,
     })
     run_simple("127.0.0.1", options.port, app, ssl_context=(str(cert), str(key)), threaded=True)

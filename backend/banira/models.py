@@ -204,7 +204,8 @@ class Supplement(db.Model):
     __tablename__ = "assignment_supplements"
     id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
     assignment_id: Mapped[str] = mapped_column(ForeignKey("assignments.id"), index=True)
-    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    actor_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    ops_actor_id: Mapped[str | None]
     request_id: Mapped[str] = mapped_column(db.String(128))
     request_hash: Mapped[str] = mapped_column(db.String(64))
     recipients: Mapped[dict[str, list[str]]] = mapped_column(db.JSON)
@@ -292,6 +293,7 @@ class Grade(db.Model):
     units: Mapped[int | None]
     feedback: Mapped[str] = mapped_column(default="")
     grader_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    ops_grader_id: Mapped[str | None]
     graded_at: Mapped[datetime | None]
     revision: Mapped[int] = mapped_column(default=0)
     # How an automatically scored programming answer earned its score: blanks matched, tests passed.
@@ -313,7 +315,8 @@ class GradingLog(db.Model):
     __tablename__ = "grading_logs"
     id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
     answer_id: Mapped[str] = mapped_column(ForeignKey("grades.answer_id"), index=True)
-    actor_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    actor_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    ops_actor_id: Mapped[str | None]
     before: Mapped[dict[str, Any]] = mapped_column(db.JSON)
     after: Mapped[dict[str, Any]] = mapped_column(db.JSON)
     created_at: Mapped[datetime]
@@ -328,6 +331,18 @@ class AuditLog(db.Model):
     target_id: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(index=True)
     detail: Mapped[dict[str, Any] | None] = mapped_column(db.JSON)
+
+
+class OperationsBusinessAudit(db.Model):
+    __tablename__ = "operations_business_audit"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    actor_id: Mapped[str] = mapped_column(index=True)
+    teacher_id: Mapped[str | None]
+    method: Mapped[str]
+    capability: Mapped[str]
+    reason: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(index=True)
+    status: Mapped[int | None]
 
 
 class SystemSettings(db.Model):

@@ -9,6 +9,7 @@ pub mod network;
 pub mod oci;
 pub mod operations;
 pub mod ops;
+mod ops_action;
 mod ops_monitor;
 pub mod ops_queue;
 pub mod protocol;

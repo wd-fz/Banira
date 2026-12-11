@@ -802,6 +802,19 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "logs": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -815,7 +828,8 @@
                     "jobs",
                     "backup",
                     "transaction",
-                    "network"
+                    "network",
+                    "logs"
                   ]
                 }
               }

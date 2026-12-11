@@ -29,7 +29,7 @@ def test_catalog_matches_registered_teacher_and_admin_routes(app):
 
 def test_catalog_matches_shared_workspace_pages():
     catalog = json.loads((ROOT / "backend/banira/operations_capabilities.json").read_bytes())
-    source = (ROOT / "frontend/src/app/router.ts").read_text()
+    source = "\n".join((ROOT / "frontend/src/app" / path).read_text() for path in ("router.ts", "businessRoutes.ts"))
     pattern = r"path: '([^']+)', name: '([^']+)'.*?role: '(teacher|admin)'"
     assert {(row["path"], row["name"], row["role"]) for row in catalog["pages"]} == set(re.findall(pattern, source))
 

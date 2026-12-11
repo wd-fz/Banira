@@ -246,6 +246,112 @@ pub(crate) fn project(settings: &Settings) -> String {
     format!("banira-ops-{}", settings.instance_id)
 }
 
+fn business_network(settings: &Settings) -> String {
+    format!("{}-business", project(settings))
+}
+
+fn business_gate(instance: &Instance, settings: &Settings, enabled: bool) -> Result<()> {
+    let dir = directory(instance).join("business");
+    mkdir(&dir, 0o755)?;
+    let state = if enabled { "enabled" } else { "disabled" };
+    atomic(
+        &dir.join("gate"),
+        format!("{}\n{state}\n", settings.instance_id).as_bytes(),
+        0o444,
+    )
+}
+
+fn ensure_business_network(docker: &Docker<'_>, settings: &Settings) -> Result<()> {
+    let name = business_network(settings);
+    let inspect = || {
+        docker.text(&[
+            "network",
+            "inspect",
+            "--format",
+            "{{.Internal}} {{index .Labels \"org.banira.ops.instance\"}}",
+            &name,
+        ])
+    };
+    match inspect() {
+        Ok(value) if value.trim() == format!("true {}", settings.instance_id) => return Ok(()),
+        Ok(_) => return fail("UNSAFE_OPS_BUSINESS_NETWORK", 3),
+        Err(_) => (),
+    }
+    let label = format!("org.banira.ops.instance={}", settings.instance_id);
+    docker.run(
+        &["network", "create", "--internal", "--label", &label, &name],
+        Run::timeout(30),
+    )?;
+    Ok(())
+}
+
+pub(crate) fn business_overlay(
+    docker: &Docker<'_>,
+    release: &Release,
+) -> Result<Option<tempfile::NamedTempFile>> {
+    use std::io::Write as _;
+    let instance = docker.instance;
+    if !control_file(instance).is_file() || !release_has_ops(instance, release) {
+        return Ok(None);
+    }
+    let settings = instance.settings()?;
+    let control = Control::load(instance, &settings)?;
+    if !control.enabled || docker.project != settings.project {
+        return Ok(None);
+    }
+    let source = directory(instance).join("business");
+    let overlay = json!({
+        "services":{
+            "app":{
+                "networks":{"main":{},"ops-business":{"aliases":["ops-business"]}},
+                "environment":{
+                    "BANIRA_OPS_BUSINESS_KEY_FILE":"/run/banira-ops/business/key",
+                    "BANIRA_OPS_BUSINESS_GATE_FILE":"/run/banira-ops/business/gate",
+                },
+                "volumes":[{
+                    "type":"bind","source":source,"target":"/run/banira-ops/business","read_only":true,
+                    "bind":{"create_host_path":false}
+                }]
+            },
+            "resources":{"environment":{"BANIRA_OPS_MANAGEMENT_ORIGIN":control.origin}},
+        },
+        "networks":{"ops-business":{"external":true,"name":business_network(&settings)}},
+    });
+    let mut file = tempfile::NamedTempFile::new()?;
+    serde_json::to_writer(file.as_file_mut(), &overlay)?;
+    file.as_file_mut().flush()?;
+    Ok(Some(file))
+}
+
+fn refresh_business_services(
+    docker: &Docker<'_>,
+    release: &Release,
+    guard: &fs::File,
+) -> Result<()> {
+    docker.compose(
+        release,
+        Default::default(),
+        &[
+            "up",
+            "-d",
+            "--no-deps",
+            "--no-build",
+            "--pull",
+            "never",
+            "--wait",
+            "--wait-timeout",
+            "120",
+            "app",
+            "resources",
+        ],
+        Run {
+            project_lock: Some(guard),
+            ..Run::timeout(150)
+        },
+    )?;
+    Ok(())
+}
+
 fn compose(
     docker: &Docker<'_>,
     settings: &Settings,
@@ -302,19 +408,24 @@ fn setup(
             ],
             "environment":{
                 "BANIRA_OPS_ORIGIN":control.origin,"BANIRA_OPS_INSTANCE":settings.instance_id,
+                "BANIRA_OPS_APP_ORIGIN":settings.layout.origins["app"],
+                "BANIRA_OPS_RESOURCE_ORIGIN":settings.layout.origins["resource"],
                 "NO_PROXY":"127.0.0.1,localhost", "HTTP_PROXY":"", "HTTPS_PROXY":"", "ALL_PROXY":"",
             },
             "ports":[{"host_ip":control.bind,"published":origin.port().to_string(),"target":9443,"protocol":"tcp"}],
+            "networks":["default","ops-business"],
             "volumes":[
                 read_only(dir.join("control"), "/run/banira-ops/control"),
                 read_only(dir.join("tls"), "/run/banira-ops/tls"),
                 read_only(dir.join("status"), "/run/banira-ops/status"),
+                read_only(dir.join("business"), "/run/banira-ops/business"),
                 {"type":"bind","source":dir.join("requests"),"target":"/run/banira-ops/requests",
                  "bind":{"create_host_path":false}},
                 {"type":"volume","source":"identity","target":"/var/lib/banira-ops"}
             ],
         }},
         "volumes":{"identity":{}},
+        "networks":{"ops-business":{"external":true,"name":business_network(settings)}},
     });
     write_json_mode(&dir.join("compose.json"), &config, 0o600)
 }
@@ -361,6 +472,7 @@ fn enable(
 ) -> Result<Value> {
     let instance = docker.instance;
     transaction::assert_idle(instance)?;
+    transaction::teaching_window(docker, release, false)?;
     if control.enabled {
         return fail("OPS_ALREADY_ENABLED", 3);
     }
@@ -396,6 +508,13 @@ fn enable(
     control.bind = args.bind;
     control.save(instance)?;
     let dir = directory(instance);
+    let business = dir.join("business");
+    mkdir(&business, 0o755)?;
+    if !business.join("key").is_file() {
+        atomic(&business.join("key"), random(32)?.as_bytes(), 0o444)?;
+    }
+    business_gate(instance, settings, false)?;
+    ensure_business_network(docker, settings)?;
     let tls = dir.join("tls");
     mkdir(&tls, 0o755)?;
     atomic(&tls.join("cert.pem"), &material.cert, 0o444)?;
@@ -409,18 +528,24 @@ fn enable(
     setup(docker, release, settings, control, &origin)?;
     control.enabled = true;
     control.save(instance)?;
-    let result = compose(
-        docker,
-        settings,
-        &["up", "-d", "--pull", "never", "--no-build"],
-        60,
-        guard,
-    )
-    .and_then(|_| check_https(instance, control, &origin));
+    let result = refresh_business_services(docker, release, guard)
+        .and_then(|_| business_gate(instance, settings, true))
+        .and_then(|_| {
+            compose(
+                docker,
+                settings,
+                &["up", "-d", "--pull", "never", "--no-build"],
+                60,
+                guard,
+            )
+        })
+        .and_then(|_| check_https(instance, control, &origin));
     if let Err(error) = result {
         control.enabled = false;
         control.save(instance)?;
+        business_gate(instance, settings, false)?;
         compose(docker, settings, &["down"], 60, guard)?;
+        refresh_business_services(docker, release, guard)?;
         return Err(error);
     }
     Ok(json!({"enabled":true,"origin":control.origin,"bind":control.bind}))
@@ -462,14 +587,22 @@ pub fn execute(
             return enable(docker, release, settings, &mut control, args, guard);
         }
         Action::Disable { .. } => {
+            let enabled = control.enabled;
             control.enabled = false;
             for user in control.users.values_mut() {
                 user.generation = random(16)?;
             }
             control.save(instance)?;
+            business_gate(instance, settings, false)?;
             crate::ops_queue::disable(instance)?;
             if directory(instance).join("compose.json").is_file() {
                 compose(docker, settings, &["down"], 60, guard)?;
+            }
+            if enabled
+                && transaction::assert_idle(instance).is_ok()
+                && transaction::teaching_window(docker, release, false).is_ok()
+            {
+                refresh_business_services(docker, release, guard)?;
             }
         }
         Action::CreateUser { username, role } => control.add(username, *role)?,

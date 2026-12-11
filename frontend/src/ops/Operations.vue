@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { Activity, Boxes, Clock3, Database, HardDrive, House, KeyRound, LogOut, Network, ShieldCheck } from '@lucide/vue'
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
+import { createApi } from '../app/api'
+import { RouterLink, useRoute } from 'vue-router'
+import BusinessPages from './BusinessPages.vue'
 import AuthForm from './AuthForm.vue'
 import RequestsPanel from './RequestsPanel.vue'
 import { errorReason, OpsFailure, request, type Identity, type Session } from './transport'
@@ -13,10 +16,12 @@ interface Certificate { notAfter: string; notBefore: string; sha256: string }
 interface Status {
   state: State; sampledAt?: string; source?: string; version?: string; desiredVersion?: string
   services?: Health[]; database?: { engine: string; schema: string };
-  jobs?: { states: Record<string, number | null>; heartbeatAt?: string; oldestReadyAt?: string }
+  jobs?: { states: Record<string, number | null>; heartbeatAt?: string; oldestReadyAt?: string;
+    recent?: { id: string; kind: string; state: string; attempts: number; updatedAt: string; errorCode?: string }[] }
   backup?: { latestId?: string; lastTransactionBackupAt?: string }
   transaction?: { phase?: string; errorCode?: string }
   network?: { origins: Record<string, string>; tls: { mode: string; ok: boolean; errorCode?: string; certificates?: Record<string, Certificate> } }
+  logs?: { service: string; code: string; at?: number; requestId?: string }[]
 }
 interface AuditEvent { id: number; at: number; actor?: string; event: string; result: string }
 const menus = [
@@ -27,12 +32,39 @@ const menus = [
   { name: 'backup', label: '备份与版本', icon: HardDrive },
   { name: 'network', label: '网络与证书', icon: Network },
   { name: 'requests', label: '维护申请', icon: Clock3 },
+  { name: 'logs', label: '日志中心', icon: Activity },
   { name: 'audit', label: '安全审计', icon: ShieldCheck },
   { name: 'session', label: '个人会话', icon: KeyRound },
 ]
 const labels: Record<Identity['role'], string> = { owner: 'Owner', operator: 'Operator', viewer: 'Viewer' }
 const knownState: Record<State, string> = { current: '代理在线', stale: '代理状态陈旧', unavailable: '等待宿主代理采样' }
-const currentPage = ref('overview')
+const route = useRoute()
+const currentPage = computed(() => String(route.meta.diagnostic ?? 'overview'))
+const workspace = computed(() => route.meta.role === 'teacher' || route.meta.role === 'admin' ? route.meta.role : undefined)
+const teachers = ref<{ id: string; username: string; displayName: string }[]>([])
+const teacher = ref('')
+const schoolZone = ref<string>()
+const findTeacher = ref('')
+const businessRead = createApi()
+const teachingLinks = [
+  ['teacher-home', '教师工作台'], ['teacher-classes', '班级与学生'], ['teacher-templates', '作业模板'],
+  ['teacher-drafts', '作业草稿'], ['teacher-bank', '题库'], ['teacher-ai', 'AI 出题'],
+  ['teacher-publish', '发布'], ['teacher-schedule', '定时发布'], ['teacher-submissions', '提交与批改'],
+  ['teacher-analytics', '学情'], ['teacher-exports', '导出'], ['teacher-live', '实时课堂'],
+] as const
+
+async function loadTeachers() {
+  try {
+    const args = new URLSearchParams({ role: 'teacher', pageSize: '100', q: findTeacher.value })
+    const [selection, details] = await Promise.all([
+      businessRead.get<{ items: typeof teachers.value }>('/admin/users?' + args),
+      businessRead.get<{ schoolTimeZone: string }>('/admin/overview'),
+    ])
+    teachers.value = selection.items
+    schoolZone.value = details.schoolTimeZone
+  } catch (failure) { error.value = errorReason(failure) }
+}
+watch(workspace, value => { if (value === 'teacher' && view.value?.role === 'owner') void loadTeachers() })
 const status = ref<Status>({ state: 'unavailable' })
 const samples = ref<Sample[]>([])
 const events = ref<AuditEvent[]>([])
@@ -79,14 +111,11 @@ async function refresh() {
   }
 }
 
-function navigate() {
-  const page = location.hash.slice(1)
-  currentPage.value = menus.some(item => item.name === page) ? page : 'overview'
-  if (currentPage.value === 'audit') void refresh()
-}
+watch(currentPage, page => { if (page === 'audit') void refresh() })
 
 function authenticated(value: Session) {
   session.value = value
+  if (workspace.value === 'teacher' && value.user?.role === 'owner') void loadTeachers()
   void refresh()
 }
 
@@ -99,8 +128,6 @@ async function logout() {
 }
 
 onMounted(async () => {
-  navigate()
-  window.addEventListener('hashchange', navigate)
   try { authenticated(await request('/auth/session')) }
   catch (failure) { error.value = errorReason(failure) }
   finally { ready.value = true }
@@ -108,7 +135,6 @@ onMounted(async () => {
 onUnmounted(() => {
   disposed = true
   window.clearTimeout(timer)
-  window.removeEventListener('hashchange', navigate)
 })
 </script>
 
@@ -123,13 +149,35 @@ onUnmounted(() => {
     <aside class="ops-rail">
       <div class="ops-brand"><span><ShieldCheck :size="27" aria-hidden="true" /></span><div>Banira<small>Operations</small></div></div>
       <nav aria-label="运维导航">
-        <a v-for="item in menus" :key="item.name" :href="'#' + item.name" :aria-current="currentPage === item.name ? 'page' : undefined">
+        <RouterLink v-for="item in menus" :key="item.name" :to="'/' + item.name" :aria-current="currentPage === item.name ? 'page' : undefined">
           <component :is="item.icon" :size="19" aria-hidden="true" /> {{ item.label }}
-        </a>
+        </RouterLink>
       </nav>
       <div class="ops-account"><strong>{{ view.username }}</strong><span>{{ labels[view.role] }}</span></div>
     </aside>
     <main class="ops-main">
+      <nav v-if="view.role === 'owner'" class="ops-workspaces" aria-label="工作区">
+        <RouterLink class="ops-button" :to="{ name: 'teacher-home' }" :aria-current="workspace === 'teacher' ? 'page' : undefined">教学管理</RouterLink>
+        <RouterLink class="ops-button" :to="{ name: 'admin-home' }" :aria-current="workspace === 'admin' ? 'page' : undefined">系统管理</RouterLink>
+        <RouterLink class="ops-button" to="/overview" :aria-current="!workspace ? 'page' : undefined">高级运维</RouterLink>
+      </nav>
+      <template v-if="workspace">
+        <p v-if="view.role !== 'owner'" class="ops-error" role="alert">此工作区需要 Owner 权限。</p>
+        <template v-else>
+          <template v-if="workspace === 'teacher'">
+            <div class="ops-scope ops-form">
+              <label>查找业务归属教师<input v-model="findTeacher" @keyup.enter="loadTeachers"></label>
+              <label>业务归属教师<select v-model="teacher"><option value="">选择教师</option><option v-for="account in teachers" :key="account.id" :value="account.id">{{ account.displayName }}（{{ account.username }}）</option></select></label>
+            </div>
+            <nav class="ops-business-nav" aria-label="教学管理">
+              <RouterLink v-for="[name,label] in teachingLinks" :key="name" class="ops-button" :to="{ name }">{{ label }}</RouterLink>
+            </nav>
+          </template>
+          <p v-if="error" class="ops-error" role="alert">{{ error }}</p>
+          <BusinessPages v-if="workspace === 'admin' || teacher" :key="workspace + teacher" :identity="view" :role="workspace" :teacher="teacher" :school-zone="schoolZone" />
+        </template>
+      </template>
+      <template v-else>
       <header class="ops-header">
         <div><span class="ops-workspace">高级运维</span><h1>{{ title }}</h1></div>
         <div class="ops-toolbar">
@@ -164,6 +212,10 @@ onUnmounted(() => {
         <dl class="ops-facts"><dt>数据库引擎</dt><dd>{{ status.database?.engine ?? '待采样' }}</dd><dt>架构修订</dt><dd>{{ status.database?.schema ?? '待采样' }}</dd>
           <dt>Worker 心跳</dt><dd>{{ local(status.jobs?.heartbeatAt) }}</dd><dt>最早可执行任务</dt><dd>{{ local(status.jobs?.oldestReadyAt) }}</dd>
           <template v-for="(count, state) in status.jobs?.states" :key="state"><dt>{{ state }}</dt><dd>{{ count ?? '待采样' }}</dd></template></dl>
+        <div v-if="status.jobs?.recent?.length" class="ops-table-wrap"><table>
+          <thead><tr><th scope="col">任务</th><th scope="col">状态</th><th scope="col">尝试次数</th><th scope="col">更新时间</th><th scope="col">错误代码</th></tr></thead>
+          <tbody><tr v-for="job in status.jobs.recent" :key="job.id"><td>{{ job.kind }}<small class="ops-request-id">{{ job.id }}</small></td><td>{{ job.state }}</td><td>{{ job.attempts }}</td><td>{{ local(job.updatedAt) }}</td><td>{{ job.errorCode ?? '—' }}</td></tr></tbody>
+        </table></div>
       </section>
       <section v-if="currentPage === 'backup' || currentPage === 'overview'" class="ops-card">
         <h2>备份与版本</h2>
@@ -180,6 +232,14 @@ onUnmounted(() => {
         </dl>
       </section>
       <RequestsPanel v-if="currentPage === 'requests'" :identity="view" />
+      <section v-if="currentPage === 'logs'" class="ops-card">
+        <h2>近期服务事件</h2>
+        <div v-if="status.logs?.length" class="ops-table-wrap"><table>
+          <thead><tr><th scope="col">服务</th><th scope="col">事件</th><th scope="col">时间</th><th scope="col">关联 ID</th></tr></thead>
+          <tbody><tr v-for="(item, index) in status.logs" :key="index"><td>{{ item.service }}</td><td>{{ item.code }}</td><td>{{ item.at ? local(item.at * 1000) : '—' }}</td><td>{{ item.requestId ?? '—' }}</td></tr></tbody>
+        </table></div>
+        <p v-else class="ops-muted">近期暂无可展示的服务事件。</p>
+      </section>
       <section v-if="currentPage === 'audit'" class="ops-card">
         <h2>最近的安全事件</h2>
         <div v-if="events.length" class="ops-table-wrap"><table><thead><tr><th scope="col">发生时间</th><th scope="col">运维身份</th><th scope="col">事件</th><th scope="col">结果</th></tr></thead>
@@ -190,6 +250,7 @@ onUnmounted(() => {
         <h2>独立运维会话</h2><dl class="ops-facts"><dt>账号</dt><dd>{{ view.username }}</dd><dt>身份 ID</dt><dd>{{ view.id }}</dd><dt>权限</dt><dd>{{ labels[view.role] }}</dd></dl>
         <button class="ops-button" @click="logout">撤销当前会话</button>
       </section>
+      </template>
     </main>
   </div>
 </template>

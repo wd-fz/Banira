@@ -37,6 +37,7 @@ from ..common import (
 )
 from ..config import ROOT
 from ..models import UpdateOutbox, db
+from ..ops_permit import ops_actor_id
 from .admin import Authorize, confirm
 
 bp = Blueprint("admin_updates", __name__)
@@ -84,7 +85,7 @@ def enqueue(identity, action, actual, *, start=None, end=None, target=None, reas
     if configured is None:
         raise ApiError(409, "UPDATE_AGENT_UNAVAILABLE", "维护代理不可用。")
     envelope = {"schemaVersion": PROTOCOL, "requestId": identity, "instanceId": configured[0], "action": action,
-                "actorId": current_user.id, "expectedCurrentVersion": actual["currentVersion"],
+                "actorId": (ops_actor_id() or current_user.id), "expectedCurrentVersion": actual["currentVersion"],
                 "expectedCurrentDigest": actual["currentDigest"], "targetVersion": target, "reason": reason,
                 "expectedRevision": revision, "notBefore": timestamp(start or stamp),
                 "expiresAt": timestamp(end or stamp + timedelta(minutes=5))}
@@ -127,7 +128,7 @@ def status():
 def check():
     identity = payload(UpdateCheckInput).requestId
     existing = db.session.get(UpdateOutbox, (identity, "check"))
-    if existing and existing.envelope["actorId"] == current_user.id:
+    if existing and existing.envelope["actorId"] == (ops_actor_id() or current_user.id):
         return response(existing)
     if existing or db.session.get(UpdateOutbox, (identity, "update")) or bridge.record(identity):
         raise ApiError(409, "UPDATE_REQUEST_CONFLICT", "该申请编号已使用。")
@@ -152,7 +153,7 @@ def create(body):
     if existing:
         original = existing.envelope
         if all(original[field] == value for field, value in {
-            "actorId": current_user.id, "targetVersion": body.targetVersion, "notBefore": timestamp(local),
+            "actorId": (ops_actor_id() or current_user.id), "targetVersion": body.targetVersion, "notBefore": timestamp(local),
             "expiresAt": timestamp(end), "reason": body.reason, "expectedCurrentVersion": body.expectedCurrentVersion,
             "expectedCurrentDigest": body.expectedCurrentDigest,
         }.items()):
