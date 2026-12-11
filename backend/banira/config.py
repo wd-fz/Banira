@@ -8,18 +8,32 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def origin(value: str, name: str) -> str:
-    parsed = urlsplit(value)
+    error = f"{name} must be an HTTP(S) origin"
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+        host = parsed.hostname
+    except ValueError as exc:
+        raise RuntimeError(error) from exc
     if (
         parsed.scheme not in ("http", "https")
-        or not parsed.hostname
-        or parsed.username
-        or parsed.password
+        or not host
+        or parsed.username is not None
+        or parsed.password is not None
         or parsed.path not in ("", "/")
-        or parsed.query
-        or parsed.fragment
+        or any(char.isspace() or ord(char) < 32 for char in value)
+        or any(char in value for char in "?#\\")
+        or parsed.netloc.endswith(":")
+        or port == 0
     ):
-        raise RuntimeError(f"{name} must be an HTTP(S) origin")
-    return value.rstrip("/")
+        raise RuntimeError(error)
+    host = host.rstrip(".")
+    if not host:
+        raise RuntimeError(error)
+    authority = f"[{host}]" if ":" in host else host
+    if port is not None and port != (443 if parsed.scheme == "https" else 80):
+        authority += f":{port}"
+    return f"{parsed.scheme}://{authority}"
 
 
 def postgres_url(value):

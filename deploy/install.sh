@@ -12,7 +12,8 @@ bash install.sh [主站域名 资源站域名] [选项]
   --cli-checksum 文件 可信发行版提供的同名 SHA-256 文件
   --require-attestation  使用 gh 校验引导程序和发行物的来源证明
   --help             显示引导参数
-  其他参数传递给 banira install，可指定 --tls-mode、--dry-run、--teacher 等。
+  其他参数传递给 banira install，可指定 --tls-mode、--listen-address、--http-port、
+  --https-port、--disable-http、--dry-run、--teacher 等。
 EOF
 }
 

@@ -265,6 +265,31 @@ fn guide(args: &mut Install) -> Result<()> {
             https.ca_file = (!trust.is_empty()).then(|| PathBuf::from(trust));
         }
     }
+    let listen = &mut args.listen;
+    if listen.listen_address.is_none() {
+        listen.listen_address = Some(
+            input("IPv4 listen address", "0.0.0.0")?
+                .parse()
+                .map_err(|_| Error::new("INGRESS_INVALID_ADDRESS", 3))?,
+        );
+    }
+    if matches!(https.tls_mode, Some(Mode::Internal | Mode::Custom)) {
+        if listen.https_port.is_none() {
+            listen.https_port = Some(
+                input("HTTPS port", "443")?
+                    .parse()
+                    .map_err(|_| Error::new("INVALID_PORT", 3))?,
+            );
+        }
+        if listen.http_port.is_none() && !listen.disable_http {
+            let http = input("HTTP port (or off for HTTPS only)", "80")?;
+            if http.eq_ignore_ascii_case("off") {
+                listen.disable_http = true;
+            } else {
+                listen.http_port = Some(http.parse().map_err(|_| Error::new("INVALID_PORT", 3))?);
+            }
+        }
+    }
     if args.pg_major.is_none() {
         args.pg_major = match input("Database (sqlite/pg18)", "sqlite")?.as_str() {
             "sqlite" => None,
@@ -422,11 +447,30 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
         }
         _ => {}
     }
-    let _guard = lock(&settings.project)?;
+    let guard = lock(&settings.project)?;
     let settings = instance.settings()?;
     let release = instance.release(None)?;
     match operation {
-        Operation::Resume => return transaction::resume(&docker, &settings),
+        Operation::Resume => {
+            if let Some(result) = ingress::resume(&docker, &release, &settings, &guard)? {
+                return Ok(result);
+            }
+            return transaction::resume(&docker, &settings);
+        }
+        Operation::Ingress {
+            action: ingress::Action::Configure(args),
+        } => {
+            if !args.dry_run {
+                confirmed(
+                    "Switch HTTPS listeners? Sync browser drafts before changing the public origin.",
+                    args.yes,
+                )?;
+            }
+            return Ok((
+                ingress::configure(&docker, &release, &settings, args, &guard)?,
+                0,
+            ));
+        }
         Operation::Restore(args) | Operation::Rollback(args) => {
             if args.apply {
                 confirmed(

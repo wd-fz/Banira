@@ -4,6 +4,7 @@ use crate::host::{
     Docker, Error, Instance, Release, Result, atomic, fail, random, read_json, secure_file,
     sync_dir, write_json,
 };
+use crate::ingress::{self, CertificateMode, Ingress, Origin};
 use crate::manifest::{hex, sha256};
 use clap::{Args, Subcommand, ValueEnum};
 use rustls::client::{WebPkiServerVerifier, danger::ServerCertVerifier};
@@ -15,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, ErrorKind};
-use std::net::{TcpListener, ToSocketAddrs};
+use std::io::ErrorKind;
+use std::net::ToSocketAddrs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -34,6 +35,16 @@ pub enum Mode {
     Public,
     Internal,
     Custom,
+}
+
+impl From<Mode> for CertificateMode {
+    fn from(mode: Mode) -> Self {
+        match mode {
+            Mode::Public => Self::Public,
+            Mode::Internal => Self::Internal,
+            Mode::Custom => Self::Custom,
+        }
+    }
 }
 
 #[derive(Args, Clone, Default)]
@@ -386,20 +397,6 @@ pub fn addresses(host: &str) -> Vec<String> {
     rx.recv_timeout(Duration::from_secs(4)).unwrap_or_default()
 }
 
-pub fn ports() -> BTreeMap<&'static str, &'static str> {
-    [("80", 80), ("443", 443)]
-        .into_iter()
-        .map(|(label, port)| {
-            let state = match TcpListener::bind(("0.0.0.0", port)) {
-                Ok(_) => "available",
-                Err(error) if error.kind() == io::ErrorKind::AddrInUse => "in-use",
-                Err(_) => "unchecked",
-            };
-            (label, state)
-        })
-        .collect()
-}
-
 pub fn wait_for_origins(
     instance: &Instance,
     origins: &BTreeMap<String, String>,
@@ -430,15 +427,19 @@ pub fn renew(
     }
     let old_ca = previous.join("ca.pem");
     let old_ca = old_ca.is_file().then_some(old_ca.as_path());
+    let app = Origin::parse(&origins["app"])?;
+    let resource = Origin::parse(&origins["resource"])?;
     let keys = credentials(
         cert,
         key,
         ca.or(old_ca),
-        [
-            origins["app"].trim_start_matches("https://"),
-            origins["resource"].trim_start_matches("https://"),
-        ],
+        [app.hostname(), resource.hostname()],
     )?;
+    let caddyfile = if Ingress::load(instance)?.is_some() {
+        ingress::CADDYFILE
+    } else {
+        CADDYFILE
+    };
     write_config(instance, Mode::Custom, Some(&keys))?;
     let reload = || {
         docker.call(
@@ -451,7 +452,7 @@ pub fn renew(
                 "reload",
                 "--force",
                 "--config",
-                CADDYFILE,
+                caddyfile,
                 "--adapter",
                 "caddyfile",
             ],
