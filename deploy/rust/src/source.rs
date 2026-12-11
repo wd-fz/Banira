@@ -80,6 +80,7 @@ pub fn checked_client(ca: Option<&Path>, direct: bool) -> Result<Client> {
         .user_agent("Banira-Deployment/1")
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(90))
+        .tls_info(direct)
         .redirect(redirect::Policy::none());
     if direct {
         builder = builder.no_proxy();

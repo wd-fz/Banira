@@ -6,7 +6,7 @@ use crate::host::{
 };
 use crate::manifest::{hex, strict_json};
 use crate::tls;
-use crate::{operations, transaction};
+use crate::{external, operations, transaction};
 use clap::{Args, Subcommand};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,8 @@ pub enum Action {
     Show,
     /// Review or apply changes to the managed IPv4 listeners.
     Configure(Configure),
+    /// Render an authenticated, host-local external reverse proxy configuration.
+    Export(external::Export),
 }
 
 #[derive(Args)]
@@ -208,6 +210,8 @@ pub struct Ingress {
     pub resource_origin: Origin,
     pub endpoint: Endpoint,
     pub tls_mode: CertificateMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_ca_sha256: Option<String>,
 }
 
 impl Ingress {
@@ -222,6 +226,7 @@ impl Ingress {
                 https_port: 443,
             },
             tls_mode,
+            external_ca_sha256: None,
         }
         .validate()
     }
@@ -235,6 +240,13 @@ impl Ingress {
         }
         if self.app_origin.port() != self.resource_origin.port() {
             return fail("INGRESS_ORIGIN_PORT_MISMATCH", 3);
+        }
+        if self
+            .external_ca_sha256
+            .as_ref()
+            .is_some_and(|digest| self.tls_mode != CertificateMode::External || !hex(digest, 64))
+        {
+            return fail("INVALID_INGRESS_CA", 3);
         }
         match self.endpoint {
             Endpoint::Managed {
@@ -315,6 +327,7 @@ impl Ingress {
                 https_port: 443,
             },
             tls_mode,
+            external_ca_sha256: None,
         }
         .validate()
     }
@@ -395,14 +408,22 @@ impl Ingress {
         Ok(())
     }
 
-    fn origins_env(&self) -> Value {
+    pub(crate) fn origins_env(&self) -> Value {
         json!({"environment":{
             "BANIRA_APP_ORIGIN":self.app_origin.to_string(),
             "BANIRA_RESOURCE_ORIGIN":self.resource_origin.to_string()
         }})
     }
 
-    pub(crate) fn overlay(&self) -> Result<NamedTempFile> {
+    pub(crate) fn overlay(
+        &self,
+        instance: &Instance,
+        release: &Release,
+        image: &str,
+    ) -> Result<NamedTempFile> {
+        if self.tls_mode == CertificateMode::External {
+            return external::overlay(instance, release, image, self);
+        }
         if self.tls_mode == CertificateMode::Site
             || !matches!(self.endpoint, Endpoint::Managed { .. })
         {

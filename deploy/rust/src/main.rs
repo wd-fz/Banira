@@ -1,5 +1,6 @@
 use banira_maintenance::agent::{self, Agent, AgentInstall, UpgradeCli};
 use banira_maintenance::bundle;
+use banira_maintenance::external;
 use banira_maintenance::host::{Docker, Error, Instance, Result, lock, private_umask};
 use banira_maintenance::ingress;
 use banira_maintenance::operations::{self, Adopt, Install};
@@ -243,10 +244,11 @@ fn guide(args: &mut Install) -> Result<()> {
     let https = &mut args.https;
     if https.tls_mode.is_none() {
         https.tls_mode = Some(
-            match input("HTTPS mode (public/internal/custom)", "public")?.as_str() {
+            match input("HTTPS mode (public/internal/custom/external)", "public")?.as_str() {
                 "public" => Mode::Public,
                 "internal" => Mode::Internal,
                 "custom" => Mode::Custom,
+                "external" => Mode::External,
                 _ => return Err(Error::new("INVALID_TLS_MODE", 3)),
             },
         );
@@ -266,7 +268,36 @@ fn guide(args: &mut Install) -> Result<()> {
         }
     }
     let listen = &mut args.listen;
-    if listen.listen_address.is_none() {
+    if https.tls_mode == Some(Mode::External) {
+        if https.ca_file.is_none() {
+            let ca = input(
+                "External private CA PEM path (blank for host trust store)",
+                "",
+            )?;
+            https.ca_file = (!ca.is_empty()).then(|| PathBuf::from(ca));
+        }
+        for (field, label, default) in [
+            (
+                &mut listen.https_port,
+                "Public reverse proxy HTTPS port",
+                "443",
+            ),
+            (&mut args.app_port, "Loopback app upstream port", "15000"),
+            (
+                &mut args.resource_port,
+                "Loopback resource upstream port",
+                "15001",
+            ),
+        ] {
+            if field.is_none() {
+                *field = Some(
+                    input(label, default)?
+                        .parse()
+                        .map_err(|_| Error::new("INVALID_PORT", 3))?,
+                );
+            }
+        }
+    } else if listen.listen_address.is_none() {
         listen.listen_address = Some(
             input("IPv4 listen address", "0.0.0.0")?
                 .parse()
@@ -409,6 +440,12 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
     {
         return Ok((ingress::show(instance, &settings.layout)?, 0));
     }
+    if let Operation::Ingress {
+        action: ingress::Action::Export(args),
+    } = operation
+    {
+        return Ok((json!(external::export(instance, args)?), 0));
+    }
     let docker = Docker::new(instance, &settings.project)?;
     let release = instance.release(None)?;
     match operation {
@@ -429,6 +466,9 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
             );
         }
         Operation::Logs { service } => {
+            if matches!(service, Some(LogService::Caddy)) && external::active(instance)? {
+                return Err(Error::new("TLS_MANAGED_BY_EXTERNAL_PROXY", 3));
+            }
             return Ok((
                 json!(operations::logs(
                     &docker,
@@ -577,6 +617,9 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
             operations::prune_backups(instance, &release, &settings, *keep_days, *apply)?
         }
         Operation::Restart { service, yes } => {
+            if matches!(service, Some(Service::Caddy)) && external::active(instance)? {
+                return Err(Error::new("TLS_MANAGED_BY_EXTERNAL_PROXY", 3));
+            }
             confirmed("Restart the selected Banira services?", *yes)?;
             if let Some(service) = service {
                 docker.call(&release, &["restart", service.name()], 240)?;

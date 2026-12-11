@@ -646,7 +646,7 @@ impl<'a> Docker<'a> {
             docker.arg("-f").arg(extra);
         }
         let ingress_overlay = crate::ingress::Ingress::load(self.instance)?
-            .map(|ingress| ingress.overlay())
+            .map(|ingress| ingress.overlay(self.instance, release, &self.image(release)))
             .transpose()?;
         if let Some(overlay) = &ingress_overlay {
             docker.arg("-f").arg(overlay.path());
@@ -703,7 +703,7 @@ impl<'a> Docker<'a> {
                 .map(serde_json::from_str)
                 .collect::<std::result::Result<_, _>>()?
         };
-        Ok(rows.iter().filter(|item| item["Service"].as_str().is_some_and(|name| SERVICES.contains(&name)))
+        Ok(rows.iter().filter(|item| item["Service"].as_str().is_some_and(|name| SERVICES.contains(&name) || name == crate::external::GATEWAY))
             .map(|item| json!({"Service":item["Service"],"State":item["State"],"Health":item["Health"],"Image":item["Image"]}))
             .collect())
     }

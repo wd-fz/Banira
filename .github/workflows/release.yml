@@ -4,7 +4,7 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['deploy/rust/**', 'deploy/install.sh', 'scripts/*release*', 'scripts/*candidate*', '.github/workflows/release.yml']
+    paths: ['deploy/rust/**', 'deploy/install.sh', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*candidate*', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -36,7 +36,7 @@ jobs:
             PYTHONPATH=deploy python3 -c 'import sys; from lifecycle.manifest import version_key; version_key(sys.argv[1])' "$GITHUB_REF_NAME"
             version="$GITHUB_REF_NAME"
           else
-            version="v0.4.0-ci.$GITHUB_RUN_NUMBER"
+            version="v0.4.1-ci.$GITHUB_RUN_NUMBER"
           fi
           printf 'name=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
@@ -166,6 +166,25 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           overwrite: true
+
+  ingress-external:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: banira-server
+          path: release
+      - run: bash scripts/setup_test_compose.sh
+      - run: sudo apt-get update && sudo apt-get install -y nginx
+      - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
+      - run: bash scripts/verify_ingress_external.sh "$PWD/deploy/rust/target/debug/banira" release
 
   regression:
     if: github.event_name == 'push'
@@ -390,7 +409,7 @@ jobs:
 
   registry:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'wd-fz/Banira'
-    needs: [build, candidate, native-cli, offline-candidate, regression, experience]
+    needs: [build, candidate, native-cli, offline-candidate, ingress-external, regression, experience]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:

@@ -8,12 +8,12 @@ from flask_wtf.csrf import CSRFError, CSRFProtect
 from sqlalchemy import event, text
 from sqlalchemy.exc import OperationalError
 from werkzeug.exceptions import HTTPException
-from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash
 
 from .auth import login_manager
 from .common import ApiError, error_response, handle_db_error, role_required
 from .config import ROOT, config
+from .ingress_proxy import trust_proxy
 from .models import db
 from .storage import inspect_settings
 
@@ -26,8 +26,7 @@ def create_app(overrides=None):
     app.config.update(config(overrides))
     inspect_settings(app.config)
     app.logger.setLevel(app.config["LOG_LEVEL"])
-    if hops := app.config["PROXY_HOPS"]:
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops, x_host=hops)
+    trust_proxy(app, app.config["APP_ORIGIN"])
     app.extensions["banira_dummy_hash"] = generate_password_hash(uuid4().hex)
     db.init_app(app)
     login_manager.init_app(app)
