@@ -380,10 +380,14 @@ pub fn stage(
         if release.mode == "archive" {
             local_overlay(&unpacked.join("deploy"), &docker.image(release))?;
         }
-        if let Some(images) = &release.local_images {
+        if let Some(caddy) = release
+            .local_images
+            .as_ref()
+            .and_then(|images| images.caddy.as_ref())
+        {
             write_json(
                 &unpacked.join("deploy/compose.offline.yaml"),
-                &json!({"services":{"caddy":{"image":images.caddy.name()?,"pull_policy":"never"}}}),
+                &json!({"services":{"caddy":{"image":caddy.name()?,"pull_policy":"never"}}}),
             )?;
         }
         fs::rename(unpacked, target)?;
@@ -440,7 +444,13 @@ pub fn prepare_images(
 
     let config = Ingress::load(docker.instance)?.and_then(|ingress| ingress.dns);
     if let Some(config) = config {
-        if offline {
+        if let Some(receipt) = release
+            .local_images
+            .as_ref()
+            .and_then(|images| images.caddy.as_ref())
+        {
+            receipt.inspect(docker)?;
+        } else if offline {
             docker
                 .run(&["image", "inspect", caddy], Run::timeout(30))
                 .map_err(|_| Error::new("OFFLINE_DNS_IMAGE_MISSING", 3))?;
@@ -448,8 +458,12 @@ pub fn prepare_images(
             docker.pull(caddy)?;
         }
         dns::check_image(docker, caddy, config.provider)?;
-    } else if let Some(images) = &release.local_images {
-        images.caddy.inspect(docker)?;
+    } else if let Some(receipt) = release
+        .local_images
+        .as_ref()
+        .and_then(|images| images.caddy.as_ref())
+    {
+        receipt.inspect(docker)?;
     } else if offline {
         docker
             .run(&["image", "inspect", caddy], Run::timeout(30))
@@ -472,8 +486,8 @@ pub(crate) fn start_with(
 ) -> Result<()> {
     if let Some(images) = &release.local_images {
         images.application.inspect(docker)?;
-        if release.dns_image.is_none() && !external::active(docker.instance)? {
-            images.caddy.inspect(docker)?;
+        if let Some(caddy) = &images.caddy {
+            caddy.inspect(docker)?;
         }
     }
     docker.compose(
@@ -600,7 +614,8 @@ pub fn install(
     plan: InstallPlan,
     attestation: bool,
 ) -> Result<Value> {
-    let resolved = crate::bundle::cached_args(instance, &args.release, args.pg_major)?;
+    let proxy = plan.ingress.tls_mode.into();
+    let resolved = crate::bundle::cached_args(instance, &args.release, args.pg_major, proxy)?;
     resolved.verify()?;
     let _guard = lock(&args.project)?;
     if instance.config.join("instance.json").exists()
@@ -688,7 +703,15 @@ pub fn install(
     if !preserve_site {
         ingress.save(instance)?;
     }
-    crate::bundle::attach_images(&docker, &manifest, &mut release, &resolved, &arch, &source)?;
+    crate::bundle::attach_images(
+        &docker,
+        &manifest,
+        &mut release,
+        &resolved,
+        &arch,
+        &source,
+        proxy,
+    )?;
     let layout = stage(&docker, &manifest, &release, &source, &resolved)?;
     if args.pg_major.is_some() != (layout.database == "postgresql")
         || layout.origins != ingress.origins()
@@ -788,7 +811,7 @@ pub fn adopt(instance: &Instance, args: &Adopt, attestation: bool) -> Result<Val
     let files = Compose {
         directory: Some(&legacy),
         envfile: Some(&env),
-        extra: None,
+        ..Compose::default()
     };
     let expected = inspect(&docker, &release, files)?;
     let volumes = docker.volumes()?;
@@ -1142,11 +1165,11 @@ pub fn verify_running_images(docker: &Docker<'_>, release: &Release) -> Result<(
     if !expected.iter().all(|name| {
         found.get(name).is_some_and(|id| {
             let receipt = if *name == "caddy" {
-                &images.caddy
+                images.caddy.as_ref()
             } else {
-                &images.application
+                Some(&images.application)
             };
-            receipt.matches(id)
+            receipt.is_some_and(|receipt| receipt.matches(id))
         })
     }) {
         return fail("RUNTIME_DIGEST_MISMATCH", 4);
@@ -1453,19 +1476,18 @@ pub fn prefetch(
     instance: &Instance,
     args: &ReleaseArgs,
     pg: Option<u32>,
+    mode: Option<crate::bundle::Proxy>,
     attest: bool,
 ) -> Result<Value> {
+    use crate::bundle::Proxy;
+    let mode = mode.unwrap_or(crate::bundle::instance_proxy(instance)?);
     let settings = instance.settings().ok();
     let pg = pg.or(settings.as_ref().and_then(|state| state.postgres_major));
     let project = settings
         .as_ref()
         .map_or("banira", |state| state.project.as_str());
     // Use a separate cache lock. Running business containers and backup commands keep their own project lock.
-    let cache_lock = format!(
-        "cache-{}",
-        &crate::manifest::sha256(instance.root.as_os_str().as_encoded_bytes())?[..40]
-    );
-    let _cache = lock(&cache_lock)?;
+    let _cache = crate::bundle::cache_lock(instance)?;
     instance.initialize()?;
     let docker = Docker::new(instance, project)?;
     let provider = Source::new(
@@ -1475,23 +1497,66 @@ pub fn prefetch(
                 .as_ref()
                 .is_some_and(|state| state.require_attestation),
     )?;
-    let args = crate::bundle::cached_args(instance, args, pg)?;
+    let args = crate::bundle::cached_args(instance, args, pg, mode)?;
     let manifest = provider.manifest(&args, Channel::Stable)?;
     let arch = docker.preflight(Some(&manifest))?;
     let mut release = identity(&manifest, &arch, pg, args.local_build)?;
     let archive = provider.archive(&manifest, &instance.cache, args.archive.as_deref())?;
-    crate::bundle::attach_images(&docker, &manifest, &mut release, &args, &arch, &provider)?;
-    let proxy = crate::bundle::caddy_digest(&manifest, &archive, &instance.cache)?;
-    if !args.offline && release.mode == "image" && release.local_images.is_none() {
-        docker.pull(&docker.image(&release))?;
-        docker.pull(&format!("caddy@{proxy}"))?;
-    }
     let directory = crate::bundle::cache_path(
         instance,
         &manifest.version,
         release.variant.as_deref().unwrap_or("base"),
+        mode,
     );
     fs::create_dir_all(&directory)?;
+    match mode {
+        Proxy::External => external::compatible(&release)?,
+        Proxy::Dns => {
+            let image = if let Some(manifest_path) = &args.manifest {
+                let parent = manifest_path
+                    .parent()
+                    .ok_or_else(|| Error::new("UNSAFE_PATH", 3))?;
+                let sibling = parent.join(dns::MANIFEST);
+                let companion = args.ingress_manifest.as_ref().unwrap_or(&sibling);
+                let image = dns::source_image(instance, &manifest, &provider, &args)?;
+                let proof = companion.with_file_name(dns::PROOF);
+                for (file, name) in [
+                    (companion.as_path(), dns::MANIFEST),
+                    (args.ingress_proof.as_deref().unwrap_or(&proof), dns::PROOF),
+                ] {
+                    let destination = directory.join(name);
+                    if file.is_file() && file != destination {
+                        crate::source::copy_private(file, &destination)?;
+                    }
+                }
+                image
+            } else {
+                dns::cache_assets(&provider, &manifest, &directory)?
+            };
+            release.dns_image = Some(image);
+        }
+        Proxy::Managed => (),
+    }
+    crate::bundle::attach_images(
+        &docker,
+        &manifest,
+        &mut release,
+        &args,
+        &arch,
+        &provider,
+        mode,
+    )?;
+    if !args.offline && release.mode == "image" && release.local_images.is_none() {
+        docker.pull(&docker.image(&release))?;
+        match mode {
+            Proxy::Dns => docker.pull(&release.dns_image.as_ref().unwrap().reference())?,
+            Proxy::Managed => {
+                let proxy = crate::bundle::caddy_digest(&manifest, &archive, &instance.cache)?;
+                docker.pull(&format!("caddy@{proxy}"))?;
+            }
+            Proxy::External => (),
+        }
+    }
     for (original, filename) in [
         (Some(archive.as_path()), manifest.archive.name.as_str()),
         (args.proof.as_deref(), "release-provenance.jsonl"),

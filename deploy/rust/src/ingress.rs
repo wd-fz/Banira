@@ -466,7 +466,12 @@ impl Ingress {
                 .ok_or_else(|| Error::new("INGRESS_MANIFEST_REQUIRED", 3))?;
             dns::check_credentials(instance, config.provider)?;
             command.extend(["--envfile", dns::CONTAINER_CREDENTIALS]);
-            let image = json!(image.reference());
+            let reference = release
+                .local_images
+                .as_ref()
+                .and_then(|images| images.caddy.as_ref())
+                .map_or_else(|| Ok(image.reference()), |receipt| receipt.name())?;
+            let image = json!(reference);
             let volume = json!([{"type":"bind","source":dns::credentials(instance),"target":dns::CONTAINER_CREDENTIALS,
                 "read_only":true,"bind":{"create_host_path":false}}]);
             format!(

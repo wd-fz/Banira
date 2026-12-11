@@ -4,7 +4,7 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['deploy/rust/**', 'deploy/install.sh', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*candidate*', '.github/workflows/release.yml']
+    paths: ['deploy/rust/**', 'deploy/install.sh', 'deploy/caddy-dns/**', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*candidate*', '.github/workflows/dns-ingress.yml', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -407,9 +407,67 @@ jobs:
           BANIRA_CI_RELEASE="$PWD/release" BANIRA_CI_INDEXES="$PWD/indexes" BANIRA_CI_OCI="$PWD/candidate/oci.tar" \
             bash scripts/verify_experience_offline.sh "$PWD/native/banira-linux-$ARCH" "$DATABASE" "$ARCH"
 
+  dns-candidate:
+    uses: ./.github/workflows/dns-ingress.yml
+
+  ingress-offline:
+    needs: [build, candidate, native-cli, dns-candidate]
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, pg18]
+        platform:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    env:
+      ARCH: ${{ matrix.platform.arch }}
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: banira-server
+          path: release
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-${{ matrix.platform.arch }}
+          path: native
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: oci-index-*
+          merge-multiple: true
+          path: indexes
+      - uses: actions/download-artifact@v8
+        with:
+          name: oci-${{ matrix.variant }}-${{ matrix.platform.arch }}
+          path: candidate
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dns-index-*
+          merge-multiple: true
+          path: dns-indexes
+      - uses: actions/download-artifact@v8
+        with:
+          name: dns-oci-${{ matrix.platform.arch }}
+          path: dns-candidate
+      - run: bash scripts/setup_test_compose.sh
+      - run: sudo apt-get update && sudo apt-get install -y nginx
+      - name: Verify and import both ingress bundles with egress disabled
+        run: |
+          (cd native && sha256sum --check "banira-linux-$ARCH.sha256" && chmod 755 "banira-linux-$ARCH")
+          bash scripts/verify_ingress_offline.sh "$PWD/native/banira-linux-$ARCH" "$ARCH" "$VARIANT"
+
   registry:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'wd-fz/Banira'
-    needs: [build, candidate, native-cli, offline-candidate, ingress-external, regression, experience]
+    needs: [build, candidate, native-cli, offline-candidate, ingress-external, dns-candidate, ingress-offline, regression, experience]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -429,6 +487,10 @@ jobs:
         with:
           pattern: image-*
           path: candidates
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dns-image-*
+          path: candidates
       - name: Publish the tested image indexes
         id: index
         env:
@@ -436,11 +498,14 @@ jobs:
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           python3 scripts/publish_images.py "$VERSION" candidates images.json
+          python3 scripts/publish_ingress_images.py "$VERSION" candidates ingress-manifest.json
           jq -r '"base="+.base.digest' images.json >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: verified-indexes
-          path: images.json
+          path: |
+            images.json
+            ingress-manifest.json
           overwrite: true
 
   publish:
@@ -480,6 +545,10 @@ jobs:
           pattern: native-*
           merge-multiple: true
           path: release
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dns-image-*
+          path: evidence
       - name: Verify anonymous access and prepare the final manifest
         run: |
           while IFS= read -r digest; do
@@ -487,6 +556,14 @@ jobs:
           done < <(jq -r '[.base.digest, .postgres["18"].digest][]' images.json)
           uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py "$VERSION" release --images images.json
           bash scripts/cli_release_manifest.sh "$VERSION" "$GITHUB_SHA" release
+          dns_digest=$(jq -er .digest ingress-manifest.json)
+          docker buildx imagetools inspect "ghcr.io/wd-fz/banira-caddy-dns@$dns_digest" >/dev/null
+          cp ingress-manifest.json release/
+          for evidence_dir in evidence/dns-image-*; do
+            arch=${evidence_dir##*/dns-image-}
+            cp "$evidence_dir/dns.spdx.json" "release/banira-caddy-dns-$arch.spdx.json"
+            cp "$evidence_dir/dns.vulnerabilities.json" "release/banira-caddy-dns-$arch.vulnerabilities.json"
+          done
           for evidence_dir in evidence/image-*; do
             name=${evidence_dir##*/image-}
             cp "$evidence_dir/sbom.spdx.json" "release/banira-$name.spdx.json"
@@ -511,6 +588,7 @@ jobs:
             release/banira-linux-arm64
             release/cli-manifest.json
             release/release-manifest.json
+            release/ingress-manifest.json
       - name: Publish the release and verified evidence
         working-directory: release
         env:
@@ -519,7 +597,8 @@ jobs:
           bundle="banira-$VERSION.tar.gz"
           sha256sum -c "$bundle.sha256"
           install -m 0644 "$ATTESTATION_BUNDLE" release-provenance.jsonl
-          for subject in "$bundle" release-manifest.json cli-manifest.json banira-linux-amd64 banira-linux-arm64; do
+          install -m 0644 "$ATTESTATION_BUNDLE" ingress-provenance.jsonl
+          for subject in "$bundle" release-manifest.json ingress-manifest.json cli-manifest.json banira-linux-amd64 banira-linux-arm64; do
             gh attestation verify "$subject" --bundle release-provenance.jsonl \
               --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$VERSION"
           done
@@ -529,7 +608,7 @@ jobs:
           if [[ $(gh release view "$VERSION" --json isDraft --jq .isDraft) == true ]]; then
             gh release upload "$VERSION" "$bundle" release-manifest.json \
               banira-linux-amd64 banira-linux-arm64 ./*.sha256 cli-manifest.json \
-              verification.json release-provenance.jsonl ./*.spdx.json ./*.vulnerabilities.json --clobber
+              verification.json release-provenance.jsonl ingress-manifest.json ingress-provenance.jsonl ./*.spdx.json ./*.vulnerabilities.json --clobber
             if [[ "$VERSION" == *-* ]]; then
               gh release edit "$VERSION" --draft=false --prerelease --latest=false
             else
@@ -541,9 +620,10 @@ jobs:
             fi
           else
             mkdir -p existing
-            gh release download "$VERSION" --dir existing --pattern release-manifest.json --pattern "$bundle.sha256" --pattern 'banira-linux-*.sha256' --pattern cli-manifest.json
+            gh release download "$VERSION" --dir existing --pattern release-manifest.json --pattern "$bundle.sha256" --pattern 'banira-linux-*.sha256' --pattern cli-manifest.json --pattern ingress-manifest.json
             cmp "$bundle.sha256" "existing/$bundle.sha256"
             cmp cli-manifest.json existing/cli-manifest.json
+            cmp ingress-manifest.json existing/ingress-manifest.json
             for asset in banira-linux-amd64 banira-linux-arm64; do
               cmp "$asset.sha256" "existing/$asset.sha256"
             done

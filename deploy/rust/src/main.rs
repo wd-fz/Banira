@@ -109,6 +109,8 @@ enum Operation {
         release: banira_maintenance::source::ReleaseArgs,
         #[arg(long)]
         pg_major: Option<u32>,
+        #[arg(long, value_enum)]
+        ingress_mode: Option<bundle::Proxy>,
     },
     /// Create, verify or import an offline deployment bundle.
     Bundle {
@@ -444,9 +446,19 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
                 0,
             ));
         }
-        Operation::Prefetch { release, pg_major } => {
+        Operation::Prefetch {
+            release,
+            pg_major,
+            ingress_mode,
+        } => {
             return Ok((
-                operations::prefetch(instance, release, *pg_major, cli.require_attestation)?,
+                operations::prefetch(
+                    instance,
+                    release,
+                    *pg_major,
+                    *ingress_mode,
+                    cli.require_attestation,
+                )?,
                 0,
             ));
         }

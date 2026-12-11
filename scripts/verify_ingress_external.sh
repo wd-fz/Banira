@@ -21,6 +21,11 @@ origin="https://$app:$public"
 resources="https://$resource:$public"
 fixture_caddy=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 export NO_PROXY="$app,$resource,$unrelated,127.0.0.1,${NO_PROXY:-}"
+offline=${BANIRA_INGRESS_TEST_OFFLINE:-0}
+variant=${BANIRA_INGRESS_TEST_DATABASE:-sqlite}
+namespace=
+host_link=
+address=127.0.0.1
 instance=("$cli" --root "$root" --json)
 proxy=
 cleanup() {
@@ -38,12 +43,48 @@ cleanup() {
   docker ps -aq --filter "label=com.docker.compose.project=$project" | xargs -r docker rm -f >/dev/null
   docker network ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker network rm >/dev/null
   docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null
+  if [[ $variant == postgresql ]]; then docker rm -fv "$project-pg" >/dev/null 2>&1; fi
+  if [[ -n $namespace ]]; then sudo ip netns del "$namespace"; fi
+  if [[ -n $host_link ]]; then sudo ip link del "$host_link" 2>/dev/null; fi
   rm -rf "$work"
   exit "$result"
 }
 trap cleanup EXIT
+if [[ $offline == 1 ]]; then
+  namespace="banira-external-$$"
+  host_link="bvext$$"
+  peer="bvpeer$$"
+  address=10.248.117.1
+  sudo ip netns add "$namespace"
+  sudo ip link add "$host_link" type veth peer name "$peer"
+  sudo ip link set "$peer" netns "$namespace"
+  sudo ip addr add "$address/30" dev "$host_link"
+  sudo ip link set "$host_link" up
+  sudo ip netns exec "$namespace" ip addr add 10.248.117.2/30 dev "$peer"
+  sudo ip netns exec "$namespace" ip link set "$peer" up
+  sudo ip netns exec "$namespace" ip link set lo up
+  if sudo ip netns exec "$namespace" curl -fsS --max-time 4 https://ghcr.io/v2/ >/dev/null; then exit 1; fi
+  mkdir "$work/restricted"
+  export INGRESS_TEST_DOCKER=$(command -v docker)
+  cat > "$work/restricted/docker" <<'DOCKER'
+#!/bin/bash
+set -euo pipefail
+for action in "$@"; do
+  case $action in pull|build|buildx) exit 87 ;; esac
+done
+exec "$INGRESS_TEST_DOCKER" "$@"
+DOCKER
+  chmod 0700 "$work/restricted/docker"
+  instance=(sudo ip netns exec "$namespace" runuser -u "$(id -un)" -- env
+    "INGRESS_TEST_DOCKER=$INGRESS_TEST_DOCKER" "PATH=$work/restricted"
+    "DOCKER_HOST=unix:///var/run/docker.sock" "NO_PROXY=$app,$resource,127.0.0.1"
+    "$cli" --root "$root" --json)
+  "${instance[@]}" bundle verify "$release" |
+    jq -e '.verified and .ingressMode == "external" and (has("caddy")|not)'
+  "${instance[@]}" bundle import "$release" | jq -e .verified
+fi
 if [[ $suffix != localhost ]]; then
-  printf '127.0.0.1 %s %s %s\n' "$app" "$resource" "$unrelated" | sudo tee -a /etc/hosts >/dev/null
+  printf '%s %s %s %s\n' "$address" "$app" "$resource" "$unrelated" | sudo tee -a /etc/hosts >/dev/null
 fi
 service() {
   docker ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"
@@ -58,9 +99,25 @@ printf 'basicConstraints=critical,CA:FALSE\nsubjectAltName=DNS:%s,DNS:%s,DNS:%s\
   "$app" "$resource" "$unrelated" > "$work/leaf.ext"
 openssl x509 -req -in "$work/request.pem" -CA "$work/ca.pem" -CAkey "$work/root.key" \
   -set_serial 1 -days 2 -extfile "$work/leaf.ext" -out "$work/proxy.pem" 2>/dev/null
-install=(install --project "$project" --app-host "$app" --resource-host "$resource"
-  --manifest "$manifest" --archive "$archive" --local-build --tls-mode external
+install=(install --project "$project" --app-host "$app" --resource-host "$resource" --tls-mode external
   --app-port "$app_port" --resource-port "$resource_port" --https-port "$public" --ca-file "$work/ca.pem")
+if [[ $offline == 1 ]]; then
+  install+=(--offline --version "$version")
+else
+  install+=(--manifest "$manifest" --archive "$archive" --local-build)
+fi
+if [[ $variant == postgresql ]]; then
+  gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+  docker run -d --name "$project-pg" -p "$gateway::5432" -e POSTGRES_DB=banira \
+    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-ingress-test postgres:18 >/dev/null
+  for attempt in {1..35}; do
+    if docker exec "$project-pg" pg_isready -h 127.0.0.1 -U banira -d banira; then break; fi
+    sleep 1
+  done
+  pg_address=$(docker port "$project-pg" 5432)
+  printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-ingress-test@%s/banira\n' "$pg_address" > "$work/db.env"
+  install+=(--pg-major 18 --env-file "$work/db.env")
+fi
 "${instance[@]}" "${install[@]}" --dry-run | jq -e --arg origin "$origin" '
   .tlsMode == "external" and .appOrigin == $origin and all(.localPorts[]; . == "available")'
 if "${instance[@]}" "${install[@]}" --dry-run --disable-http > "$work/rejected.json"; then exit 1; fi
@@ -158,7 +215,21 @@ for format in nginx caddy; do
     --data '{"username":"lifecycle-ci-student","password":"Synthetic-deployment-fixture-only"}' "$origin/api/v1/auth/login" |
       jq -e '.user.role == "student" or .role == "student"'
   id=$("${instance[@]}" backup | jq -er .id)
-  "${instance[@]}" rollback --backup "$id" | jq -e '.trialPassed and (.applied|not)'
+  recovery=()
+  if [[ $variant == postgresql ]]; then
+    docker exec "$project-pg" createdb -U banira "trial_$format"
+    printf 'postgresql://banira:banira-ingress-test@%s/trial_%s\n' "$pg_address" "$format" > "$work/trial.url"
+    recovery=(--postgres-target "$work/trial.url")
+  fi
+  "${instance[@]}" rollback --backup "$id" "${recovery[@]}" | jq -e '.trialPassed and (.applied|not)'
+  if [[ $offline == 1 && $format == nginx ]]; then
+    if [[ $variant == postgresql ]]; then
+      docker exec "$project-pg" createdb -U banira restored
+      printf 'postgresql://banira:banira-ingress-test@%s/restored\n' "$pg_address" > "$work/restored.url"
+      recovery=(--postgres-target "$work/restored.url")
+    fi
+    "${instance[@]}" rollback --backup "$id" "${recovery[@]}" --apply --yes | jq -e '.phase=="SUCCEEDED" and .applied'
+  fi
   "${instance[@]}" restart --yes | jq -e '.ingressReadiness.state == "verified"'
   kill -0 "$proxy"
   test "$(https "https://$unrelated:$public")" = 'independent test site'

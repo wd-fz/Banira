@@ -236,6 +236,10 @@ fn current(instance: &Instance) -> Result<Option<PathBuf>> {
     Ok(Some(path))
 }
 
+pub(crate) fn generation(instance: &Instance) -> Result<Option<String>> {
+    Ok(current(instance)?.and_then(|path| path.file_name()?.to_str().map(str::to_owned)))
+}
+
 fn activate(instance: &Instance, name: &Path) -> Result<()> {
     let dir = directory(instance);
     let temp = tempfile::tempdir_in(&dir)?;

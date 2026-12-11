@@ -330,7 +330,8 @@ impl<'a> Agent<'a> {
         wanted: Option<&str>,
     ) -> Result<Option<Value>> {
         let args = Self::args(policy, wanted);
-        let manifest = self.source()?.manifest(&args, Channel::Stable)?;
+        let source = self.source()?;
+        let manifest = source.manifest(&args, Channel::Stable)?;
         let current = tag(&release.version)?;
         let next = tag(&manifest.version)?;
         if manifest.channel != "stable"
@@ -349,11 +350,14 @@ impl<'a> Agent<'a> {
         if !args.local_build && image.is_none_or(|image| !image.platforms.contains_key(&arch)) {
             return Ok(None);
         }
-        Ok(Some(
-            json!({"version":manifest.version,"digest":image.filter(|_|!args.local_build).map(|image|&image.digest),
+        let mut candidate = json!({"version":manifest.version,"digest":image.filter(|_|!args.local_build).map(|image|&image.digest),
             "schemaRevision":manifest.schema_revision,"archiveDigest":manifest.archive.sha256,
-            "notes":args.offline.then_some("由宿主机配置的离线发行包。")}),
-        ))
+            "notes":args.offline.then_some("由宿主机配置的离线发行包。")});
+        if release.dns_image.is_some() {
+            candidate["ingressDigest"] =
+                json!(crate::dns::source_image(self.instance(), &manifest, &source, &args)?.digest);
+        }
+        Ok(Some(candidate))
     }
 
     fn jitter() -> Result<i64> {
@@ -367,6 +371,7 @@ impl<'a> Agent<'a> {
             let mut candidate = self.candidate(release, policy, None)?;
             if let Some(item) = candidate.as_mut() {
                 item.as_object_mut().unwrap().remove("archiveDigest");
+                item.as_object_mut().unwrap().remove("ingressDigest");
                 if policy["offline"].is_null() {
                     item["notes"] = json!(self.source()?.notes(item["version"].as_str().unwrap())?);
                 }
@@ -418,8 +423,12 @@ impl<'a> Agent<'a> {
             .candidate(release, &policy, item["targetVersion"].as_str())
             .map_err(|_| Error::new("CANDIDATE_UNAVAILABLE", 3))?
             .ok_or_else(|| Error::new("CANDIDATE_UNSUPPORTED", 3))?;
-        self.save(&mut item,"APPROVED",json!({"approvedAt":now(),"approvedDigest":candidate["digest"],
-            "approvedArchive":candidate["archiveDigest"],"approval":if automatic {"stable-policy"} else {"host"}}))?;
+        let mut accepted = json!({"approvedAt":now(),"approvedDigest":candidate["digest"],
+            "approvedArchive":candidate["archiveDigest"],"approval":if automatic {"stable-policy"} else {"host"}});
+        if candidate["ingressDigest"].is_string() {
+            accepted["approvedIngressDigest"] = candidate["ingressDigest"].clone();
+        }
+        self.save(&mut item, "APPROVED", accepted)?;
         Ok(Self::summarize(&item))
     }
 
@@ -458,6 +467,7 @@ impl<'a> Agent<'a> {
         let id = item["requestId"].as_str().unwrap_or_default().to_string();
         let digest = item["approvedDigest"].as_str().map(str::to_string);
         let archive = item["approvedArchive"].as_str().map(str::to_string);
+        let ingress = item["approvedIngressDigest"].as_str().map(str::to_string);
         let args = Update {
             release: Self::args(policy, item["targetVersion"].as_str()),
             ..Update::default()
@@ -484,6 +494,7 @@ impl<'a> Agent<'a> {
                 id: Some(&id),
                 approved_digest: Some(digest.as_deref()),
                 archive: archive.as_deref(),
+                ingress_digest: ingress.as_deref(),
                 before_stop: Some(&mut guard),
             },
         )?;
@@ -803,6 +814,27 @@ pub fn upgrade_cli(instance: &Instance, settings: &Settings, args: &UpgradeCli) 
         }
     } else if !previous.is_file() {
         return fail("NO_PREVIOUS_CLI", 3);
+    }
+    if args.restore_previous && crate::ingress::Ingress::load(instance)?.is_some() {
+        if !is_elf(&previous)? || previous.is_symlink() {
+            return fail("INGRESS_CLI_DOWNGRADE", 3);
+        }
+        let mut command = Command::new(&previous);
+        command.arg("--version");
+        let version = run(
+            &mut command,
+            Run::timeout(10),
+            "INGRESS_CLI_DOWNGRADE",
+            "INGRESS_CLI_DOWNGRADE",
+        )?;
+        let version = std::str::from_utf8(&version)
+            .unwrap_or_default()
+            .trim()
+            .strip_prefix("banira ")
+            .map(|value| format!("v{}", value.trim_start_matches('v')))
+            .ok_or_else(|| Error::new("INGRESS_CLI_DOWNGRADE", 3))?;
+        crate::external::compatible_version(&version)
+            .map_err(|_| Error::new("INGRESS_CLI_DOWNGRADE", 3))?;
     }
     let running = unit.is_file() && systemctl(&["is-active", "--quiet", &name]).is_ok();
     if unit.is_file() {

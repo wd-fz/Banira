@@ -8,6 +8,10 @@ use crate::manifest::{
 };
 use crate::oci::{Receipt, Registry, Verified, verify};
 use crate::source::{Channel, DOWNLOAD, ReleaseArgs, Source, copy_private};
+use crate::{
+    dns,
+    ingress::{CertificateMode, Ingress},
+};
 use clap::{Args, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -68,9 +72,38 @@ pub struct Create {
     pub output: PathBuf,
     #[arg(
         long,
+        value_enum,
+        help = "Ingress mode of the target instance (default: current instance or managed)"
+    )]
+    pub ingress_mode: Option<Proxy>,
+    #[arg(
+        long,
         help = "For historical releases without a CLI asset, include this verified native launcher"
     )]
     pub compatibility_cli: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize, ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Proxy {
+    #[default]
+    Managed,
+    External,
+    Dns,
+}
+
+impl From<CertificateMode> for Proxy {
+    fn from(mode: CertificateMode) -> Self {
+        match mode {
+            CertificateMode::External => Self::External,
+            CertificateMode::Dns => Self::Dns,
+            _ => Self::Managed,
+        }
+    }
+}
+
+pub fn instance_proxy(instance: &Instance) -> Result<Proxy> {
+    Ok(Ingress::load(instance)?.map_or(Proxy::Managed, |ingress| ingress.tls_mode.into()))
 }
 
 #[derive(Subcommand)]
@@ -95,7 +128,8 @@ pub enum Action {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LocalImages {
     pub application: Receipt,
-    pub caddy: Receipt,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caddy: Option<Receipt>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -105,6 +139,8 @@ struct Inventory {
     version: String,
     arch: String,
     pg_major: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ingress_mode: Option<Proxy>,
     files: BTreeMap<String, FileIdentity>,
 }
 
@@ -119,7 +155,7 @@ pub struct Bundle {
     manifest: Manifest,
     inventory: Inventory,
     app: Verified,
-    caddy: Verified,
+    caddy: Option<Verified>,
 }
 
 fn inventory(dir: &Path) -> Result<BTreeMap<String, FileIdentity>> {
@@ -225,6 +261,10 @@ fn variant(pg: Option<u32>) -> String {
 
 pub fn create(instance: &Instance, args: &Create, attestation: bool) -> Result<Value> {
     tag(&args.version)?;
+    let mode = args.ingress_mode.unwrap_or(instance_proxy(instance)?);
+    if mode == Proxy::External {
+        crate::external::compatible_version(&args.version)?;
+    }
     let output = &args.output;
     if output.exists() || output.is_symlink() {
         return fail("BUNDLE_OUTPUT_EXISTS", 3);
@@ -301,7 +341,6 @@ pub fn create(instance: &Instance, args: &Create, attestation: bool) -> Result<V
     }
     elf(&binary, arch)?;
     fs::set_permissions(&binary, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
-    let proxy = caddy_digest(&manifest, &archive, work.path())?;
     let selected = manifest
         .image(&variant(args.pg_major))
         .ok_or_else(|| Error::new("VARIANT_UNSUPPORTED", 3))?;
@@ -311,12 +350,42 @@ pub fn create(instance: &Instance, args: &Create, attestation: bool) -> Result<V
         Some(&selected.platforms[arch]),
         arch,
     )?;
-    Registry::official(&source.network, false)?.export(&dir.join("caddy"), &proxy, None, arch)?;
-    crate::host::atomic(
-        &dir.join("README.txt"),
-        README.replace("VERSION", &args.version).as_bytes(),
-        0o600,
-    )?;
+    match mode {
+        Proxy::Managed => {
+            let digest = caddy_digest(&manifest, &archive, work.path())?;
+            Registry::official(&source.network, false)?.export(
+                &dir.join("caddy"),
+                &digest,
+                None,
+                arch,
+            )?;
+        }
+        Proxy::Dns => {
+            let image = dns::cache_assets(&source, &manifest, &dir)?;
+            Registry::dns(&source.network)?.export(
+                &dir.join("caddy"),
+                &image.digest,
+                Some(&image.platforms[arch]),
+                arch,
+            )?;
+        }
+        Proxy::External => (),
+    }
+    let readme = README.replace("VERSION", &args.version);
+    let readme = match mode {
+        Proxy::Managed => readme,
+        Proxy::External => {
+            readme.replace("--tls-mode internal", "--tls-mode external")
+                + "\nSet up the host reverse proxy and verify both HTTPS origins with banira doctor.\n"
+        }
+        Proxy::Dns => {
+            readme.replace(
+                "--tls-mode internal",
+                "--tls-mode dns --dns-provider PROVIDER --dns-credentials /secure/dns.env",
+            ) + "\nThe DNS image can be imported offline. Issuance and renewal require DNS API and ACME connectivity.\n"
+        }
+    };
+    crate::host::atomic(&dir.join("README.txt"), readme.as_bytes(), 0o600)?;
     crate::host::atomic(
         &dir.join(format!("{}.sha256", manifest.archive.name)),
         format!("{}  {}\n", manifest.archive.sha256, manifest.archive.name).as_bytes(),
@@ -326,10 +395,11 @@ pub fn create(instance: &Instance, args: &Create, attestation: bool) -> Result<V
     write_json(
         &dir.join(FILES),
         &Inventory {
-            schema_version: 1,
+            schema_version: if mode == Proxy::Managed { 1 } else { 2 },
             version: args.version.clone(),
             arch: arch.into(),
             pg_major: args.pg_major,
+            ingress_mode: (mode != Proxy::Managed).then_some(mode),
             files: records,
         },
     )?;
@@ -349,9 +419,14 @@ pub fn verify_bundle(
         return fail("INVALID_BUNDLE", 3);
     }
     let stock: Inventory = read_json(&dir.join(FILES))?;
-    if stock.schema_version != 1 || stock.arch != architecture {
+    if stock.arch != architecture {
         return fail("WRONG_ARCHITECTURE", 3);
     }
+    let mode = match (stock.schema_version, stock.ingress_mode) {
+        (1, None) => Proxy::Managed,
+        (2, Some(mode @ (Proxy::External | Proxy::Dns))) => mode,
+        _ => return fail("INVALID_BUNDLE_SCHEMA", 3),
+    };
     if inventory(dir)? != stock.files {
         return fail("BUNDLE_DIGEST_MISMATCH", 3);
     }
@@ -371,8 +446,19 @@ pub fn verify_bundle(
     if proof.is_file() {
         allowed.insert(PROOF.into());
     }
+    if mode == Proxy::Dns {
+        allowed.insert(dns::MANIFEST.into());
+        if dir.join(dns::PROOF).is_file() {
+            allowed.insert(dns::PROOF.into());
+        }
+    }
+    let prefixes: &[_] = if mode == Proxy::External {
+        &["application/"]
+    } else {
+        &["application/", "caddy/"]
+    };
     for name in stock.files.keys() {
-        let internal = ["application/", "caddy/"].iter().any(|prefix| {
+        let internal = prefixes.iter().any(|prefix| {
             name.strip_prefix(prefix).is_some_and(|rest| {
                 matches!(rest, "index.json" | "platform.json")
                     || rest
@@ -407,8 +493,29 @@ pub fn verify_bundle(
     if checksum.split_whitespace().next() != Some(manifest.archive.sha256.as_str()) {
         return fail("BUNDLE_DIGEST_MISMATCH", 3);
     }
-    let scratch = tempfile::tempdir()?;
-    let caddy = caddy_digest(&manifest, &archive, scratch.path())?;
+    let caddy = match mode {
+        Proxy::Managed => {
+            let scratch = tempfile::tempdir()?;
+            let digest = caddy_digest(&manifest, &archive, scratch.path())?;
+            Some(verify(&dir.join("caddy"), &digest, None, architecture)?)
+        }
+        Proxy::Dns => {
+            let image = dns::bundle_image(&source, &manifest, dir, trusted_root)?;
+            Some(verify(
+                &dir.join("caddy"),
+                &image.digest,
+                Some(&image.platforms[architecture]),
+                architecture,
+            )?)
+        }
+        Proxy::External => {
+            crate::external::compatible_version(&manifest.version)?;
+            if dir.join("caddy").exists() {
+                return fail("UNEXPECTED_BUNDLE_FILE", 3);
+            }
+            None
+        }
+    };
     let app = manifest
         .image(&variant(stock.pg_major))
         .ok_or_else(|| Error::new("VARIANT_UNSUPPORTED", 3))?;
@@ -419,7 +526,7 @@ pub fn verify_bundle(
             Some(&app.platforms[architecture]),
             architecture,
         )?,
-        caddy: verify(&dir.join("caddy"), &caddy, None, architecture)?,
+        caddy,
         manifest,
         inventory: stock,
     })
@@ -427,8 +534,15 @@ pub fn verify_bundle(
 
 impl Bundle {
     pub fn summary(&self) -> Value {
-        json!({"verified":true,"version":self.manifest.version,"arch":self.inventory.arch,"pgMajor":self.inventory.pg_major,
-            "application":self.app.receipt,"caddy":self.caddy.receipt})
+        let mut report = json!({"verified":true,"version":self.manifest.version,"arch":self.inventory.arch,"pgMajor":self.inventory.pg_major,
+            "application":self.app.receipt});
+        if let Some(image) = &self.caddy {
+            report["caddy"] = json!(image.receipt);
+        }
+        if let Some(mode) = self.inventory.ingress_mode {
+            report["ingressMode"] = json!(mode);
+        }
+        report
     }
 
     pub fn import(
@@ -438,6 +552,7 @@ impl Bundle {
         trusted_root: Option<&Path>,
     ) -> Result<Value> {
         instance.initialize()?;
+        let _cache = cache_lock(instance)?;
         let docker = Docker::new(instance, "banira-offline-import")?;
         let arch = docker.preflight(Some(&self.manifest))?;
         if arch != self.inventory.arch {
@@ -449,11 +564,13 @@ impl Bundle {
             .load(&docker, &dir.join("application"), &instance.cache)?;
         let caddy = self
             .caddy
-            .load(&docker, &dir.join("caddy"), &instance.cache)?;
+            .map(|image| image.load(&docker, &dir.join("caddy"), &instance.cache))
+            .transpose()?;
         let received = cache_path(
             instance,
             &self.manifest.version,
             &variant(self.inventory.pg_major),
+            self.inventory.ingress_mode.unwrap_or_default(),
         );
         fs::create_dir_all(&received)?;
         let source = Source::new(instance, false)?;
@@ -461,9 +578,11 @@ impl Bundle {
         copy_private(&dir.join(&self.manifest.archive.name), &dest)?;
         source.archive(&self.manifest, &received, Some(&dest))?;
         copy_private(&dir.join(RELEASE), &received.join(RELEASE))?;
-        let proof = dir.join(PROOF);
-        if proof.is_file() {
-            copy_private(&proof, &received.join(PROOF))?;
+        for asset in [PROOF, dns::MANIFEST, dns::PROOF] {
+            let original = dir.join(asset);
+            if original.is_file() {
+                copy_private(&original, &received.join(asset))?;
+            }
         }
         if let Some(root) = trusted_root {
             copy_private(root, &received.join("trusted-root.jsonl"))?;
@@ -476,19 +595,31 @@ impl Bundle {
     }
 }
 
-pub fn cache_path(instance: &Instance, version: &str, variant: &str) -> PathBuf {
-    instance.cache.join("offline").join(version).join(variant)
+pub fn cache_path(instance: &Instance, version: &str, variant: &str, mode: Proxy) -> PathBuf {
+    let base = instance.cache.join("offline").join(version).join(variant);
+    match mode {
+        Proxy::Managed => base,
+        Proxy::External => base.join("external"),
+        Proxy::Dns => base.join("dns"),
+    }
+}
+
+pub fn cache_lock(instance: &Instance) -> Result<File> {
+    let identity = sha256(instance.root.as_os_str().as_encoded_bytes())?;
+    crate::host::lock(&format!("cache-{}", &identity[..40]))
 }
 
 pub fn stored_images(
     docker: &Docker<'_>,
     release: &crate::host::Release,
     arch: &str,
+    mode: Proxy,
 ) -> Result<Option<LocalImages>> {
     let directory = cache_path(
         docker.instance,
         &release.version,
         release.variant.as_deref().unwrap_or("base"),
+        mode,
     );
     if !directory.join("images.json").is_file() {
         return Ok(None);
@@ -496,12 +627,18 @@ pub fn stored_images(
     let images: LocalImages = read_json(&directory.join("images.json"))?;
     if Some(images.application.index_digest.as_str()) != release.digest.as_deref()
         || images.application.architecture != arch
-        || images.caddy.architecture != arch
+        || images
+            .caddy
+            .as_ref()
+            .is_some_and(|caddy| caddy.architecture != arch)
+        || images.caddy.is_none() != (mode == Proxy::External)
     {
         return fail("OFFLINE_IMAGE_IDENTITY", 3);
     }
     images.application.inspect(docker)?;
-    images.caddy.inspect(docker)?;
+    if let Some(caddy) = &images.caddy {
+        caddy.inspect(docker)?;
+    }
     Ok(Some(images))
 }
 
@@ -509,6 +646,7 @@ pub fn cached_args(
     instance: &Instance,
     args: &ReleaseArgs,
     postgres: Option<u32>,
+    mode: Proxy,
 ) -> Result<ReleaseArgs> {
     if !args.offline || args.manifest.is_some() || args.archive.is_some() {
         return Ok(args.clone());
@@ -518,7 +656,7 @@ pub fn cached_args(
         .as_deref()
         .ok_or_else(|| Error::new("OFFLINE_VERSION_REQUIRED", 3))?;
     tag(version)?;
-    let directory = cache_path(instance, version, &variant(postgres));
+    let directory = cache_path(instance, version, &variant(postgres), mode);
     let file = directory.join(RELEASE);
     if !file.is_file() {
         return fail("OFFLINE_BUNDLE_REQUIRED", 3);
@@ -547,16 +685,15 @@ pub fn attach_images(
     args: &ReleaseArgs,
     arch: &str,
     source: &Source,
+    mode: Proxy,
 ) -> Result<()> {
     if release.mode != "image" || (!args.offline && source.network.image_mirror.is_none()) {
         return Ok(());
     }
-    release.local_images = stored_images(docker, release, arch)?;
+    release.local_images = stored_images(docker, release, arch, mode)?;
     if release.local_images.is_none() && !args.offline {
         let root = &docker.instance.cache;
         let scratch = tempfile::tempdir_in(root)?;
-        let path = source.archive(manifest, root, args.archive.as_deref())?;
-        let caddy_index = caddy_digest(manifest, &path, scratch.path())?;
         let platform = manifest
             .image(release.variant.as_deref().unwrap_or("base"))
             .unwrap();
@@ -570,13 +707,39 @@ pub fn attach_images(
             )?
             .load(docker, &extracted, root)?;
         let extracted = scratch.path().join("caddy");
-        let caddy = Registry::official(&source.network, false)?
-            .export(&extracted, &caddy_index, None, arch)?
-            .load(docker, &extracted, root)?;
+        let caddy = match mode {
+            Proxy::External => None,
+            Proxy::Dns => {
+                let image = release
+                    .dns_image
+                    .as_ref()
+                    .ok_or_else(|| Error::new("INGRESS_MANIFEST_REQUIRED", 3))?;
+                Some(
+                    Registry::dns(&source.network)?
+                        .export(
+                            &extracted,
+                            &image.digest,
+                            Some(&image.platforms[arch]),
+                            arch,
+                        )?
+                        .load(docker, &extracted, root)?,
+                )
+            }
+            Proxy::Managed => {
+                let archive = source.archive(manifest, root, args.archive.as_deref())?;
+                let digest = caddy_digest(manifest, &archive, scratch.path())?;
+                Some(
+                    Registry::official(&source.network, false)?
+                        .export(&extracted, &digest, None, arch)?
+                        .load(docker, &extracted, root)?,
+                )
+            }
+        };
         let received = cache_path(
             docker.instance,
             &release.version,
             release.variant.as_deref().unwrap_or("base"),
+            mode,
         );
         fs::create_dir_all(&received)?;
         let images = LocalImages { application, caddy };
@@ -584,14 +747,23 @@ pub fn attach_images(
         release.local_images = Some(images);
     }
     if let Some(images) = &release.local_images {
-        let archive = source.archive(manifest, &docker.instance.cache, args.archive.as_deref())?;
-        let expected = caddy_digest(manifest, &archive, &docker.instance.cache)?;
         let app = manifest
             .image(release.variant.as_deref().unwrap_or("base"))
             .unwrap();
-        if images.caddy.index_digest != expected
-            || app.platforms[arch] != images.application.platform_digest
-        {
+        let caddy = match (mode, &images.caddy) {
+            (Proxy::External, None) => true,
+            (Proxy::Dns, Some(receipt)) => release.dns_image.as_ref().is_some_and(|image| {
+                receipt.index_digest == image.digest
+                    && receipt.platform_digest == image.platforms[arch]
+            }),
+            (Proxy::Managed, Some(receipt)) => {
+                let archive =
+                    source.archive(manifest, &docker.instance.cache, args.archive.as_deref())?;
+                receipt.index_digest == caddy_digest(manifest, &archive, &docker.instance.cache)?
+            }
+            _ => false,
+        };
+        if !caddy || app.platforms[arch] != images.application.platform_digest {
             return fail("OFFLINE_IMAGE_IDENTITY", 3);
         }
     }
