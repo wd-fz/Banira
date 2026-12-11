@@ -242,8 +242,9 @@ pub(crate) fn verify(
                 .map(|name| (name, item))
         })
         .collect();
-    if entries.len() != SERVICES.len()
-        || SERVICES.iter().any(|name| {
+    let expected = crate::external::services(docker.instance)?;
+    if entries.len() != expected.len()
+        || expected.iter().any(|name| {
             entries.get(*name).is_none_or(|item| {
                 item["State"] != "running" || (*name != "caddy" && item["Health"] != "healthy")
             })
@@ -252,8 +253,9 @@ pub(crate) fn verify(
         return fail("SERVICES_UNHEALTHY", 4);
     }
     if release.mode == "image"
-        && SERVICES[..3]
+        && expected
             .iter()
+            .filter(|name| **name != "caddy")
             .any(|name| entries[*name]["Image"] != docker.image(release))
     {
         return fail("RUNTIME_DIGEST_MISMATCH", 4);

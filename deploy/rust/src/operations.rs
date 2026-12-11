@@ -1,11 +1,12 @@
 //! Installation, adoption, diagnostics and verified maintenance backups.
 
+use crate::external;
 use crate::host::{
     Compose, Docker, Error, Instance, Layout, MANAGE, Release, Result, Run, SERVICES, Settings,
     atomic, conform, fail, free_space, hostname, lock, now, random, read_json, read_text, sync_dir,
     write_json,
 };
-use crate::ingress::{CertificateMode, Ingress, Listen, Origin};
+use crate::ingress::{CertificateMode, Endpoint, Ingress, Listen, Origin};
 use crate::manifest::{BASELINE, Manifest, hex, limited_read, sha256, strict_json, tag, utc};
 use crate::source::{Channel, ReleaseArgs, Source, checked_client, optional_copy};
 use crate::tls::{self, InstallTls, Mode};
@@ -70,6 +71,10 @@ pub struct Install {
     pub https: InstallTls,
     #[command(flatten)]
     pub listen: Listen,
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1..), help = "External mode's loopback app upstream port")]
+    pub app_port: Option<u16>,
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1..), help = "External mode's loopback resource upstream port")]
+    pub resource_port: Option<u16>,
     #[arg(
         long,
         help = "Review the deployment without writing or starting services"
@@ -128,7 +133,9 @@ pub fn inspect(docker: &Docker<'_>, release: &Release, files: Compose<'_>) -> Re
     let services = config["services"]
         .as_object()
         .ok_or_else(|| Error::new("INVALID_COMPOSE", 3))?;
-    if services.len() != SERVICES.len() || SERVICES.iter().any(|name| !services.contains_key(*name))
+    let expected = external::services(docker.instance)?;
+    let external = expected.contains(&external::GATEWAY);
+    if services.len() != expected.len() || expected.iter().any(|name| !services.contains_key(*name))
     {
         return fail("EXTRA_SERVICES", 3);
     }
@@ -144,10 +151,12 @@ pub fn inspect(docker: &Docker<'_>, release: &Release, files: Compose<'_>) -> Re
     let resource_networks = resources["networks"]
         .as_object()
         .ok_or_else(|| Error::new("RESOURCE_BOUNDARY_CHANGED", 3))?;
-    if mounts.len() != 1
-        || mounts[0]["read_only"] != true
-        || mounts[0]["target"] != "/srv/homeworks"
-        || mounts[0]["volume"]["subpath"] != "homeworks/public"
+    if mounts.len() != if external { 2 } else { 1 }
+        || !mounts.iter().any(|mount| {
+            mount["read_only"] == true
+                && mount["target"] == "/srv/homeworks"
+                && mount["volume"]["subpath"] == "homeworks/public"
+        })
         || resources["environment"].get("BANIRA_SECRET_KEY").is_some()
         || resource_networks.len() != 1
         || !resource_networks.contains_key("resources")
@@ -158,7 +167,49 @@ pub fn inspect(docker: &Docker<'_>, release: &Release, files: Compose<'_>) -> Re
     {
         return fail("RESOURCE_BOUNDARY_CHANGED", 3);
     }
-    for service in [app, worker, resources] {
+    if external {
+        let gateway = &services[external::GATEWAY];
+        let networks = gateway["networks"]
+            .as_object()
+            .ok_or_else(|| Error::new("RESOURCE_BOUNDARY_CHANGED", 3))?;
+        let token_file = external::token_file(docker.instance);
+        if networks.len() != 2
+            || !networks.contains_key("resources")
+            || !networks.contains_key("resource-publication")
+            || app_networks.contains_key("resource-publication")
+            || gateway.get("volumes").is_some()
+            || gateway.get("environment").is_some()
+            || gateway["read_only"] != true
+            || gateway["user"] != "10002:10001"
+            || gateway["image"] != docker.image(release)
+            || [app, resources].iter().any(|service| {
+                service["environment"]["BANIRA_EXTERNAL_PROXY_TOKEN_FILE"]
+                    != external::CONTAINER_TOKEN
+                    || !service["volumes"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .any(|mount| {
+                            mount["target"] == external::CONTAINER_TOKEN
+                                && mount["type"] == "bind"
+                                && mount["read_only"] == true
+                                && mount["source"].as_str().map(Path::new)
+                                    == Some(token_file.as_path())
+                        })
+            })
+        {
+            return fail("RESOURCE_BOUNDARY_CHANGED", 3);
+        }
+    }
+    for service in [
+        Some(app),
+        Some(worker),
+        Some(resources),
+        services.get(external::GATEWAY),
+    ]
+    .into_iter()
+    .flatten()
+    {
         if service["volumes"]
             .as_array()
             .iter()
@@ -208,37 +259,44 @@ pub fn inspect(docker: &Docker<'_>, release: &Release, files: Compose<'_>) -> Re
         ("resource".into(), resource_origin.to_string()),
     ]);
     if let Some(ingress) = Ingress::load(docker.instance)? {
-        if ingress.origins() != origins
-            || [app, worker, resources].iter().any(|service| {
-                service["ports"]
-                    .as_array()
-                    .is_some_and(|ports| !ports.is_empty())
-            })
-        {
+        if ingress.origins() != origins {
             return fail("INGRESS_COMPOSE_MISMATCH", 3);
         }
-        let rendered = services["caddy"]["ports"]
-            .as_array()
-            .ok_or_else(|| Error::new("INGRESS_COMPOSE_MISMATCH", 3))?;
         let listeners = ingress.listeners();
-        if rendered.len() != listeners.len()
-            || listeners.iter().any(|(ip, port, target)| {
-                !rendered.iter().any(|binding| {
-                    binding["host_ip"] == ip.to_string()
-                        && binding["published"]
-                            .as_str()
-                            .and_then(|value| value.parse::<u16>().ok())
-                            == Some(*port)
-                        && binding["target"] == *target
-                        && binding["protocol"] == "tcp"
+        for (name, service) in services {
+            let expected_port = |target| match &ingress.endpoint {
+                Endpoint::Managed { .. } => name == "caddy",
+                Endpoint::External { .. } => {
+                    (target == 5000 && name == "app")
+                        || (target == 5001 && name == external::GATEWAY)
+                }
+            };
+            let expected = listeners
+                .iter()
+                .filter(|(_, _, target)| expected_port(*target))
+                .collect::<Vec<_>>();
+            let bindings = service["ports"].as_array().map_or(&[][..], Vec::as_slice);
+            if bindings.len() != expected.len()
+                || expected.iter().any(|(ip, port, target)| {
+                    !bindings.iter().any(|binding| {
+                        binding["host_ip"] == ip.to_string()
+                            && binding["published"]
+                                .as_str()
+                                .and_then(|value| value.parse::<u16>().ok())
+                                == Some(*port)
+                            && binding["target"] == *target
+                            && binding["protocol"] == "tcp"
+                    })
                 })
-            })
-        {
-            return fail("INGRESS_COMPOSE_MISMATCH", 3);
+            {
+                return fail("INGRESS_COMPOSE_MISMATCH", 3);
+            }
         }
     }
-    let volumes = VOLUMES
-        .into_iter()
+    let volume_names = if external { &VOLUMES[..1] } else { &VOLUMES };
+    let volumes = volume_names
+        .iter()
+        .copied()
         .map(|name| {
             let value = config["volumes"][name]["name"]
                 .as_str()
@@ -371,6 +429,9 @@ pub fn prepare_images(
             docker.call(release, &args, 1500)?;
         }
     }
+    if external::active(docker.instance)? {
+        return Ok(());
+    }
     let rendered = render(docker, release, Compose::default())?;
     let caddy = rendered["services"]["caddy"]["image"]
         .as_str()
@@ -399,7 +460,9 @@ pub(crate) fn start_with(
 ) -> Result<()> {
     if let Some(images) = &release.local_images {
         images.application.inspect(docker)?;
-        images.caddy.inspect(docker)?;
+        if !external::active(docker.instance)? {
+            images.caddy.inspect(docker)?;
+        }
     }
     docker.compose(
         release,
@@ -464,12 +527,36 @@ pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> 
         https.mode.into()
     };
     let preserve_site = https.site_override || instance.config.join("compose.host.yaml").exists();
-    if preserve_site && args.listen.specified() {
+    if preserve_site && (args.listen.specified() || mode == CertificateMode::External) {
         return fail("INGRESS_ADMIN_OVERRIDE", 3);
     }
-    let ingress = args
-        .listen
-        .apply(Ingress::managed(&app, &resource, mode)?)?;
+    let ingress = if mode == CertificateMode::External {
+        if args.listen.http_port.is_some()
+            || args.listen.disable_http
+            || args.listen.listen_address.is_some()
+        {
+            return fail("EXTERNAL_MANAGED_LISTENER", 3);
+        }
+        let public_port = args.listen.https_port.unwrap_or(443);
+        Ingress {
+            schema_version: 1,
+            app_origin: Origin::new(&app, public_port)?,
+            resource_origin: Origin::new(&resource, public_port)?,
+            endpoint: Endpoint::External {
+                app_port: args.app_port.unwrap_or(15000),
+                resource_port: args.resource_port.unwrap_or(15001),
+            },
+            tls_mode: mode,
+            external_ca_sha256: https.external_ca.as_deref().map(sha256).transpose()?,
+        }
+        .validate()?
+    } else {
+        if args.app_port.is_some() || args.resource_port.is_some() {
+            return fail("EXTERNAL_PORTS_REQUIRE_EXTERNAL_TLS", 3);
+        }
+        args.listen
+            .apply(Ingress::managed(&app, &resource, mode)?)?
+    };
     let ports = ingress.ports(&[]);
     let summary = json!({
         "appOrigin":ingress.app_origin,"resourceOrigin":ingress.resource_origin,
@@ -575,6 +662,9 @@ pub fn install(
         args.pg_major,
         args.release.local_build || manifest.images.is_none(),
     )?;
+    if https.mode == Mode::External {
+        external::compatible(&release)?;
+    }
     https.configure(instance)?;
     if !preserve_site {
         ingress.save(instance)?;
@@ -609,7 +699,7 @@ pub fn install(
     } else {
         None
     };
-    if !https.site_override {
+    if !https.site_override && https.mode != Mode::External {
         tls::wait_for_origins(
             instance,
             &settings.layout.origins,
@@ -1007,6 +1097,7 @@ pub fn verify_running_images(docker: &Docker<'_>, release: &Release) -> Result<(
     let Some(images) = &release.local_images else {
         return Ok(());
     };
+    let expected = external::services(docker.instance)?;
     let raw = docker.call(release, &["ps", "-q"], 30)?;
     let containers =
         std::str::from_utf8(&raw).map_err(|_| Error::new("RUNTIME_DIGEST_MISMATCH", 4))?;
@@ -1020,7 +1111,7 @@ pub fn verify_running_images(docker: &Docker<'_>, release: &Release) -> Result<(
             .lines()
             .filter(|id| conform(id, r"^[0-9a-f]{12,64}$", 64)),
     );
-    if args.len() != 3 + SERVICES.len() {
+    if args.len() != 3 + expected.len() {
         return fail("RUNTIME_DIGEST_MISMATCH", 4);
     }
     let inspected = docker.text(&args)?;
@@ -1028,7 +1119,7 @@ pub fn verify_running_images(docker: &Docker<'_>, release: &Release) -> Result<(
         .lines()
         .filter_map(|row| row.split_once(' '))
         .collect();
-    if !SERVICES.iter().all(|name| {
+    if !expected.iter().all(|name| {
         found.get(name).is_some_and(|id| {
             let receipt = if *name == "caddy" {
                 &images.caddy
@@ -1077,12 +1168,27 @@ pub fn status(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
     if crate::ingress::pending(docker.instance)? {
         report["ingressChange"] = json!("pending");
     }
+    if external::active(docker.instance)? {
+        report["ingressReadiness"] = match tls_check(docker.instance, &settings.layout.origins) {
+            Ok(()) => json!({"state":"verified"}),
+            Err(error) => json!({"state":"pending","errorCode":error.code}),
+        };
+    }
     Ok(report)
 }
 
 pub fn tls_check(instance: &Instance, origins: &BTreeMap<String, String>) -> Result<()> {
+    check_origins(instance, origins, false).map(|_| ())
+}
+
+fn check_origins(
+    instance: &Instance,
+    origins: &BTreeMap<String, String>,
+    certificates: bool,
+) -> Result<Value> {
     let ca = tls::trust_file(instance)?;
     let client = checked_client(ca.as_deref(), true)?;
+    let mut details = json!({});
     for (name, path) in [("app", "/api/v1/health"), ("resource", "/sdk/banira.js")] {
         let response = client
             .get(format!("{}{path}", origins[name]))
@@ -1095,6 +1201,19 @@ pub fn tls_check(instance: &Instance, origins: &BTreeMap<String, String>) -> Res
         if !response.status().is_success() {
             return fail("ORIGIN_HTTP_STATUS", 3);
         }
+        if certificates {
+            let der = response
+                .extensions()
+                .get::<reqwest::tls::TlsInfo>()
+                .and_then(reqwest::tls::TlsInfo::peer_certificate)
+                .ok_or_else(|| Error::new("TLS_CERT_UNAVAILABLE", 4))?;
+            let (_, cert) = x509_parser::parse_x509_certificate(der)
+                .map_err(|_| Error::new("TLS_CERT_INVALID", 4))?;
+            details[name] = json!({
+                "notAfter":Timestamp::from_second(cert.validity().not_after.timestamp()).map(|time| time.to_string()).ok(),
+                "sha256":sha256(der)?,
+            });
+        }
         let bytes = limited_read(response, if name == "app" { 4096 } else { 2 * 1024 * 1024 })?;
         if name == "app" {
             if strict_json(&bytes)? != json!({"status":"ok"}) {
@@ -1106,7 +1225,7 @@ pub fn tls_check(instance: &Instance, origins: &BTreeMap<String, String>) -> Res
             return fail("RESOURCE_ORIGIN_MISMATCH", 4);
         }
     }
-    Ok(())
+    Ok(details)
 }
 
 fn backup_policy(settings: &Settings, field: &str, default: u64) -> u64 {
@@ -1147,7 +1266,11 @@ fn backup_health(instance: &Instance, settings: &Settings) -> Result<bool> {
 
 pub fn doctor(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Result<Value> {
     let mut result = status(docker, release, settings)?;
-    let https = tls_check(docker.instance, &settings.layout.origins);
+    let https = check_origins(
+        docker.instance,
+        &settings.layout.origins,
+        external::active(docker.instance)?,
+    );
     let checks = BTreeMap::from([
         ("docker", docker.preflight(None).is_ok()),
         ("disk", docker.space(512 * 1024 * 1024).is_ok()),
@@ -1195,9 +1318,15 @@ pub fn doctor(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
             .collect::<BTreeMap<_, _>>()
     );
     result["checks"]["tls"]["mode"] = tls::describe(docker.instance)?;
-    if let Err(error) = https {
-        result["checks"]["tls"]["errorCode"] = json!(error.code);
-        result["checks"]["tls"]["message"] = json!(error.message);
+    match https {
+        Ok(details) if details.as_object().is_some_and(|certs| !certs.is_empty()) => {
+            result["checks"]["tls"]["certificates"] = details;
+        }
+        Err(error) => {
+            result["checks"]["tls"]["errorCode"] = json!(error.code);
+            result["checks"]["tls"]["message"] = json!(error.message);
+        }
+        _ => {}
     }
     Ok(result)
 }

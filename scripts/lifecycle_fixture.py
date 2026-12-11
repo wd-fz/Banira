@@ -2,9 +2,12 @@
 
 import io
 import json
+import os
 import sys
 from datetime import timedelta
 from time import monotonic, sleep
+from pathlib import Path
+from urllib.parse import urlsplit
 from zipfile import ZipFile
 
 from sqlalchemy import select, text
@@ -22,12 +25,22 @@ PASSWORD = "Synthetic-deployment-fixture-only"
 def seed(app, program=False):
     origin = app.config["APP_ORIGIN"]
     teacher, pupil = (app.test_client() for _ in USERNAMES)
+    forwarded = {}
+    if token_file := os.getenv("BANIRA_EXTERNAL_PROXY_TOKEN_FILE"):
+        site = urlsplit(origin)
+        forwarded = {
+            "X-Banira-Proxy-Token": Path(token_file).read_text().strip(),
+            "X-Forwarded-Host": site.netloc,
+            "X-Forwarded-Port": str(site.port or 443),
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-For": "192.0.2.41",
+        }
 
     def request(client, route, *, data=None, files=None, status=200):
         url = "/api/v1" + route
-        token = client.get("/api/v1/auth/csrf", base_url=origin).json["csrfToken"]
+        token = client.get("/api/v1/auth/csrf", base_url=origin, headers=forwarded).json["csrfToken"]
         reply = client.post(url, base_url=origin, json=data, data=files,
-                            headers={"X-CSRF-Token": token, "Referer": origin + "/", "Origin": origin})
+                            headers={**forwarded, "X-CSRF-Token": token, "Referer": origin + "/", "Origin": origin})
         assert reply.status_code == status, (route, reply.status_code, reply.json.get("error", {}).get("code"))
         return reply.json
 

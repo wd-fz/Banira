@@ -29,6 +29,7 @@ tar = "0.4.44"
 tempfile = "3.24.0"
 url = { version = "2.5", features = ["serde"] }
 wait-timeout = "0.2"
+x509-parser = { version = "0.18.1", default-features = false }
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.release]

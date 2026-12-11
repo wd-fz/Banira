@@ -5,11 +5,11 @@ from urllib.parse import quote, urlsplit
 
 from flask import Flask, abort, current_app, g, send_from_directory
 from itsdangerous import BadSignature, URLSafeTimedSerializer
-from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import safe_join
 
 from .config import resource_settings
 from .html_policy import inline_sources
+from .ingress_proxy import trust_proxy
 
 RESOURCE_TYPES = {
     ".html": "text/html",
@@ -44,8 +44,7 @@ def create_resource_app(overrides=None):
     app = Flask("banira_resources", static_folder=None)
     app.config.update(resource_settings(overrides))
     app.config["TRUSTED_HOSTS"] = [urlsplit(app.config["RESOURCE_ORIGIN"]).hostname]
-    if hops := app.config["PROXY_HOPS"]:
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=hops, x_host=hops)
+    trust_proxy(app, app.config["RESOURCE_ORIGIN"], resource=True)
 
     @app.after_request
     def security_headers(response):

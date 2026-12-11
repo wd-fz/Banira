@@ -35,6 +35,7 @@ pub enum Mode {
     Public,
     Internal,
     Custom,
+    External,
 }
 
 impl From<Mode> for CertificateMode {
@@ -43,6 +44,7 @@ impl From<Mode> for CertificateMode {
             Mode::Public => Self::Public,
             Mode::Internal => Self::Internal,
             Mode::Custom => Self::Custom,
+            Mode::External => Self::External,
         }
     }
 }
@@ -63,11 +65,7 @@ pub struct InstallTls {
         help = "PEM private key for the server certificate"
     )]
     pub key_file: Option<PathBuf>,
-    #[arg(
-        long,
-        requires = "cert_file",
-        help = "School CA PEM, when absent from the host trust store"
-    )]
+    #[arg(long, help = "Private CA PEM for custom or external HTTPS")]
     pub ca_file: Option<PathBuf>,
 }
 
@@ -98,6 +96,7 @@ pub struct Plan {
     pub mode: Mode,
     pub site_override: bool,
     custom: Option<Credentials>,
+    pub external_ca: Option<Vec<u8>>,
 }
 
 struct Credentials {
@@ -275,6 +274,15 @@ impl Plan {
             (_, None, None) => None,
             _ => return fail("TLS_MODE_MUST_BE_CUSTOM", 3),
         };
+        let external_ca = match (mode, &tls.ca_file) {
+            (Mode::External, Some(path)) => {
+                let pem = secure_file(path, PEM_LIMIT, None)?;
+                certificates(&pem)?;
+                Some(pem)
+            }
+            (Mode::External | Mode::Custom, _) | (_, None) => None,
+            _ => return fail("TLS_CA_MODE", 3),
+        };
         if let Some(existing) = current(instance)? {
             let stored: CertificateConfig = read_json(&existing.join("settings.json"))?;
             if stored.mode != mode || site_override {
@@ -285,11 +293,14 @@ impl Plan {
             mode,
             site_override,
             custom,
+            external_ca,
         })
     }
 
     pub fn configure(&self, instance: &Instance) -> Result<()> {
-        if self.mode != Mode::Public && current(instance)?.is_none() {
+        if self.mode == Mode::External {
+            crate::external::configure(instance, self.external_ca.as_deref())?;
+        } else if self.mode != Mode::Public && current(instance)?.is_none() {
             write_config(instance, self.mode, self.custom.as_ref())?;
         }
         Ok(())
@@ -310,6 +321,11 @@ pub fn apply_site(instance: &Instance, services: &mut Value) -> Result<()> {
 }
 
 pub fn trust_file(instance: &Instance) -> Result<Option<PathBuf>> {
+    if let Some(ingress) = Ingress::load(instance)?
+        && ingress.tls_mode == CertificateMode::External
+    {
+        return crate::external::trust_file(instance, &ingress);
+    }
     if !instance.config.join(SITE).is_file()
         && let Some(active) = current(instance)?
     {
@@ -324,6 +340,9 @@ pub fn trust_file(instance: &Instance) -> Result<Option<PathBuf>> {
 }
 
 pub fn describe(instance: &Instance) -> Result<Value> {
+    if let Some(ingress) = Ingress::load(instance)? {
+        return Ok(json!(ingress.tls_mode));
+    }
     if instance.config.join(SITE).is_file() {
         return Ok(json!("site"));
     }
@@ -336,7 +355,11 @@ pub fn describe(instance: &Instance) -> Result<Value> {
 
 pub fn export_ca(docker: &Docker<'_>, release: &Release) -> Result<Value> {
     // Read a fixed public certificate from Caddy's own data volume.
-    if describe(docker.instance)? != "internal" {
+    let mode = describe(docker.instance)?;
+    if mode == "external" {
+        return fail("TLS_MANAGED_BY_EXTERNAL_PROXY", 3);
+    }
+    if mode != "internal" {
         return fail("TLS_MODE_MUST_BE_INTERNAL", 3);
     }
     let until = Instant::now() + Duration::from_secs(15);
@@ -421,6 +444,9 @@ pub fn renew(
     ca: Option<&Path>,
 ) -> Result<Value> {
     let instance = docker.instance;
+    if describe(instance)? == "external" {
+        return fail("TLS_MANAGED_BY_EXTERNAL_PROXY", 3);
+    }
     let previous = current(instance)?.ok_or_else(|| Error::new("TLS_MODE_MUST_BE_CUSTOM", 3))?;
     if describe(instance)? != "custom" {
         return fail("TLS_MODE_MUST_BE_CUSTOM", 3);

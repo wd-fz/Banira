@@ -392,6 +392,12 @@ impl<'a> Agent<'a> {
 
     pub fn approve(&self, id: &str, release: &Release, automatic: bool) -> Result<Value> {
         self.validate_dirs()?;
+        crate::ingress::assert_idle(self.instance())?;
+        if crate::external::active(self.instance())?
+            && crate::operations::tls_check(self.instance(), &self.settings.layout.origins).is_err()
+        {
+            return fail("EXTERNAL_INGRESS_PENDING", 3);
+        }
         let path = self.with_id(id)?;
         if !path.is_file() {
             return fail("UNKNOWN_REQUEST", 3);

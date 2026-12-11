@@ -43,3 +43,26 @@ banira install --app-host app.school.test --resource-host files.school.test \
 `banira ingress configure --https-port 8443 --disable-http --dry-run` 展示现有实例切换后的监听和 URL。实际执行须交互确认或加 `--yes`。请安排维护窗口，先同步浏览器草稿。新的 Origin 有独立的离线存储和 PWA 安装，用户需要重新登录并更新书签。CLI 会验证数据库版本、业务进程和两站 TLS，保留服务端数据及原 CA。切换失败后恢复旧监听。进程中断时，使用 `banira resume` 完成接入恢复。持有手工 Compose/Caddy override 的实例继续由管理员维护。
 
 `scripts/verify_ingress_managed.sh` 检查真实 Compose 的监听、重定向、TLS、CSRF、CSP、SDK、判分和切换后的数据一致性。CI 还以可信根证书在 Chromium 验证四套界面的教师、学生会话及双站资源隔离。
+
+## 同机外部 Nginx 或 Caddy
+
+外部模式适用于与 Docker 服务同机部署的学校代理，要求业务版本 v0.4.1 或更新。使用不同 DNS 主机名配置两站。代理负责证书、DNS、HTTP 跳转与公开 HTTPS 端口。示例中 8443 由学校代理监听。
+
+```sh
+banira install --app-host app.school.test --resource-host files.school.test \
+  --tls-mode external --https-port 8443 --app-port 15000 --resource-port 15001 \
+  --ca-file /etc/school-ca/root.pem --dry-run
+```
+
+移除 `--dry-run` 后启动两个仅发布到 127.0.0.1 的上游。公有证书可省略 `--ca-file`。资源站仍使用内部 Docker 网络和只读公开卷，独立的 TCP 转发容器负责发布资源端口。Banira 无需内置 Caddy 镜像或容器。旧实例的 CA 和卷由原部署保管。
+
+```sh
+banira ingress export --format nginx --cert-file /etc/school-tls/chain.pem \
+  --key-file /etc/school-tls/key.pem > /tmp/banira-nginx.conf
+```
+
+将导出的两个 `server` 加到 Nginx 的 `http` 配置，执行 `nginx -t`，再按学校流程重载。Caddy 将 `--format` 改为 `caddy`，把生成站点加入现有 Caddyfile，先执行 `caddy validate --config /etc/caddy/Caddyfile`。两个示例均由管理员选择合适的 socket 和信任策略。代理进程必须能读取生成的受保护认证片段。由其他系统账户运行的 Caddy 可由管理员复制对应私有片段并调整其引用，权限只授予代理账户。不要把片段写入公开配置仓库。
+
+模板固定 Host、SNI、公开协议和端口，覆盖转发头，并从资源站请求删除 Cookie 和 Authorization。后端验证代理认证、公开 Host 和协议。外部代理容器自己的 127.0.0.1 指向该容器。上述配置供宿主进程使用，跨宿主接入和通用容器网络不在验收范围。
+
+运行 `banira doctor` 检查两站、证书到期时间和 SDK 的父 Origin。状态 `pending` 表示代理端到端验收未通过，维护代理会阻止批准更新。Banira 更新和回退不改动外部代理的配置、证书或进程。
