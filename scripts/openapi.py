@@ -559,6 +559,7 @@ def operations_specification():
         paths.setdefault(path, {})[method] = operation
 
     add("get", "/api/v1/ops/health", "管理服务健康检查", obj(status={"const": "ok"}))
+    add("get", "/api/v1/python-runner", "Owner 通过独立资源站运行教学 Python", obj(url=S), cookie="opsSession")
     add("get", auth + "/session", "读取当前运维会话与 CSRF 令牌", session)
     add("post", auth + "/login", "校验独立运维密码", stage, obj(username=S, password=S))
     add("post", auth + "/reauth", "发起敏感操作再次认证", stage, obj(password=S), "opsSession")

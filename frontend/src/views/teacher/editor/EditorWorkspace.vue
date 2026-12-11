@@ -6,6 +6,7 @@ import { formatDate, formatScore, questionTypes } from '../../../app/format'
 import { newQuestion, textFormats, type AuthorQuestion, type HomeworkDocument, type TeacherDraft } from '../../../app/homeworkEditor'
 import type { Answer, ContentFormat, Question } from '../../../app/models'
 import { useOperation } from '../../../app/useOperation'
+import BusinessDownload from '../../../ui/components/BusinessDownload.vue'
 import EditorButton from './EditorButton.vue'
 import EditorField from './EditorField.vue'
 import QuestionFields from './QuestionFields.vue'
@@ -140,7 +141,7 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('作业草稿有未保�
         <EditorButton :lite="lite" :disabled="pending" @click="validate">校验作业</EditorButton>
         <EditorButton v-if="!controller.demo" :lite="lite" :disabled="pending" primary @click="commit">保存为作业版本</EditorButton>
         <RouterLink v-if="!dirty" :to="{ name: 'teacher-bank', query: { draft: model.id, revision } }">从题库选题</RouterLink>
-        <a v-if="!dirty && !controller.demo" :href="'/api/v1/teacher/homework-drafts/' + model.id + '/export'">导出 HWF</a>
+        <BusinessDownload v-if="!dirty && !controller.demo" :path="'/teacher/homework-drafts/' + model.id + '/export'">导出 HWF</BusinessDownload>
       </div>
       <RouterLink v-else-if="model.templateId || currentDraft?.templateId"
         :to="{ name: 'teacher-template', params: { id: model.templateId || currentDraft?.templateId }, query: { version: model.versionId || currentDraft?.versionId } }">查看已保存版本</RouterLink>

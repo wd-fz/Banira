@@ -72,5 +72,6 @@ with TemporaryDirectory(prefix="banira-ops-browser-") as work:
         "OPS_ORIGIN": origin, "OPS_INSTANCE": instance, "OPS_CONTROL": control,
         "OPS_DATABASE": path / "identity.sqlite3", "OPS_STATUS": path, "OPS_REQUESTS": request_directory,
         "OPS_BUSINESS_KEY": bridge_key, "OPS_BUSINESS_SENDER": send, "OPS_APP_ORIGIN": business_origin,
+        "OPS_RESOURCE_ORIGIN": "https://files.ops-fixture.test",
     })
     run_simple("127.0.0.1", options.port, app, ssl_context=(str(cert), str(key)), threaded=True)
