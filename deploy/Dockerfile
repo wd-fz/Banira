@@ -33,6 +33,9 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     groupadd --gid 10001 banira && \
     useradd --uid 10001 --gid 10001 --no-create-home banira && \
     useradd --uid 10002 --gid 10001 --no-create-home banira-res && \
+    groupadd --gid 10003 banira-ops && \
+    useradd --uid 10003 --gid 10003 --no-create-home banira-ops && \
+    install -d -m 0700 -o banira-ops -g banira-ops /var/lib/banira-ops && \
     install -d -m 0750 -o banira -g banira /var/lib/banira /var/lib/banira/homeworks /var/lib/banira/homeworks/public && \
     install -d -m 0700 -o banira -g banira /var/lib/banira/private
 

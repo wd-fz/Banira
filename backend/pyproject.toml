@@ -19,6 +19,8 @@ dependencies = [
   "wasmtime>=41,<52",
   "psycopg[binary]>=3.2,<4",
   "openpyxl==3.1.5",
+  "argon2-cffi>=25,<26",
+  "webauthn>=2.7,<3",
 ]
 
 [dependency-groups]

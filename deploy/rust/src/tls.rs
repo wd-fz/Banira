@@ -113,10 +113,10 @@ struct DnsSetup {
     ca: Option<Vec<u8>>,
 }
 
-struct Credentials {
-    cert: Vec<u8>,
-    key: Vec<u8>,
-    ca: Option<Vec<u8>>,
+pub(crate) struct Credentials {
+    pub cert: Vec<u8>,
+    pub key: Vec<u8>,
+    pub ca: Option<Vec<u8>>,
 }
 
 fn certificates(bytes: &[u8]) -> Result<Vec<CertificateDer<'static>>> {
@@ -161,11 +161,11 @@ fn cert_error(error: &rustls::Error) -> Error {
     Error::with_message(code, 3, message)
 }
 
-fn credentials(
+pub(crate) fn credentials(
     cert: &Path,
     key: &Path,
     ca: Option<&Path>,
-    hosts: [&str; 2],
+    hosts: &[&str],
 ) -> Result<Credentials> {
     let cert = secure_file(cert, PEM_LIMIT, None)?;
     let key = secure_file(key, PEM_LIMIT, None)?;
@@ -204,7 +204,7 @@ fn credentials(
         .map_err(|_| Error::new("TLS_TRUST_UNAVAILABLE", 3))?;
     let (leaf, chain) = certified.cert.split_first().unwrap();
     for host in hosts {
-        let name = ServerName::try_from(host).map_err(|_| Error::new("INVALID_HOSTNAME", 3))?;
+        let name = ServerName::try_from(*host).map_err(|_| Error::new("INVALID_HOSTNAME", 3))?;
         verifier
             .verify_server_cert(leaf, chain, &name, &[], UnixTime::now())
             .map_err(|error| cert_error(&error))?;
@@ -286,7 +286,7 @@ impl Plan {
         }
         let custom = match (mode, &tls.cert_file, &tls.key_file) {
             (Mode::Custom, Some(cert), Some(key)) => {
-                Some(credentials(cert, key, tls.ca_file.as_deref(), hosts)?)
+                Some(credentials(cert, key, tls.ca_file.as_deref(), &hosts)?)
             }
             (Mode::Custom, _, _) => return fail("TLS_CERT_KEY_REQUIRED", 3),
             (_, None, None) => None,
@@ -516,7 +516,7 @@ pub fn renew(
         cert,
         key,
         ca.or(old_ca),
-        [app.hostname(), resource.hostname()],
+        &[app.hostname(), resource.hostname()],
     )?;
     let caddyfile = if Ingress::load(instance)?.is_some() {
         ingress::CADDYFILE
