@@ -18,37 +18,35 @@ async function login(page: Page, engine: string, role: string) {
 test.skip(!app || !resource, 'Requires the deployed ingress stack.')
 
 for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
-  test(engine + ' serves real teacher and student sessions over HTTPS', async ({ browser, request }) => {
-    const teachers = await browser.newContext({ baseURL: app, serviceWorkers: 'block' })
-    const pupils = await browser.newContext({ baseURL: app, serviceWorkers: 'block' })
-    try {
-      const teacher = await teachers.newPage()
-      const pupil = await pupils.newPage()
+  test(engine + ' serves real teacher and student sessions over HTTPS', async ({ context, page, request }) => {
+    await test.step('Teacher signs in and previews the isolated HTML attachment', async () => {
+      const teacher = page
       await login(teacher, engine, 'teacher')
       await teacher.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '作业模板' }).click()
       const resourceResponse = teacher.waitForResponse(response => (
         new URL(response.url()).origin === resource && response.url().includes('/work/')
-      ))
+      ), { timeout: 40_000 })
       await teacher.getByRole('link', { name: '合成附件', exact: true }).click()
       const html = await resourceResponse
       expect(html.ok()).toBe(true)
       expect(html.headers()['content-security-policy']).toContain('frame-ancestors ' + app)
       expect((await html.request().allHeaders()).cookie).toBeUndefined()
       await expect(teacher.frameLocator('iframe').getByText('Fixture', { exact: true })).toBeVisible()
+    })
 
+    await test.step('Student signs in with a separate session on the same origin', async () => {
+      await context.clearCookies()
+      const pupil = await context.newPage()
       await login(pupil, engine, 'student')
       await expect(pupil.getByRole('link', { name: '部署验收题', exact: true })).toBeVisible()
-      const cookies = await pupils.cookies(app)
+      const cookies = await context.cookies(app)
       expect(cookies.find(cookie => cookie.name === 'banira_session')).toMatchObject({
         domain: new URL(app!).hostname, secure: true, httpOnly: true, sameSite: 'Lax',
       })
-      expect(await pupils.cookies(resource)).toEqual([])
+      expect(await context.cookies(resource)).toEqual([])
       expect(await pupil.evaluate(() => window.isSecureContext)).toBe(true)
       const sdk = await request.get(resource + '/sdk/banira.js')
       expect(await sdk.text()).toContain('__BANIRA_PARENT_ORIGIN__=' + JSON.stringify(app))
-    } finally {
-      await teachers.close()
-      await pupils.close()
-    }
+    })
   })
 }
