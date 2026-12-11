@@ -199,7 +199,9 @@ if [[ -n $next_version ]]; then
   done
   "${cli[@]}" update --offline --version "$next_version" --yes | jq -e '.phase=="SUCCEEDED"'
   "${cli[@]}" status | jq -e --arg version "$next_version" '.runningVersion==$version and .digest!=null and .digest==.runningDigest'
-  docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/graded.json" -
+  docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$work/upgraded.json"
+  jq -e --arg schema "$(jq -er .schemaRevision "$work/candidate/release-manifest.json")" '.schema==$schema' "$work/upgraded.json"
+  cmp <(jq -Sc .fixture "$work/graded.json") <(jq -Sc .fixture "$work/upgraded.json")
   docker exec "$(service caddy)" cat /data/caddy/pki/authorities/local/root.crt | cmp "$root/config/ca.pem" -
   "${cli[@]}" ingress configure --https-port 18473 --disable-http --yes |
     jq -e '.ok and .ingress.endpoint.httpsPort==18473 and .ingress.endpoint.httpPort==null'
