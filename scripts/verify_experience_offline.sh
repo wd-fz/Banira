@@ -55,8 +55,18 @@ if [[ $database == postgresql ]]; then
   printf 'postgresql://banira:banira-offline-ci@%s/rehearsal\n' "$address" > "$work/target.url"
   printf 'postgresql://banira:banira-offline-ci@%s/crash_recovery\n' "$address" > "$work/crash.url"
 fi
-"$native" --root "$root" bundle create --version v0.3.0 --arch "$arch" \
-  --compatibility-cli "$native" "${pg[@]}" --output "$work/offline"
+for attempt in 1 2 3; do
+  if "$native" --root "$root" bundle create --version v0.3.0 --arch "$arch" \
+    --compatibility-cli "$native" "${pg[@]}" --output "$work/offline" > "$work/bundle-preparation.json"; then
+    cat "$work/bundle-preparation.json"
+    break
+  fi
+  cat "$work/bundle-preparation.json"
+  if (( attempt == 3 )) || ! jq -e '.errorCode == "NETWORK_ACCESS_DENIED" or .errorCode == "NETWORK_TIMEOUT" or .errorCode == "UNTRUSTED_REGISTRY_REDIRECT"' "$work/bundle-preparation.json"; then
+    exit 1
+  fi
+  sleep "$((attempt * 3))"
+done
 next_version=
 if [[ -n ${BANIRA_CI_RELEASE:-} ]]; then
   next_version=$(jq -er .version "$BANIRA_CI_RELEASE/release-manifest.json")
@@ -191,6 +201,9 @@ if [[ -n $next_version ]]; then
   "${cli[@]}" status | jq -e --arg version "$next_version" '.runningVersion==$version and .digest!=null and .digest==.runningDigest'
   docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/graded.json" -
   docker exec "$(service caddy)" cat /data/caddy/pki/authorities/local/root.crt | cmp "$root/config/ca.pem" -
+  "${cli[@]}" ingress configure --https-port 18473 --disable-http --yes |
+    jq -e '.ok and .ingress.endpoint.httpsPort==18473 and .ingress.endpoint.httpPort==null'
+  "${cli[@]}" doctor | jq -e .ok
 fi
 if [[ $database == postgresql ]]; then
   trial=(--postgres-target "$work/target.url")

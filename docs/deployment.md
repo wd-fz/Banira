@@ -4,6 +4,10 @@
 
 新装 Compose 实例可用正式发布的 GHCR 镜像。历史安装先通过 `banira adopt --dry-run` 核对项目、卷、证书和数据库，再接管并选择维护窗口。所有业务容器统一使用同一应用版本。出现未知 schema 时，保持维护状态并从经过验证的备份在独立卷或空库试恢复。 [发布与恢复](../deploy/README.md#更新和恢复)
 
+## HTTPS 接入与实例迁移
+
+主站和资源站使用不同 DNS 主机名。非默认 HTTPS 端口是 Origin 的一部分，客户端 Cookie、CSRF、CSP、PWA 和 SDK 都按对应的公开 URL 工作。切换 Origin 前安排维护窗口并同步草稿，完成后验证新地址、证书以及两站权限。主机防火墙按学校网段实施访问控制。 [接入配置契约](network-ingress-contract.md) · [管理式与外部接入指南](../deploy/README.md#网络接入)
+
 ## 构建与迁移
 
 正式发布包含 `frontend/dist`、`sdk/dist` 和判分沙箱。从源码部署时，安装依赖后运行 `npm --prefix frontend run build` 和 `npm --prefix sdk run build`。主站直接提供 Vue 构建产物。

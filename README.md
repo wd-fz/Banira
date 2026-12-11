@@ -47,7 +47,7 @@ curl -fsSLo banira-install.sh https://raw.githubusercontent.com/wd-fz/Banira/mai
   bash banira-install.sh
 ```
 
-引导脚本从提供 Rust CLI 的正式发行版下载并校验对应架构的二进制。向导支持公网 ACME、内网 CA、学校自有证书，以及在线或已导入的离线发行。脚本也接受原有的双域名位置参数。 [安装参数、升级与手动部署](deploy/README.md) · [下载发布包](https://github.com/wd-fz/Banira/releases)
+引导脚本从提供 Rust CLI 的正式发行版下载并校验对应架构的二进制。向导支持公网 ACME、内网 CA、学校自有证书、外部反向代理和 DNS-01，也可使用在线发行或已导入的离线包。脚本也接受原有的双域名位置参数。 [安装参数、升级与手动部署](deploy/README.md) · [网络接入指南](docs/network-ingress-contract.md) · [下载发布包](https://github.com/wd-fz/Banira/releases)
 
 推送 `v0.1.0` 这类版本标签会自动发布 GitHub Release。可在 Actions 手动运行 **Publish Banira release** 试打包并下载产物。 [发布工作流](.github/workflows/release.yml) · [维护者发布步骤](deploy/README.md#发布新版本)
 

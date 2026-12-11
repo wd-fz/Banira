@@ -59,8 +59,13 @@ jobs:
       - run: bash scripts/verify_ingress_baseline.sh "$PWD/deploy/rust/target/debug/banira"
 
   ingress-managed:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgresql]
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@v7
         env:
@@ -68,18 +73,23 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
+        if: matrix.runner == 'ubuntu-latest' && matrix.database == 'sqlite'
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: bash scripts/setup_test_compose.sh
       - run: npm ci --prefix frontend
+        if: matrix.runner == 'ubuntu-latest' && matrix.database == 'sqlite'
       - run: npm --prefix frontend exec -- playwright install --with-deps chromium
+        if: matrix.runner == 'ubuntu-latest' && matrix.database == 'sqlite'
       - run: sudo apt-get install -y libnss3-tools
+        if: matrix.runner == 'ubuntu-latest' && matrix.database == 'sqlite'
       - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
       - run: bash scripts/verify_ingress_managed.sh "$PWD/deploy/rust/target/debug/banira"
         env:
-          BANIRA_INGRESS_BROWSER: '1'
+          BANIRA_INGRESS_BROWSER: ${{ matrix.runner == 'ubuntu-latest' && matrix.database == 'sqlite' && '1' || '0' }}
+          BANIRA_INGRESS_TEST_DATABASE: ${{ matrix.database }}
 
   rust-history:
     runs-on: ${{ matrix.runner }}

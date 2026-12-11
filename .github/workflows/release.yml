@@ -181,10 +181,19 @@ jobs:
         with:
           name: banira-server
           path: release
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --prefix frontend
+      - run: npm --prefix frontend exec -- playwright install --with-deps chromium
       - run: bash scripts/setup_test_compose.sh
-      - run: sudo apt-get update && sudo apt-get install -y nginx
+      - run: sudo apt-get update && sudo apt-get install -y nginx libnss3-tools
       - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
       - run: bash scripts/verify_ingress_external.sh "$PWD/deploy/rust/target/debug/banira" release
+        env:
+          BANIRA_INGRESS_BROWSER: '1'
 
   regression:
     if: github.event_name == 'push'
@@ -556,8 +565,8 @@ jobs:
           done < <(jq -r '[.base.digest, .postgres["18"].digest][]' images.json)
           uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py "$VERSION" release --images images.json
           bash scripts/cli_release_manifest.sh "$VERSION" "$GITHUB_SHA" release
-          dns_digest=$(jq -er .digest ingress-manifest.json)
-          docker buildx imagetools inspect "ghcr.io/wd-fz/banira-caddy-dns@$dns_digest" >/dev/null
+          dns_image=$(jq -er '.repository + "@" + .digest' ingress-manifest.json)
+          docker buildx imagetools inspect "$dns_image" >/dev/null
           cp ingress-manifest.json release/
           for evidence_dir in evidence/dns-image-*; do
             arch=${evidence_dir##*/dns-image-}
@@ -571,9 +580,10 @@ jobs:
           done
           jq -n --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --slurpfile images images.json \
+            --slurpfile ingress ingress-manifest.json \
             '{
-              schemaVersion:1, workflowRun:$run, images:$images[0],
-              checks:["static-native-amd64","static-native-arm64","sqlite","postgresql-18","historical-upgrade","offline-upgrade-rollback","tls","wasi-grading","rust-advisories-licenses"],
+              schemaVersion:1, workflowRun:$run, images:$images[0], ingress:$ingress[0],
+              checks:["static-native-amd64","static-native-arm64","sqlite","postgresql-18","historical-upgrade","offline-upgrade-rollback","tls","wasi-grading","rust-advisories-licenses","managed-custom-listeners","external-nginx-caddy","browser-four-ui-engines-pwa","dns01-four-provider-contracts","dns01-pebble-issuance-renewal","ingress-offline-amd64-arm64-sqlite-pg18"],
               scans:[inputs | {artifact:.ArtifactName, severities:([.Results[]?.Vulnerabilities[]?.Severity] |
                 group_by(.) | map({severity:.[0], count:length}))}]
             }' release/*.vulnerabilities.json > release/verification.json

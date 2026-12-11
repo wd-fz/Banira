@@ -47,11 +47,20 @@ docker compose -f compose.yaml -f compose.image.yaml up -d --no-build --wait
 
 新版安装若留下实例记录，用 `banira doctor` 查看状态，修正配置后运行 `banira restart --yes`。旧版安装可以在安装目录的 `deploy/` 下重新执行 `docker compose up -d --build --wait`。校内证书、PostgreSQL 和 WebDAV 的设置见手动部署步骤。
 
+### 网络接入
+
+Rust CLI 从 `config/ingress.json` 派生公开 HTTPS Origin、监听和 Compose 配置。默认仍使用 HTTP 80 和 HTTPS 443。通过 `banira ingress show` 查看有效配置，使用 `banira ingress configure --dry-run` 预览管理式监听变更。 [配置契约](../docs/network-ingress-contract.md)
+
+- 校园 DNS 与设备信任分发。 [内网 CA 部署](../docs/ingress/lan-internal-ca.md)
+- 可用端口与指定 IPv4。 [80/443 被占用时部署](../docs/ingress/custom-ports.md)
+- 现有代理与同机 loopback 上游。 [Nginx 接入](../docs/ingress/external-nginx.md) · [Caddy 接入](../docs/ingress/external-caddy.md)
+- Cloudflare、腾讯云、阿里云或华为云托管 DNS。 [公网域名与内网 IP](../docs/ingress/private-ip-dns01.md)
+
 ### 更新和恢复
 
 `banira update --dry-run` 下载并校验候选包，检查当前服务、数据库、剩余空间、证书和教学活动。选择维护时段后运行 `banira update --yes`。旧安装首次切换期间，升级页面可能短暂不可达。内部 CA 放在实例的 `config/ca.pem`，实例沿用原 Caddy 配置和证书卷。
 
-离线更新先准备 `release-manifest.json`、对应归档和固定摘要镜像。传入 `--manifest 文件 --archive 文件 --offline`，需要证明时同时传入 `--proof 文件`。离线 Docker 需已具备清单中的镜像以及 Compose 指定的 Caddy。已加载的本地构建另加 `--local-build`。
+离线更新先准备 `release-manifest.json`、对应归档和固定摘要镜像。传入 `--manifest 文件 --archive 文件 --offline`，需要证明时同时传入 `--proof 文件`。离线 Docker 需已具备接入模式对应的镜像。使用 `bundle create --ingress-mode external` 准备外部代理部署，或用 `--ingress-mode dns` 预置 DNS 镜像。已加载的本地构建另加 `--local-build`。
 
 ### 校园网络和完整离线包
 

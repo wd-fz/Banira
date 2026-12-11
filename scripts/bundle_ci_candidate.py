@@ -97,7 +97,7 @@ def dns_image(args, release):
         "schemaVersion": 1,
         "version": release["version"],
         "sourceCommit": release["sourceCommit"],
-        "repository": "ghcr.io/wd-fz/banira-caddy-dns",
+        "repository": release["images"]["repository"],
         "digest": checksum(index),
         "platforms": {item["platform"]["architecture"]: item["digest"] for item in descriptors},
         "caddy": sources["caddy"]["version"],

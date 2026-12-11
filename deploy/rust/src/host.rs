@@ -31,6 +31,7 @@ pub struct Error {
     pub code: &'static str,
     pub exit: u8,
     pub message: &'static str,
+    diagnostic: Option<Value>,
 }
 
 impl Error {
@@ -39,6 +40,7 @@ impl Error {
             code,
             exit,
             message: code,
+            diagnostic: None,
         }
     }
 
@@ -47,11 +49,22 @@ impl Error {
             code,
             exit,
             message,
+            diagnostic: None,
         }
     }
 
     pub fn dto(&self) -> Value {
-        json!({"schemaVersion":1, "ok":false, "errorCode":self.code, "message":self.message})
+        let mut response =
+            json!({"schemaVersion":1, "ok":false, "errorCode":self.code, "message":self.message});
+        if let Some(diagnostic) = &self.diagnostic {
+            response["diagnostic"] = diagnostic.clone();
+        }
+        response
+    }
+
+    pub fn diagnostic(mut self, diagnostic: Value) -> Self {
+        self.diagnostic = Some(diagnostic);
+        self
     }
 }
 

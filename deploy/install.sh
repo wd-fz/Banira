@@ -13,7 +13,8 @@ bash install.sh [主站域名 资源站域名] [选项]
   --require-attestation  使用 gh 校验引导程序和发行物的来源证明
   --help             显示引导参数
   其他参数传递给 banira install，可指定 --tls-mode、--listen-address、--http-port、
-  --https-port、--disable-http、--dry-run、--teacher 等。
+  --https-port、--disable-http、--app-port、--resource-port、--dns-provider、
+  --dns-credentials、--dry-run、--teacher 等。
 EOF
 }
 

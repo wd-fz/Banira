@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import type { HomeworkContext } from '../../sdk/src/protocol'
 
 const app = process.env.BANIRA_TEST_APP_ORIGIN
 const resource = process.env.BANIRA_TEST_RESOURCE_ORIGIN
@@ -31,7 +32,13 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
       expect(html.ok()).toBe(true)
       expect(html.headers()['content-security-policy']).toContain('frame-ancestors ' + app)
       expect((await html.request().allHeaders()).cookie).toBeUndefined()
-      await expect(teacher.frameLocator('iframe').getByText('Fixture', { exact: true })).toBeVisible()
+      const frame = teacher.frameLocator('iframe')
+      await expect(frame.getByText('Fixture', { exact: true })).toBeVisible()
+      await expect.poll(() => frame.locator('body').evaluate(async () => {
+        const sdk = (window as Window & { HomeworkSDK?: { ready(): Promise<HomeworkContext> } }).HomeworkSDK
+        const context = await sdk?.ready()
+        return { readOnly: context?.readOnly, question: context?.questions[0]?.id }
+      }), { timeout: 15_000 }).toEqual({ readOnly: true, question: 'answer' })
     })
 
     await test.step('Student signs in with a separate session on the same origin', async () => {
@@ -50,3 +57,19 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
     })
   })
 }
+
+test('PWA registration uses the deployed HTTPS origin and port', async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: app, serviceWorkers: 'allow' })
+  try {
+    const page = await context.newPage()
+    await login(page, 'md3e', 'student')
+    const expected = new URL('/', app!).href
+    await expect.poll(() => page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration()
+      return registration?.scope
+    }), { timeout: 45_000 }).toBe(expected)
+    expect(await page.evaluate(() => window.location.origin)).toBe(app)
+  } finally {
+    await context.close()
+  }
+})

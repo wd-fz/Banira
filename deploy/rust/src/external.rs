@@ -13,7 +13,6 @@ use tempfile::NamedTempFile;
 
 pub const GATEWAY: &str = "resource-gateway";
 pub const SERVICES: [&str; 4] = ["app", "worker", "resources", GATEWAY];
-const TOKEN: &str = "proxy-token";
 pub const CONTAINER_TOKEN: &str = "/run/banira-external/proxy-token";
 
 pub fn active(instance: &Instance) -> Result<bool> {
@@ -35,6 +34,16 @@ pub enum Format {
     Caddy,
 }
 
+impl Format {
+    fn auth_file(self, instance: &Instance, site: &str) -> PathBuf {
+        let filename = match self {
+            Self::Nginx => "nginx-auth.conf",
+            Self::Caddy => "caddy-auth.caddy",
+        };
+        directory(instance).join(format!("{site}-{filename}"))
+    }
+}
+
 #[derive(Args)]
 pub struct Export {
     #[arg(long, value_enum)]
@@ -52,8 +61,8 @@ fn directory(instance: &Instance) -> PathBuf {
     instance.config.join("external")
 }
 
-pub fn token_file(instance: &Instance) -> PathBuf {
-    directory(instance).join(TOKEN)
+pub fn token_file(instance: &Instance, site: &str) -> PathBuf {
+    directory(instance).join(format!("{site}-proxy-token"))
 }
 
 pub fn configure(instance: &Instance, ca: Option<&[u8]>) -> Result<()> {
@@ -63,35 +72,36 @@ pub fn configure(instance: &Instance, ca: Option<&[u8]>) -> Result<()> {
     }
     fs::create_dir_all(&dir)?;
     fs::set_permissions(&dir, Permissions::from_mode(0o700))?;
-    let token_path = token_file(instance);
-    if !token_path.exists() {
-        // Only the container file mount is readable by the unprivileged application UID.
-        // The host directory is private to the instance owner.
-        atomic(&token_path, random(32)?.as_bytes(), 0o444)?;
+    for site in ["app", "resources"] {
+        let token_path = token_file(instance, site);
+        if !token_path.exists() {
+            // The private host directory protects files readable by the container UIDs.
+            atomic(&token_path, random(32)?.as_bytes(), 0o444)?;
+        }
+        let token = read_token(instance, site)?;
+        atomic(
+            &Format::Nginx.auth_file(instance, site),
+            format!("proxy_set_header X-Banira-Proxy-Token {token};\n").as_bytes(),
+            0o600,
+        )?;
+        atomic(
+            &Format::Caddy.auth_file(instance, site),
+            format!("header_up X-Banira-Proxy-Token {token}\n").as_bytes(),
+            0o600,
+        )?;
     }
-    let token = read_token(instance)?;
-    atomic(
-        &dir.join("nginx-auth.conf"),
-        format!("proxy_set_header X-Banira-Proxy-Token {token};\n").as_bytes(),
-        0o600,
-    )?;
-    atomic(
-        &dir.join("caddy-auth.caddy"),
-        format!("header_up X-Banira-Proxy-Token {token}\n").as_bytes(),
-        0o600,
-    )?;
     if let Some(ca) = ca {
         atomic(&dir.join("ca.pem"), ca, 0o600)?;
     }
     Ok(())
 }
 
-fn read_token(instance: &Instance) -> Result<String> {
+fn read_token(instance: &Instance, site: &str) -> Result<String> {
     let dir = fs::symlink_metadata(directory(instance))?;
     if !dir.is_dir() || dir.mode() & 0o077 != 0 {
         return fail("UNSAFE_EXTERNAL_CONFIG", 3);
     }
-    let token = secure_file(&token_file(instance), 64, Some(dir.uid()))?;
+    let token = secure_file(&token_file(instance, site), 64, Some(dir.uid()))?;
     let token = std::str::from_utf8(&token).map_err(|_| Error::new("INVALID_PROXY_TOKEN", 3))?;
     if !hex(token, 64) {
         return fail("INVALID_PROXY_TOKEN", 3);
@@ -134,7 +144,9 @@ pub fn overlay(
     ingress: &Ingress,
 ) -> Result<NamedTempFile> {
     compatible(release)?;
-    read_token(instance)?;
+    if read_token(instance, "app")? == read_token(instance, "resources")? {
+        return fail("INVALID_PROXY_TOKEN", 3);
+    }
     let Endpoint::External {
         app_port,
         resource_port,
@@ -146,12 +158,12 @@ pub fn overlay(
     app["environment"]["BANIRA_EXTERNAL_PROXY_TOKEN_FILE"] = json!(CONTAINER_TOKEN);
     let worker = ingress.origins_env();
     let mut resources = app.clone();
-    let auth = json!([{
-        "type":"bind","source":token_file(instance),"target":CONTAINER_TOKEN,"read_only":true,
-        "bind":{"create_host_path":false}
-    }]);
-    app["volumes"] = auth.clone();
-    resources["volumes"] = auth;
+    for (site, service) in [("app", &mut app), ("resources", &mut resources)] {
+        service["volumes"] = json!([{
+            "type":"bind","source":token_file(instance, site),
+            "target":CONTAINER_TOKEN,"read_only":true,"bind":{"create_host_path":false}
+        }]);
+    }
     let proxy = json!({
         "image": image,
         "pull_policy":"never",
@@ -207,11 +219,6 @@ pub fn export(instance: &Instance, args: &Export) -> Result<String> {
     let cert = quoted_path(&args.cert_file)?;
     let key = quoted_path(&args.key_file)?;
     let server_port = ingress.app_origin.port();
-    let dir = directory(instance);
-    let auth = quoted_path(&dir.join(match args.format {
-        Format::Nginx => "nginx-auth.conf",
-        Format::Caddy => "caddy-auth.caddy",
-    }))?;
     let mut output = String::new();
     for (origin, local_port, resource) in [
         (&ingress.app_origin, app_port, false),
@@ -219,6 +226,8 @@ pub fn export(instance: &Instance, args: &Export) -> Result<String> {
     ] {
         let host = origin.hostname();
         let authority = origin.authority();
+        let site = if resource { "resources" } else { "app" };
+        let auth = quoted_path(&args.format.auth_file(instance, site))?;
         match args.format {
             Format::Nginx => {
                 let strip = if resource {

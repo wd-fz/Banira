@@ -4,9 +4,11 @@ use crate::host::{
     Compose, Docker, Error, Instance, Release, Result, Run, Settings, atomic, fail, hostname,
     secure_file, sync_dir,
 };
-use crate::manifest::{Manifest, digest, hex, limited_read, sha256, strict_json};
+use crate::ingress::Ingress;
+use crate::manifest::{IMAGE, Manifest, digest, hex, limited_read, sha256, strict_json};
 use crate::source::{DOWNLOAD, ReleaseArgs, Source};
 use clap::{Args, ValueEnum};
+use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -15,13 +17,17 @@ use std::io::ErrorKind;
 use std::net::IpAddr;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub const MANIFEST: &str = "ingress-manifest.json";
 pub const PROOF: &str = "ingress-provenance.jsonl";
-pub const REPOSITORY: &str = "ghcr.io/wd-fz/banira-caddy-dns";
 pub const CADDY_VERSION: &str = "v2.11.9";
 pub const GO_VERSION: &str = "1.26.12";
 pub const CONTAINER_CREDENTIALS: &str = "/run/banira-dns/credentials.env";
+const PUBLIC_DNS: [&str; 2] = [
+    "https://dns.alidns.com/resolve",
+    "https://dns.google/resolve",
+];
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
@@ -495,7 +501,7 @@ impl Image {
         let image: Self = serde_json::from_value(strict_json(bytes)?)
             .map_err(|_| Error::new("INVALID_INGRESS_MANIFEST", 3))?;
         if image.schema_version != 1
-            || image.repository != REPOSITORY
+            || image.repository != IMAGE
             || image.version != release.version
             || image.source_commit != release.source_commit
             || !digest(&image.digest)
@@ -508,6 +514,11 @@ impl Image {
             || image.caddy != CADDY_VERSION
             || image.go != GO_VERSION
             || image.providers != modules()
+            || release.images.as_ref().is_some_and(|images| {
+                std::iter::once(&images.base)
+                    .chain(images.postgres.values())
+                    .any(|app| app.digest == image.digest)
+            })
         {
             return fail("INVALID_INGRESS_MANIFEST", 3);
         }
@@ -515,7 +526,7 @@ impl Image {
     }
 
     pub fn reference(&self) -> String {
-        format!("{REPOSITORY}@{}", self.digest)
+        format!("{IMAGE}@{}", self.digest)
     }
 }
 
@@ -635,39 +646,241 @@ pub fn check_image(docker: &Docker<'_>, image: &str, provider: Provider) -> Resu
         ],
         Run::timeout(30),
     )?;
-    let expected = format!("dns.providers.{}", provider.module());
-    if String::from_utf8_lossy(&contents)
-        .lines()
-        .all(|line| line != expected)
-    {
+    if !module_loaded(&contents, provider) {
         return fail("DNS_PROVIDER_MODULE_MISSING", 3);
     }
     Ok(())
 }
 
-pub fn diagnostics(docker: &Docker<'_>, config: &Config) -> Value {
-    let client = crate::source::checked_client(None, true).ok();
-    let reachable = |url| {
-        client.as_ref().is_some_and(|client| {
-            client
-                .head(url)
-                .timeout(std::time::Duration::from_secs(4))
-                .send()
-                .is_ok()
+fn module_loaded(contents: &[u8], provider: Provider) -> bool {
+    let expected = format!("dns.providers.{}", provider.module());
+    String::from_utf8_lossy(contents)
+        .lines()
+        .any(|line| line == expected)
+}
+
+fn dns_name(name: &str) -> String {
+    name.trim_end_matches('.').to_ascii_lowercase()
+}
+
+fn authoritative_zone(reply: &Value, owner: &str, expected: &str) -> Result<String> {
+    if !matches!(reply["Status"].as_u64(), Some(0 | 3)) || reply["TC"] == true {
+        return fail("DNS_PUBLIC_LOOKUP_FAILED", 4);
+    }
+    let answers = reply["Answer"].as_array().into_iter().flatten();
+    let aliases: BTreeMap<_, _> = answers
+        .clone()
+        .filter(|record| record["type"] == 5)
+        .filter_map(|record| {
+            Some((
+                dns_name(record["name"].as_str()?),
+                dns_name(record["data"].as_str()?),
+            ))
         })
-    };
+        .collect();
+    let mut target = owner;
+    for _ in 0..=aliases.len() {
+        let Some(alias) = aliases.get(target) else {
+            break;
+        };
+        target = alias;
+    }
+    if aliases.contains_key(target) || target != expected {
+        return fail("DNS_CHALLENGE_DELEGATION_MISMATCH", 4);
+    }
+    answers
+        .chain(reply["Authority"].as_array().into_iter().flatten())
+        .filter(|record| record["type"] == 6)
+        .filter_map(|record| {
+            let name = dns_name(record["name"].as_str()?);
+            if name == owner {
+                // An NS delegation can put the original challenge label at the zone apex.
+                Some(name)
+            } else {
+                hostname(&name).ok()
+            }
+        })
+        .filter(|zone| {
+            target == zone || target.strip_suffix(zone).is_some_and(|p| p.ends_with('.'))
+        })
+        .max_by_key(String::len)
+        .ok_or_else(|| Error::new("DNS_PUBLIC_AUTHORITY_UNVERIFIED", 4))
+}
+
+fn check_public_authority(client: Option<&Client>, host: &str, delegated: Option<&str>) -> Value {
+    let owner = format!("_acme-challenge.{host}");
+    let reply = client.and_then(|client| {
+        PUBLIC_DNS.into_iter().find_map(|resolver| {
+            let response = client
+                .get(resolver)
+                .header("Accept", "application/dns-json")
+                .query(&[("name", owner.as_str()), ("type", "SOA")])
+                .timeout(Duration::from_secs(4))
+                .send()
+                .ok()?
+                .error_for_status()
+                .ok()?;
+            let bytes = limited_read(response, 65_536).ok()?;
+            strict_json(&bytes).ok()
+        })
+    });
+    match reply {
+        Some(reply) => match authoritative_zone(&reply, &owner, delegated.unwrap_or(&owner)) {
+            Ok(zone) => json!({"ok":true,"zone":zone}),
+            Err(error) => json!({"ok":false,"errorCode":error.code}),
+        },
+        None => json!({"ok":false,"errorCode":"DNS_PUBLIC_LOOKUP_UNAVAILABLE"}),
+    }
+}
+
+fn renewal_state(logs: &[u8], host: &str) -> Value {
+    String::from_utf8_lossy(logs)
+        .lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|entry| entry["logger"] == "tls.renew" && entry["identifier"] == host)
+        .find_map(|entry| {
+            let state = match entry["msg"].as_str()? {
+                "certificate renewed successfully" => "renewed",
+                "could not get certificate from issuer" => "failed",
+                "renewing certificate" => "inProgress",
+                _ => return None,
+            };
+            let observed = entry["ts"]
+                .as_f64()
+                .and_then(|time| jiff::Timestamp::from_second(time as i64).ok())
+                .map(|time| time.to_string());
+            Some(json!({"state":state,"observedAt":observed}))
+        })
+        .unwrap_or_else(|| json!({"state":"unknown"}))
+}
+
+pub fn diagnostics(
+    docker: &Docker<'_>,
+    release: &Release,
+    ingress: &Ingress,
+    config: &Config,
+) -> Value {
+    let client = crate::source::checked_client(None, true).ok();
+    let public_dns = crate::source::checked_client(None, false).ok();
+    let acme = client.as_ref().is_some_and(|client| {
+        client
+            .get(config.directory_url())
+            .timeout(Duration::from_secs(4))
+            .send()
+            .is_ok_and(|response| response.status().is_success())
+    });
+    let provider = client.as_ref().is_some_and(|client| {
+        client
+            .head(config.provider.api())
+            .timeout(Duration::from_secs(4))
+            .send()
+            .is_ok()
+    });
+    let modules = docker
+        .call(
+            release,
+            &["exec", "-T", "caddy", "caddy", "list-modules"],
+            10,
+        )
+        .ok()
+        .map(|bytes| module_loaded(&bytes, config.provider));
+    let log = docker
+        .call(
+            release,
+            &[
+                "logs",
+                "--no-color",
+                "--no-log-prefix",
+                "--tail",
+                "300",
+                "caddy",
+            ],
+            10,
+        )
+        .unwrap_or_default();
+    let app = ingress.app_origin.hostname();
+    let resource = ingress.resource_origin.hostname();
     json!({
         "provider":config.provider,
         "staging":config.staging,
         "credentialsValid":check_credentials(docker.instance, config.provider).is_ok(),
-        "acmeReachable":reachable(config.directory_url()),
-        "providerApiReachable":reachable(config.provider.api()),
+        "acmeReachable":acme,
+        "providerApiReachable":provider,
+        "moduleLoaded":modules,
+        "publicAuthority":{
+            "app":check_public_authority(public_dns.as_ref(), app, config.app_challenge_domain.as_deref()),
+            "resource":check_public_authority(public_dns.as_ref(), resource, config.resource_challenge_domain.as_deref()),
+        },
+        "renewal":{
+            "app":renewal_state(&log, app),
+            "resource":renewal_state(&log, resource),
+        },
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_dns_checks_delegation_and_authority_without_requiring_txt() {
+        let owner = "_acme-challenge.app.school.example";
+        let target = "app.validation.example";
+        let reply = json!({
+            "Status":3,
+            "Answer":[{"type":5,"name":"_acme-challenge.APP.school.example.","data":"app.validation.example."}],
+            "Authority":[{"type":6,"name":"validation.example.","data":"ns.validation.example."}],
+        });
+        assert_eq!(
+            authoritative_zone(&reply, owner, target).unwrap(),
+            "validation.example"
+        );
+        assert_eq!(
+            authoritative_zone(&reply, owner, owner).unwrap_err().code,
+            "DNS_CHALLENGE_DELEGATION_MISMATCH",
+        );
+        assert_eq!(
+            authoritative_zone(
+                &json!({"Status":3,"Authority":[{"type":6,"name":"school.example."}]}),
+                owner,
+                owner,
+            )
+            .unwrap(),
+            "school.example",
+        );
+        assert_eq!(
+            authoritative_zone(
+                &json!({"Status":0,"Authority":[{"type":6,"name":"remote-school.example."}]}),
+                owner,
+                owner,
+            )
+            .unwrap_err()
+            .code,
+            "DNS_PUBLIC_AUTHORITY_UNVERIFIED",
+        );
+    }
+
+    #[test]
+    fn last_renewal_event_exposes_only_state_and_time() {
+        let log = br#"
+{"logger":"tls.renew","identifier":"app.school.example","msg":"certificate renewed successfully","ts":0.25}
+{"logger":"tls.renew","identifier":"app.school.example","msg":"could not get certificate from issuer","ts":60.5,"error":"PRIVATE"}
+{"logger":"tls.renew","identifier":"res.school.example","msg":"certificate renewed successfully","ts":120.75}
+{"logger":"tls.obtain","identifier":"app.school.example","msg":"certificate obtained successfully","ts":180}
+"#;
+        assert_eq!(
+            renewal_state(log, "app.school.example"),
+            json!({
+                "state":"failed","observedAt":"1970-01-01T00:01:00Z",
+            })
+        );
+        assert_eq!(renewal_state(log, "res.school.example")["state"], "renewed");
+        assert_eq!(
+            renewal_state(log, "missing.school.example")["state"],
+            "unknown"
+        );
+    }
 
     #[test]
     fn companion_manifest_binds_release_to_the_reviewed_oci_platforms() {
@@ -678,7 +891,7 @@ mod tests {
         .unwrap();
         let hash = format!("sha256:{}", "1".repeat(64));
         let candidate = json!({
-            "schemaVersion":1,"sourceCommit":release.source_commit,"version":release.version,"repository":REPOSITORY,
+            "schemaVersion":1,"sourceCommit":release.source_commit,"version":release.version,"repository":IMAGE,
             "digest":hash,"platforms":{"amd64":hash,"arm64":hash},
             "providers":modules(),"caddy":CADDY_VERSION,"go":GO_VERSION,
         });
@@ -690,6 +903,10 @@ mod tests {
             ("providers", json!({"cloudflare":"v0.2.4"})),
             ("platforms", json!({"amd64":hash})),
             ("version", json!("v0.4.1")),
+            (
+                "digest",
+                json!(release.images.as_ref().unwrap().base.digest),
+            ),
         ] {
             let mut modified = candidate.clone();
             modified[key] = invalid;

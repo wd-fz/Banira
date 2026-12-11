@@ -28,9 +28,11 @@ host_link=
 address=127.0.0.1
 instance=("$cli" --root "$root" --json)
 proxy=
+nss=
 cleanup() {
   local result=$?
   set +e
+  if [[ -n $nss ]]; then certutil -D -d "$nss" -n "$project"; fi
   if [[ -n $proxy ]]; then kill "$proxy"; wait "$proxy"; fi
   if (( result )); then
     if [[ -f $work/installed.json ]]; then jq 'select(.ok == false)' "$work/installed.json"; fi
@@ -130,11 +132,25 @@ test "$(docker port "$(service resource-gateway)")" = "5001/tcp -> 127.0.0.1:$re
 test -z "$(docker port "$(service resources)")"
 test "$(docker network inspect --format '{{.Internal}}' "${project}_resources")" = true
 test "$(stat -c %a "$root/config/external")" = 700
-test "$(stat -c %a "$root/config/external/caddy-auth.caddy")" = 600
+for site in app resources; do
+  test "$(stat -c %a "$root/config/external/$site-caddy-auth.caddy")" = 600
+  test "$(stat -c %a "$root/config/external/$site-nginx-auth.conf")" = 600
+done
 test "$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' -H "Host: $app:$public" \
   -H 'X-Forwarded-Proto: https' -H "X-Forwarded-Host: $app:$public" "http://127.0.0.1:$app_port/api/v1/health")" = 403
 test "$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' -H "Host: $resource:$public" \
   "http://127.0.0.1:$resource_port/sdk/banira.js")" = 403
+check_cross_site_token() {
+  local source=$1 authority=$2 port=$3 path=$4 token_header
+  token_header=$(mktemp "$work/proxy-header.XXXXXX")
+  printf 'X-Banira-Proxy-Token: %s\n' "$(<"$root/config/external/$source-proxy-token")" > "$token_header"
+  test "$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' -H "@$token_header" \
+    -H "Host: $authority" -H "X-Forwarded-Host: $authority" -H "X-Forwarded-Port: $public" \
+    -H 'X-Forwarded-Proto: https' "http://127.0.0.1:$port$path")" = 403
+  rm -f "$token_header"
+}
+check_cross_site_token resources "$app:$public" "$app_port" /api/v1/health
+check_cross_site_token app "$resource:$public" "$resource_port" /sdk/banira.js
 if "${instance[@]}" tls export-ca > "$work/rejected.json"; then exit 1; fi
 jq -e '.errorCode == "TLS_MANAGED_BY_EXTERNAL_PROXY"' "$work/rejected.json"
 if "${instance[@]}" restart caddy --yes > "$work/rejected.json"; then exit 1; fi
@@ -143,7 +159,9 @@ jq -e '.errorCode == "TLS_MANAGED_BY_EXTERNAL_PROXY"' "$work/rejected.json"
 for format in nginx caddy; do
   "$cli" --root "$root" ingress export --format "$format" --cert-file "$work/proxy.pem" --key-file "$work/proxy.key" > "$work/$format.sites"
   test -s "$work/$format.sites"
-  if grep -qFf "$root/config/external/proxy-token" "$work/$format.sites"; then exit 1; fi
+  for site in app resources; do
+    if grep -qFf "$root/config/external/$site-proxy-token" "$work/$format.sites"; then exit 1; fi
+  done
 done
 nginx=${NGINX_EXECUTABLE:-nginx}
 caddy=${CADDY_EXECUTABLE:-$work/caddy}
@@ -208,6 +226,14 @@ for format in nginx caddy; do
   "${instance[@]}" doctor | jq -e '.ok and .ingressReadiness.state == "verified" and (.checks.tls.certificates.app.notAfter | length > 0)'
   if [[ $format == nginx ]]; then
     docker exec -i "$(service app)" python - seed-program < "$repo/scripts/lifecycle_fixture.py" > "$work/data.json"
+  fi
+  if [[ $format == caddy && ${BANIRA_INGRESS_BROWSER:-0} == 1 ]]; then
+    nss="sql:$HOME/.pki/nssdb"
+    mkdir -p "$HOME/.pki/nssdb"
+    if [[ ! -f $HOME/.pki/nssdb/cert9.db ]]; then certutil -N --empty-password -d "$nss"; fi
+    certutil -A -d "$nss" -n "$project" -t 'C,,' -i "$work/ca.pem"
+    BANIRA_TEST_APP_ORIGIN="$origin" BANIRA_TEST_RESOURCE_ORIGIN="$resources" NODE_EXTRA_CA_CERTS="$work/ca.pem" \
+      npm --prefix "$repo/frontend" exec -- playwright test --config "$repo/frontend/playwright.ingress.config.ts"
   fi
   https -c "$work/cookies" "$origin/api/v1/auth/csrf" > "$work/csrf.json"
   https -b "$work/cookies" -c "$work/cookies" -H "X-CSRF-Token: $(jq -er .csrfToken "$work/csrf.json")" \

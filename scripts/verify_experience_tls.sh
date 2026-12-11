@@ -84,7 +84,7 @@ lease 11 "DNS:$app"
 lease 12 "DNS:$app,DNS:$resource"
 lease 13 "DNS:$app,DNS:$resource" 0
 sleep 1
-cert=(--tls-mode custom --ca-file "$work/ca.pem")
+cert=(--tls-mode custom --ca-file "$work/ca.pem" --https-port 18463 --disable-http)
 rejected() {
   local code=$1
   shift
@@ -105,7 +105,7 @@ docker exec -i "$(service app)" python - seed < "$repo/scripts/lifecycle_fixture
 container=$(service app)
 "$cli" --root "$root" tls renew --yes --cert-file "$work/chain-12.pem" --key-file "$work/leaf-12.key" | jq -e .ok
 test "$container" = "$(service app)"
-openssl s_client -connect "$app:443" -servername "$app" -CAfile "$work/ca.pem" -verify_return_error </dev/null |
+openssl s_client -connect "$app:18463" -servername "$app" -CAfile "$work/ca.pem" -verify_return_error </dev/null |
   openssl x509 -noout -serial | grep -Fx serial=0C
 docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/before.json" -
 test "$(stat -Lc %a "$root/config/tls/current/key.pem")" = 600
@@ -129,10 +129,8 @@ for attempt in {1..20}; do
   sleep 1
 done
 test -s "$root/config/ca.pem"
-{
-  printf '{\n acme_ca https://%s:14000/dir\n acme_ca_root /run/pebble.pem\n}\n' "$gateway"
-  cat "$repo/deploy/compose.Caddyfile"
-} > "$root/config/compose.Caddyfile"
+"$cli" --root "$root" install "${args[@]}" --tls-mode public --dry-run | jq -er .caddyfile > "$work/public.Caddyfile"
+sed "1a\\    acme_ca https://$gateway:14000/dir\n    acme_ca_root /run/pebble.pem" "$work/public.Caddyfile" > "$root/config/compose.Caddyfile"
 jq -n --arg pem "$work/pebble.pem" '{services:{caddy:{volumes:[{type:"bind",source:$pem,target:"/run/pebble.pem",read_only:true}]}}}' \
   > "$root/config/compose.storage.yaml"
 "$cli" --root "$root" install "${args[@]}" | jq -e '.runningVersion=="v0.3.0"'
