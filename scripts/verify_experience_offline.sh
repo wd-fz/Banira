@@ -70,9 +70,14 @@ if [[ $database == postgresql ]]; then
   printf 'postgresql://banira:banira-offline-ci@%s/rehearsal\n' "$address" > "$work/target.url"
   printf 'postgresql://banira:banira-offline-ci@%s/crash_recovery\n' "$address" > "$work/crash.url"
 fi
+compatibility=()
+if [[ $baseline == v0.3.0 ]]; then
+  # This historical release predates the authenticated native CLI assets.
+  compatibility=(--compatibility-cli "$native")
+fi
 for attempt in 1 2 3; do
   if "$native" --root "$root" bundle create --version "$baseline" --arch "$arch" \
-    --compatibility-cli "$native" "${pg[@]}" --output "$work/offline" > "$work/bundle-preparation.json"; then
+    "${compatibility[@]}" "${pg[@]}" --output "$work/offline" > "$work/bundle-preparation.json"; then
     cat "$work/bundle-preparation.json"
     break
   fi
@@ -155,6 +160,9 @@ if ! "${cli[@]}" bundle import "$work/offline" | tee "$work/import.json" | jq -e
 fi
 if [[ -n $next_version ]]; then
   proof_cli=("${offline[@]}" /usr/bin/env "PATH=$work/proof-tools:$work/tests" "$native" --root "$root" --require-attestation)
+  if [[ $baseline == v0.4.0 ]]; then
+    "${proof_cli[@]}" bundle verify "$work/offline" --trusted-root "$work/trusted-root.jsonl" | jq -e .verified
+  fi
   proof=(--offline --archive "$work/offline/banira-$baseline.tar.gz" --proof "$work/offline/release-provenance.jsonl"
     --trusted-root "$work/trusted-root.jsonl" "${pg[@]}")
   "${proof_cli[@]}" prefetch --manifest "$work/offline/release-manifest.json" "${proof[@]}" | jq -e .prefetched
@@ -214,7 +222,9 @@ if [[ -n $next_version ]]; then
   done
   "${cli[@]}" update --offline --version "$next_version" --yes | jq -e '.phase=="SUCCEEDED"'
   "${cli[@]}" status | jq -e --arg version "$next_version" '.runningVersion==$version and .digest!=null and .digest==.runningDigest'
-  docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/graded.json" -
+  docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$work/upgraded.json"
+  jq -e --arg schema "$(jq -er .schemaRevision "$work/candidate/release-manifest.json")" '.schema==$schema' "$work/upgraded.json"
+  cmp <(jq -Sc .fixture "$work/graded.json") <(jq -Sc .fixture "$work/upgraded.json")
   docker exec "$(service caddy)" cat /data/caddy/pki/authorities/local/root.crt | cmp "$root/config/ca.pem" -
   "${cli[@]}" ingress configure --https-port 18473 --disable-http --yes |
     jq -e '.ok and .ingress.endpoint.httpsPort==18473 and .ingress.endpoint.httpPort==null'

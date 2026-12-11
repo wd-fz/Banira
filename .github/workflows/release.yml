@@ -4,7 +4,7 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['deploy/rust/**', 'deploy/install.sh', 'deploy/caddy-dns/**', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*candidate*', '.github/workflows/dns-ingress.yml', '.github/workflows/release.yml']
+    paths: ['deploy/rust/**', 'deploy/install.sh', 'deploy/caddy-dns/**', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*candidate*', 'scripts/verify_experience_offline.sh', 'scripts/verify_ops_deployment.py', '.github/workflows/dns-ingress.yml', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
