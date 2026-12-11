@@ -198,6 +198,28 @@ def check_deployed(args, argv):
     cli(argv, "agent", "once")
     states = {row["requestId"]: row for row in site.call(queue)["items"]}
     assert states[verify_id]["state"] == "SUCCEEDED", states[verify_id]
+
+    if args.postgres_trial:
+        target = root / "config/ops/postgres-trial-url"
+        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as destination:
+            destination.write(args.postgres_trial.read_bytes())
+    for action, params in (
+        ("database.maintain", {"operation": "analyze"}),
+        ("backup.restore-drill", {"backupId": backup_id}),
+    ):
+        operation = uuid4().hex
+        site.call(queue, {"requestId": operation, "action": action, "params": params}, code=202)
+        cli(argv, "agent", "once")
+        record = next(row for row in site.call(queue)["items"] if row["requestId"] == operation)
+        assert record["state"] == "PENDING_APPROVAL", record
+        cli(argv, "ops", "approve", operation, "--yes")
+        cli(argv, "agent", "once")
+        record = next(row for row in site.call(queue)["items"] if row["requestId"] == operation)
+        assert record["state"] == "SUCCEEDED", record
+        if action == "backup.restore-drill":
+            assert record["result"]["trialPassed"] and not record["result"]["applied"]
+
     terminal([*argv, "ops", "export-security", str(args.work / "ops-security.bak")], [
         ("New Operations backup passphrase:", BACKUP_PASSWORD), ("Confirm Operations backup passphrase:", BACKUP_PASSWORD),
     ])
@@ -236,6 +258,7 @@ def main():
     parser.add_argument("--port", type=int, default=19443)
     parser.add_argument("--app-origin", required=True)
     parser.add_argument("--no-queue", action="store_true")
+    parser.add_argument("--postgres-trial", type=Path)
     args, argv = parser.parse_known_args()
     assert argv and argv.pop(0) == "--"
     action = check_deployed if args.phase == "candidate" else check_rollback

@@ -222,6 +222,11 @@ if [[ -n $next_version ]]; then
   if [[ $ops_checks == 1 ]]; then
     ops_project="banira-ops-$(jq -er .instanceId "$root/config/instance.json")"
     ops_args=(--root "$root" --work "$work" --hostname "$ops_host" --bind 10.243.165.1 --app-origin "https://$app:18473")
+    if [[ $database == postgresql ]]; then
+      docker exec "$project-postgres" createdb -U banira ops_rehearsal
+      printf 'postgresql://banira:banira-offline-ci@%s/ops_rehearsal\n' "$address" > "$work/ops-target.url"
+      ops_args+=(--postgres-trial "$work/ops-target.url")
+    fi
     python3 "$repo/scripts/verify_ops_deployment.py" candidate "${ops_args[@]}" -- "${cli[@]}"
   fi
 fi
