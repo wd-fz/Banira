@@ -172,7 +172,6 @@ pub fn inspect(docker: &Docker<'_>, release: &Release, files: Compose<'_>) -> Re
         let networks = gateway["networks"]
             .as_object()
             .ok_or_else(|| Error::new("RESOURCE_BOUNDARY_CHANGED", 3))?;
-        let token_file = external::token_file(docker.instance);
         if networks.len() != 2
             || !networks.contains_key("resources")
             || !networks.contains_key("resource-publication")
@@ -182,21 +181,24 @@ pub fn inspect(docker: &Docker<'_>, release: &Release, files: Compose<'_>) -> Re
             || gateway["read_only"] != true
             || gateway["user"] != "10002:10001"
             || gateway["image"] != docker.image(release)
-            || [app, resources].iter().any(|service| {
-                service["environment"]["BANIRA_EXTERNAL_PROXY_TOKEN_FILE"]
-                    != external::CONTAINER_TOKEN
-                    || !service["volumes"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .any(|mount| {
-                            mount["target"] == external::CONTAINER_TOKEN
-                                && mount["type"] == "bind"
-                                && mount["read_only"] == true
-                                && mount["source"].as_str().map(Path::new)
-                                    == Some(token_file.as_path())
-                        })
-            })
+            || [("app", app), ("resources", resources)]
+                .into_iter()
+                .any(|(site, service)| {
+                    let token_file = external::token_file(docker.instance, site);
+                    service["environment"]["BANIRA_EXTERNAL_PROXY_TOKEN_FILE"]
+                        != external::CONTAINER_TOKEN
+                        || !service["volumes"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .any(|mount| {
+                                mount["target"] == external::CONTAINER_TOKEN
+                                    && mount["type"] == "bind"
+                                    && mount["read_only"] == true
+                                    && mount["source"].as_str().map(Path::new)
+                                        == Some(token_file.as_path())
+                            })
+                })
         {
             return fail("RESOURCE_BOUNDARY_CHANGED", 3);
         }
@@ -1310,7 +1312,10 @@ fn backup_health(instance: &Instance, settings: &Settings) -> Result<bool> {
 
 pub fn doctor(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Result<Value> {
     let mut result = status(docker, release, settings)?;
-    let dns = Ingress::load(docker.instance)?.and_then(|ingress| ingress.dns);
+    let ingress = Ingress::load(docker.instance)?;
+    let dns = ingress
+        .as_ref()
+        .and_then(|ingress| ingress.dns.as_ref().map(|config| (ingress, config)));
     let https = check_origins(
         docker.instance,
         &settings.layout.origins,
@@ -1364,8 +1369,8 @@ pub fn doctor(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
     );
 
     result["checks"]["tls"]["mode"] = tls::describe(docker.instance)?;
-    if let Some(config) = dns {
-        result["checks"]["tls"]["dns01"] = dns::diagnostics(docker, &config);
+    if let Some((ingress, config)) = dns {
+        result["checks"]["tls"]["dns01"] = dns::diagnostics(docker, release, ingress, config);
     }
     match https {
         Ok(details) if details.as_object().is_some_and(|certs| !certs.is_empty()) => {

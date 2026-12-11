@@ -15,8 +15,8 @@
 | P1 | `scripts/verify_ingress_managed.sh`，核对实际端口、认证、合成判分、HTTPS-only 和切换恢复 | [管理式接入 CI](https://github.com/wd-fz/Banira/actions/runs/48799599758) |
 | P2 | `scripts/verify_ingress_external.sh`，真实 Nginx/Caddy、无关站点、备份及试恢复 | [外部代理 CI](https://github.com/wd-fz/Banira/actions/runs/48801460983) |
 | P3 | `scripts/verify_ingress_dns.sh`、`scripts/verify_ingress_dns_acme.sh`，固定模块、四家模拟 API、Pebble 与委托 TXT | [双架构 DNS CI](https://github.com/wd-fz/Banira/actions/runs/48804221948) |
-| P4 | `scripts/verify_ingress_offline.sh`，双架构、双数据库、断网导入、外部代理恢复与清单负面测试 | [离线接入 PR](https://github.com/wd-fz/Banira/pull/42) |
-| P5 | 完整部署矩阵、四套 UI 与 PWA、自动续期和候选发行证据 | [仓库 CI](https://github.com/wd-fz/Banira/actions) |
+| P4 | `scripts/verify_ingress_offline.sh`，双架构、双数据库、断网导入、外部代理恢复与清单负面测试 | [四格离线矩阵](https://github.com/wd-fz/Banira/actions/runs/48806251168) |
+| P5 | `scripts/verify_experience_tls.sh`、`scripts/verify_experience_offline.sh`、`frontend/tests/ingress.spec.ts` 和四格发行候选 | [P5 验收和候选产物](https://github.com/wd-fz/Banira/pull/43/checks) |
 
 四家真实云 DNS zone 的凭据未用于 CI。计划范围内的模拟请求和 ACME 测试使用合成数据。现场发布前需验证学校 DNS、跨网段访问、终端信任和实际备份恢复。
 

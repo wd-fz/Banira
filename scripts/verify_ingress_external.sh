@@ -132,11 +132,25 @@ test "$(docker port "$(service resource-gateway)")" = "5001/tcp -> 127.0.0.1:$re
 test -z "$(docker port "$(service resources)")"
 test "$(docker network inspect --format '{{.Internal}}' "${project}_resources")" = true
 test "$(stat -c %a "$root/config/external")" = 700
-test "$(stat -c %a "$root/config/external/caddy-auth.caddy")" = 600
+for site in app resources; do
+  test "$(stat -c %a "$root/config/external/$site-caddy-auth.caddy")" = 600
+  test "$(stat -c %a "$root/config/external/$site-nginx-auth.conf")" = 600
+done
 test "$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' -H "Host: $app:$public" \
   -H 'X-Forwarded-Proto: https' -H "X-Forwarded-Host: $app:$public" "http://127.0.0.1:$app_port/api/v1/health")" = 403
 test "$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' -H "Host: $resource:$public" \
   "http://127.0.0.1:$resource_port/sdk/banira.js")" = 403
+check_cross_site_token() {
+  local source=$1 authority=$2 port=$3 path=$4 token_header
+  token_header=$(mktemp "$work/proxy-header.XXXXXX")
+  printf 'X-Banira-Proxy-Token: %s\n' "$(<"$root/config/external/$source-proxy-token")" > "$token_header"
+  test "$(curl -sS --max-time 6 -o /dev/null -w '%{http_code}' -H "@$token_header" \
+    -H "Host: $authority" -H "X-Forwarded-Host: $authority" -H "X-Forwarded-Port: $public" \
+    -H 'X-Forwarded-Proto: https' "http://127.0.0.1:$port$path")" = 403
+  rm -f "$token_header"
+}
+check_cross_site_token resources "$app:$public" "$app_port" /api/v1/health
+check_cross_site_token app "$resource:$public" "$resource_port" /sdk/banira.js
 if "${instance[@]}" tls export-ca > "$work/rejected.json"; then exit 1; fi
 jq -e '.errorCode == "TLS_MANAGED_BY_EXTERNAL_PROXY"' "$work/rejected.json"
 if "${instance[@]}" restart caddy --yes > "$work/rejected.json"; then exit 1; fi
@@ -145,7 +159,9 @@ jq -e '.errorCode == "TLS_MANAGED_BY_EXTERNAL_PROXY"' "$work/rejected.json"
 for format in nginx caddy; do
   "$cli" --root "$root" ingress export --format "$format" --cert-file "$work/proxy.pem" --key-file "$work/proxy.key" > "$work/$format.sites"
   test -s "$work/$format.sites"
-  if grep -qFf "$root/config/external/proxy-token" "$work/$format.sites"; then exit 1; fi
+  for site in app resources; do
+    if grep -qFf "$root/config/external/$site-proxy-token" "$work/$format.sites"; then exit 1; fi
+  done
 done
 nginx=${NGINX_EXECUTABLE:-nginx}
 caddy=${CADDY_EXECUTABLE:-$work/caddy}
