@@ -1,12 +1,17 @@
 import json
 import time
+from datetime import timedelta
+from io import BytesIO
 from secrets import token_hex
 
+from werkzeug.test import EnvironBuilder
+
 from banira import create_app
+from banira.common import now
 from banira.models import AuditLog, ClassRoom, OperationsBusinessAudit, User, db
 from banira.ops_capabilities import business_capabilities
 from banira.ops_wire import HEADER, body_digest, seal
-from tests.conftest import TEST_PASSWORD, account
+from tests.conftest import ROOT, TEST_PASSWORD, account
 
 APP = "https://banira.school.test"
 RESOURCE = "https://files.school.test"
@@ -104,3 +109,61 @@ def test_every_registered_capability_is_routed_with_original_validations(tmp_pat
         with app.app_context():
             decision = db.session.get(OperationsBusinessAudit, permit["nonce"])
             assert decision.actor_id == operator and decision.capability == row.endpoint
+
+
+def test_owner_imports_and_publishes_for_a_teacher_and_administers_accounts(tmp_path):
+    from tests.conftest import POSTGRES, fresh_postgres
+
+    app, key, _, audience = configured(tmp_path, fresh_postgres() if POSTGRES else {})
+    teacher = account(app, "operations-workflow-teacher", "teacher")
+    operator = token_hex(16)
+    client = app.test_client(use_cookies=False)
+
+    def submit(path, data, scope="teacher"):
+        payload = json.dumps(data).encode()
+        return delegated(client, key, incoming(
+            "POST", "/api/v1" + path, audience, operator, teacher if scope == "teacher" else None, scope, payload,
+        ), payload)
+
+    school = submit("/admin/users", {
+        "username": "teacher-created-by-operations", "displayName": "Ops test teacher", "reason": "Staff onboarding",
+    }, "admin")
+    assert school.status_code == 201, school.json
+    classroom = submit("/teacher/classes", {"name": "Ops workflow class"})
+    assert classroom.status_code == 201, classroom.json
+    class_id = classroom.json["id"]
+    added = submit(f"/teacher/classes/{class_id}/students", {
+        "username": "operations-workflow-student", "displayName": "Ops test student",
+    })
+    assert added.status_code == 201, added.json
+    with app.app_context():
+        student = db.session.query(User).filter_by(username_key="operations-workflow-student").one()
+        assert student.created_by == teacher
+        student_id = student.id
+    reset = submit(f"/teacher/students/{student_id}/reset-password", {})
+    assert reset.status_code == 200, reset.json
+    builder = EnvironBuilder(method="POST", data={
+        "file": (BytesIO((ROOT / "examples/native-hwf.json").read_bytes()), "homework.json"),
+    })
+    try:
+        upload = builder.get_environ()
+        raw = upload["wsgi.input"].read()
+        permit = incoming("POST", "/api/v1/teacher/homeworks/import", audience, operator, teacher, "teacher", raw,
+                          contentType=upload["CONTENT_TYPE"])
+        homework = delegated(client, key, permit, raw)
+    finally:
+        builder.close()
+    assert homework.status_code == 201, homework.json
+    payload = {
+        "versionId": homework.json["versionId"], "classIds": [class_id],
+        "deadlineLocal": (now() + timedelta(days=3)).replace(tzinfo=None).isoformat(timespec="minutes"),
+    }
+    review = submit("/teacher/assignments/preview", payload)
+    assert review.status_code == 200 and review.json["audienceCount"] == 1
+    published = submit("/teacher/assignments", {**payload, "expectedAudienceCount": 1})
+    assert published.status_code == 201, published.json
+    with app.app_context():
+        events = db.session.query(OperationsBusinessAudit).filter_by(actor_id=operator).all()
+        assert len(events) == 7
+        assert any(item.teacher_id is None and item.status == 201 for item in events)
+        assert sum(item.teacher_id == teacher and item.status == 201 for item in events) == 4

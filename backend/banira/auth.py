@@ -88,6 +88,21 @@ def load_user(user_id):
     return user
 
 
+def require_teaching_writer(owner_id):
+    delegated = ops_actor()
+    if delegated is None:
+        if not load_user(owner_id):
+            raise ApiError(401, "LOGIN_REQUIRED", "请先登录。")
+        return
+    try:
+        ops_gate()
+    except (OSError, ValueError):
+        raise ApiError(403, "OPS_BUSINESS_DENIED", "运维业务授权无效或已过期。") from None
+    owner = db.session.get(User, owner_id, populate_existing=True)
+    if delegated.role != "teacher" or delegated.teacher != owner_id or owner is None or owner.role != "teacher":
+        raise ApiError(403, "OPS_BUSINESS_DENIED", "运维业务授权不涵盖此操作。")
+
+
 def rate_limit(username_key, ip, *, reauth=False):
     current = now()
     begin_write()
