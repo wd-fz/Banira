@@ -128,6 +128,9 @@ impl Registry {
                         | "production.cloudflare.docker.com"
                         | "production.cloudfront.docker.com",
                     ) => true,
+                    Some("docker-images-prod.s3.dualstack.us-east-1.amazonaws.com") => {
+                        self.endpoint.host_str() == Some("registry-1.docker.io")
+                    }
                     Some(name) => {
                         name.ends_with(".r2.cloudflarestorage.com") && name.starts_with("docker-")
                     }

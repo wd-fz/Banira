@@ -114,6 +114,7 @@ def role_required(role=None, initial=False):
                 raise ApiError(403, "PASSWORD_CHANGE_REQUIRED", "请先修改初始密码。")
             return fn(*args, **kwargs)
 
+        view.banira_role = role
         return view
 
     return decorate
