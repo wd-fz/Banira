@@ -270,9 +270,9 @@ def learning_sheets(data, totals_only):
         assignment = data["assignments"][assignment_id]
         rows = submissions[assignment_id]
         max_units = sum(data["questions"][key]["maxUnits"] for key in assignment["questions"])
-        scored = [pct(row[4], max_units) for row in rows if row[4] is not None and max_units]
+        scored = [row[4] for row in rows if row[4] is not None and max_units]
         assignments.append((assignment["title"], assignment["publishedAt"], len(roster), len(rows), len(scored),
-                            max_units, round(sum(scored) / len(scored), 1) if scored else None))
+                            max_units, pct(sum(scored), max_units * len(scored))))
         for number, question_id in enumerate(assignment["questions"], 1):
             question = data["questions"][question_id]
             earned, possible, count, full, students = tallies[assignment_id, question_id]

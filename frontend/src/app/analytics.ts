@@ -48,24 +48,39 @@ function add(into: Tally, units: number, max: number) {
   into.answers += 1
   if (units >= max) into.full += 1
 }
-const ratio = (part: number, whole: number) => whole > 0 ? round(part * 100 / whole) : null
-const round = (value: number) => Math.round(value * 10) / 10
+// Keep the integer numerator scaled by 100 until division. Thresholds and
+// bands use these unrounded rates, never display strings or a rounded mean.
+const ratio = (part: number, whole: number) => whole > 0 ? part * 100 / whole : null
+export function displayRate(value: number | null | undefined) {
+  if (value == null) return null
+  const scaled = Math.abs(value) * 10
+  return Math.sign(value) * Math.round(scaled + Number.EPSILON * scaled) / 10
+}
 export const tallyRate = (value: Tally) => ratio(value.earned, value.possible)
 export const fullRate = (value: Tally) => ratio(value.full, value.answers)
 function mean(values: (number | null | undefined)[]) {
   const known = values.filter((value): value is number => value != null)
-  return known.length ? round(known.reduce((sum, value) => sum + value, 0) / known.length) : null
+  // Compensate for repeated additions when a scope contains many submissions.
+  let sum = 0
+  let correction = 0
+  for (const value of known) {
+    const adjusted = value - correction
+    const total = sum + adjusted
+    correction = (total - sum) - adjusted
+    sum = total
+  }
+  return known.length ? sum / known.length : null
 }
 function median(values: number[]) {
   if (!values.length) return null
   const sorted = [...values].sort((a, b) => a - b)
   const middle = sorted.length >> 1
-  return round(sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2)
+  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2
 }
 function deviation(values: number[]) {
   if (values.length < 2) return null
   const average = values.reduce((sum, value) => sum + value, 0) / values.length
-  return round(Math.sqrt(values.reduce((sum, value) => sum + (value - average) ** 2, 0) / values.length))
+  return Math.sqrt(values.reduce((sum, value) => sum + (value - average) ** 2, 0) / values.length)
 }
 const schoolDate = (iso: string) => localDateTime(iso).slice(0, 10)
 
@@ -79,6 +94,8 @@ export interface Prepared {
   students: number[]
   /** For each assignment in scope, the students it went to (within the class, when one is chosen). */
   audience: Map<number, Set<number>>
+  /** Frozen class memberships for this assignment and recipient, after filtering. */
+  assignedClasses: (assignment: number, student: number) => number[]
   /** The classes each student belongs to in scope (current membership, then the classes they were assigned through). */
   studentClasses: Map<number, Set<number>>
   submissions: Submission[]
@@ -96,6 +113,9 @@ export function prepare(facts: AnalyticsFacts, scope: Scope = {}): Prepared {
     return (!scope.from || day >= scope.from) && (!scope.to || day <= scope.to)
   }
   const audience = new Map<number, Set<number>>()
+  const frozen = new Map<string, Set<number>>()
+  const assignedClasses = (assignment: number, student: number) =>
+    [...(frozen.get(`${assignment}:${student}`) ?? [])]
   const studentClasses = new Map<number, Set<number>>()
   const classesOf = (student: number) => {
     let set = studentClasses.get(student)
@@ -111,6 +131,10 @@ export function prepare(facts: AnalyticsFacts, scope: Scope = {}): Prepared {
     let set = audience.get(assignment)
     if (!set) audience.set(assignment, set = new Set())
     set.add(student)
+    const key = `${assignment}:${student}`
+    let groups = frozen.get(key)
+    if (!groups) frozen.set(key, groups = new Set())
+    groups.add(classId)
     classesOf(student).add(classId)
   }
   const assignments = [...audience.keys()].sort((a, b) =>
@@ -141,7 +165,7 @@ export function prepare(facts: AnalyticsFacts, scope: Scope = {}): Prepared {
     if (row && units != null) answers.push({ submission: row, question, units })
   }
   return {
-    facts, scope, assignments, audience, studentClasses,
+    facts, scope, assignments, audience, studentClasses, assignedClasses,
     students: [...studentClasses.keys()].sort((a, b) => facts.students[a]!.name.localeCompare(facts.students[b]!.name, 'zh-CN')),
     submissions, byAssignment: group('assignment'), byStudent: group('student'), answers, maxUnits,
   }
@@ -332,7 +356,7 @@ function studentStat(prepared: Prepared, student: number, knowledgeByStudent: Ma
   let trend: number | null = null
   if (rates.length >= 2) {
     const half = Math.ceil(rates.length / 2)
-    trend = round(mean(rates.slice(rates.length - half))! - mean(rates.slice(0, rates.length - half))!)
+    trend = mean(rates.slice(rates.length - half))! - mean(rates.slice(0, rates.length - half))!
   }
   const knowledge = new Map<string, number | null>()
   for (const [name, value] of knowledgeByStudent.get(student) ?? []) knowledge.set(name, tallyRate(value))
@@ -340,16 +364,16 @@ function studentStat(prepared: Prepared, student: number, knowledgeByStudent: Ma
     .sort((a, b) => a[1]! - b[1]!).map(([name]) => name)
   const averageRate = mean(rates)
   const reasons: string[] = []
-  if (averageRate != null && averageRate < 60) reasons.push(`平均得分率 ${averageRate}%`)
+  if (averageRate != null && averageRate < 60) reasons.push(`平均得分率 ${percent(averageRate)}`)
   if (missing) reasons.push(`${missing} 份作业逾期未交`)
-  if (trend != null && trend <= -10) reasons.push(`近期下降 ${Math.abs(trend)} 个百分点`)
+  if (trend != null && trend <= -10) reasons.push(`近期下降 ${displayRate(Math.abs(trend))} 个百分点`)
   if (weakest.length) reasons.push(`薄弱：${weakest.slice(0, 3).join('、')}`)
   return {
     id: info.id, index: student, name: info.name, username: info.username,
     classNames: [...(prepared.studentClasses.get(student) ?? [])].map(index => facts.classes[index]!.name).join('、'),
     assigned, submitted: rows.length, missing, pending: rows.filter(row => row.status === 'PENDING_REVIEW').length,
     averageRate, best: rates.length ? Math.max(...rates) : null, worst: rates.length ? Math.min(...rates) : null,
-    trend, knowledge, weakest, level: level(averageRate), reasons,
+    trend: displayRate(trend), knowledge, weakest, level: level(averageRate), reasons,
   }
 }
 
@@ -478,7 +502,7 @@ export function knowledgeDetail(board: Dashboard, name: string): KnowledgeDetail
     return map
   }
   const assignmentTallies = group(answer => [answer.submission.assignment])
-  const classTallies = group(answer => [...(prepared.studentClasses.get(answer.submission.student) ?? [])])
+  const classTallies = group(({ submission }) => prepared.assignedClasses(submission.assignment, submission.student))
   const studentTallies = group(answer => [answer.submission.student])
   const related = new Map<string, number>()
   for (const question of questions) {
@@ -533,12 +557,12 @@ export function assignmentDetail(board: Dashboard, id: string): AssignmentDetail
   const audience = [...(prepared.audience.get(assignment) ?? [])]
   const closed = Date.parse(stat.deadlineAt) <= Date.now()
   const byClass = new Map<number, { expected: number; submitted: number; rates: number[] }>()
-  for (const [item, student, classId] of facts.recipients) {
-    if (item !== assignment || !prepared.audience.get(assignment)?.has(student)) continue
+  const submitted = new Map(rows.map(row => [row.student, row]))
+  for (const student of audience) for (const classId of prepared.assignedClasses(assignment, student)) {
     let value = byClass.get(classId)
     if (!value) byClass.set(classId, value = { expected: 0, submitted: 0, rates: [] })
     value.expected += 1
-    const row = rows.find(entry => entry.student === student)
+    const row = submitted.get(student)
     if (row) {
       value.submitted += 1
       if (row.rate != null) value.rates.push(row.rate)
@@ -553,12 +577,12 @@ export function assignmentDetail(board: Dashboard, id: string): AssignmentDetail
       id: facts.classes[index]!.id, name: facts.classes[index]!.name, expected: value.expected, submitted: value.submitted, averageRate: mean(value.rates),
     })),
     students: audience.map(student => {
-      const row = rows.find(entry => entry.student === student)
+      const row = submitted.get(student)
       const info = facts.students[student]!
       const status = detailStatus(row, closed)
       return {
         id: info.id, name: info.name,
-        classNames: [...(prepared.studentClasses.get(student) ?? [])].map(index => facts.classes[index]!.name).join('、'),
+        classNames: prepared.assignedClasses(assignment, student).map(index => facts.classes[index]!.name).join('、'),
         status, rate: row?.rate ?? null, submittedAt: row?.submittedAt ?? null,
       }
     }).sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1) || a.name.localeCompare(b.name, 'zh-CN')),
@@ -619,10 +643,10 @@ export function studentDetail(board: Dashboard, id: string): StudentDetail | nul
 }
 
 export function percent(value: number | null | undefined) {
-  return value == null ? '—' : `${value}%`
+  return value == null ? '—' : `${displayRate(value)}%`
 }
 
-const signed = (value: number) => Math.round(value * 10) / 10
+const signed = (value: number) => displayRate(value)!
 
 /** A few sentences that say what the overview numbers mean, for the dashboard and the report. */
 export function dashboardInsights(board: Dashboard): string[] {
@@ -631,16 +655,16 @@ export function dashboardInsights(board: Dashboard): string[] {
   if (!kpis.assignments) return ['这个范围内还没有作业。']
   lines.push(`共 ${kpis.assignments} 份作业、${kpis.students} 名学生，应交 ${kpis.expected} 份，已交 ${kpis.submitted} 份（提交率 ${percent(kpis.submissionRate)}）。`)
   if (kpis.averageRate != null) {
-    lines.push(`已批改 ${kpis.graded} 份，平均得分率 ${kpis.averageRate}%，中位数 ${percent(kpis.medianRate)}；及格率 ${percent(kpis.passRate)}，优秀率 ${percent(kpis.excellentRate)}。`)
+    lines.push(`已批改 ${kpis.graded} 份，平均得分率 ${percent(kpis.averageRate)}，中位数 ${percent(kpis.medianRate)}；及格率 ${percent(kpis.passRate)}，优秀率 ${percent(kpis.excellentRate)}。`)
   }
   const scored = board.assignments.filter(item => item.averageRate != null)
   if (scored.length >= 2) {
     const change = signed(scored.at(-1)!.averageRate! - scored[0]!.averageRate!)
-    if (Math.abs(change) >= 5) lines.push(`平均得分率从「${scored[0]!.title}」的 ${scored[0]!.averageRate}% ${change > 0 ? '上升' : '下降'}到「${scored.at(-1)!.title}」的 ${scored.at(-1)!.averageRate}%。`)
+    if (Math.abs(change) >= 5) lines.push(`平均得分率从「${scored[0]!.title}」的 ${percent(scored[0]!.averageRate)} ${change > 0 ? '上升' : '下降'}到「${scored.at(-1)!.title}」的 ${percent(scored.at(-1)!.averageRate)}。`)
   }
   const weak = board.knowledge.filter(item => item.level === 'low')
   const strong = board.knowledge.filter(item => item.level === 'high')
-  if (weak.length) lines.push(`薄弱知识点（得分率低于 60%）：${weak.slice(0, 5).map(item => `${item.name} ${item.rate}%`).join('、')}，建议优先讲评。`)
+  if (weak.length) lines.push(`薄弱知识点（得分率低于 60%）：${weak.slice(0, 5).map(item => `${item.name} ${percent(item.rate)}`).join('、')}，建议优先讲评。`)
   if (strong.length) lines.push(`掌握较好的知识点：${strong.slice(-5).reverse().map(item => item.name).join('、')}。`)
   const classes = board.classes.filter(item => item.averageRate != null)
   if (classes.length >= 2) {
@@ -659,13 +683,13 @@ export function knowledgeInsights(detail: KnowledgeDetail): string[] {
   const label = (item: QuestionStat) => `${item.assignmentTitle} · 第${item.number}题`
   if (stat.rate != null) {
     const low = detail.students.filter(item => item.rate != null && item.rate < 60).length
-    lines.push(`整体得分率 ${stat.rate}%，处于「${levelNames[stat.level]}」水平；${detail.students.length} 名作答学生中 ${low} 人低于 60%。`)
+    lines.push(`整体得分率 ${percent(stat.rate)}，处于「${levelNames[stat.level]}」水平；${detail.students.length} 名作答学生中 ${low} 人低于 60%。`)
   }
   const scored = detail.questions.filter(item => item.rate != null).sort((a, b) => a.rate! - b.rate!)
   if (scored.length >= 2) {
     const spread = signed(scored.at(-1)!.rate! - scored[0]!.rate!)
     lines.push(spread >= 20
-      ? `同一知识点的题目之间相差 ${spread} 个百分点：「${label(scored[0]!)}」(${scored[0]!.rate}%) 明显难于「${label(scored.at(-1)!)}」(${scored.at(-1)!.rate}%)，建议对照两题找出学生卡住的环节。`
+      ? `同一知识点的题目之间相差 ${spread} 个百分点：「${label(scored[0]!)}」(${percent(scored[0]!.rate)}) 明显难于「${label(scored.at(-1)!)}」(${percent(scored.at(-1)!.rate)})，建议对照两题找出学生卡住的环节。`
       : `各题得分率相差 ${spread} 个百分点，不同题目中的掌握情况较为一致。`)
   }
   const points = detail.byAssignment.filter(item => item.rate != null)
@@ -675,7 +699,7 @@ export function knowledgeInsights(detail: KnowledgeDetail): string[] {
       : change <= -5 ? `从「${points[0]!.title}」到「${points.at(-1)!.title}」下降了 ${Math.abs(change)} 个百分点，需要回顾。` : '多次练习中得分率基本稳定。')
   }
   const rated = detail.byClass.filter(item => item.rate != null).sort((a, b) => a.rate! - b.rate!)
-  if (rated.length >= 2) lines.push(`班级之间：${rated.at(-1)!.name} 最高（${rated.at(-1)!.rate}%），${rated[0]!.name} 最低（${rated[0]!.rate}%）。`)
+  if (rated.length >= 2) lines.push(`班级之间：${rated.at(-1)!.name} 最高（${percent(rated.at(-1)!.rate)}），${rated[0]!.name} 最低（${percent(rated[0]!.rate)}）。`)
   const weakRelated = detail.related.filter(item => item.rate != null && item.rate < 60)
   if (weakRelated.length) lines.push(`常与它一起考查的「${weakRelated.map(item => item.name).join('、')}」同样薄弱，可以合并讲评。`)
   return lines
@@ -684,11 +708,11 @@ export function knowledgeInsights(detail: KnowledgeDetail): string[] {
 export function assignmentInsights(detail: AssignmentDetail): string[] {
   const { stat } = detail
   const lines = [`应交 ${stat.expected} 人，已交 ${stat.submitted} 人（${percent(stat.submissionRate)}），已批改 ${stat.graded} 份。`]
-  if (stat.averageRate != null) lines.push(`平均得分率 ${stat.averageRate}%，中位数 ${percent(stat.medianRate)}，最高 ${percent(stat.best)}、最低 ${percent(stat.worst)}，及格率 ${percent(stat.passRate)}。`)
+  if (stat.averageRate != null) lines.push(`平均得分率 ${percent(stat.averageRate)}，中位数 ${percent(stat.medianRate)}，最高 ${percent(stat.best)}、最低 ${percent(stat.worst)}，及格率 ${percent(stat.passRate)}。`)
   const scored = detail.questions.filter(item => item.rate != null).sort((a, b) => a.rate! - b.rate!)
-  if (scored.length) lines.push(`最难的是第 ${scored[0]!.number} 题（${scored[0]!.typeLabel}，${scored[0]!.rate}%）${scored.length > 1 ? `，最容易的是第 ${scored.at(-1)!.number} 题（${scored.at(-1)!.rate}%）` : ''}。`)
+  if (scored.length) lines.push(`最难的是第 ${scored[0]!.number} 题（${scored[0]!.typeLabel}，${percent(scored[0]!.rate)}）${scored.length > 1 ? `，最容易的是第 ${scored.at(-1)!.number} 题（${percent(scored.at(-1)!.rate)}）` : ''}。`)
   const weak = detail.knowledge.filter(item => item.level === 'low')
-  if (weak.length) lines.push(`本次薄弱知识点：${weak.map(item => `${item.name} ${item.rate}%`).join('、')}。`)
+  if (weak.length) lines.push(`本次薄弱知识点：${weak.map(item => `${item.name} ${percent(item.rate)}`).join('、')}。`)
   const missing = detail.students.filter(item => item.status === 'MISSING').length
   if (missing) lines.push(`${missing} 人逾期未交。`)
   return lines
@@ -697,10 +721,10 @@ export function assignmentInsights(detail: AssignmentDetail): string[] {
 export function studentInsights(detail: StudentDetail): string[] {
   const { stat } = detail
   const lines = [`布置 ${stat.assigned} 份，提交 ${stat.submitted} 份${stat.missing ? `，${stat.missing} 份逾期未交` : ''}。`]
-  if (stat.averageRate != null) lines.push(`平均得分率 ${stat.averageRate}%${detail.rank ? `，在 ${detail.ranked} 名有成绩的学生中排第 ${detail.rank}` : ''}；最高 ${percent(stat.best)}，最低 ${percent(stat.worst)}。`)
+  if (stat.averageRate != null) lines.push(`平均得分率 ${percent(stat.averageRate)}${detail.rank ? `，在 ${detail.ranked} 名有成绩的学生中排第 ${detail.rank}` : ''}；最高 ${percent(stat.best)}，最低 ${percent(stat.worst)}。`)
   if (stat.trend != null && Math.abs(stat.trend) >= 5) lines.push(`近期比早期${stat.trend > 0 ? '提升' : '下降'} ${Math.abs(stat.trend)} 个百分点。`)
   const behind = detail.knowledge.filter(item => item.rate != null && item.classRate != null && item.rate - item.classRate <= -10)
-  if (behind.length) lines.push(`明显低于整体的知识点：${behind.map(item => `${item.name}（${item.rate}%，整体 ${item.classRate}%）`).join('、')}。`)
+  if (behind.length) lines.push(`明显低于整体的知识点：${behind.map(item => `${item.name}（${percent(item.rate)}，整体 ${percent(item.classRate)}）`).join('、')}。`)
   const ahead = detail.knowledge.filter(item => item.rate != null && item.classRate != null && item.rate - item.classRate >= 10)
   if (ahead.length) lines.push(`优于整体的知识点：${ahead.map(item => item.name).join('、')}。`)
   return lines

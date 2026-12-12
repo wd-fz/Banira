@@ -159,6 +159,7 @@ async function submit() {
   if (!editable.value) return
   if (!await run({ type: 'submit', assignmentId: assignment.value.id })) {
     if (draft.value.status === 'conflict') dialog.value = 'conflict'
+    else if (!props.model.submissionRetry) dialog.value = null
     return
   }
   submitted.value = true
@@ -167,7 +168,9 @@ async function submit() {
 }
 
 async function resolve(choice: 'local' | 'server') {
-  if (await run({ type: 'draft:resolve', assignmentId: assignment.value.id, choice })) close()
+  const resolved = await run({ type: 'draft:resolve', assignmentId: assignment.value.id, choice })
+  if (resolved) close()
+  else if (draft.value.status !== 'conflict') dialog.value = null
 }
 
 function setFrame(frame: HTMLIFrameElement | null) {

@@ -163,3 +163,25 @@ def test_missing_runtime_enters_review_and_can_be_retried(app, tmp_path):
         graded = db.session.get(Submission, receipt["id"])
         assert (graded.status, graded.total_units, graded.judge_pending) == ("GRADED", 500, False)
         assert db.session.scalars(select(JudgeRun.state).order_by(JudgeRun.generation)).all() == ["FAILED", "SUCCEEDED"]
+
+
+def test_queue_rejection_keeps_draft_and_retry_creates_one_receipt(app):
+    _, student, assignment = prepare(app)
+    work = f"{STUDENT}/{assignment}"
+    original = {"baseRevision": 0, "answers": {"program": "print(0)"}}
+    saved = change(student, "PUT", work + "/draft", json=original).json
+    body = {"requestId": "retry-after-full-queue", "baseRevision": saved["revision"],
+            "answers": {"program": "print(int(input()) * 2)"}}
+    app.config["JUDGE_PENDING_PER_STUDENT"] = 0
+    rejected = change(student, "POST", work + "/submit", json=body)
+    assert rejected.status_code == 429 and rejected.json["error"]["code"] == "JUDGE_QUEUE_LIMIT"
+    assert student.get("/api/v1" + work + "/draft").json == saved
+    with app.app_context():
+        assert db.session.scalar(select(func.count()).select_from(Submission)) == 0
+    app.config["JUDGE_PENDING_PER_STUDENT"] = 1
+    first = change(student, "POST", work + "/submit", json=body)
+    assert first.status_code == 202
+    assert change(student, "POST", work + "/submit", json=body).json["id"] == first.json["id"]
+    with app.app_context():
+        assert db.session.scalar(select(func.count()).select_from(Submission)) == 1
+        assert db.session.scalar(select(func.count()).select_from(BackgroundJob)) == 1

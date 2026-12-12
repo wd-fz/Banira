@@ -109,7 +109,7 @@ const gap = (own: number | null, cohort: number | null) => own == null || cohort
         <article v-for="item in detail.questions.slice(0, 12)" :key="`${item.assignment}:${item.question}`" class="an-question" :data-level="level(item.ownRate)">
           <div class="an-question-head">
             <strong>{{ item.assignmentTitle }} · 第 {{ item.number }} 题</strong><span>{{ item.typeLabel }}</span>
-            <span class="an-badge">个人 {{ item.ownRate }}%</span><span>整体 {{ percent(item.rate) }}</span>
+            <span class="an-badge">个人 {{ percent(item.ownRate) }}</span><span>整体 {{ percent(item.rate) }}</span>
           </div>
           <p>{{ item.content || '（无题干文字）' }}</p>
           <div v-if="item.knowledge.length" class="an-chips">

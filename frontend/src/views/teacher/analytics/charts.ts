@@ -1,8 +1,8 @@
 // ECharts options for the analytics dashboard. Each builder takes the theme palette last,
 // so a view passes `palette => builder(data, palette)` to <EChart>.
 import type { EChartsCoreOption } from 'echarts/core'
-import { level } from '../../../app/analytics'
-import type { AssignmentStat, Level } from '../../../app/analytics'
+import { level, percent } from '../../../app/analytics'
+import type { AssignmentDetail, AssignmentStat, Level } from '../../../app/analytics'
 
 export interface Palette { primary: string; mint: string; gold: string; blue: string; error: string; text: string; muted: string; border: string; surface: string }
 
@@ -10,7 +10,7 @@ export function levelColor(value: Level, palette: Palette) {
   return { none: palette.border, low: palette.error, mid: palette.gold, good: palette.blue, high: palette.mint }[value]
 }
 
-const pct = (value: unknown) => typeof value === 'number' ? `${value}%` : '暂无数据'
+const pct = (value: unknown) => typeof value === 'number' ? percent(value) : '暂无数据'
 const tooltip = (palette: Palette, extra: object = {}) => ({
   trigger: 'axis', renderMode: 'richText', confine: true, valueFormatter: pct,
   backgroundColor: palette.surface, borderColor: palette.border, textStyle: { color: palette.text }, ...extra,
@@ -125,7 +125,7 @@ export function compareOption(items: { label: string; rate: number | null; fullR
     yAxis: percentAxis(palette),
     series: [
       { name: '得分率', type: 'bar', barMaxWidth: 28, data: items.map(item => ({ value: item.rate, itemStyle: { color: levelColor(level(item.rate), palette), borderRadius: [7, 7, 0, 0] } })),
-        markLine: reference == null ? undefined : { silent: true, symbol: 'none', label: { color: palette.muted, formatter: '该知识点 {c}%', position: 'insideEndTop' }, data: [{ yAxis: reference, lineStyle: { color: palette.primary, type: 'dashed' } }] } },
+        markLine: reference == null ? undefined : { silent: true, symbol: 'none', label: { color: palette.muted, formatter: () => `该知识点 ${percent(reference)}`, position: 'insideEndTop' }, data: [{ yAxis: reference, lineStyle: { color: palette.primary, type: 'dashed' } }] } },
       { name: '满分率', type: 'bar', barMaxWidth: 28, data: items.map(item => item.fullRate), itemStyle: { color: palette.muted, opacity: .35, borderRadius: [7, 7, 0, 0] } },
     ],
   }
@@ -154,7 +154,7 @@ export function scatterOption(points: { name: string; x: number | null; y: numbe
   return {
     grid: { top: 18, left: 50, right: 24, bottom: 46 },
     tooltip: { trigger: 'item', confine: true, backgroundColor: palette.surface, borderColor: palette.border, textStyle: { color: palette.text },
-      formatter: ({ name, value }: { name: string; value: [number, number] }) => `${name}\n提交率 ${value[0]}% · 平均 ${value[1]}%` },
+      formatter: ({ name, value }: { name: string; value: [number, number] }) => `${name}\n提交率 ${percent(value[0])} · 平均 ${percent(value[1])}` },
     xAxis: { ...percentAxis(palette), name: '提交率', nameLocation: 'middle', nameGap: 28, nameTextStyle: { color: palette.muted } },
     yAxis: { ...percentAxis(palette), name: '平均得分率', nameLocation: 'middle', nameGap: 38, nameTextStyle: { color: palette.muted } },
     series: [{
@@ -166,15 +166,28 @@ export function scatterOption(points: { name: string; x: number | null; y: numbe
 }
 
 /** Share of the audience in each hand-in state. */
-export function statusOption(items: { name: string; value: number; tone: 'mint' | 'gold' | 'error' | 'muted' }[], palette: Palette): EChartsCoreOption {
+type Completion = AssignmentDetail['students'][number]['status']
+export const statusNames = {
+  GRADED: '已批改', PENDING_JUDGE: '判分中', PENDING_REVIEW: '待批改', MISSING: '逾期未交', OPEN: '未提交（未截止）',
+} satisfies Record<Completion, string>
+const tones = {
+  GRADED: 'mint', PENDING_JUDGE: 'blue', PENDING_REVIEW: 'gold', MISSING: 'error', OPEN: 'border',
+} satisfies Record<Completion, keyof Palette>
+
+export function statusOption(students: AssignmentDetail['students'], palette: Palette): EChartsCoreOption {
+  const counts = new Map<Completion, number>()
+  for (const { status } of students) counts.set(status, (counts.get(status) ?? 0) + 1)
+  const items = (Object.keys(statusNames) as Completion[]).map(key => ({
+    name: statusNames[key], value: counts.get(key) ?? 0, itemStyle: { color: palette[tones[key]] },
+  }))
   return {
     tooltip: { trigger: 'item', confine: true, backgroundColor: palette.surface, borderColor: palette.border, textStyle: { color: palette.text }, formatter: '{b}：{c} 人（{d}%）' },
     legend: { bottom: 0, textStyle: { color: palette.muted } },
     series: [{
       type: 'pie', radius: ['52%', '76%'], center: ['50%', '44%'], padAngle: 2, itemStyle: { borderRadius: 8 },
-      label: { show: true, position: 'center', formatter: () => `${items.reduce((sum, item) => sum + item.value, 0)} 人`, color: palette.text, fontSize: 20, fontWeight: 760 },
+      label: { show: true, position: 'center', formatter: () => `${students.length} 人`, color: palette.text, fontSize: 20, fontWeight: 760 },
       labelLine: { show: false },
-      data: items.filter(item => item.value).map(item => ({ name: item.name, value: item.value, itemStyle: { color: item.tone === 'muted' ? palette.border : palette[item.tone] } })),
+      data: items.filter(item => item.value),
     }],
   }
 }

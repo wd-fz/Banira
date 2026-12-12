@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
+import { blankLabel } from '../app/format'
 import type { Answer, Question } from '../app/models'
 import LiteProgram from './LiteProgram.vue'
 
@@ -29,7 +30,7 @@ function choose(id: string, event: Event) {
       </label></p>
     </template>
     <template v-else-if="question.type === 'fill_blank'">
-      <p v-for="(blank, index) in question.blanks" :key="blank.id"><label>{{ blank.label || ('第 ' + (index + 1) + ' 空') }}
+      <p v-for="(blank, index) in question.blanks" :key="blank.id"><label>{{ blankLabel(blank.label, index) }}
         <input :value="filled[blank.id] ?? ''" maxlength="20000" @input="value = { ...filled, [blank.id]: ($event.target as HTMLInputElement).value }">
       </label></p>
     </template>

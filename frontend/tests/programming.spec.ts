@@ -1,28 +1,31 @@
-import { expect, test } from '@playwright/test'
+import { expect, request, test, type Page } from '@playwright/test'
 
-test('full Python work survives the four interfaces and receives a server grade', async ({ page, context, playwright, baseURL }) => {
+const program = [{
+  id: 'program', type: 'programming_full', content: '输入一个整数并输出它的平方。', starterCode: '', language: 'python',
+  maxScoreUnits: 100, samples: [{ input: '4', output: '16' }, { input: '3', output: '9' }, { input: '2', output: '4' }],
+  grading: { tests: [{ input: '41', output: '1681', scoreUnits: 100 }], referenceCode: 'print(1681) # PRIVATE_EXAMPLE' },
+}]
+
+async function openAssignment(page: Page, baseURL: string | undefined, username: string, questions: object[] = program,
+  teacherName = 'trial-teacher') {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  const teacher = await playwright.request.newContext({ baseURL })
+  const teacher = await request.newContext({ baseURL })
   async function post(path: string, data: object) {
     const { csrfToken } = await (await teacher.get('/api/v1/auth/csrf')).json()
     const response = await teacher.post('/api/v1' + path, { data, headers: { 'X-CSRF-Token': csrfToken } })
     expect(response.ok(), await response.text()).toBe(true)
     return response.json()
   }
-  await post('/auth/login', { username: 'ai-browser-teacher', password: 'classroom-initial-2026' })
-  const { id: classroom } = await post('/teacher/classes', { name: '完整编程验收' })
+  await post('/auth/login', { username: teacherName, password: 'classroom-initial-2026' })
+  const { id: classroom } = await post('/teacher/classes', { name: username })
   const { credentials } = await post(`/teacher/classes/${classroom}/students`, {
-    username: 'full-program-browser', displayName: '编程验收学生',
+    username, displayName: '编程验收学生',
   })
   const { csrfToken } = await (await teacher.get('/api/v1/auth/csrf')).json()
   const imported = await teacher.post('/api/v1/teacher/homeworks/import', {
     headers: { 'X-CSRF-Token': csrfToken },
     multipart: { file: { name: 'programming.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
-      schemaVersion: 2, renderer: 'native', title: '完整编程验收', questions: [{
-        id: 'program', type: 'programming_full', content: '输入一个整数并输出它的平方。', starterCode: '', language: 'python',
-        maxScoreUnits: 100, samples: [{ input: '4', output: '16' }],
-        grading: { tests: [{ input: '41', output: '1681', scoreUnits: 100 }], referenceCode: 'print(1681) # PRIVATE_EXAMPLE' },
-      }],
+      schemaVersion: 2, renderer: 'native', title: '完整编程验收', questions,
     })) } },
   })
   expect(imported.status(), await imported.text()).toBe(201)
@@ -31,11 +34,12 @@ test('full Python work survives the four interfaces and receives a server grade'
     versionId, classIds: [classroom], expectedAudienceCount: 1,
     deadlineLocal: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 16),
   })
+  const teacherState = await teacher.storageState()
   await teacher.dispose()
 
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await page.goto('/login')
-  await page.getByLabel('账号', { exact: true }).fill('full-program-browser')
+  await page.getByLabel('账号', { exact: true }).fill(username)
   await page.getByLabel('密码', { exact: true }).fill(credentials[0].temporaryPassword)
   await button('登录').click()
   await page.getByLabel('初始密码', { exact: true }).fill(credentials[0].temporaryPassword)
@@ -44,6 +48,11 @@ test('full Python work survives the four interfaces and receives a server grade'
   await button('保存新密码').click()
   await expect(page).toHaveURL(/\/student\/assignments$/)
   const path = `/student/assignments/${id}/work`
+  return { id, path, button, teacherState }
+}
+
+test('full Python work survives the four interfaces and receives a server grade', async ({ page, context, baseURL }) => {
+  const { id, path, button } = await openAssignment(page, baseURL, 'full-program-browser')
   await page.goto(path)
   const code = 'print(int(input()) ** 2)'
   await page.locator('.cm-content').fill(code)
@@ -73,4 +82,279 @@ test('full Python work survives the four interfaces and receives a server grade'
     const response = await page.request.get(`/api/v1/student/assignments/${id}/result`)
     return (await response.json()).totalScoreUnits
   }).toBe(100)
+})
+
+const submittedCode = 'print(int(input()) ** 2)'
+const savedCode = 'print(0)'
+const readCopy = (page: Page) => page.evaluate(() => {
+  const key = Object.keys(sessionStorage).find(k => k.startsWith('banira.draft.'))
+  return key ? JSON.parse(sessionStorage.getItem(key)!) : null
+})
+
+// Recreate a reload between the synchronous session write and the asynchronous
+// IndexedDB commit. Only this test's single personal-device slot is rewound.
+async function restoreEarlierDeviceWrite(page: Page, earlier: object) {
+  await page.evaluate(copy => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open('banira-personal-drafts')
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      const transaction = db.transaction('drafts', 'readwrite')
+      const cursor = transaction.objectStore('drafts').openCursor()
+      cursor.onsuccess = () => {
+        if (!cursor.result) return transaction.abort()
+        const { owner, schema } = cursor.result.value
+        cursor.result.update({ ...copy, owner, schema })
+      }
+      transaction.onabort = () => { db.close(); reject(new Error('Missing personal draft')) }
+      transaction.oncomplete = () => { db.close(); resolve() }
+    }
+  }), earlier)
+}
+
+for (const lite of [false, true]) {
+  const mode = lite ? 'lite' : 'md3e'
+  const editor = (tab: Page) => lite ? tab.getByLabel('Python 代码') : tab.locator('.cm-content')
+  const work = (path: string) => lite ? '/lite.html#' + path : path
+  const saved = (tab: Page) => lite ? tab.getByText('草稿已保存', { exact: true }) : tab.locator('.draft-state').filter({ hasText: '已保存' })
+  const codeIs = (tab: Page, expected: string) => lite
+    ? expect(editor(tab)).toHaveValue(expected) : expect(editor(tab)).toHaveText(expected)
+
+  test(mode + ' keeps the latest program through a lost request, a full queue and a lost receipt', async ({ page, baseURL }) => {
+    const { path, id, button } = await openAssignment(page, baseURL, 'draft-retry-' + mode)
+    if (lite) {
+      await page.goto('/settings')
+      const personal = page.getByLabel('在这台个人设备上保留草稿')
+      await personal.check()
+      await expect(personal).toBeEnabled()
+      await expect(personal).toBeChecked()
+    }
+    await page.goto(work(path))
+    await editor(page).fill(savedCode)
+    await button('保存草稿').click()
+    await expect(saved(page)).toBeVisible()
+    await editor(page).fill(submittedCode)
+    await expect.poll(() => readCopy(page)).toMatchObject({ answers: { program: submittedCode } })
+    const beforeSubmit = await readCopy(page)
+    const requests: { requestId: string; answers: { program: string } }[] = []
+    let receipts = 0
+    await page.route('**/assignments/*/submit', async route => {
+      requests.push(route.request().postDataJSON())
+      if (requests.length === 1) return route.abort()
+      if (requests.length === 2) {
+        return route.fulfill({ status: 429, json: { error: { code: 'JUDGE_QUEUE_LIMIT', message: '判分队列已满' } } })
+      }
+      const response = await route.fetch()
+      expect(response.status()).toBe(202)
+      receipts++
+      await route.abort()
+    })
+    async function send(name: string) {
+      await button(name).click()
+      await button('确认提交').click()
+    }
+    await send('正式提交')
+    await expect.poll(() => requests.length).toBe(1)
+    await expect(page.getByText(/网络连接中断|提交结果待核对/).first()).toBeVisible()
+    if (lite) {
+      await expect(button('重试提交')).toBeVisible()
+      await restoreEarlierDeviceWrite(page, beforeSubmit)
+    }
+    await page.reload()
+    await codeIs(page, submittedCode)
+    const pending = await readCopy(page)
+    expect(pending.submission).toEqual(requests[0])
+    await send('重试提交')
+    await expect(page.getByText('判分队列已满').first()).toBeVisible()
+    await expect(button('正式提交')).toBeEnabled()
+    await expect(editor(page)).toBeEditable()
+    expect(requests[1]).toEqual(requests[0])
+    if (lite) await restoreEarlierDeviceWrite(page, pending)
+    expect(await readCopy(page)).toMatchObject({ answers: { program: submittedCode } })
+    await page.reload()
+    await codeIs(page, submittedCode)
+    await send('正式提交')
+    await expect.poll(() => receipts).toBe(1)
+    await expect(page.getByText(/网络连接中断|提交结果待核对/).first()).toBeVisible()
+    await page.reload()
+    await expect(page).toHaveURL(new RegExp(id + '/result'))
+    expect(await readCopy(page)).toBeNull()
+    expect(requests).toHaveLength(3)
+    expect(requests[2]!.answers.program).toBe(submittedCode)
+  })
+
+  test(mode + ' resolves stale clean drafts across two tabs and reconnects without submitting', async ({ context, page, baseURL }) => {
+    const { path, button } = await openAssignment(page, baseURL, 'draft-conflict-' + mode)
+    await page.goto(work(path))
+    await editor(page).fill(savedCode)
+    await button('保存草稿').click()
+    await expect(saved(page)).toBeVisible()
+    const second = await context.newPage()
+    await second.goto(work(path))
+    await codeIs(second, savedCode)
+    async function otherEdit(value: string) {
+      await editor(second).fill(value)
+      const sent = second.waitForResponse(r => r.url().endsWith('/draft') && r.request().method() === 'PUT')
+      await second.getByRole('button', { name: '保存草稿', exact: true }).click()
+      expect((await sent).ok()).toBeTruthy()
+    }
+    await otherEdit('print(1)')
+    let posts = 0
+    page.on('request', r => { if (r.url().endsWith('/submit')) posts++ })
+    if (lite) {
+      await page.route('**/assignments/*/submit', route => route.abort(), { times: 1 })
+      await button('正式提交').click()
+      await button('确认提交').click()
+      await expect(button('重试提交')).toBeVisible()
+      await page.reload()
+      await button('重试提交').click()
+    } else await button('正式提交').click()
+    await button('确认提交').click()
+    await expect(button('保留本机作答')).toBeVisible()
+    await otherEdit('print(2)')
+    await button('保留本机作答').click()
+    if (lite) await page.getByText('比较两份草稿').click()
+    await expect(page.getByText(/服务端：.*print\(2\)/)).toBeVisible()
+    await context.setOffline(true)
+    await button('保留本机作答').click()
+    await expect(page.getByText(/尚未同步|有未同步/).first()).toBeVisible()
+    expect(await readCopy(page)).toMatchObject({ revision: 3, answers: { program: savedCode } })
+    let writes = 0
+    await page.route('**/assignments/*/draft', route => {
+      if (route.request().method() === 'PUT' && ++writes === 1) return route.abort('timedout')
+      return route.continue()
+    })
+    await context.setOffline(false)
+    await expect(saved(page)).toBeVisible()
+    expect(writes).toBe(2)
+    expect(posts).toBe(lite ? 2 : 1)
+    await page.reload()
+    await codeIs(page, savedCode)
+    await second.reload()
+    await otherEdit(submittedCode)
+    await button('正式提交').click()
+    await button('确认提交').click()
+    await button('采用服务端草稿').click()
+    await codeIs(page, submittedCode)
+    expect(await readCopy(page)).toBeNull()
+    await button('正式提交').click()
+    await button('确认提交').click()
+    await expect(page).toHaveURL(/\/result$/)
+    expect(posts).toBe(lite ? 4 : 3)
+  })
+
+  test(mode + ' invalidates trial output on input, engine and in-flight code changes', async ({ page, baseURL }) => {
+    const { path, button } = await openAssignment(page, baseURL, 'trial-stale-' + mode)
+    await page.goto(work(path))
+    await editor(page).fill('print(int(input()) + 1)')
+    await page.getByText('试运行 Python', { exact: true }).click()
+    const input = page.getByLabel('运行时的输入')
+    const output = page.getByText('运行完成', { exact: false })
+    await input.fill('3')
+    await button('运行').click()
+    await expect(output).toBeVisible({ timeout: 35_000 })
+    await input.fill('2')
+    await expect(page.getByText('与样例输出一致')).toHaveCount(0)
+    await expect(output).toHaveCount(0)
+    await button('运行').click()
+    await expect(output).toBeVisible({ timeout: 35_000 })
+    await expect(page.getByText('与样例输出一致')).toHaveCount(0)
+    await page.getByLabel('运行环境').selectOption('pyodide')
+    await expect(output).toHaveCount(0)
+    await page.getByLabel('运行环境').selectOption('micropython')
+    let resume!: () => void
+    const hold = new Promise<void>(resolve => { resume = resolve })
+    await page.route('**/python-runner.html*', async route => { await hold; await route.continue().catch(() => undefined) })
+    const frame = page.waitForRequest(r => r.url().includes('python-runner.html'))
+    await button('运行').click()
+    await frame
+    await editor(page).fill(submittedCode)
+    resume()
+    await expect(button('运行')).toBeEnabled({ timeout: 35_000 })
+    await expect(output).toHaveCount(0)
+    await button('运行').click()
+    await expect(page.getByText('与样例输出一致')).toBeVisible({ timeout: 35_000 })
+  })
+}
+
+test('blank labels agree on the standard, lite, result and grading screens', async ({ page, browser, baseURL }) => {
+  const blanks = [{ id: 'a' }, { id: 'b', label: '' }, { id: 'c', label: '   ' }, { id: 'd', label: '自定义' }]
+  const { path, id, button, teacherState } = await openAssignment(page, baseURL, 'blank-labels', [{
+    id: 'fill', type: 'fill_blank', content: '补全作答', maxScoreUnits: 100, blanks,
+    grading: { blanks: Object.fromEntries(blanks.map(({ id }) => [id, { scoreUnits: 25, accepted: [id] }])) },
+  }])
+  await page.goto(path)
+  const names = ['第 1 空', '第 2 空', '第 3 空', '自定义']
+  for (const [index, name] of names.entries()) {
+    await page.getByLabel(name, { exact: true }).fill(blanks[index]!.id)
+  }
+  await button('保存草稿').click()
+  await expect(page.locator('.draft-state')).toContainText('已保存')
+  await page.goto('/lite.html#' + path)
+  for (const [index, name] of names.entries()) {
+    await expect(page.getByLabel(name, { exact: true })).toHaveValue(blanks[index]!.id)
+  }
+  await button('正式提交').click()
+  await button('确认提交').click()
+  await expect(page).toHaveURL(/\/result$/)
+  for (const [index, name] of names.entries()) {
+    await expect(page.getByText(name + '：' + blanks[index]!.id).first()).toBeVisible()
+  }
+  await page.goto(path.replace('/work', '/result'))
+  await expect(page.locator('.answer-review').first()).toContainText('第 2 空：b')
+  const teacher = await browser.newPage({ baseURL, storageState: teacherState })
+  await teacher.goto('/teacher/submissions?assignment=' + id)
+  await teacher.getByRole('link', { name: '查看答卷' }).click()
+  await expect(teacher).toHaveURL(/\/teacher\/submissions\/[^/]+$/)
+  const grade = teacher.url()
+  for (const [index, name] of names.entries()) {
+    await expect(teacher.locator('.review-answer')).toContainText(name + '：' + blanks[index]!.id)
+  }
+  await teacher.goto('/lite.html#' + new URL(grade).pathname)
+  await expect(teacher.getByText(/学生作答：.*第 2 空：b/s)).toBeVisible()
+  await teacher.close()
+})
+
+test('reconnect stops after three retries, keeps the draft and still allows a manual save', async ({ page, context, baseURL }) => {
+  const { path, button } = await openAssignment(page, baseURL, 'draft-backoff', program, 'offline-teacher')
+  const now = Date.now()
+  await page.clock.install({ time: new Date(now) })
+  await page.goto('/lite.html#' + path)
+  const input = page.getByLabel('Python 代码')
+  await expect(input).toBeVisible()
+  await page.clock.pauseAt(new Date(now + 60_000))
+  let writes = 0
+  let submissions = 0
+  let rechecks = 0
+  page.on('request', request => {
+    if (request.url().endsWith('/submit')) submissions++
+    if (request.url().endsWith('/auth/me')) rechecks++
+  })
+  await page.route('**/assignments/*/draft', route => {
+    if (route.request().method() !== 'PUT' || ++writes > 4) return route.continue()
+    return route.fulfill({
+      status: writes === 1 ? 408 : 503,
+      json: { error: { code: 'TEMPORARY', message: '写入超时 ' + writes } },
+    })
+  })
+  await context.setOffline(true)
+  await input.fill(submittedCode)
+  await context.setOffline(false)
+  await expect(page.getByText('写入超时 1')).toBeVisible()
+  for (const [index, delay] of [2000, 4000, 8000].entries()) {
+    await page.clock.fastForward(delay - 1)
+    expect(writes).toBe(index + 1)
+    await page.clock.fastForward(1)
+    await expect(page.getByText('写入超时 ' + (index + 2))).toBeVisible()
+  }
+  await page.clock.fastForward(60_000)
+  await expect(button('保存草稿')).toBeEnabled()
+  expect(await readCopy(page)).toMatchObject({ answers: { program: submittedCode } })
+  expect(rechecks).toBe(4)
+  expect(writes).toBe(4)
+  await button('保存草稿').click()
+  await expect(page.getByText('草稿已保存', { exact: true })).toBeVisible()
+  expect(writes).toBe(5)
+  expect(submissions).toBe(0)
+  expect(await readCopy(page)).toBeNull()
 })
