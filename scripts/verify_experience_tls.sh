@@ -61,6 +61,15 @@ curl -fsS --max-time 5 --noproxy '*' --cacert "$root/config/ca.pem" "https://$re
 grep -Fq "BANIRA_PARENT_ORIGIN__=\"https://$app\"" "$work/sdk.js"
 remove_stack
 
+# Exercise the one-click path with the same verified archive and disposable
+# domains. Debug builds can exceed the bootstrap's 64 MiB binary limit.
+root="$work/interactive"
+strip -o "$work/cli" "$cli"
+python3 "$repo/scripts/verify_install_tui.py" "$work/cli" --live --directory "$root" "${args[@]}"
+"$root/bin/banira" doctor | jq -e '.ok and .checks.tls.mode=="internal"'
+"$root/bin/banira" tls export-ca | jq -e '.sha256 | length == 64'
+remove_stack
+
 root="$work/custom"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 \
   -subj /CN=Banira-Root -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
