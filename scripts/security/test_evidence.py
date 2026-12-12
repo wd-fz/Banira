@@ -1,10 +1,12 @@
+import io
 import json
+import tarfile
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from evidence import record
+from evidence import checksum, record
 
 
 class Binding(unittest.TestCase):
@@ -21,8 +23,20 @@ class Binding(unittest.TestCase):
                     "config": {"Labels": {"org.opencontainers.image.revision": rev}}}},
                 Results=[{"Class": "os-pkgs", "Target": "fixture", "Vulnerabilities": [
                     {"VulnerabilityID": "fixture", "PkgName": "x", "Severity": "HIGH", "InstalledVersion": "1"}]}])
+            cfg = report["Metadata"]["ImageConfig"]
+            cfg["rootfs"]["diff_ids"] = identity["diff_ids"] = [checksum(b"layer")]
+            identity["config"] = checksum(json.dumps(cfg).encode())
             (root / "vulnerabilities.json").write_text(json.dumps(report))
-            (root / "image.tar.gz").write_bytes(b"archive")
+
+            def export(content):
+                with tarfile.open(root / "image.tar.gz", "w:gz") as archive:
+                    for name, data in (("config", json.dumps(cfg).encode()), ("layer", content),
+                                       ("manifest.json", b'[{"Config":"config","Layers":["layer"]}]')):
+                        info = tarfile.TarInfo(name)
+                        info.size = len(data)
+                        archive.addfile(info, io.BytesIO(data))
+
+            export(b"layer")
             (root / "runtime.json").write_text("{}")
             bill = root / "sbom.spdx.json"
             bill.write_text(json.dumps(dict(spdxVersion="SPDX-2.3", documentNamespace="fixture",
@@ -33,8 +47,10 @@ class Binding(unittest.TestCase):
             for i, value in [(1, "pg18"), (2, "arm64"), (3, "2" * 64), (4, dict(identity, diff_ids=[]))]:
                 with self.assertRaises(ValueError):
                     record(*args[:i], value, *args[i+1:])
-            (root / "image.tar.gz").write_bytes(b"modified")
-            self.assertNotEqual(record(*args), result)
+            export(b"modified")
+            with self.assertRaises(ValueError):
+                record(*args)
+            export(b"layer")
             bill.unlink()
             with self.assertRaises(ValueError):
                 record(*args)
