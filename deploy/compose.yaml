@@ -82,12 +82,12 @@ services:
       - umask 027; exec python /opt/banira/scripts/manage.py worker run
     stop_grace_period: 2m
     healthcheck:
-      test: [CMD, python, /opt/banira/scripts/manage.py, worker, status]
+      test: [CMD, python, /opt/banira/scripts/manage.py, worker, health]
       interval: 30s
-      timeout: 5s
+      timeout: 12s
       retries: 3
       start_interval: 2s
-      start_period: 10s
+      start_period: 20s
 
   resources:
     <<: *server

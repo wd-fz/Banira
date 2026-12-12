@@ -1,3 +1,5 @@
+import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from threading import Barrier
@@ -6,7 +8,7 @@ from conftest import account
 from sqlalchemy import select
 
 from banira.common import begin_write
-from banira.jobs import LEASE_DURATION, Handler, JobError, claim, enqueue, finish, run_job
+from banira.jobs import LEASE_DURATION, Handler, JobError, claim, enqueue, finish, heartbeat_path, run_job
 from banira.models import BackgroundJob, User, db, identifier
 
 
@@ -123,3 +125,19 @@ def test_previous_schema_migrates_without_changing_users(app):
     assert result.exit_code == 0 and '"states": {}' in result.output, result.output
     with app.app_context():
         assert db.session.get(User, teacher_id).username == "original-teacher"
+
+
+def test_worker_health_requires_a_recent_heartbeat(app):
+    runner = app.test_cli_runner()
+    with app.app_context():
+        path = heartbeat_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+    assert runner.invoke(args=["worker", "status"]).exit_code == 0
+    assert runner.invoke(args=["worker", "health"]).exit_code != 0
+    path.touch()
+    assert runner.invoke(args=["worker", "health"]).exit_code == 0
+    for offset in (-60, 30):
+        stamp = time.time() + offset
+        os.utime(path, (stamp, stamp))
+        failed = runner.invoke(args=["worker", "health"])
+        assert failed.exit_code != 0 and "heartbeat" in failed.output

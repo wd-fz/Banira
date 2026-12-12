@@ -42,7 +42,11 @@ cleanup() {
     if [[ -f $work/proxy.log ]]; then tail -40 "$work/proxy.log"; fi
     docker ps -a --filter "label=com.docker.compose.project=$project"
     worker=$(service worker)
-    if [[ -n $worker ]]; then docker logs --tail 25 "$worker" 2>&1; fi
+    if [[ -n $worker ]]; then
+      docker inspect --format '{{json .State.Health}}' "$worker" |
+        jq '{Status, FailingStreak, checks: [.Log[] | {Start, End, ExitCode}]}'
+      docker logs --tail 25 "$worker" 2>&1
+    fi
   fi
   docker rm -f "$project-fixture-caddy" >/dev/null 2>&1
   docker ps -aq --filter "label=com.docker.compose.project=$project" | xargs -r docker rm -f >/dev/null
