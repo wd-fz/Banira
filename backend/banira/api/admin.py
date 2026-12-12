@@ -23,7 +23,7 @@ from ..auth import (
 )
 from ..common import ApiError, Input, audit, iso, not_found, now, page_of, payload, role_required, write
 from ..config import ROOT
-from ..jobs import Handler, enqueue, latest_heartbeat
+from ..jobs import Handler, enqueue, latest_heartbeat, worker_online
 from ..maintenance import backup, hash_file
 from ..models import AiUsage, AuditLog, BackgroundJob, ClassRoom, SystemSettings, User, db, identifier
 from ..ops_permit import ordinary_actor
@@ -120,7 +120,7 @@ def overview():
         "freeBytes": usage.free,
         "releaseVersion": metadata.read_text(encoding="ascii").strip() if metadata.is_file() else None,
         "serverNow": iso(stamp), "workerLastSeen": iso(worker), "schoolTimeZone": current_app.config["SCHOOL_ZONE"],
-        "workerOnline": bool(worker and stamp - timedelta(seconds=45) <= worker <= stamp + timedelta(seconds=5)),
+        "workerOnline": worker_online(worker, stamp),
         "lastBackupAt": iso(last_backup),
         "ai": {
             "configured": ai_configured(), "enabled": current_settings()["aiEnabled"] and ai_configured(),

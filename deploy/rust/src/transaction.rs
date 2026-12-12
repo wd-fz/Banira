@@ -766,3 +766,22 @@ pub fn restore(
     }
     result
 }
+
+#[cfg(test)]
+mod journal_tests {
+    use super::*;
+
+    #[test]
+    fn retains_pre_ingress_config_digest_with_multi_buffer_input() {
+        let folder = tempfile::tempdir().unwrap();
+        let instance = Instance::new(folder.path()).unwrap();
+        instance.initialize().unwrap();
+        fs::write(&instance.envfile, b"LEGACY=1\n").unwrap();
+        fs::write(instance.config.join("ca.pem"), vec![b'a'; 150_013]).unwrap();
+        // Independent SHA-256 vector: ordered names, NULs and raw file digests.
+        assert_eq!(
+            config_digest(&instance).unwrap(),
+            "d2e7e74ea2b3fb8fd5b349dcf49f0d0c25470a8fd069285af7337c3e5e0bfc58"
+        );
+    }
+}

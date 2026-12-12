@@ -91,7 +91,8 @@ next_version=
 if [[ -n ${BANIRA_CI_RELEASE:-} ]]; then
   next_version=$(jq -er .version "$BANIRA_CI_RELEASE/release-manifest.json")
   python3 "$repo/scripts/bundle_ci_candidate.py" assemble "$BANIRA_CI_RELEASE" "${BANIRA_CI_INDEXES:?OCI descriptors}" \
-    "${BANIRA_CI_OCI:?native OCI archive}" "$work/offline" "$native" "$work/candidate" --arch "$arch" --variant "$variant"
+    "${BANIRA_CI_OCI:?native OCI archive}" "$native" "$work/candidate" --arch "$arch" --variant "$variant" \
+    --managed-proxy "${BANIRA_CI_PROXY:?verified proxy export}"
   mkdir "$work/proof-tools"
   ln -s "$(command -v gh)" "$work/proof-tools/gh"
   gh attestation trusted-root > "$work/trusted-root.jsonl"

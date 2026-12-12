@@ -2,8 +2,9 @@
 
 | 范围 | 落地改动 | 验证或迁移事项 |
 | --- | --- | --- |
-| Python 服务镜像 | 固定 uv 和 Python 3.12 slim trixie 平台索引，构建时更新系统包，验证 PGDG 公钥，移除运行期 pip 和 ensurepip | 在镜像外做依赖安装与升级，保留 PostgreSQL 18 的 dump/restore 工具 |
-| SQLite | 仅替换 libsqlite3-0，按架构校验 Debian 3.55.0-1 SHA-256，备用快照同样验证，未引入滚动 APT 源 | 2026-12-11 20:13 UTC 的签名 InRelease 经 Debian 归档密钥验证，核对 Packages.xz 和两份包摘要。检查点 CI 验证两个平台的实际加载版本。稳定版包含相应安全更新后再评估回归发行版维护 |
+| Python 服务镜像历史对照 | 固定 uv 和 Python 3.12 slim trixie 平台索引，构建时更新系统包，验证 PGDG 公钥，移除运行期 pip 和 ensurepip | 在镜像外做依赖安装与升级，保留 PostgreSQL 18 的 dump/restore 工具 |
+| v0.5.0 镜像 | 使用按摘要固定的 Python 3.13 / Alpine 3.25、签名 SQLite 3.55.0 包及标准模块 Caddy 项目构建。PG18 客户端与 psycopg-c 共享系统 libpq | 依照[部署指南](../../deploy/README.md)更新原生 CLI，离线站点重新打包。保留旧代理和原数据卷用于回退 |
+| SQLite 历史对照 | 仅替换 libsqlite3-0，按架构校验 Debian 3.55.0-1 SHA-256，备用快照同样验证，未引入滚动 APT 源 | 2026-12-11 20:13 UTC 的签名 InRelease 经 Debian 归档密钥验证，核对 Packages.xz 和两份包摘要。检查点 CI 验证两个平台的实际加载版本。稳定版包含相应安全更新后再评估回归发行版维护 |
 | DNS、Go、npm | 升级 Go 至 1.27.5 及受影响的 x/net、x/crypto、压缩、JOSE、遥测依赖。DNS 基础层执行 apk upgrade。锁定 Workbox 使用的 glob 14.0.9，未强制升级应用主框架 | 上游 certificates v0.30.2 不能配合新 JOSE API，采用锁定的上游提交 a4f00d0ba02b，正式兼容版可用后复查。保留四家供应商、原生 CLI 与来源清单 |
 | 认证和输入 | 账号、来源和组合窗口，成功登录退回本次预算，改密再次认证独立限速。HTTPS 主站 Cookie 使用 __Host- 前缀。拒绝重复 JSON、非有限数字、参数冲突和超量请求 | 旧主站 Cookie 在 HTTPS 上失效，首次访问须重新登录。HTTP 开发保持旧名，OpenAPI 列出两种环境。业务角色与学校授权不变 |
 | 资源和浏览器 | 资源域以可信父页面列表和一次性 MessageChannel 启动 Python Worker。HTML 作业经 SDK 精确定位父 Origin 后转移端口。失效时清理本地身份与草稿 | 生产和 Pages 构建校验两种上游 WASM 摘要及内存描述符并限制上限。刷新已打开的历史作业，使用服务端提供的 SDK |

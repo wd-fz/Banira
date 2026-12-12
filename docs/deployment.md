@@ -28,7 +28,7 @@
 | HTML 资源 | `uv run waitress-serve --listen=127.0.0.1:5001 --threads=4 resource_wsgi:app` | `uv run gunicorn --bind 127.0.0.1:5001 --workers 2 --threads 2 resource_wsgi:app` |
 | 后台任务 | `uv run python ../scripts/manage.py worker run` | 同左 |
 
-worker 使用主站配置，迁移完成后独立运行。默认每个进程一次执行一项任务，可用 `BANIRA_WORKER_CONCURRENCY` 调整为 1 至 8 项。用 `worker status` 查看各状态的任务数、最早到期时间和最近心跳。主站与 worker 共用数据目录。SIGTERM 会结束当前任务后退出。进程中断时，到期的数据库租约会由其他 worker 接管。
+worker 使用主站配置，迁移完成后独立运行。默认每个进程一次执行一项任务，可用 `BANIRA_WORKER_CONCURRENCY` 调整为 1 至 8 项。用 `worker status` 查看各状态的任务数、最早到期时间和最近心跳。Compose 使用 `worker health` 做健康检查，验证队列表可读，且心跳与管理页相同，最多滞后 45 秒、最多超前 5 秒。初始化时允许 20 秒启动期，单次检查最多 12 秒。主站与 worker 共用数据目录。SIGTERM 会结束当前任务后退出。进程中断时，到期的数据库租约会由其他 worker 接管。
 
 Compose 和 systemd 默认以低权限账号运行 worker，其服务进程及子进程共享 2 GiB 内存、两核 CPU 时间配额和 256 个进程或线程名额。Compose 可在 `deploy/.env` 设置 `BANIRA_WORKER_MEMORY`、`BANIRA_WORKER_CPUS` 和 `BANIRA_WORKER_PIDS`。systemd 使用服务 drop-in 调整 `MemoryMax`、`CPUQuota` 和 `TasksMax`。Linux 上的判分子进程还限制宿主 CPU 时间、打开文件数量和核心转储。
 

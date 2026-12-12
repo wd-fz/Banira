@@ -139,7 +139,9 @@ def assemble(args):
         shutil.copy2(args.release / asset, args.output / asset)
     shutil.copy2(args.cli, args.output / f"banira-linux-{args.arch}")
     if args.ingress_mode == "managed":
-        shutil.copytree(args.old / "caddy", args.output / "caddy")
+        if not args.managed_proxy:
+            raise ValueError("Verified native managed proxy required")
+        shutil.copytree(args.managed_proxy, args.output / "caddy")
     elif args.ingress_mode == "dns":
         dns_image(args, release)
     (args.output / "release-manifest.json").write_bytes(raw(release))
@@ -167,7 +169,7 @@ def main():
     build.add_argument("release", type=Path)
     build.add_argument("indexes", type=Path)
     build.add_argument("oci", type=Path)
-    build.add_argument("old", type=Path, help="Verified v0.3.0 bundle with the pinned Caddy image")
+    build.add_argument("--managed-proxy", type=Path)
     build.add_argument("cli", type=Path)
     build.add_argument("output", type=Path)
     build.add_argument("--arch", required=True, choices=ARCHITECTURES)

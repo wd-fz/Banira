@@ -1,4 +1,5 @@
 import json
+import ntpath
 import re
 import stat
 import unicodedata
@@ -219,6 +220,13 @@ def validate_program(item, here):
         fail(f"{here}.code", "代码中每个空须以 {{空格 ID}} 出现且只出现一次。")
 
 
+def windows_reserved(part):
+    # Use Windows rules even when a teacher exports from a Linux server.
+    if hasattr(ntpath, "isreserved"):
+        return ntpath.isreserved(part)
+    return PureWindowsPath(part).is_reserved()  # Python 3.11 and 3.12
+
+
 def safe_path(value):
     if not isinstance(value, str):
         fail("entry", "资源路径无效。")
@@ -229,7 +237,7 @@ def safe_path(value):
         or any(char in normalized for char in "\\:%?#")
         or any(not char.isprintable() for char in normalized)
         or any(
-            part in {"", ".", ".."} or part.endswith((" ", ".")) or PureWindowsPath(part).is_reserved()
+            part in {"", ".", ".."} or part.endswith((" ", ".")) or windows_reserved(part)
             for part in parts
         )
     ):

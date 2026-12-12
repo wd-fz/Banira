@@ -215,10 +215,21 @@ def latest_heartbeat():
     return datetime.fromtimestamp(timestamp, timezone.utc).replace(tzinfo=None)
 
 
+def worker_online(heartbeat, stamp):
+    return bool(heartbeat and stamp - timedelta(seconds=45) <= heartbeat <= stamp + timedelta(seconds=5))
+
+
 def install_cli(app):
     @app.cli.group("worker")
     def worker():
         """Run and inspect durable background tasks."""
+
+    @worker.command("health")
+    def health():
+        # Read from the actual queue using a bounded query, even when it is empty.
+        db.session.execute(select(BackgroundJob.id).limit(1)).first()
+        if not worker_online(latest_heartbeat(), now()):
+            raise click.ClickException("Worker heartbeat is missing or outside the health window.")
 
     @worker.command("status")
     def status():

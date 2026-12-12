@@ -58,7 +58,19 @@ if [[ $database == postgresql ]]; then
   address=$(docker port "$project-pg" 5432)
   export BANIRA_DATABASE_URL="postgresql://banira:banira-history-only@$address/banira_history" BANIRA_PG_MAJOR=18
 fi
-"${compose[@]}" up -d --build --wait --wait-timeout 120
+# A hosted runner may briefly have a listener on the legacy HTTPS port.
+# Retry just that startup race once. Never stop an unrelated process or
+# change the ports, fixture, checks or timeout to get a passing migration.
+if ! "${compose[@]}" up -d --build --wait --wait-timeout 120 2>&1 | tee "$workspace/startup.log"; then
+  if [[ -z $candidate ]] || ! grep -Eq 'failed to bind host port .*:443/tcp: address already in use' "$workspace/startup.log"; then
+    exit 1
+  fi
+  for attempt in {1..15}; do
+    if [[ -z $(ss -H -ltn 'sport = :443') ]]; then break; fi
+    sleep 1
+  done
+  "${compose[@]}" up -d --no-build --wait --wait-timeout 120
+fi
 "${compose[@]}" exec -T app python - seed < "$repo/scripts/lifecycle_fixture.py" > "$workspace/fixture.json"
 "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/readback.json"
 cmp "$workspace/fixture.json" "$workspace/readback.json"
@@ -95,7 +107,7 @@ if [[ -f $repo/deploy/tests/fixtures/v0.3.0-launcher.py ]]; then
         --build-arg "POSTGRES_CLIENT_MAJOR=${BANIRA_PG_MAJOR:-}" -t "banira-server:$target" "$workspace/banira-$target"
     }
     build_local_image "$tag" "${bundle[0]}"
-    caddy=$(docker compose -f "$workspace/banira-$tag/deploy/compose.yaml" config --images | grep '^caddy:')
+    caddy=$(docker compose -f "$workspace/banira-$tag/deploy/compose.yaml" config --format json | jq -er '.services.caddy.image')
     docker pull "$caddy"
     release+=(--offline)
     "${cli[@]}" update "${release[@]}" --dry-run | jq -e '.phase == "PREFLIGHT" and .dryRun'

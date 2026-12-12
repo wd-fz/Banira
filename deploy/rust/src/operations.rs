@@ -1570,8 +1570,8 @@ pub fn prefetch(
         match mode {
             Proxy::Dns => docker.pull(&release.dns_image.as_ref().unwrap().reference())?,
             Proxy::Managed => {
-                let proxy = crate::bundle::caddy_digest(&manifest, &archive, &instance.cache)?;
-                docker.pull(&format!("caddy@{proxy}"))?;
+                let proxy = crate::bundle::caddy_image(&manifest, &archive, &instance.cache)?;
+                docker.pull(&proxy.reference())?;
             }
             Proxy::External => (),
         }

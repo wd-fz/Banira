@@ -1,14 +1,24 @@
 import json
 
+import pytest
 from conftest import account, change, sign_in
 from sqlalchemy import func, select
 from test_flows import local_import, sample_zip
 
+from banira.common import ApiError
+from banira.hwf import safe_path
 from banira.models import AnswerKey, Question, QuestionOrigin, Version, db
 
 DRAFTS = "/teacher/homework-drafts"
 BANK = "/teacher/question-bank"
 ASSEMBLIES = "/teacher/assemblies"
+
+
+def test_homework_paths_reject_reserved_windows_devices():
+    for path in ("NUL", "public/con.txt", "LPT1/file.png", "assets/COM9.svg"):
+        with pytest.raises(ApiError):
+            safe_path(path)
+    assert safe_path("素材/console.png") == "素材/console.png"
 
 
 def question(key, title, tags=()):

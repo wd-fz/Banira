@@ -104,7 +104,7 @@ export default defineConfig(({ mode }) => {
         filename: 'sw.ts',
         injectManifest: {
           globPatterns: ['offline.html', 'icons/*.png'],
-          minify: 'esbuild',
+          minify: true,
         },
       }),
     ],
@@ -124,7 +124,7 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: pages ? 'dist-pages' : 'dist',
       reportCompressedSize: false,
-      rollupOptions: {
+      rolldownOptions: {
         input: {
           main: fileURLToPath(new URL('./index.html', import.meta.url)),
           lite: fileURLToPath(new URL('./lite.html', import.meta.url)),

@@ -222,24 +222,72 @@ fn inventory(dir: &Path) -> Result<BTreeMap<String, FileIdentity>> {
     Ok(files)
 }
 
-pub fn caddy_digest(manifest: &Manifest, archive: &Path, scratch: &Path) -> Result<String> {
+/// Only the historical Docker Hub image and the reviewed project build are
+/// valid. A release archive cannot select another registry or redirect auth.
+#[derive(Debug)]
+pub struct ManagedImage {
+    repository: &'static str,
+    digest: String,
+}
+
+impl ManagedImage {
+    pub fn from_compose(compose: &str) -> Result<Self> {
+        let invalid = || Error::new("CADDY_IMAGE_UNPINNED", 3);
+        let mut matches = compose.lines().filter_map(|line| {
+            let image = line.trim().strip_prefix("image: ")?;
+            if let Some(rest) = image.strip_prefix("caddy:") {
+                Some(("caddy", rest))
+            } else {
+                let rest = image
+                    .strip_prefix(crate::manifest::IMAGE)?
+                    .strip_prefix(":proxy-")?;
+                Some((crate::manifest::IMAGE, rest))
+            }
+        });
+        let (repository, reference) = matches.next().ok_or_else(invalid)?;
+        let (tag, hash) = reference.split_once('@').ok_or_else(invalid)?;
+        if matches.next().is_some()
+            || tag.is_empty()
+            || tag.len() > 128
+            || !tag
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+            || !digest(hash)
+        {
+            return Err(invalid());
+        }
+        Ok(Self {
+            repository,
+            digest: hash.to_owned(),
+        })
+    }
+
+    pub fn reference(&self) -> String {
+        format!("{}@{}", self.repository, self.digest)
+    }
+
+    pub fn export(
+        &self,
+        network: &crate::network::Network,
+        dir: &Path,
+        arch: &str,
+    ) -> Result<Verified> {
+        let registry = if self.repository == crate::manifest::IMAGE {
+            Registry::application(network)?
+        } else {
+            Registry::official(network, false)?
+        };
+        registry.export(dir, &self.digest, None, arch)
+    }
+}
+
+pub fn caddy_image(manifest: &Manifest, archive: &Path, scratch: &Path) -> Result<ManagedImage> {
     let temporary = tempfile::tempdir_in(scratch)?;
     let unpacked = manifest.unpack_archive(archive, temporary.path())?;
-    let compose = read_text(&unpacked.join("deploy/compose.yaml"), 128 * 1024)?;
-    let matches = compose
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("image: caddy:"))
-        .collect::<Vec<_>>();
-    if matches.len() != 1 {
-        return fail("CADDY_IMAGE_UNPINNED", 3);
-    }
-    let (_, hash) = matches[0]
-        .split_once('@')
-        .ok_or_else(|| Error::new("CADDY_IMAGE_UNPINNED", 3))?;
-    if !digest(hash) {
-        return fail("CADDY_IMAGE_UNPINNED", 3);
-    }
-    Ok(hash.to_string())
+    ManagedImage::from_compose(&read_text(
+        &unpacked.join("deploy/compose.yaml"),
+        128 * 1024,
+    )?)
 }
 
 fn elf(path: &Path, architecture: &str) -> Result<()> {
@@ -352,11 +400,9 @@ pub fn create(instance: &Instance, args: &Create, attestation: bool) -> Result<V
     )?;
     match mode {
         Proxy::Managed => {
-            let digest = caddy_digest(&manifest, &archive, work.path())?;
-            Registry::official(&source.network, false)?.export(
+            caddy_image(&manifest, &archive, work.path())?.export(
+                &source.network,
                 &dir.join("caddy"),
-                &digest,
-                None,
                 arch,
             )?;
         }
@@ -496,7 +542,7 @@ pub fn verify_bundle(
     let caddy = match mode {
         Proxy::Managed => {
             let scratch = tempfile::tempdir()?;
-            let digest = caddy_digest(&manifest, &archive, scratch.path())?;
+            let digest = caddy_image(&manifest, &archive, scratch.path())?.digest;
             Some(verify(&dir.join("caddy"), &digest, None, architecture)?)
         }
         Proxy::Dns => {
@@ -727,10 +773,9 @@ pub fn attach_images(
             }
             Proxy::Managed => {
                 let archive = source.archive(manifest, root, args.archive.as_deref())?;
-                let digest = caddy_digest(manifest, &archive, scratch.path())?;
                 Some(
-                    Registry::official(&source.network, false)?
-                        .export(&extracted, &digest, None, arch)?
+                    caddy_image(manifest, &archive, scratch.path())?
+                        .export(&source.network, &extracted, arch)?
                         .load(docker, &extracted, root)?,
                 )
             }
@@ -759,7 +804,8 @@ pub fn attach_images(
             (Proxy::Managed, Some(receipt)) => {
                 let archive =
                     source.archive(manifest, &docker.instance.cache, args.archive.as_deref())?;
-                receipt.index_digest == caddy_digest(manifest, &archive, &docker.instance.cache)?
+                receipt.index_digest
+                    == caddy_image(manifest, &archive, &docker.instance.cache)?.digest
             }
             _ => false,
         };
@@ -768,4 +814,35 @@ pub fn attach_images(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod managed_tests {
+    use super::ManagedImage;
+
+    #[test]
+    fn managed_proxy_requires_one_pinned_and_trusted_source() {
+        let hash = format!("sha256:{}", "a".repeat(64));
+        let project = crate::manifest::IMAGE;
+        let old = format!("image: caddy:2.11.9-alpine@{hash}");
+        let current = format!("image: {project}:proxy-1234-1@{hash}");
+        for (line, expected) in [(&old, "caddy"), (&current, project)] {
+            let parsed = ManagedImage::from_compose(line).unwrap();
+            assert_eq!(parsed.reference(), format!("{expected}@{hash}"));
+        }
+        for invalid in [
+            format!("{old}\n{current}"),
+            current.replace("proxy-", "app-"),
+            current.replace("ghcr.io", "untrusted.example"),
+            old.replace(&hash, "sha256:1234"),
+            old.replace("2.11.9-alpine", ""),
+            old.replace("caddy:", "caddy:other/path:"),
+            String::from("image: caddy:latest"),
+        ] {
+            assert_eq!(
+                ManagedImage::from_compose(&invalid).unwrap_err().code,
+                "CADDY_IMAGE_UNPINNED"
+            );
+        }
+    }
 }

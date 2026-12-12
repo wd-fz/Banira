@@ -265,7 +265,7 @@ jobs:
           sudo apt-get install -y musl-tools
           rustup toolchain install 1.93.0 --profile minimal --target "$TARGET"
           BANIRA_BUILD_VERSION="${VERSION#v}" CC=musl-gcc RUSTFLAGS='-C target-feature=+crt-static -C linker=musl-gcc' \
-            cargo +1.93.0 build --release --locked --target "$TARGET" --manifest-path deploy/rust/Cargo.toml
+            cargo +1.93.0 build --release --locked --bin banira --example export_managed --target "$TARGET" --manifest-path deploy/rust/Cargo.toml
           mkdir -p native
           install -m 0755 "deploy/rust/target/$TARGET/release/banira" "native/banira-linux-$ARCH"
           readelf -h "native/banira-linux-$ARCH"
@@ -286,6 +286,15 @@ jobs:
           test ! -e "$RUNNER_TEMP/dry-run"
           printf '%064d  banira-linux-%s\n' 0 "$ARCH" > "$RUNNER_TEMP/invalid.sha256"
           if bash deploy/install.sh --cli "native/banira-linux-$ARCH" --cli-checksum "$RUNNER_TEMP/invalid.sha256"; then exit 1; fi
+      - name: Export and verify the pinned proxy for disconnected upgrades
+        run: '"deploy/rust/target/$TARGET/release/examples/export_managed" "$ARCH"'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: managed-proxy-${{ matrix.platform.arch }}
+          path: managed-proxy/
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
       - name: Inventory Rust dependencies for the native binary
         run: |
           mkdir -p native-sbom
@@ -511,8 +520,13 @@ jobs:
         with:
           name: review-${{ env.VARIANT }}-${{ matrix.platform.arch }}
           path: receipt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: managed-proxy-${{ matrix.platform.arch }}
+          path: managed-proxy
       - name: Install, update and restore in the disconnected target namespace
         env:
+          BANIRA_CI_PROXY: ${{ github.workspace }}/managed-proxy
           BANIRA_CI_RECEIPT: ${{ github.workspace }}/receipt/evidence.json
         run: |
           (cd native && sha256sum --check "banira-linux-$ARCH.sha256" && chmod 755 "banira-linux-$ARCH")

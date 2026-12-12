@@ -33,9 +33,10 @@ def main():
         pushed = re.search(r"digest: (sha256:[a-f0-9]{64})", docker("push", reference))
         if pushed is None:
             raise ValueError("Missing pushed DNS image digest")
-        verify_staged_image(artifact.parent, arch, pushed[1])
-        platforms[arch] = pushed[1]
-        refs.append(f"{IMAGE}@{pushed[1]}")
+        verified = verify_staged_image(artifact.parent, arch, pushed[1])
+        platforms[arch] = verified
+        refs.append(f"{IMAGE}@{verified}")
+        docker("image", "rm", "banira-caddy-dns:ci")
     candidate = f"{IMAGE}:{staging}"
     docker("buildx", "imagetools", "create", "-t", candidate, *refs)
     identity = index(candidate)
