@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       version: ${{ steps.version.outputs.name }}
+      paired: ${{ steps.recipe.outputs.paired }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:
@@ -27,6 +28,19 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Select reviewed benchmark input
+        if: github.event_name == 'pull_request'
+        id: recipe
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/security/reference.sh "$BASE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.recipe.outputs.paired == 'true'
+        with:
+          name: benchmark-recipe
+          path: recipe/
+          if-no-files-found: error
+          overwrite: true
       - name: Select version
         id: version
         shell: bash
@@ -36,7 +50,7 @@ jobs:
             PYTHONPATH=deploy python3 -c 'import sys; from lifecycle.manifest import version_key; version_key(sys.argv[1])' "$GITHUB_REF_NAME"
             version="$GITHUB_REF_NAME"
           else
-            version="v0.4.1-ci.$GITHUB_RUN_NUMBER"
+            version="v0.5.0-ci.$GITHUB_RUN_NUMBER"
           fi
           printf 'name=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -315,33 +329,13 @@ jobs:
           name: banira-server
           path: release
       - run: bash scripts/setup_test_compose.sh
-      - name: Build the native candidate from the release archive
-        run: |
-          cd release
-          sha256sum -c "banira-$VERSION.tar.gz.sha256"
-          tar -xzf "banira-$VERSION.tar.gz"
-          test "$(docker version --format '{{.Server.Arch}}')" = "$ARCH"
-          docker version --format '{{.Server.Version}}'
-          docker compose version
-          pg=""
-          if [[ "$VARIANT" == pg18 ]]; then pg=18; fi
-          epoch=$(git log -1 --format=%ct)
-          docker buildx create --driver docker-container --name banira-release-candidate
-          started=$(date +%s%N)
-          docker buildx build --builder banira-release-candidate --platform "linux/$ARCH" --provenance=false \
-            --output "type=oci,oci-mediatypes=true,compression=gzip,dest=oci.tar" \
-            --output "type=docker,dest=candidate.tar" \
-            -t banira-candidate:local -f "banira-$VERSION/deploy/Dockerfile" \
-            --build-arg "BANIRA_VERSION=$VERSION" --build-arg "BANIRA_SOURCE_COMMIT=$GITHUB_SHA" \
-            --build-arg "SOURCE_DATE_EPOCH=$epoch" \
-            --build-arg "POSTGRES_CLIENT_MAJOR=$pg" "banira-$VERSION"
-          echo "BUILD_NS=$(( $(date +%s%N) - started ))" >> "$GITHUB_ENV"
-          docker load --input candidate.tar
-          python3 ../scripts/bundle_ci_candidate.py describe oci.tar "$ARCH" > "$VARIANT-$ARCH.json"
-      - name: Smoke test the exact candidate
-        env:
-          RUNTIME_REPORT: ${{ github.workspace }}/release/runtime.json
-        run: bash scripts/release_image_smoke.sh "$PWD/release/banira-$VERSION" "$VERSION" "$VARIANT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.build.outputs.paired == 'true'
+        with:
+          name: benchmark-recipe
+          path: recipe
+      - name: Build and exercise the native candidate from the release archive
+        run: bash scripts/build_native_candidate.sh release
       - uses: anchore/sbom-action@cbc38865ddc58538a945a03d89c790e960422bf2 # v0.24.4
         with:
           image: banira-candidate:local
@@ -399,11 +393,78 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+      - name: Exercise the reference recipe with the same archive, runner and workload
+        if: needs.build.outputs.paired == 'true'
+        run: bash scripts/build_native_candidate.sh reference
+      - uses: anchore/sbom-action@cbc38865ddc58538a945a03d89c790e960422bf2 # v0.24.4
+        if: needs.build.outputs.paired == 'true'
+        with:
+          image: banira-reference:local
+          format: spdx-json
+          output-file: reference/sbom.spdx.json
+          upload-artifact: false
+      - name: Scan and verify the paired reference
+        if: needs.build.outputs.paired == 'true'
+        run: |
+          bash scripts/security/image.sh banira-reference:local reference/vulnerabilities.json
+          docker save banira-reference:local | gzip -1 > reference/image.tar.gz
+          python3 scripts/security/evidence.py reference "$VARIANT" "$ARCH" --oci reference/oci.tar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always() && needs.build.outputs.paired == 'true'
+        with:
+          name: reference-${{ matrix.variant }}-${{ matrix.runner.arch }}
+          path: |
+            reference/vulnerabilities.json
+            reference/sbom.spdx.json
+            reference/runtime.json
+            reference/database.json
+            reference/evidence.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
+
       - name: Evaluate complete image report before promotion
         run: |
           flags=(--image)
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then flags+=(--release); fi
           python3 scripts/security/gate.py "${flags[@]}" release/vulnerabilities.json
+
+  candidate-evidence:
+    needs: [build, candidate, dns-candidate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: review-*
+          path: audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.build.outputs.paired == 'true'
+        with:
+          pattern: reference-*
+          path: audit
+      - name: Reconcile all six candidates and report the strict release decision
+        env:
+          PAIRED: ${{ needs.build.outputs.paired }}
+        run: |
+          args=()
+          if [[ $PAIRED == true ]]; then args+=(--paired); fi
+          python3 scripts/security/acceptance.py audit native-evidence.json "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: runtime-review-summary
+          path: native-evidence.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
+      - name: Enforce the strict gate for release and manually requested rehearsals
+        if: github.event_name != 'pull_request'
+        run: python3 scripts/security/gate.py --release --image audit/review-*/*vulnerabilities.json
 
   offline-candidate:
     needs: [build, native-cli, candidate]
@@ -446,7 +507,13 @@ jobs:
           name: oci-${{ env.VARIANT }}-${{ matrix.platform.arch }}
           path: candidate
       - run: bash scripts/setup_test_compose.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: review-${{ env.VARIANT }}-${{ matrix.platform.arch }}
+          path: receipt
       - name: Install, update and restore in the disconnected target namespace
+        env:
+          BANIRA_CI_RECEIPT: ${{ github.workspace }}/receipt/evidence.json
         run: |
           (cd native && sha256sum --check "banira-linux-$ARCH.sha256" && chmod 755 "banira-linux-$ARCH")
           BANIRA_CI_RELEASE="$PWD/release" BANIRA_CI_INDEXES="$PWD/indexes" BANIRA_CI_OCI="$PWD/candidate/oci.tar" \
@@ -524,7 +591,7 @@ jobs:
 
   registry:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'wd-fz/Banira'
-    needs: [build, candidate, native-cli, offline-candidate, ingress-external, dns-candidate, ingress-offline, regression, experience, operations, security]
+    needs: [build, candidate, candidate-evidence, native-cli, offline-candidate, ingress-external, dns-candidate, ingress-offline, regression, experience, operations, security]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -616,6 +683,10 @@ jobs:
         with:
           pattern: dns-image-*
           path: evidence
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: runtime-review-summary
+          path: release
       - name: Verify anonymous access and prepare the final manifest
         run: |
           while IFS= read -r digest; do
@@ -626,6 +697,7 @@ jobs:
           dns_image=$(jq -er '.repository + "@" + .digest' ingress-manifest.json)
           docker buildx imagetools inspect "$dns_image" >/dev/null
           cp ingress-manifest.json release/
+          jq -e --arg sha "$GITHUB_SHA" '.revision == $sha and .strict_blocks == 0 and (.images | length == 6)' release/native-evidence.json
           for evidence_dir in evidence/dns-image-*; do
             arch=${evidence_dir##*/dns-image-}
             cp "$evidence_dir/dns.spdx.json" "release/banira-caddy-dns-$arch.spdx.json"
@@ -657,6 +729,10 @@ jobs:
             release/cli-manifest.json
             release/release-manifest.json
             release/ingress-manifest.json
+            release/verification.json
+            release/native-evidence.json
+            release/*.spdx.json
+            release/*.vulnerabilities.json
       - name: Publish the release and verified evidence
         working-directory: release
         env:
@@ -666,7 +742,7 @@ jobs:
           sha256sum -c "$bundle.sha256"
           install -m 0644 "$ATTESTATION_BUNDLE" release-provenance.jsonl
           install -m 0644 "$ATTESTATION_BUNDLE" ingress-provenance.jsonl
-          for subject in "$bundle" release-manifest.json ingress-manifest.json cli-manifest.json banira-linux-amd64 banira-linux-arm64; do
+          for subject in "$bundle" release-manifest.json ingress-manifest.json cli-manifest.json banira-linux-amd64 banira-linux-arm64 verification.json native-evidence.json ./*.spdx.json ./*.vulnerabilities.json; do
             gh attestation verify "$subject" --bundle release-provenance.jsonl \
               --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$VERSION"
           done
@@ -676,7 +752,7 @@ jobs:
           if [[ $(gh release view "$VERSION" --json isDraft --jq .isDraft) == true ]]; then
             gh release upload "$VERSION" "$bundle" release-manifest.json \
               banira-linux-amd64 banira-linux-arm64 ./*.sha256 cli-manifest.json \
-              verification.json release-provenance.jsonl ingress-manifest.json ingress-provenance.jsonl ./*.spdx.json ./*.vulnerabilities.json --clobber
+              verification.json native-evidence.json release-provenance.jsonl ingress-manifest.json ingress-provenance.jsonl ./*.spdx.json ./*.vulnerabilities.json --clobber
             if [[ "$VERSION" == *-* ]]; then
               gh release edit "$VERSION" --draft=false --prerelease --latest=false
             else

@@ -6,7 +6,7 @@ import re
 import sys
 from pathlib import Path
 
-from publish_images import ARCHITECTURES, IMAGE, docker, index, remote_digest, version_key
+from publish_images import ARCHITECTURES, IMAGE, docker, index, remote_digest, verify_staged_image, version_key
 
 
 def main():
@@ -19,6 +19,7 @@ def main():
         raise ValueError("Invalid workflow identity")
     staging = f"candidate-{run}-{attempt}-caddy-dns"
     refs = []
+    platforms = {}
     for arch in ARCHITECTURES:
         artifact = Path(candidates) / f"dns-image-{arch}" / "dns-image.tar.gz"
         docker("load", "-i", str(artifact))
@@ -32,10 +33,14 @@ def main():
         pushed = re.search(r"digest: (sha256:[a-f0-9]{64})", docker("push", reference))
         if pushed is None:
             raise ValueError("Missing pushed DNS image digest")
+        verify_staged_image(artifact.parent, arch, pushed[1])
+        platforms[arch] = pushed[1]
         refs.append(f"{IMAGE}@{pushed[1]}")
     candidate = f"{IMAGE}:{staging}"
     docker("buildx", "imagetools", "create", "-t", candidate, *refs)
     identity = index(candidate)
+    if identity["platforms"] != platforms:
+        raise ValueError("Registry index changed staged DNS platforms")
     target = f"{IMAGE}:{version}-caddy-dns"
     prior = remote_digest(target)
     if prior and prior != identity["digest"]:

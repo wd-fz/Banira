@@ -234,6 +234,22 @@ if [[ -n $next_version ]]; then
   done
   "${cli[@]}" update --offline --version "$next_version" --yes | jq -e '.phase=="SUCCEEDED"'
   "${cli[@]}" status | jq -e --arg version "$next_version" '.runningVersion==$version and .digest!=null and .digest==.runningDigest'
+  if [[ -n ${BANIRA_CI_RECEIPT:-} ]]; then
+    # Check the live services after the isolated CLI imports the native bundle.
+    for role in app worker resources; do
+      container=$(service "$role")
+      image=$(docker inspect --format '{{.Image}}' "$container")
+      docker image inspect "$image" | jq -e --slurpfile proof "$BANIRA_CI_RECEIPT" \
+        --arg revision "$GITHUB_SHA" --arg arch "$arch" --arg variant "$variant" '
+        ($proof | length) == 1 and length == 1 and
+        $proof[0].revision == $revision and $proof[0].arch == $arch and $proof[0].variant == $variant and
+        .[0].Architecture == $arch and .[0].Os == "linux" and
+        .[0].Config.Labels["org.opencontainers.image.revision"] == $revision and
+        .[0].RootFS.Layers == $proof[0].oci.diff_ids'
+      docker inspect "$container" | jq -e '.[0].HostConfig | .ReadonlyRootfs and
+        (.CapDrop | index("ALL") != null) and (.SecurityOpt | any(startswith("no-new-privileges")))'
+    done
+  fi
   docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$work/upgraded.json"
   jq -e --arg schema "$(jq -er .schemaRevision "$work/candidate/release-manifest.json")" '.schema==$schema' "$work/upgraded.json"
   cmp <(jq -Sc .fixture "$work/graded.json") <(jq -Sc .fixture "$work/upgraded.json")
