@@ -1,63 +1,44 @@
 FROM ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
-FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS python
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
+# Resolve only the locked production graph. The two variants have the same
+# application tree. PostgreSQL uses the supported psycopg implementation over
+# the system libpq already required by the matching backup utilities.
+FROM python AS dependencies
 ARG POSTGRES_CLIENT_MAJOR
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PATH="/opt/venv/bin:$PATH"
-WORKDIR /opt/banira
-COPY . .
-
-ARG BANIRA_VERSION=development
-ARG BANIRA_SOURCE_COMMIT
-LABEL org.opencontainers.image.source="https://github.com/wd-fz/Banira" \
-      org.opencontainers.image.revision="$BANIRA_SOURCE_COMMIT" \
-      org.opencontainers.image.version="$BANIRA_VERSION" \
-      org.opencontainers.image.licenses="AGPL-3.0"
-
+WORKDIR /build
+COPY backend/pyproject.toml backend/uv.lock ./
 RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
-    set -e; \
-    export DEBIAN_FRONTEND=noninteractive; \
-    apt-get update; \
-    apt-get -y --no-install-recommends upgrade; \
-    if [ -n "$POSTGRES_CLIENT_MAJOR" ]; then \
-      test "$POSTGRES_CLIENT_MAJOR" = 18; \
-      apt-get install -y --no-install-recommends ca-certificates curl; \
-      curl -fsSLo /usr/share/keyrings/postgresql.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc; \
-      echo '0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76  /usr/share/keyrings/postgresql.asc' | sha256sum -c -; \
-      printf '%s\n' 'deb [signed-by=/usr/share/keyrings/postgresql.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main' > /etc/apt/sources.list.d/postgresql.list; \
-      apt-get update; \
-      apt-get install -y --no-install-recommends "postgresql-client-${POSTGRES_CLIENT_MAJOR}"; \
-      apt-get purge -y --auto-remove curl; \
-    fi; \
-    rm -rf /var/lib/apt/lists/*; \
-    python -m pip uninstall -y pip; \
-    rm -rf /usr/local/lib/python3.12/ensurepip; \
-    chmod -R a+rX /opt/banira && \
-    test -s backend/ops_wsgi.py && test -s backend/banira_ops/auth.py && \
-    test -s frontend/dist/index.html && test -s frontend/dist-ops/index.html && \
-    test -s sdk/dist/banira.js && test -s runtime/python-3.12.0.wasm && \
-    UV_PROJECT_ENVIRONMENT=/opt/venv UV_LINK_MODE=copy uv sync --project backend --locked --no-dev --no-install-project --system-certs --python /usr/local/bin/python && \
-    groupadd --gid 10001 banira && \
-    useradd --uid 10001 --gid 10001 --no-create-home banira && \
-    useradd --uid 10002 --gid 10001 --no-create-home banira-res && \
-    groupadd --gid 10003 banira-ops && \
-    useradd --uid 10003 --gid 10003 --no-create-home banira-ops && \
-    install -d -m 0700 -o banira-ops -g banira-ops /var/lib/banira-ops && \
-    install -d -m 0750 -o banira -g banira /var/lib/banira /var/lib/banira/homeworks /var/lib/banira/homeworks/public && \
-    install -d -m 0700 -o banira -g banira /var/lib/banira/private
+    set -eu; \
+    set -- --no-install-package waitress --no-install-package psycopg-binary; \
+    case "${POSTGRES_CLIENT_MAJOR:-}" in \
+      '') set -- "$@" --no-install-package psycopg ;; \
+      18) ;; \
+      *) exit 2 ;; \
+    esac; \
+    UV_PROJECT_ENVIRONMENT=/opt/venv UV_LINK_MODE=copy uv sync --locked --no-dev --no-install-project \
+      --system-certs --python /usr/local/bin/python "$@"
 
-# Pinned Debian archive packages. Verify before dpkg, never enable a rolling APT source.
-# The snapshot file identifier is only a fallback locator, never a trust anchor.
+# Verify downloads before the runtime stage. No rolling APT repository.
+FROM python AS archives
+ARG POSTGRES_CLIENT_MAJOR
+WORKDIR /verified
 RUN python - <<'PYTHON'
 import hashlib
+import os
 import pathlib
 import subprocess
-import tempfile
 import urllib.error
 import urllib.request
 
+if os.getenv("POSTGRES_CLIENT_MAJOR"):
+    with urllib.request.urlopen("https://www.postgresql.org/media/keys/ACCC4CF8.asc", timeout=60) as reply:
+        key = reply.read(65536)
+    if hashlib.sha256(key).hexdigest() != "0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76":
+        raise SystemExit("PostgreSQL signing key mismatch")
+    pathlib.Path("postgresql.asc").write_bytes(key)
 arch = subprocess.check_output(["dpkg", "--print-architecture"], text=True).strip()
 digest, snapshot = {
     "amd64": ("ffc824ffcf0031d997987da0fcca9991bf0e58b650e96f7f1625bef18d1ebfb0", "3497aa47974951a3d9385beb9bd7f4559a13a4f5"),
@@ -73,15 +54,77 @@ for url in (f"https://deb.debian.org/debian/pool/main/s/sqlite3/{package}",
         continue
     if hashlib.sha256(data).hexdigest() != digest:
         raise SystemExit("SQLite package checksum mismatch")
-    with tempfile.TemporaryDirectory() as directory:
-        deb = pathlib.Path(directory) / package
-        deb.write_bytes(data)
-        subprocess.run(["dpkg", "-i", str(deb)], check=True)
+    pathlib.Path("sqlite.deb").write_bytes(data)
     break
 else:
     raise SystemExit("SQLite package unavailable")
 PYTHON
-RUN python -c 'import sqlite3; assert sqlite3.sqlite_version_info >= (3, 55, 0), sqlite3.sqlite_version'
 
+# This allowlist is independent of the release source archive. Normalize
+# source permissions here so chmod never duplicates the asset layer at runtime.
+FROM python AS assets
+WORKDIR /opt/banira
+COPY LICENSE ./
+COPY backend/wsgi.py backend/resource_wsgi.py backend/ops_wsgi.py backend/banira_update_protocol.py backend/
+COPY backend/banira/ backend/banira/
+COPY backend/banira_ops/ backend/banira_ops/
+COPY backend/migrations/ backend/migrations/
+COPY scripts/manage.py scripts/
+COPY specifications/hwf-v1.schema.json specifications/ops-request-v1.schema.json specifications/
+COPY frontend/dist/ frontend/dist/
+COPY frontend/dist-ops/ frontend/dist-ops/
+COPY sdk/dist/banira.js sdk/dist/
+COPY runtime/ runtime/
+RUN --mount=type=bind,target=/context \
+    set -eu; \
+    if [ -f /context/release-version ]; then cp /context/release-version .; fi; \
+    test -s backend/banira/operations_capabilities.json; test -s backend/banira_ops/auth.py; \
+    test -s frontend/dist/index.html; test -s frontend/dist-ops/index.html; \
+    test -s sdk/dist/banira.js; test -s runtime/python-3.12.0.wasm; \
+    test -z "$(find . -type l -print -quit)"; \
+    chmod -R a+rX,go-w /opt/banira
+
+FROM python AS runtime
+ARG POSTGRES_CLIENT_MAJOR
+ENV PATH="/opt/venv/bin:$PATH"
+RUN --mount=type=bind,from=archives,source=/verified,target=/verified \
+    set -eu; \
+    export DEBIAN_FRONTEND=noninteractive; \
+    apt-get update; \
+    apt-get -y --no-install-recommends upgrade; \
+    if [ -n "${POSTGRES_CLIENT_MAJOR:-}" ]; then \
+      test "$POSTGRES_CLIENT_MAJOR" = 18; \
+      printf '%s\n' 'deb [signed-by=/verified/postgresql.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main' > /etc/apt/sources.list.d/postgresql.list; \
+      printf '%s\n' 'Package: postgresql-client-18 postgresql-client-common libpq5' 'Pin: origin apt.postgresql.org' 'Pin-Priority: 500' '' \
+        'Package: *' 'Pin: origin apt.postgresql.org' 'Pin-Priority: -1' > /etc/apt/preferences.d/pgdg; \
+      apt-get update; \
+      apt-get install -y --no-install-recommends postgresql-client-18; \
+      rm /etc/apt/sources.list.d/postgresql.list /etc/apt/preferences.d/pgdg; \
+      pg_dump --version | grep -E 'PostgreSQL\) 18\.'; pg_restore --version | grep -E 'PostgreSQL\) 18\.'; \
+    fi; \
+    dpkg -i /verified/sqlite.deb; \
+    apt-get check; \
+    rm -rf /var/lib/apt/lists/*; \
+    python -m pip uninstall -y pip; \
+    rm -rf /usr/local/lib/python3.12/ensurepip; \
+    groupadd --gid 10001 banira; \
+    useradd --uid 10001 --gid 10001 --no-create-home banira; \
+    useradd --uid 10002 --gid 10001 --no-create-home banira-res; \
+    groupadd --gid 10003 banira-ops; \
+    useradd --uid 10003 --gid 10003 --no-create-home banira-ops; \
+    install -d -m 0700 -o banira-ops -g banira-ops /var/lib/banira-ops; \
+    install -d -m 0750 -o banira -g banira /var/lib/banira /var/lib/banira/homeworks /var/lib/banira/homeworks/public; \
+    install -d -m 0700 -o banira -g banira /var/lib/banira/private
+
+COPY --from=dependencies /opt/venv /opt/venv
+COPY --from=assets /opt/banira /opt/banira
+ARG BANIRA_VERSION=development
+ARG BANIRA_SOURCE_COMMIT
+LABEL org.opencontainers.image.source="https://github.com/wd-fz/Banira" \
+      org.opencontainers.image.revision="$BANIRA_SOURCE_COMMIT" \
+      org.opencontainers.image.version="$BANIRA_VERSION" \
+      org.opencontainers.image.licenses="AGPL-3.0"
 WORKDIR /opt/banira/backend
 USER 10001:10001
+RUN python -c 'import sqlite3, flask, wasmtime, banira, banira_ops; assert sqlite3.sqlite_version_info >= (3, 55, 0)' && \
+    if [ -n "${POSTGRES_CLIENT_MAJOR:-}" ]; then python -c 'from psycopg import pq; assert pq.version() >= 180000'; fi

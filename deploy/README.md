@@ -6,7 +6,7 @@
 
 ## GHCR 镜像部署
 
-新版本发布后，从正式 Release 读取清单。SQLite 使用 `images.base.digest`，PostgreSQL 18 使用 `images.postgres["18"].digest`。使用同一个摘要启动三个业务服务。其他 PostgreSQL 主版本继续使用本地构建。Caddy 固定到经过验证的镜像索引。
+新版本发布后，从正式 Release 读取清单。SQLite 使用 `images.base.digest`，PostgreSQL 18 使用 `images.postgres["18"].digest`。使用同一个摘要启动三个业务服务。当前 Dockerfile 仅接受 PostgreSQL 18，不能将其他主版本直接交给该客户端。SQLite 专用镜像不包含 PostgreSQL 驱动。见[运行镜像清单](../docs/security/RUNTIME_IMAGE.md)。Caddy 固定到经过验证的镜像索引。
 
 ```sh
 export BANIRA_IMAGE=ghcr.io/wd-fz/banira@sha256:替换为版本清单中的摘要

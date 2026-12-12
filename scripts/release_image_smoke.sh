@@ -86,7 +86,7 @@ with create_app().app_context():
     result, = isolated_batch("print(int(input()) * 2)", ["3\n"], monotonic() + 45)
     assert result.status == "ok" and result.stdout.strip() == "6"
 PY
-"${compose[@]}" exec -T app python - probe < "$root/scripts/security/runtime_probe.py" > "$tmp/runtime.json"
+"${compose[@]}" exec -T app python - probe "$variant" < "$root/scripts/security/runtime_probe.py" > "$tmp/runtime.json"
 "${compose[@]}" exec -T worker python - benchmark < "$root/scripts/security/runtime_probe.py" > "$tmp/worker.json"
 port=$("${compose[@]}" port caddy 443)
 port=${port##*:}
