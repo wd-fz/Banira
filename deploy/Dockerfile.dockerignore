@@ -16,6 +16,7 @@
 !backend/banira_update_protocol.py
 !scripts/manage.py
 !specifications/hwf-v1.schema.json
+!specifications/hwf-v2.schema.json
 !specifications/ops-request-v1.schema.json
 !frontend/dist/**
 !frontend/dist-ops/**

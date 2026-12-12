@@ -1,3 +1,4 @@
+import ast
 import unittest
 from pathlib import Path
 
@@ -26,3 +27,19 @@ class Runtime(unittest.TestCase):
         self.assertIn("USER 10001:10001", dockerfile)
         self.assertIn("COPY --from=dependencies /opt/venv /opt/venv", dockerfile)
         self.assertIn("COPY --from=assets /opt/banira /opt/banira", dockerfile)
+
+    def test_all_runtime_schema_references_shipped(self):
+        root = Path(__file__).resolve().parents[2]
+        docker = (root / "deploy/Dockerfile").read_text()
+        scope = (root / "deploy/Dockerfile.dockerignore").read_text().splitlines()
+        found = set()
+        for package in ("banira", "banira_ops"):
+            for path in (root / "backend" / package).rglob("*.py"):
+                for node in ast.walk(ast.parse(path.read_bytes())):
+                    if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.endswith(".schema.json"):
+                        found.add("specifications/" + node.value)
+        self.assertIn("specifications/hwf-v2.schema.json", found)
+        for source in found:
+            self.assertTrue((root / source).is_file())
+            self.assertIn(source, docker.split())
+            self.assertIn("!" + source, scope)

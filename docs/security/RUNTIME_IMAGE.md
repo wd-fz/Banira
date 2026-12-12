@@ -5,7 +5,7 @@
 | 边界 | 保留 | 不进入运行镜像 |
 | --- | --- | --- |
 | 构建 | uv 0.13.9 按 backend/uv.lock 和 pyproject.toml 同步，SQLite 两架构包和 PGDG 签名公钥先按固定摘要验证 | uv、项目锁文件、依赖缓存、下载中间件、PGDG 临时源和密钥 |
-| 应用 | 四个顶层 Python 模块、banira、banira_ops、能力 JSON、Alembic、manage.py、两个运行 schema | 仓库其他脚本、源码开发服务器、测试、样本、私密文件和 VCS |
+| 应用 | 四个顶层 Python 模块、banira、banira_ops、能力 JSON、Alembic、manage.py、三个运行 schema | 仓库其他脚本、源码开发服务器、测试、样本、私密文件和 VCS |
 | 静态 | dist、dist-ops、SDK banira.js、CPython WASI、项目与运行时许可、发行版本文件 | Node、前端源码、source map、开发目录 |
 | SQLite | 受校验 libsqlite3-0 3.55.0-1 和 Python 扩展 | SQLite 命令行、PG 驱动及客户端 |
 | PG18 | psycopg 3.3.9 使用系统 libpq、PGDG 的 postgresql-client-18、common 及完整传递依赖，保留 SQLite 扩展 | 额外一套 psycopg-binary 私带动态库、PostgreSQL 服务端、下载工具 curl |
@@ -22,4 +22,6 @@ Dockerfile 只从明确目录和单文件收集运行资产，专用 ignore 再�
 
 ## 验证
 
-本地用相同 uv 在 Python 3.12 上装入 42 / 43 个发行包，验证导入。BuildKit 的 AMD64 和 ARM64 配置检查通过，按实际白名单导出开发工作区的 517 个文件，排除测试、锁和缓存。发行包额外有版本和许可。安全工具单测 9 项通过。CI 以真实原生镜像读取 dpkg 和 Python 清单、所有扩展的 ldd 依赖、SQLite 实际路径及 source ID，测试 DNS、CA、时区、Unicode、图像和压缩，执行双库加密恢复与离线安装。最终性能、阻断数与失败复测以当前 PR 记录和 P2 实测为准。
+本地用相同 uv 在 Python 3.12 上装入 42 / 43 个发行包，验证导入。BuildKit 的 AMD64 和 ARM64 配置检查通过，按实际白名单导出开发工作区的 518 个文件，排除测试、锁和缓存。发行包额外有版本和许可。安全工具单测 10 项通过。CI 以真实原生镜像读取 dpkg 和 Python 清单、所有扩展的 ldd 依赖、SQLite 实际路径及 source ID，测试 DNS、CA、时区、Unicode、图像和压缩，执行双库加密恢复与离线安装。最终性能、阻断数与失败复测以当前 PR 记录和 P2 实测为准。
+
+第一次收窄白名单时复用了旧 ignore 中显式列出的两个 schema。旧规则对整个 specifications 目录重新放行，掩盖了 HWF v2 的隐含依赖。[真实 Compose 启动](https://github.com/wd-fz/Banira/actions/runs/48935582065/job/150507993947) 检出缺失。已补齐 v1、v2、Ops 三项，并从业务和运维 Python 语法树提取 schema 引用，双向核对实际文件和两层白名单。另在导出的最小目录运行导入检查。

@@ -70,7 +70,7 @@ COPY backend/banira/ backend/banira/
 COPY backend/banira_ops/ backend/banira_ops/
 COPY backend/migrations/ backend/migrations/
 COPY scripts/manage.py scripts/
-COPY specifications/hwf-v1.schema.json specifications/ops-request-v1.schema.json specifications/
+COPY specifications/hwf-v1.schema.json specifications/hwf-v2.schema.json specifications/ops-request-v1.schema.json specifications/
 COPY frontend/dist/ frontend/dist/
 COPY frontend/dist-ops/ frontend/dist-ops/
 COPY sdk/dist/banira.js sdk/dist/
