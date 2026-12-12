@@ -5,7 +5,7 @@
 | 需要做的事 | 入口 |
 | --- | --- |
 | 了解对象权限、数据流与信任边界 | [威胁模型](THREAT_MODEL.md) |
-| 对照扫描范围和证据 | [审计报告](AUDIT.md) · [测试报告](TEST_REPORT.md) |
+| 对照扫描范围和证据 | [审计报告](AUDIT.md) · [测试报告](TEST_REPORT.md) · [P0～P4 补充复测](SUPPLEMENTAL_TEST_REPORT.md) |
 | 查阅代码和部署调整 | [整改记录](REMEDIATION.md) |
 | 处理残余风险、审批与复查 | [风险台账](VULNERABILITIES.md) |
 | 部署实例、备份或恢复 | [生产加固](HARDENING.md) · [部署文档](../deployment.md) |

@@ -1,6 +1,6 @@
 # 2026-12-12 安全审计与同口径复扫
 
-基线为 main 的 a62c74a，六份原生制品来自源码树完全相同的[合并前构建](https://github.com/wd-fz/Banira/actions/runs/48842124155)。整改镜像检查点为 [1ab544e](https://github.com/wd-fz/Banira/actions/runs/48919010556)。后续修复和 CI 状态见[测试报告](TEST_REPORT.md)及 [PR 50](https://github.com/wd-fz/Banira/pull/50)。未对线上服务进行探测，未使用学生数据。
+基线为 main 的 a62c74a，六份原生制品来自源码树完全相同的[合并前构建](https://github.com/wd-fz/Banira/actions/runs/48842124155)。整改镜像来自 [a0f4bad](https://github.com/wd-fz/Banira/actions/runs/48921222440)。与上一轮 [1ab544e](https://github.com/wd-fz/Banira/actions/runs/48919010556) 分开下载复扫，公告、包版本与处置结果一致。后续修复和 CI 状态见[测试报告](TEST_REPORT.md)及 [PR 50](https://github.com/wd-fz/Banira/pull/50)。未对线上服务进行探测，未使用学生数据。
 
 ## 六个镜像
 
@@ -40,5 +40,6 @@
 ## 其他证据
 
 - Trivy 源码锁文件扫描含开发依赖，五份清单合计从 16 条记录（14 个编号，Go 12 条和前端 4 条）到 0。npm audit 单独计算前端受影响依赖 4 个中危到 0，SDK 为 0。pip-audit 与 cargo audit 未发现已知漏洞。govulncheck 在更新后的本地工具链无 finding。不同工具有重叠，不相加。
+- 旧 CI 的上游 Debian PostgreSQL 测试镜像另有 1 条私钥特征命中，路径与 Debian 预置的自签名示例材料一致，未认定为学校有效凭据。已移出 CI，禁止将预置证书用作生产身份。新 CI 数据库和标准 Caddy 在两个架构分别扫描均未命中。工作流为两类上游镜像增加单独的私密扫描，不将匹配内容附在公开制品。
 - 标准上游 Caddy、测试数据库镜像、配置扫描和代码分析单列于[风险台账](VULNERABILITIES.md)。两份报告口径不同，独立业务复测见[补充报告](SUPPLEMENTAL_TEST_REPORT.md)。
 - 复现时将同库生成的 JSON 放入两个目录，各含 image-base、image-pg18、dns-image 加 -amd64 或 -arm64 的六个子目录，每个文件名为 current.json。执行 `python3 scripts/security/inventory.py BEFORE AFTER`。脚本拒绝缺件、无 OS 证据、架构错配或凭据命中。逐条记录与未公开事件材料仅在授权范围内保存。

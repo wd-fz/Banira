@@ -4,6 +4,8 @@ import type { HomeworkContext } from '../../sdk/src/protocol'
 
 const app = process.env.BANIRA_TEST_APP_ORIGIN
 const resource = process.env.BANIRA_TEST_RESOURCE_ORIGIN
+// Only the separately verified v0.4.0 release fixture uses the original name.
+const historical = process.env.BANIRA_TEST_RELEASE === 'v0.4.0'
 
 async function login(page: Page, engine: string, role: string) {
   await page.addInitScript(uiEngine => {
@@ -47,14 +49,21 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
       await login(pupil, engine, 'student')
       await expect(pupil.getByRole('link', { name: '部署验收题', exact: true })).toBeVisible()
       const cookies = await context.cookies(app)
-      expect(cookies.some(cookie => cookie.name === 'banira_session')).toBe(false)
-      expect(cookies.find(cookie => cookie.name === '__Host-banira_session')).toMatchObject({
+      const expected = historical ? 'banira_session' : '__Host-banira_session'
+      const sessions = cookies.filter(cookie => cookie.name.endsWith('banira_session'))
+      expect(sessions).toHaveLength(1)
+      expect(sessions[0]).toMatchObject({
+        name: expected,
         path: '/',
         domain: new URL(app!).hostname, secure: true, httpOnly: true, sameSite: 'Lax',
       })
       expect(await context.cookies(resource)).toEqual([])
       expect(await pupil.evaluate(() => window.isSecureContext)).toBe(true)
       const sdk = await request.get(resource + '/sdk/banira.js')
+      if (!historical) {
+        expect(sdk.headers()['strict-transport-security']).toBe('max-age=31536000')
+        expect(sdk.headers()['server']).toBeUndefined()
+      }
       expect(await sdk.text()).toContain('__BANIRA_PARENT_ORIGIN__=' + JSON.stringify(app))
     })
   })

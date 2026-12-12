@@ -156,12 +156,20 @@ jobs:
           mkdir upstream
           caddy=$(awk '$1=="image:" && $2~/^caddy:/ {print $2}' deploy/compose.yaml)
           postgres=$(awk '$1=="image:" && $2~/^postgres:/ {print $2}' .github/workflows/ci.yml)
+          secret_status=0
           for ref in "$caddy" "$postgres"; do
             [[ $ref =~ ^(caddy|postgres):[A-Za-z0-9.-]+@sha256:[a-f0-9]{64}$ ]]
             trivy image --image-src remote --platform "linux/$ARCH" --scanners vuln --format json \
               --output "upstream/${ref%%:*}.json" --no-progress "$ref"
+            # Keep private matches out of the downloadable vulnerability reports.
+            trivy image --image-src remote --platform "linux/$ARCH" --scanners secret --exit-code 1 \
+              --format json --output "$RUNNER_TEMP/${ref%%:*}-private.json" --no-progress "$ref" || secret_status=1
           done
           jq -r 'input_filename, ([.Results[].Vulnerabilities[]?.Severity] | group_by(.) | map({level: .[0], count: length}))' upstream/*.json >> "$GITHUB_STEP_SUMMARY"
+          if (( secret_status )); then
+            echo 'Upstream secret scan failed or requires private review.' >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

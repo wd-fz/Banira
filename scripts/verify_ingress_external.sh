@@ -133,7 +133,7 @@ fi
 if "${instance[@]}" "${install[@]}" --dry-run --disable-http > "$work/rejected.json"; then exit 1; fi
 jq -e '.errorCode == "EXTERNAL_MANAGED_LISTENER"' "$work/rejected.json"
 "${instance[@]}" "${install[@]}" --yes > "$work/installed.json"
-jq -e '.ingressReadiness.state == "pending" and (.services|length==4) and all(.services[]; .Service != "caddy")' "$work/installed.json"
+jq -e --arg expected "$version" '.runningVersion == $expected and .ingressReadiness.state == "pending" and (.services|length==4) and all(.services[]; .Service != "caddy")' "$work/installed.json"
 test -z "$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=caddy)"
 test "$(docker port "$(service app)")" = "5000/tcp -> 127.0.0.1:$app_port"
 test "$(docker port "$(service resource-gateway)")" = "5001/tcp -> 127.0.0.1:$resource_port"
@@ -221,14 +221,22 @@ for format in nginx caddy; do
   fi
   proxy=$!
   for attempt in {1..30}; do
-    if https "$origin/api/v1/health" > "$work/health.json" 2>/dev/null; then break; fi
+    if https -D "$work/main.headers" "$origin/api/v1/health" > "$work/health.json" 2>/dev/null; then break; fi
     kill -0 "$proxy"
     sleep 1
   done
   jq -e '.status == "ok"' "$work/health.json"
   https -H 'Forwarded: host=wrong.test;proto=http' -H 'X-Forwarded-For: invalid' \
     -H 'X-Forwarded-Host: wrong.test' -H 'X-Forwarded-Proto: http' "$origin/api/v1/health" | jq -e '.status == "ok"'
-  https "$resources/sdk/banira.js" -o "$work/sdk"
+  https -D "$work/sdk.headers" "$resources/sdk/banira.js" -o "$work/sdk"
+  for headers in "$work/main.headers" "$work/sdk.headers"; do
+    # Caddy suppresses Server. Stock Nginx can suppress its version.
+    tr -d '\r' < "$headers" | awk -v proxy="$format" '
+      tolower($1) == "strict-transport-security:" { count++; if ($2 != "max-age=31536000" || NF != 2) exit 1 }
+      tolower($1) == "server:" { if (proxy != "nginx" || $2 != "nginx" || NF != 2) exit 1 }
+      END { if (count != 1) exit 1 }
+    '
+  done
   grep -Fq "BANIRA_PARENT_ORIGIN__=\"$origin\"" "$work/sdk"
   test "$(https "https://$unrelated:$public")" = 'independent test site'
   "${instance[@]}" doctor | jq -e '.ok and .ingressReadiness.state == "verified" and (.checks.tls.certificates.app.notAfter | length > 0)'
@@ -251,7 +259,8 @@ for format in nginx caddy; do
     mkdir -p "$HOME/.pki/nssdb"
     if [[ ! -f $HOME/.pki/nssdb/cert9.db ]]; then certutil -N --empty-password -d "$nss"; fi
     certutil -A -d "$nss" -n "$project" -t 'C,,' -i "$work/ca.pem"
-    BANIRA_TEST_APP_ORIGIN="$origin" BANIRA_TEST_RESOURCE_ORIGIN="$resources" NODE_EXTRA_CA_CERTS="$work/ca.pem" \
+    BANIRA_TEST_RELEASE="$version" \
+      BANIRA_TEST_APP_ORIGIN="$origin" BANIRA_TEST_RESOURCE_ORIGIN="$resources" NODE_EXTRA_CA_CERTS="$work/ca.pem" \
       npm --prefix "$repo/frontend" exec -- playwright test --config "$repo/frontend/playwright.ingress.config.ts"
   fi
   https -c "$work/cookies" "$origin/api/v1/auth/csrf" > "$work/csrf.json"

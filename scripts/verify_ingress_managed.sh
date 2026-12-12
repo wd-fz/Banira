@@ -103,7 +103,8 @@ if [[ ${BANIRA_INGRESS_BROWSER:-0} == 1 ]]; then
   mkdir -p "$HOME/.pki/nssdb"
   if [[ ! -f $HOME/.pki/nssdb/cert9.db ]]; then certutil -N --empty-password -d "$nss"; fi
   certutil -A -d "$nss" -n "$project" -t 'C,,' -i "$ca"
-  BANIRA_TEST_APP_ORIGIN="$origin" BANIRA_TEST_RESOURCE_ORIGIN="$resources" NODE_EXTRA_CA_CERTS="$ca" \
+  BANIRA_TEST_RELEASE="$(jq -er .runningVersion "$work/installed.json")" \
+    BANIRA_TEST_APP_ORIGIN="$origin" BANIRA_TEST_RESOURCE_ORIGIN="$resources" NODE_EXTRA_CA_CERTS="$ca" \
     npm --prefix "$repo/frontend" exec -- playwright test --config "$repo/frontend/playwright.ingress.config.ts"
 fi
 

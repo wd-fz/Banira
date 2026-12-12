@@ -91,7 +91,9 @@ for attempt in {1..15}; do
 done
 tls=(curl -fsS --max-time 15 --cacert "$tmp/ca.crt" --noproxy '*'
   --resolve "banira.test:$port:127.0.0.1" --resolve "banira-res.test:$port:127.0.0.1")
-"${tls[@]}" "https://banira.test:$port/api/v1/health"
+"${tls[@]}" -D "$tmp/headers" "https://banira.test:$port/api/v1/health"
+tr -d '\r' < "$tmp/headers" | grep -Fxi 'strict-transport-security: max-age=31536000'
+if grep -qi '^server:' "$tmp/headers"; then exit 1; fi
 "${tls[@]}" "https://banira.test:$port/lite.html" | grep '/assets/'
 "${tls[@]}" "https://banira-res.test:$port/sdk/banira.js" -o "$tmp/sdk.js"
 grep -Fq 'BANIRA_PARENT_ORIGIN__="https://banira.test"' "$tmp/sdk.js"
