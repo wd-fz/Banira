@@ -78,7 +78,8 @@ export async function createDraftSession(
   // Retry transient draft writes only. Revalidate the account before every retry.
   function retrySync(error: unknown) {
     if (timer !== undefined || !dirty || remote || submission || submitting || disposed || !navigator.onLine) return
-    if (!(error instanceof ApiFailure) || (error.status !== 0 && error.status < 500) || retries >= 3) return
+    if (!(error instanceof ApiFailure) || retries >= 3) return
+    if (error.status !== 0 && error.status !== 408 && error.status < 500) return
     timer = window.setTimeout(() => {
       timer = undefined
       void resume()

@@ -158,7 +158,8 @@ watch(() => controller.requestSubmit?.value, id => {
 async function submit() {
   if (!editable.value) return
   if (!await run({ type: 'submit', assignmentId: assignment.value.id })) {
-    dialog.value = draft.value.status === 'conflict' ? 'conflict' : null
+    if (draft.value.status === 'conflict') dialog.value = 'conflict'
+    else if (!props.model.submissionRetry) dialog.value = null
     return
   }
   submitted.value = true
