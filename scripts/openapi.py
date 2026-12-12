@@ -546,6 +546,12 @@ def operations_specification():
         }
         if body:
             operation["requestBody"] = {"required": True, "content": content(body)}
+        parameters = [
+            {"name": part[1:-1], "in": "path", "required": True, "schema": S}
+            for part in path.split("/") if part.startswith("{")
+        ]
+        if parameters:
+            operation["parameters"] = parameters
         paths.setdefault(path, {})[method] = operation
 
     add("get", "/api/v1/ops/health", "管理服务健康检查", obj(status={"const": "ok"}))
@@ -573,6 +579,16 @@ def operations_specification():
     add("get", "/api/v1/ops/audit", "最近一百条独立认证审计记录", obj(items=array(
         obj(id=I, at=I, actor=nullable(S), event=S, result=S),
     )), cookie="opsSession")
+    add("get", "/api/v1/ops/requests", "读取宿主队列记录与动作权限", obj(
+        items=array({"type": "object"}), actions=array({"type": "object"}),
+    ), cookie="opsSession")
+    add("post", "/api/v1/ops/requests", "提交类型化维护申请", obj(requestId=S, state=S),
+        obj(requestId=S, action=S, params={"type": "object"}), "opsSession")
+    add("post", "/api/v1/ops/requests/{request_id}/cancel", "申请取消本人待执行请求",
+        obj(requestId=S, state=S), cookie="opsSession")
+    for route in ("/api/v1/ops/requests", "/api/v1/ops/requests/{request_id}/cancel"):
+        replies = paths[route]["post"]["responses"]
+        replies["202"] = replies["200"].copy()
     return {
         "openapi": "3.1.0",
         "info": {"title": "Banira Operations API", "version": "1.0.0", "description": "独立管理 HTTPS Origin"},

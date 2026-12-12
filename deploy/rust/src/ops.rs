@@ -63,6 +63,16 @@ pub enum Action {
     Status,
     /// Collect a fresh, allowlisted Operations sample.
     Refresh,
+    /// Approve one immutable Operations request on the host.
+    Approve {
+        request_id: String,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Reject a pending Operations request on the host.
+    Reject {
+        request_id: String,
+    },
 }
 
 #[derive(Args)]
@@ -112,7 +122,7 @@ pub fn directory(instance: &Instance) -> PathBuf {
     instance.config.join("ops")
 }
 
-fn mkdir(path: &Path, mode: u32) -> Result<()> {
+pub(crate) fn mkdir(path: &Path, mode: u32) -> Result<()> {
     if path.is_symlink() {
         return fail("UNSAFE_OPS_DIRECTORY", 3);
     }
@@ -127,6 +137,14 @@ fn control_file(instance: &Instance) -> PathBuf {
 
 pub(crate) fn enabled(instance: &Instance, settings: &Settings) -> Result<bool> {
     Ok(Control::load(instance, settings)?.enabled)
+}
+
+pub(crate) fn can_request(instance: &Instance, settings: &Settings, actor: &str) -> Result<bool> {
+    let control = Control::load(instance, settings)?;
+    Ok(control.enabled
+        && control.users.values().any(|user| {
+            user.id == actor && user.active && matches!(user.role, Role::Operator | Role::Owner)
+        }))
 }
 
 impl Control {
@@ -224,7 +242,7 @@ fn password() -> Result<String> {
         .map_err(|_| Error::new("OPS_ARGON2_FAILED", 4))
 }
 
-fn project(settings: &Settings) -> String {
+pub(crate) fn project(settings: &Settings) -> String {
     format!("banira-ops-{}", settings.instance_id)
 }
 
@@ -266,6 +284,8 @@ fn setup(
 ) -> Result<()> {
     let dir = directory(docker.instance);
     mkdir(&dir.join("status"), 0o755)?;
+    mkdir(&dir.join("requests"), 0o1777)?;
+    mkdir(&dir.join("ledger"), 0o700)?;
     let read_only = |source: PathBuf, target: &str| {
         json!({
             "type":"bind","source":source,"target":target,"read_only":true,"bind":{"create_host_path":false},
@@ -289,6 +309,8 @@ fn setup(
                 read_only(dir.join("control"), "/run/banira-ops/control"),
                 read_only(dir.join("tls"), "/run/banira-ops/tls"),
                 read_only(dir.join("status"), "/run/banira-ops/status"),
+                {"type":"bind","source":dir.join("requests"),"target":"/run/banira-ops/requests",
+                 "bind":{"create_host_path":false}},
                 {"type":"volume","source":"identity","target":"/var/lib/banira-ops"}
             ],
         }},
@@ -427,6 +449,10 @@ pub fn execute(
             crate::ops_monitor::publish(docker, settings, &installed, true)?;
             return Ok(json!({"ok":true}));
         }
+        Action::Approve { request_id, .. } => {
+            return crate::ops_queue::approve(docker, settings, request_id);
+        }
+        Action::Reject { request_id } => return crate::ops_queue::reject(instance, request_id),
         Action::ListUsers => {
             return Ok(json!({"users":control.users.values().map(|user| {
             json!({"id":user.id,"username":user.username,"role":user.role,"active":user.active})
@@ -441,6 +467,7 @@ pub fn execute(
                 user.generation = random(16)?;
             }
             control.save(instance)?;
+            crate::ops_queue::disable(instance)?;
             if directory(instance).join("compose.json").is_file() {
                 compose(docker, settings, &["down"], 60, guard)?;
             }

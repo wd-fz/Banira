@@ -542,6 +542,18 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
                 ops::Action::ResetMfa { .. } => {
                     confirmed("Revoke the Operations user's enrolled MFA?", false)?
                 }
+                ops::Action::Approve { request_id, yes } => {
+                    eprintln!(
+                        "{}",
+                        serde_json::to_string_pretty(&banira_maintenance::ops_queue::preview(
+                            instance, request_id
+                        )?)?
+                    );
+                    confirmed(
+                        "Approve this exact Operations request for execution in a safe teaching window?",
+                        *yes,
+                    )?
+                }
                 _ => (),
             }
             return Ok((
@@ -611,7 +623,7 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
                     confirmed("Change the host maintenance service configuration?", *yes)?;
                     agent.enable(&release)?
                 }
-                AgentAction::Once => agent.tick()?,
+                AgentAction::Once => agent.tick(&guard)?,
                 AgentAction::Run => unreachable!(),
             };
             return Ok((result, 0));

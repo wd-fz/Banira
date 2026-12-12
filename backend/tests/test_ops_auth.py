@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import struct
 from datetime import datetime, timedelta, timezone
 from secrets import token_hex
@@ -30,10 +31,12 @@ def console(tmp_path):
     )
     snapshot = dict(schemaVersion=1, instanceId=token_hex(16), origin=ORIGIN, enabled=True, users={"ops-owner": user})
     control.write_text(json.dumps(snapshot))
+    (tmp_path / "requests").mkdir()
     app = create_app({
         "TESTING": True, "OPS_ORIGIN": ORIGIN, "OPS_INSTANCE": snapshot["instanceId"],
         "OPS_CONTROL": control, "OPS_DATABASE": tmp_path / "ops.sqlite",
         "OPS_STATUS": tmp_path,
+        "OPS_REQUESTS": tmp_path / "requests",
     })
     return app.test_client(), snapshot, control
 
@@ -111,7 +114,7 @@ def test_operations_openapi(console):
     data = json.loads((ROOT / "specifications/operations-openapi.json").read_bytes())
     described = {(path, verb.upper()) for path, routes in data["paths"].items() for verb in routes}
     actual = {
-        (rule.rule, method) for rule in client.application.url_map.iter_rules()
+        (re.sub(r"<([^>]+)>", r"{\1}", rule.rule), method) for rule in client.application.url_map.iter_rules()
         if rule.rule.startswith("/api/")
         for method in rule.methods - {"HEAD", "OPTIONS"}
     }
@@ -138,6 +141,35 @@ def test_monitor_is_authenticated_and_reports_age(console):
     data["sampledAt"] = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat()
     monitor.write_text(json.dumps(data))
     assert client.get(path, base_url=ORIGIN).json["state"] == "stale"
+
+
+def test_request_deduplication_and_host_only_approval(console, monkeypatch):
+    client, _, control = console
+    instant = auth.stamp()
+    monkeypatch.setattr(auth, "stamp", lambda: instant)
+    begin(client)
+    secret = post(client, "/totp/enroll", {}).json["secret"]
+    assert post(client, "/totp/verify", {"code": code(secret, instant)}).status_code == 200
+    url = "/api/v1/ops/requests"
+    def send(data, suffix=""):
+        return client.post(url + suffix, base_url=ORIGIN, json=data, headers={
+            "Origin": ORIGIN, "X-CSRF-Token": get(client).json["csrfToken"],
+        })
+    identity = token_hex(16)
+    item = {"requestId": identity, "action": "service.restart", "params": {"service": "worker"}}
+    assert send(item).json["errorCode"] == "OPS_REAUTH_REQUIRED"
+    post(client, "/reauth", {"password": PASSWORD})
+    instant += 30
+    assert post(client, "/totp/verify", {"code": code(secret, instant)}).status_code == 200
+    assert send(item | {"approved": True}).status_code == 422
+    assert send(item | {"params": {"service": "worker", "command": "other"}}).status_code == 422
+    assert send(item).status_code == 202
+    assert send(item).status_code == 200
+    assert send(item | {"params": {"service": "app"}}).status_code == 409
+    receipt = json.loads(control.parent.joinpath("requests", identity + ".json").read_bytes())
+    assert receipt["action"] == "service.restart" and "approved" not in receipt
+    assert send({}, "/" + identity + "/cancel").status_code == 202
+    assert control.parent.joinpath("requests", identity + ".cancel").is_file()
 
 
 def b64(raw):

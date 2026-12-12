@@ -461,7 +461,8 @@
         "requestId",
         "requestDigest",
         "approvedAt",
-        "expiresAt"
+        "expiresAt",
+        "hostUid"
       ],
       "properties": {
         "schemaVersion": {
@@ -482,6 +483,10 @@
         "expiresAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "hostUid": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },

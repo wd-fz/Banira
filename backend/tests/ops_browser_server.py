@@ -31,12 +31,14 @@ with TemporaryDirectory(prefix="banira-ops-browser-") as work:
         "generation": token_hex(16), "mfaGeneration": token_hex(16),
     }
     control = path / "control.json"
+    request_directory = path / "requests"
+    request_directory.mkdir()
     control.write_text(json.dumps({
         "schemaVersion": 1, "instanceId": instance, "enabled": True,
         "origin": origin, "users": {identity["username"]: identity},
     }))
     app = create_app({
         "OPS_ORIGIN": origin, "OPS_INSTANCE": instance, "OPS_CONTROL": control,
-        "OPS_DATABASE": path / "identity.sqlite3", "OPS_STATUS": path,
+        "OPS_DATABASE": path / "identity.sqlite3", "OPS_STATUS": path, "OPS_REQUESTS": request_directory,
     })
     run_simple("127.0.0.1", options.port, app, ssl_context=(str(cert), str(key)), threaded=True)

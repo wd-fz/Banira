@@ -106,7 +106,7 @@ pub fn publish(
         serde_json::from_value(previous["samples"].clone()).unwrap_or_default();
     let cpu = cpu();
     timeline.push_back(json!({
-        "at":at.to_string(),"cpuPercent":span(&previous,cpu),
+        "at":at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),"cpuPercent":span(&previous,cpu),
         "memory":capacity(memory()),"disk":capacity(disk(&instance.root)),
     }));
     while timeline.len() > 120 {
@@ -145,7 +145,7 @@ pub fn publish(
     let ingress = ingress::show(instance, &settings.layout)?;
     let (idle, total) = cpu.unzip();
     let snapshot = json!({
-        "schemaVersion":1,"instanceId":settings.instance_id,"sampledAt":at.to_string(),
+        "schemaVersion":1,"instanceId":settings.instance_id,"sampledAt":at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
         "source":"banira-host-agent","version":installed["runningVersion"],"desiredVersion":installed["desiredVersion"],
         "services":services,"database":{"engine":settings.layout.database,"schema":installed["schema"]},
         "jobs":{"states":jobs,"oldestReadyAt":installed["worker"]["oldestReadyAt"],"heartbeatAt":installed["worker"]["lastHeartbeatAt"]},
