@@ -26,6 +26,31 @@ docker compose -f compose.yaml -f compose.image.yaml up -d --no-build --wait
 
 首次引导信任 GitHub 的 HTTPS 连接和固定的 `wd-fz/Banira` 发行路径。脚本核对原生 CLI 的 SHA-256。启用证明策略后同时校验发行工作流与标签。可以用 `--cli-version` 固定 CLI 版本，`--version` 选择应用版本。离线主机使用介质上已验证的 `banira-linux-amd64` 或 `banira-linux-arm64`，直接执行 `bundle verify`、`bundle import` 和 `install --offline`。
 
+### 中文终端向导
+
+下载 `banira-install.sh` 后，在 SSH 或本机终端运行 `bash banira-install.sh`。使用方向键或数字选中一项，回车确认。方括号内是默认值，直接回车保留。菜单按 `q` 退出，输入框中可输入 `:q` 退出。在要求提供凭据、证书链或私钥文件时，输入 `:b` 可返回重新选择。设置 `NO_COLOR=1` 可关闭配色，`TERM=dumb` 使用纯文本编号菜单。
+
+1. 选择接入方式。公网自动证书使用 80/443，校园内网证书需要给终端分发可信根证书。也可以使用学校自有证书、已有反向代理或 DNS-01。只填写凭据文件的路径，不在菜单中粘贴任何密钥。
+2. 填写主站和资源站的两个不同域名，例如 `banira.school.test` 和 `files.school.test`。不要填协议、路径或端口。
+3. 核对配置。默认在线安装最新版、使用 SQLite。选「端口」修改监听 IPv4 和可配置的端口。内网、自有证书和 DNS-01 模式下，HTTP 端口填 `off` 可只开放 HTTPS。选「实例」设置目录、Compose 项目名和首位教师账号。教师密码在服务启动后单独设置。
+4. 选择「检查配置并预览」。原生 CLI 会校验配置并检测 DNS 和本机端口。端口已占用或域名尚未解析时，请先修正。预览不检查离线包内容、数据库连通性和公网可达性。正式安装需在确认页输入 `y`，直接回车返回配置菜单。
+
+```sh
+# 只预览，既不写入实例目录，也不启动容器
+bash banira-install.sh --dry-run
+
+# 带着已知的域名进入菜单
+bash banira-install.sh banira.school.test files.school.test --tui --tls-mode internal
+
+# 离线主机先将对应版本的包导入同一实例目录。arm64 请替换两个文件名。
+bash banira-install.sh --cli ./banira-linux-amd64 --cli-checksum ./banira-linux-amd64.sha256 \
+  --offline --version v0.5.0 --directory "$HOME/banira"
+```
+
+传入完整双域名、`--yes`、`--json`、`--no-tui`、高级 CLI 参数或重定向输入输出时，脚本默认沿用原生 CLI 行为。需要 JSON 预览时显式提供双域名和 `--dry-run --json`。强制打开 `--tui` 需要交互终端，且只接受向导可展示的选项。已指定的离线模式和发布证明要求会保留。直接调用 `banira install` 仍可使用原生问答。
+
+向导可搭配 v0.5.0 发布的 CLI 使用。固定 v0.4.0 等缺少端口参数的旧 CLI 时，脚本自动沿用旧版问答。显式指定 `--tui` 会提示升级 CLI 或改用 `--no-tui`。
+
 ## 宿主机维护命令
 
 从 v0.3.0 迁移时，下载并校验发行版的独立二进制。运行 `./banira-linux-amd64 --root "$HOME/banira" upgrade-cli --checksum ./banira-linux-amd64.sha256 --yes`。arm64 使用对应产物。`--restore-previous` 可恢复同一实例以前的启动器和代理单元。业务数据的恢复由 `rollback` 实施。 [部署体验实施记录](../docs/deployment-experience-report.md)
@@ -47,7 +72,7 @@ docker compose -f compose.yaml -f compose.image.yaml up -d --no-build --wait
 |---|---|
 | `--directory 路径` | 指定新建的安装目录，默认 `~/banira` |
 | `--version vX.Y.Z` | 指定 GitHub Release，默认最新正式版本 |
-| `--teacher 账号` | 启动后交互式创建教师。省略时打印创建命令 |
+| `--teacher 账号` | 启动后交互式创建教师。省略时跳过教师创建 |
 
 新版安装若留下实例记录，用 `banira doctor` 查看状态，修正配置后运行 `banira restart --yes`。旧版安装可以在安装目录的 `deploy/` 下重新执行 `docker compose up -d --build --wait`。校内证书、PostgreSQL 和 WebDAV 的设置见手动部署步骤。
 

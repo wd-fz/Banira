@@ -4,7 +4,7 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['scripts/security/**', '.github/workflows/security.yml', 'deploy/Dockerfile', 'deploy/compose.yaml', 'deploy/rust/**', 'deploy/install.sh', 'deploy/caddy-dns/**', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*candidate*', 'scripts/verify_experience_offline.sh', 'scripts/verify_ops_deployment.py', '.github/workflows/dns-ingress.yml', '.github/workflows/release.yml']
+    paths: ['scripts/security/**', '.github/workflows/security.yml', 'deploy/Dockerfile', 'deploy/compose.yaml', 'deploy/rust/**', 'deploy/install.sh', 'deploy/caddy-dns/**', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*candidate*', 'scripts/verify_install_tui.py', 'scripts/verify_experience_offline.sh', 'scripts/verify_ops_deployment.py', '.github/workflows/dns-ingress.yml', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -286,6 +286,8 @@ jobs:
           test ! -e "$RUNNER_TEMP/dry-run"
           printf '%064d  banira-linux-%s\n' 0 "$ARCH" > "$RUNNER_TEMP/invalid.sha256"
           if bash deploy/install.sh --cli "native/banira-linux-$ARCH" --cli-checksum "$RUNNER_TEMP/invalid.sha256"; then exit 1; fi
+      - name: Exercise the installer in a pseudo-terminal
+        run: python3 scripts/verify_install_tui.py "native/banira-linux-$ARCH"
       - name: Export and verify the pinned proxy for disconnected upgrades
         run: '"deploy/rust/target/$TARGET/release/examples/export_managed" "$ARCH"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -40,16 +40,18 @@ npm --prefix frontend run preview:pages
 
 ## 部署正式服务
 
-Linux Compose 部署需要 Docker Engine 26+、Docker Compose 2.40.3+、Bash、curl 和 SHA-256 校验工具。原生 CLI 支持 amd64、arm64，运维主机无需 Python。准备两个不同的主机名，解析到服务所在主机并开放 TCP 80 和 443。
+在 Linux amd64 或 arm64 服务器上准备 Docker Engine 26+、Docker Compose 2.40.3+、Bash、curl 和 `sha256sum`。准备两个指向服务器的域名，一个供师生登录，另一个隔离 HTML 作业。公网自动签发证书需要开放 TCP 80 和 443。校园内网可用自己的端口。
 
-以下入口从首个提供原生 CLI 的正式发行版起可直接使用。验证发行候选时，可下载 Actions 中对应架构的二进制和校验文件，通过 `--cli` 与 `--cli-checksum` 传入引导脚本。历史发行版随标签提供当时的安装说明。 [发行版](https://github.com/wd-fz/Banira/releases) · [安装参数](deploy/README.md#一键部署)
+在服务器的交互终端运行以下命令，打开**中文部署向导**。脚本自动下载并校验正式版原生 CLI，宿主机无需安装 Python 或额外的菜单工具。
 
 ```sh
 curl -fsSLo banira-install.sh https://raw.githubusercontent.com/wd-fz/Banira/main/deploy/install.sh && \
   bash banira-install.sh
 ```
 
-引导脚本从提供 Rust CLI 的正式发行版下载并校验对应架构的二进制。向导支持公网 ACME、内网 CA、学校自有证书、外部反向代理和 DNS-01，也可使用在线发行或已导入的离线包。脚本也接受原有的双域名位置参数。 [安装参数、升级与手动部署](deploy/README.md) · [网络接入指南](docs/network-ingress-contract.md) · [下载发布包](https://github.com/wd-fz/Banira/releases)
+用 **↑ ↓** 或数字选择，按 **Enter** 确认。选好 HTTPS 方式、填入两个域名后，可以直接检查默认配置，也可以修改端口、数据库、安装来源或教师账号。最后输入 `y` 才会安装，直接回车可返回修改。
+
+只想先看检查结果，可在下载后运行 `bash banira-install.sh --dry-run`。原有双域名命令和自动化参数仍可使用。 [向导与安装参数](deploy/README.md#一键部署) · [网络接入指南](docs/network-ingress-contract.md) · [下载发布包](https://github.com/wd-fz/Banira/releases)
 
 推送 `v0.1.0` 这类版本标签会自动发布 GitHub Release。可在 Actions 手动运行 **Publish Banira release** 试打包并下载产物。 [发布工作流](.github/workflows/release.yml) · [维护者发布步骤](deploy/README.md#发布新版本)
 
