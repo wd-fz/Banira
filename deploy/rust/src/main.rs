@@ -59,6 +59,17 @@ enum Operation {
         #[arg(long)]
         output: Option<PathBuf>,
     },
+    /// Seal a verified ZIP for offline storage or authenticate and unpack it to a new ZIP.
+    BackupCopy {
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        key_file: PathBuf,
+        #[arg(long)]
+        decrypt: bool,
+    },
     /// Preview removal of aged, unneeded snapshots.
     PruneBackups {
         #[arg(long)]
@@ -686,6 +697,21 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
                 )?
             }
         },
+        Operation::BackupCopy {
+            input,
+            output,
+            key_file,
+            decrypt,
+        } => {
+            banira_maintenance::backup_crypto::convert(
+                input,
+                output,
+                key_file,
+                &settings.layout.database,
+                *decrypt,
+            )?;
+            json!({"ok":true, "encrypted":!*decrypt})
+        }
         Operation::Backup { output } => json!(operations::backup(
             &docker,
             &release,

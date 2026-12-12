@@ -190,6 +190,18 @@ docker exec -i "$(service app)" python - seed-program < "$repo/scripts/lifecycle
 jq -e '.fixture.submissions[0][3]==300' "$work/graded.json"
 "${cli[@]}" doctor | jq -e .ok
 saved=$("${cli[@]}" backup --json | jq -er .id)
+# Verify the historical container archive and its encrypted copy. The host
+# management commands retain their Python-free PATH throughout this rehearsal.
+openssl rand 32 > "$work/backup.key"
+chmod 600 "$work/backup.key"
+copy_args=(--key-file "$work/backup.key" --json)
+"${cli[@]}" backup-copy --input "$root/backups/$saved.zip" --output "$work/fixture.bkp" "${copy_args[@]}" | jq -e .encrypted
+"${cli[@]}" backup-copy --decrypt --input "$work/fixture.bkp" --output "$work/reopened.zip" "${copy_args[@]}" | jq -e .ok
+cmp "$root/backups/$saved.zip" "$work/reopened.zip"
+if "${cli[@]}" backup-copy --decrypt --input "$work/fixture.bkp" --output "$work/reopened.zip" "${copy_args[@]}" >/dev/null; then
+  echo 'Backup export overwrote existing file' >&2
+  exit 1
+fi
 if [[ -n $next_version ]]; then
   "${cli[@]}" bundle verify "$work/candidate" | jq -e --arg version "$next_version" '.verified and .version==$version'
   "${cli[@]}" bundle import "$work/candidate" | jq -e .verified

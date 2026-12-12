@@ -67,13 +67,9 @@ jobs:
           format: spdx-json
           output-file: dns-evidence/dns.spdx.json
           upload-artifact: false
-      - uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
-        with:
-          image-ref: banira-caddy-dns:ci
-          scanners: vuln,license
-          format: json
-          output: dns-evidence/dns.vulnerabilities.json
-          exit-code: '0'
+      - run: bash scripts/security/tools.sh trivy
+      - name: Scan the exact native image
+        run: bash scripts/security/image.sh banira-caddy-dns:ci dns-evidence/dns.vulnerabilities.json
       - run: gzip -1 dns-evidence/dns-image.tar
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -98,3 +94,8 @@ jobs:
           path: dns-evidence/dns-${{ matrix.arch }}.json
           if-no-files-found: error
           overwrite: true
+      - name: Evaluate complete image report before promotion
+        run: |
+          flags=(--image)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then flags+=(--release); fi
+          python3 scripts/security/gate.py "${flags[@]}" dns-evidence/dns.vulnerabilities.json

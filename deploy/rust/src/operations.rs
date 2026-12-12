@@ -920,8 +920,11 @@ struct BackupEntry {
 }
 
 pub fn verify_backup(path: &Path, database: &str) -> Result<()> {
-    let mut zip =
-        zip::ZipArchive::new(File::open(path)?).map_err(|_| Error::new("BACKUP_MANIFEST", 4))?;
+    verify_backup_file(File::open(path)?, database)
+}
+
+pub(crate) fn verify_backup_file(file: File, database: &str) -> Result<()> {
+    let mut zip = zip::ZipArchive::new(file).map_err(|_| Error::new("BACKUP_MANIFEST", 4))?;
     zip.validate_header_consistency()
         .map_err(|_| Error::new("BACKUP_MANIFEST", 4))?;
     let manifest = zip

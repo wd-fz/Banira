@@ -88,6 +88,7 @@ def config(overrides=None):
         # Set to use PostgreSQL instead of the SQLite file, e.g. postgresql://banira@localhost/banira
         "DATABASE_URL": os.getenv("BANIRA_DATABASE_URL") or None,
         # Where pg_dump and pg_restore of the server's version are, when not the first on PATH.
+        "MANAGED_BACKUP_KEY_FILE": os.getenv("BANIRA_MANAGED_BACKUP_KEY_FILE"),
         "PG_BIN": os.getenv("BANIRA_PG_BIN") or None,
         "UI_DIR": ROOT / "frontend" / "dist",
         "SDK_FILE": ROOT / "sdk" / "dist" / "banira.js",

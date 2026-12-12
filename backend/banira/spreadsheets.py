@@ -41,10 +41,14 @@ def verify_archive(data):
         files = archive.infolist()
         if len(files) > 100 or sum(info.file_size for info in files) > EXPANDED_LIMIT:
             fail("file", "工作簿解压后超过大小限制。", status=413)
+        if len({entry.filename.casefold() for entry in files}) != len(files):
+            fail("file", "工作簿包含重复的文件。")
         for entry in files:
             path = entry.filename.casefold()
             if (
                 entry.flag_bits & 1 or stat.S_ISLNK(entry.external_attr >> 16)
+                or "\\" in path or ":" in path or any(part in {"", ".", ".."} for part in path.rstrip("/").split("/"))
+                or entry.compress_type not in {0, 8}
                 or "vbaproject" in path or "externallinks/" in path or "embeddings/" in path
             ):
                 fail("file", "请移除宏、嵌入对象、外链和加密内容。")

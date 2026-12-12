@@ -112,6 +112,7 @@ test('CSS-free teacher and student workflows preserve the HTML assignment sandbo
     await expect(student.getByLabel('运行输出')).toHaveValue(/^55\s*$/)
     expect(pythonAssets.some(url => /python\.worker/i.test(url))).toBe(true)
     expect(pythonAssets.every(url => !url.includes('/pyodide/'))).toBe(true)
+    expect(pythonAssets.every(url => new URL(url).hostname !== new URL(student.url()).hostname)).toBe(true)
     await expectUnstyled(student, studentAssets)
     await button(student, '下一题').click()
     await student.getByRole('textbox', { name: '比较运算符', exact: true }).fill('>')

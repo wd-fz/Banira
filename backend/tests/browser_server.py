@@ -14,8 +14,8 @@ from banira.ai.provider import Completion
 from banira.auth import hash_password
 from banira.jobs import claim, run_job
 from banira.models import Preference, SystemSettings, User, db
-from banira.sandbox import available
 from banira.resources import create_resource_app
+from banira.sandbox import available
 
 main_port = int(os.getenv("BANIRA_TEST_APP_PORT", "4361"))
 resource_port = int(os.getenv("BANIRA_TEST_RESOURCE_PORT", "4362"))

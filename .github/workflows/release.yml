@@ -4,7 +4,7 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['deploy/rust/**', 'deploy/install.sh', 'deploy/caddy-dns/**', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*candidate*', 'scripts/verify_experience_offline.sh', 'scripts/verify_ops_deployment.py', '.github/workflows/dns-ingress.yml', '.github/workflows/release.yml']
+    paths: ['scripts/security/**', '.github/workflows/security.yml', 'deploy/Dockerfile', 'deploy/compose.yaml', 'deploy/rust/**', 'deploy/install.sh', 'deploy/caddy-dns/**', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*candidate*', 'scripts/verify_experience_offline.sh', 'scripts/verify_ops_deployment.py', '.github/workflows/dns-ingress.yml', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -338,12 +338,12 @@ jobs:
           format: spdx-json
           output-file: release/sbom.spdx.json
           upload-artifact: false
-      - uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
-        with:
-          image-ref: banira-candidate:local
-          format: json
-          output: release/vulnerabilities.json
-          exit-code: '0'
+      - run: bash scripts/security/tools.sh trivy
+      - name: Scan the exact native image
+        run: bash scripts/security/image.sh banira-candidate:local release/vulnerabilities.json
+      - name: Passive OWASP ZAP checks on a disposable synthetic application
+        if: matrix.runner.arch == 'amd64' && matrix.variant == 'base'
+        run: bash scripts/security/zap.sh
       - name: Export the tested image and evidence
         run: |
           docker save banira-candidate:local | gzip -1 > release/image.tar.gz
@@ -371,6 +371,12 @@ jobs:
           path: release/${{ matrix.variant }}-${{ matrix.runner.arch }}.json
           if-no-files-found: error
           overwrite: true
+
+      - name: Evaluate complete image report before promotion
+        run: |
+          flags=(--image)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then flags+=(--release); fi
+          python3 scripts/security/gate.py "${flags[@]}" release/vulnerabilities.json
 
   offline-candidate:
     needs: [build, native-cli, candidate]
@@ -481,9 +487,17 @@ jobs:
           (cd native && sha256sum --check "banira-linux-$ARCH.sha256" && chmod 755 "banira-linux-$ARCH")
           bash scripts/verify_ingress_offline.sh "$PWD/native/banira-linux-$ARCH" "$ARCH" "$VARIANT"
 
+  security:
+    if: github.event_name == 'push'
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/security.yml
+
   registry:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'wd-fz/Banira'
-    needs: [build, candidate, native-cli, offline-candidate, ingress-external, dns-candidate, ingress-offline, regression, experience, operations]
+    needs: [build, candidate, native-cli, offline-candidate, ingress-external, dns-candidate, ingress-offline, regression, experience, operations, security]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -507,6 +521,14 @@ jobs:
         with:
           pattern: dns-image-*
           path: candidates
+      - name: Require six complete reports before signing in to GHCR
+        run: |
+          for arch in amd64 arm64; do
+            for variant in base pg18; do
+              python3 scripts/security/gate.py --release --image "candidates/image-$variant-$arch/vulnerabilities.json"
+            done
+            python3 scripts/security/gate.py --release --image "candidates/dns-image-$arch/dns.vulnerabilities.json"
+          done
       - name: Publish the tested image indexes
         id: index
         env:

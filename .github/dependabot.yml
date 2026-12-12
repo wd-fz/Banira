@@ -1,0 +1,26 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directories: [/deploy, /deploy/caddy-dns]
+    schedule: {interval: daily}
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule: {interval: daily}
+  - package-ecosystem: uv
+    directory: /backend
+    schedule: {interval: weekly}
+  - package-ecosystem: npm
+    directories: [/frontend, /sdk]
+    schedule: {interval: weekly}
+  - package-ecosystem: cargo
+    directory: /deploy/rust
+    schedule: {interval: weekly}
+  - package-ecosystem: gomod
+    directory: /deploy/caddy-dns
+    schedule: {interval: weekly}

@@ -81,8 +81,13 @@ export function retainSessionDrafts(user?: string) {
   try {
     for (const key of Object.keys(sessionStorage)) {
       if (!key.startsWith(prefix)) continue
-      const entry = JSON.parse(sessionStorage.getItem(key) ?? 'null') as CachedDraft | null
-      if (!user || !key.startsWith(prefix + user + '.') || !valid(entry)) sessionStorage.removeItem(key)
+      if (!user || !key.startsWith(prefix + user + '.')) {
+        sessionStorage.removeItem(key)
+        continue
+      }
+      try {
+        if (!valid(JSON.parse(sessionStorage.getItem(key) ?? 'null'))) sessionStorage.removeItem(key)
+      } catch { sessionStorage.removeItem(key) }
     }
   } catch { /* Browser storage is optional. */ }
 }
