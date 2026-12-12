@@ -28,5 +28,15 @@ new CacheFirst({
 }))
 
 self.addEventListener('message', event => {
-  if (event.data?.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting())
+  // A waiting worker can be addressed by a client of the previous version.
+  // Check the browser's sender metadata, never an origin supplied in the payload.
+  if (event.origin !== self.location.origin) return
+  const sender = event.source
+  if (!sender || !('type' in sender) || sender.type !== 'window' || !sender.id
+    || sender.frameType === 'nested' || !sender.url.startsWith(self.registration.scope)) return
+  const message: unknown = event.data
+  if (!message || typeof message !== 'object' || Array.isArray(message)
+    || !Object.hasOwn(message, 'type') || Object.keys(message).length !== 1
+    || !('type' in message) || message.type !== 'SKIP_WAITING') return
+  event.waitUntil(self.skipWaiting())
 })

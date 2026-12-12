@@ -136,6 +136,25 @@ jobs:
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           category: /language:${{ matrix.language }}
+          output: codeql-results
+      - name: Require origin validation in the service worker
+        if: matrix.language == 'javascript-typescript'
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          from pathlib import Path
+          runs = [run for path in Path('codeql-results').rglob('*.sarif')
+                  for run in json.loads(path.read_bytes())['runs']]
+          if not runs or not any(run['tool']['driver']['name'] == 'CodeQL' for run in runs):
+              raise SystemExit("Missing JavaScript CodeQL evidence")
+          findings = [item for run in runs for item in run['results']
+                      if item['ruleId'] == 'js/missing-origin-check'
+                      and any(loc['physicalLocation']['artifactLocation']['uri'].endswith('frontend/src/sw.ts')
+                              for loc in item['locations'])]
+          print("Service worker js/missing-origin-check findings", len(findings))
+          if findings:
+              raise SystemExit("Review the service worker message origin")
+          PYTHON
 
   runtime-images:
     runs-on: ubuntu-latest
