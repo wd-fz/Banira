@@ -115,19 +115,24 @@ def rate_limit(username_key, ip, *, reauth=False):
         keys = [(digest(f"ip:{ip}"), current_app.config["LOGIN_IP_ATTEMPTS"]),
                 (digest(f"account:{username_key}"), current_app.config["LOGIN_ACCOUNT_ATTEMPTS"]),
                 (digest(f"user:{ip}:{username_key}"), current_app.config["LOGIN_ATTEMPTS"])]
+    reservations = []
     for key, limit in keys:
-        window = db.session.get(LoginWindow, key)
+        window = db.session.get(LoginWindow, key, populate_existing=True)
         if not window:
-            db.session.add(LoginWindow(key=key, expires_at=current + timedelta(minutes=15), count=1))
+            window = LoginWindow(key=key, expires_at=current + timedelta(minutes=15), count=1)
+            db.session.add(window)
         elif window.count >= limit:
             throttled = True
         else:
             window.count += 1
+        reservations.append((key, window.expires_at))
     db.session.commit()
     if throttled:
         if reauth:
             raise ApiError(429, "REAUTH_RATE_LIMIT", "确认密码次数过多，请稍后再试。")
         raise ApiError(429, "LOGIN_RATE_LIMIT", "登录尝试次数过多，请稍后再试。")
+
+    return reservations
 
 
 def verify_reauthentication(password, role):
@@ -169,7 +174,7 @@ def verify_reauthentication(password, role):
 
 def verify_login(username, password, ip):
     key = normalize_username(username)
-    rate_limit(key, ip)
+    reservations = rate_limit(key, ip)
     user = db.session.scalar(select(User).where(User.username_key == key))
     hashed = user.password_hash if user else current_app.extensions["banira_dummy_hash"]
     valid = check_password_hash(hashed, password)
@@ -180,6 +185,12 @@ def verify_login(username, password, ip):
     user = db.session.get(User, uid)
     if not user or not user.active or user.password_hash != hashed:
         raise ApiError(401, "INVALID_CREDENTIALS", "账号或密码不正确。")
+    # Reserve before hashing to bound concurrent attempts. Refund only this
+    # successful check in its original windows under the session write lock.
+    for window_key, expires in reservations:
+        db.session.execute(update(LoginWindow).where(
+            LoginWindow.key == window_key, LoginWindow.expires_at == expires, LoginWindow.count > 0,
+        ).values(count=LoginWindow.count - 1))
     return user
 
 

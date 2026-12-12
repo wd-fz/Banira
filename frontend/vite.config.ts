@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'postcss'
@@ -7,26 +8,54 @@ import { defineConfig } from 'vite'
 import type { Plugin as VitePlugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// Full Python (Pyodide) loads these from <base>pyodide/ at run time, only when
-// a student or teacher picks it. They are served in development and copied
-// into the build as they are; nothing else in the app imports them.
-const pyodideFiles = ['pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json']
-const pyodideRoot = fileURLToPath(new URL('./node_modules/pyodide/', import.meta.url))
-function pyodideAssets(): VitePlugin {
+// Both locked modules define a single, unshared wasm32 memory. Lower its
+// declared maximum (64 KiB pages) without rewriting any code or offsets.
+// An upstream change requires rechecking the memory section and the digest.
+function boundedModule(path: string, digest: string, offset: number, descriptor: string, pages: number) {
+  const data = readFileSync(new URL('./node_modules/' + path, import.meta.url))
+  if (createHash('sha256').update(data).digest('hex') !== digest
+    || data.subarray(offset, offset + 9).toString('hex') !== descriptor) {
+    throw new Error('Unreviewed WebAssembly memory layout for ' + path)
+  }
+  // WebAssembly accepts padded unsigned LEB128 within the width of a u32.
+  data.set([0x80 | (pages & 127), 0x80 | ((pages >> 7) & 127), 0], offset + 6)
+  if (!WebAssembly.validate(data)) throw new Error('Invalid bounded runtime ' + path)
+  return data
+}
+
+function pythonAssets(): VitePlugin {
+  const micro = boundedModule('@micropython/micropython-webassembly-pyscript/micropython.wasm',
+    'd5913c9327072e71d3e7a2e9384ea326f7d784bcc2f50a01b602c52bd2bdcafd', 3290, '050701018302808002', 1024)
+  const pyodide = boundedModule('pyodide/pyodide.asm.wasm',
+    'e14d49ceca9b4a0e274ea918f3a898de2d3880b6e5573a6cfe1a2267ecc70329', 37471, '05070101e003808004', 4096)
+  const name = 'assets/micropython-' + createHash('sha256').update(micro).digest('hex').slice(0, 16) + '.wasm'
+  const files = new Map([[name, micro], ['pyodide/v1/pyodide.asm.wasm', pyodide]])
+  for (const asset of ['pyodide.asm.mjs', 'python_stdlib.zip', 'pyodide-lock.json']) {
+    files.set('pyodide/v1/' + asset, readFileSync(new URL('./node_modules/pyodide/' + asset, import.meta.url)))
+  }
   let base = '/'
   return {
-    name: 'banira-pyodide-assets',
+    name: 'banira-python-assets',
+    config: () => ({ define: { __BANIRA_MICRO_WASM__: JSON.stringify(name) } }),
     configResolved(config) { base = config.base },
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
-        const name = request.url?.split('?')[0]?.slice((base + 'pyodide/').length)
-        if (!request.url?.startsWith(base + 'pyodide/') || !name || !pyodideFiles.includes(name)) return next()
-        response.setHeader('Content-Type', name.endsWith('.wasm') ? 'application/wasm' : name.endsWith('.mjs') ? 'text/javascript' : 'application/octet-stream')
-        response.end(readFileSync(pyodideRoot + name))
+        const file = request.url?.split('?')[0]?.slice(base.length)
+        if (!request.url?.startsWith(base) || !file || !files.has(file)) return next()
+        response.setHeader('Content-Type', file.endsWith('.wasm') ? 'application/wasm' : file.endsWith('.mjs') ? 'text/javascript' : 'application/octet-stream')
+        response.end(files.get(file))
       })
     },
-    generateBundle() {
-      for (const name of pyodideFiles) this.emitFile({ type: 'asset', fileName: 'pyodide/' + name, source: readFileSync(pyodideRoot + name) })
+    generateBundle(_options, bundle) {
+      // Vite also follows the optional new URL fallback in the upstream worker.
+      // Never leave an unbounded spare binary in the published assets.
+      for (const asset of Object.values(bundle)) {
+        if (asset.type === 'asset' && asset.fileName.endsWith('.wasm')
+          && createHash('sha256').update(asset.source).digest('hex') === 'd5913c9327072e71d3e7a2e9384ea326f7d784bcc2f50a01b602c52bd2bdcafd') {
+          asset.source = micro
+        }
+      }
+      for (const [fileName, source] of files) this.emitFile({ type: 'asset', fileName, source })
     },
   }
 }
@@ -55,7 +84,7 @@ export default defineConfig(({ mode }) => {
   return {
     base,
     plugins: [
-      vue(), tailwindcss(), pyodideAssets(),
+      vue(), tailwindcss(), pythonAssets(),
       VitePWA({
         injectRegister: null,
         registerType: 'prompt',
@@ -70,36 +99,12 @@ export default defineConfig(({ mode }) => {
           theme_color: '#5d4897',
           icons: [192, 512].map(size => ({ src: `icons/banira-${size}.png`, sizes: `${size}x${size}`, type: 'image/png' })),
         },
-        workbox: {
+        strategies: 'injectManifest',
+        srcDir: 'src',
+        filename: 'sw.ts',
+        injectManifest: {
           globPatterns: ['offline.html', 'icons/*.png'],
-          navigateFallback: null,
-          cleanupOutdatedCaches: true,
-          runtimeCaching: [
-            {
-              urlPattern: ({ request, sameOrigin }) => sameOrigin && request.mode === 'navigate',
-              handler: 'NetworkOnly',
-              options: { precacheFallback: { fallbackURL: 'offline.html' } },
-            },
-            {
-              urlPattern: ({ url, sameOrigin }) => {
-                const scope = self.location.pathname.replace(/sw\.js$/, '')
-                return sameOrigin && url.pathname.startsWith(scope + 'assets/')
-                  && /-[A-Za-z0-9_\-]{8,}\.(?:js|mjs|css|woff2?|wasm|webp)$/.test(url.pathname)
-              },
-              handler: 'CacheFirst',
-              options: {
-                cacheName: `banira-static:${base}`,
-                plugins: [{
-                  cacheWillUpdate: async ({ response }) => {
-                    if (response.status !== 200 || response.redirected
-                      || /no-store|private/i.test(response.headers.get('Cache-Control') ?? '')) return null
-                    return response
-                  },
-                }],
-                expiration: { maxEntries: 450, maxAgeSeconds: 31 * 24 * 60 * 60, purgeOnQuotaError: true },
-              },
-            },
-          ],
+          minify: 'esbuild',
         },
       }),
     ],

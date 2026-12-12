@@ -114,10 +114,10 @@ def config(overrides=None):
         "JUDGE_SECONDS": min(110, max(2, float(os.getenv("BANIRA_JUDGE_SECONDS", "60")))),
         "JUDGE_PENDING_PER_STUDENT": max(1, int(os.getenv("BANIRA_JUDGE_PENDING_PER_STUDENT", "6"))),
         "BUSY_TIMEOUT_MS": 15_000,
-        "LOGIN_ATTEMPTS": 8,
-        "LOGIN_IP_ATTEMPTS": 300,
-        "LOGIN_ACCOUNT_ATTEMPTS": 40,
-        "REAUTH_ATTEMPTS": 20,
+        "LOGIN_ATTEMPTS": max(1, min(10000, int(os.getenv("BANIRA_LOGIN_ATTEMPTS", "8")))),
+        "LOGIN_IP_ATTEMPTS": max(1, min(10000, int(os.getenv("BANIRA_LOGIN_IP_ATTEMPTS", "300")))),
+        "LOGIN_ACCOUNT_ATTEMPTS": max(1, min(10000, int(os.getenv("BANIRA_LOGIN_ACCOUNT_ATTEMPTS", "40")))),
+        "REAUTH_ATTEMPTS": max(1, min(10000, int(os.getenv("BANIRA_REAUTH_ATTEMPTS", "20")))),
         "LOG_LEVEL": os.getenv("BANIRA_LOG_LEVEL", "INFO"),
         "AUDIT_RETENTION_DAYS": int(os.getenv("BANIRA_AUDIT_RETENTION_DAYS", "180")),
         "AI_BASE_URL": os.getenv("BANIRA_AI_BASE_URL", ""),
@@ -172,7 +172,8 @@ def config(overrides=None):
     settings["MAX_CONTENT_LENGTH"] = settings["MAX_ZIP_BYTES"] + settings["MAX_JSON_BYTES"] + 64 * 1024
     settings["MAX_FORM_MEMORY_SIZE"] = 256 * 1024
     settings["MAX_FORM_PARTS"] = 10
-    settings["SESSION_COOKIE_NAME"] = "banira_session"
+    settings["SESSION_COOKIE_NAME"] = "__Host-banira_session" if main.scheme == "https" else "banira_session"
+    settings["SESSION_COOKIE_PATH"] = "/"
     settings["SESSION_COOKIE_SECURE"] = main.scheme == "https"
     settings["SESSION_COOKIE_HTTPONLY"] = True
     settings["SESSION_COOKIE_SAMESITE"] = "Lax"

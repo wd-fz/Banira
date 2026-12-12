@@ -47,7 +47,9 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
       await login(pupil, engine, 'student')
       await expect(pupil.getByRole('link', { name: '部署验收题', exact: true })).toBeVisible()
       const cookies = await context.cookies(app)
-      expect(cookies.find(cookie => cookie.name === 'banira_session')).toMatchObject({
+      expect(cookies.some(cookie => cookie.name === 'banira_session')).toBe(false)
+      expect(cookies.find(cookie => cookie.name === '__Host-banira_session')).toMatchObject({
+        path: '/',
         domain: new URL(app!).hostname, secure: true, httpOnly: true, sameSite: 'Lax',
       })
       expect(await context.cookies(resource)).toEqual([])

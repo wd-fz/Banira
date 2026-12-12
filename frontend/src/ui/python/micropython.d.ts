@@ -1,5 +1,6 @@
 declare module '@micropython/micropython-webassembly-pyscript/micropython.mjs' {
   interface MicroPython {
+    registerJsModule(name: string, module: object): void
     runPython(code: string): unknown
     globals: { get(key: string): unknown; set(key: string, value: unknown): void }
   }

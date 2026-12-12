@@ -1,4 +1,6 @@
 {$BANIRA_APP_HOST} {
+	header -Server
+	header >Strict-Transport-Security "max-age=31536000"
 	encode zstd gzip
 	reverse_proxy app:5000 {
 		header_up -X-Banira-Ops-Permit
@@ -19,6 +21,8 @@
 }
 
 {$BANIRA_RESOURCE_HOST} {
+	header -Server
+	header >Strict-Transport-Security "max-age=31536000"
 	encode zstd gzip
 	reverse_proxy resources:5001 {
 		header_up -Cookie

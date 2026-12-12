@@ -128,6 +128,9 @@ def create_app(overrides=None):
     @app.after_request
     def response_headers(response):
         finish_operations(response)
+        if app.config["SESSION_COOKIE_NAME"].startswith("__Host-") and "banira_session" in request.cookies:
+            # Never authenticate from the legacy name on HTTPS.
+            response.delete_cookie("banira_session", path="/", secure=True, httponly=True, samesite="Lax")
         resource = app.config["RESOURCE_ORIGIN"]
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"

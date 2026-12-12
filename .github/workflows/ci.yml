@@ -10,6 +10,24 @@ permissions:
   contents: read
 
 jobs:
+  production-pwa:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      NODE_OPTIONS: --max-old-space-size=2048
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+      - run: npm --prefix frontend ci
+      - run: npm --prefix frontend run build
+      - run: test -s frontend/dist/sw.js && test -s frontend/dist/offline.html
+
   deployment-history:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref_type == 'tag'
     runs-on: ubuntu-latest

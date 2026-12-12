@@ -239,6 +239,9 @@ pub fn export(instance: &Instance, args: &Export) -> Result<String> {
                     r#"server {{
     listen {server_port} ssl;
     server_name {host};
+    server_tokens off;
+    proxy_hide_header Strict-Transport-Security;
+    add_header Strict-Transport-Security "max-age=31536000" always;
     ssl_certificate {cert};
     ssl_certificate_key {key};
     if ($host != {host}) {{ return 421; }}
@@ -275,6 +278,8 @@ pub fn export(instance: &Instance, args: &Export) -> Result<String> {
                 output.push_str(&format!(
                     r#"{origin} {{
     tls {cert} {key}
+    header -Server
+    header >Strict-Transport-Security "max-age=31536000"
     @wrong_sni expression `{{http.request.tls.server_name}} != "{host}"`
     respond @wrong_sni 421
     request_body {{

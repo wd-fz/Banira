@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from flask import abort, current_app, g, send_from_directory
+from flask import abort, current_app, g, request, send_from_directory
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.security import safe_join
 
@@ -85,6 +85,10 @@ def create_resource_app(overrides=None):
     @app.get("/pyodide/<path:name>", defaults={"folder": "pyodide"})
     def python_runner(folder, name):
         if not folder:
+            # Fetch metadata is a navigation safeguard. Authorization of the
+            # execution channel still checks the exact parent origin and window.
+            if request.headers.get("Sec-Fetch-Dest", "iframe") != "iframe":
+                abort(404)
             index = Path(app.config["UI_DIR"], "python-runner.html")
             if not index.is_file():
                 abort(404)

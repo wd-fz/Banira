@@ -23,7 +23,7 @@ const unsubscribe = sdk.on('THEME_CHANGED', updateTheme)
 
 | 消息 | 方向 | 载荷 |
 |---|---|---|
-| `READY` | 作业 → 平台 | `protocolVersion: 1`；当前文档等待初始化 |
+| `READY` | 作业 → 平台 | `protocolVersion: 1`；当前文档向指定父 Origin 发送独立的 MessagePort |
 | `INIT` | 平台 → 作业 | 新 `channelId`、题目、当前作答、截止时间、主题、可选预览状态 |
 | `ANSWER_UPDATE` | 作业 → 平台 | 题目 ID 与对应答案 |
 | `SAVE_DRAFT_REQUEST` | 作业 → 平台 | 请求同步已有变更 |
@@ -33,4 +33,4 @@ const unsubscribe = sdk.on('THEME_CHANGED', updateTheme)
 | `SUBMIT_RESULT` | 平台 → 作业 | 成功或失败状态 |
 | `ERROR` | 平台 → 作业 | 有限错误码 |
 
-iframe 使用 `sandbox="allow-scripts"`。平台绑定 iframe 窗口、opaque Origin、当前协议、随机通道和消息大小，SDK 检查来源窗口及可信主站 Origin。资源独立提供，限制脚本、表单、连接和资源来源。换页时通道失效。作业应在教学前审核，教师脚本可以执行该隔离环境允许的浏览器行为。更多上下文见 [格式规范](../specifications/hwf-v1.md)。
+iframe 使用 `sandbox="allow-scripts"`。平台绑定 iframe 窗口、opaque Origin、当前协议、随机通道和消息大小，SDK 只向明确的可信父 Origin 传递端口。主站验证发送窗口、opaque Origin 和协议后，INIT、答案及通知都经同一 MessageChannel 传输。请继续使用资源服务提供的 /sdk/banira.js，升级后重新加载已打开的作业。资源独立提供，限制脚本、表单、连接和资源来源。换页时通道失效。作业应在教学前审核，教师脚本可以执行该隔离环境允许的浏览器行为。更多上下文见 [格式规范](../specifications/hwf-v1.md)。

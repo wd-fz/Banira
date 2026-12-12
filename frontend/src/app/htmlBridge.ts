@@ -23,6 +23,7 @@ export function createHtmlBridge(callbacks: BridgeCallbacks) {
   let frame: HTMLIFrameElement | null = null
   let loaded = false
   let channelId: string | undefined
+  let active: MessagePort | undefined
   let timer: number | undefined
   let epoch = 0
   let messages = 0
@@ -31,7 +32,7 @@ export function createHtmlBridge(callbacks: BridgeCallbacks) {
 
   function send(type: string, payload: unknown) {
     if (channelId) {
-      frame?.contentWindow?.postMessage({ type, protocolVersion, channelId, payload }, '*')
+      active?.postMessage({ type, protocolVersion, channelId, payload })
     }
   }
 
@@ -42,6 +43,8 @@ export function createHtmlBridge(callbacks: BridgeCallbacks) {
 
   function waitForReady() {
     window.clearTimeout(timer)
+    active?.close()
+    active = undefined
     channelId = undefined
     epoch = 0
     messages = 0
@@ -72,6 +75,25 @@ export function createHtmlBridge(callbacks: BridgeCallbacks) {
 
   function receive(event: MessageEvent) {
     if (!loaded || !frame?.contentWindow || event.source !== frame.contentWindow || event.origin !== 'null') return
+    // A sandboxed document has an opaque origin. It must initiate the
+    // transfer to the exact parent origin. Never send data to the WindowProxy.
+    if (active || event.ports.length !== 1) return
+    const data = messageHeader(event.data)
+    if (data?.type !== 'READY' || Object.keys(data).length !== 2) return
+    const port = event.ports[0]!
+    const content = callbacks.content()
+    if (!content) return port.close()
+    active = port
+    port.onmessage = message => {
+      if (loaded && active === port) receiveOnPort(message)
+    }
+    channelId = crypto.randomUUID()
+    clearTimeout(timer)
+    send('INIT', { ...content, theme })
+    callbacks.status('ready')
+  }
+
+  function receiveOnPort(event: MessageEvent) {
     const data = messageHeader(event.data)
     const content = callbacks.content()
     if (!data || !content) return
@@ -81,13 +103,6 @@ export function createHtmlBridge(callbacks: BridgeCallbacks) {
       messages = 0
     }
     if (++messages > 72) return
-    if (data.type === 'READY' && !channelId && Object.keys(data).length === 2) {
-      channelId = crypto.randomUUID()
-      clearTimeout(timer)
-      send('INIT', { ...content, theme })
-      callbacks.status('ready')
-      return
-    }
     if (content.readOnly || !channelId || data.channelId !== channelId || Object.keys(data).some(key => !['type', 'protocolVersion', 'channelId', 'payload'].includes(key))) return
     switch (data.type) {
       case 'ANSWER_UPDATE': {
