@@ -91,6 +91,27 @@ const readCopy = (page: Page) => page.evaluate(() => {
   return key ? JSON.parse(sessionStorage.getItem(key)!) : null
 })
 
+// Recreate a reload between the synchronous session write and the asynchronous
+// IndexedDB commit. Only this test's single personal-device slot is rewound.
+async function restoreEarlierDeviceWrite(page: Page, earlier: object) {
+  await page.evaluate(copy => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open('banira-personal-drafts')
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const db = request.result
+      const transaction = db.transaction('drafts', 'readwrite')
+      const cursor = transaction.objectStore('drafts').openCursor()
+      cursor.onsuccess = () => {
+        if (!cursor.result) return transaction.abort()
+        const { owner, schema } = cursor.result.value
+        cursor.result.update({ ...copy, owner, schema })
+      }
+      transaction.onabort = () => { db.close(); reject(new Error('Missing personal draft')) }
+      transaction.oncomplete = () => { db.close(); resolve() }
+    }
+  }), earlier)
+}
+
 for (const lite of [false, true]) {
   const mode = lite ? 'lite' : 'md3e'
   const editor = (tab: Page) => lite ? tab.getByLabel('Python 代码') : tab.locator('.cm-content')
@@ -113,6 +134,8 @@ for (const lite of [false, true]) {
     await button('保存草稿').click()
     await expect(saved(page)).toBeVisible()
     await editor(page).fill(submittedCode)
+    await expect.poll(() => readCopy(page)).toMatchObject({ answers: { program: submittedCode } })
+    const beforeSubmit = await readCopy(page)
     const requests: { requestId: string; answers: { program: string } }[] = []
     let receipts = 0
     await page.route('**/assignments/*/submit', async route => {
@@ -133,13 +156,20 @@ for (const lite of [false, true]) {
     await send('正式提交')
     await expect.poll(() => requests.length).toBe(1)
     await expect(page.getByText(/网络连接中断|提交结果待核对/).first()).toBeVisible()
+    if (lite) {
+      await expect(button('重试提交')).toBeVisible()
+      await restoreEarlierDeviceWrite(page, beforeSubmit)
+    }
     await page.reload()
     await codeIs(page, submittedCode)
+    const pending = await readCopy(page)
+    expect(pending.submission).toEqual(requests[0])
     await send('重试提交')
     await expect(page.getByText('判分队列已满').first()).toBeVisible()
     await expect(button('正式提交')).toBeEnabled()
     await expect(editor(page)).toBeEditable()
     expect(requests[1]).toEqual(requests[0])
+    if (lite) await restoreEarlierDeviceWrite(page, pending)
     expect(await readCopy(page)).toMatchObject({ answers: { program: submittedCode } })
     await page.reload()
     await codeIs(page, submittedCode)

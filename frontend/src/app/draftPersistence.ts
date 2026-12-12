@@ -9,6 +9,7 @@ export interface CachedDraft {
   expiresAt: number
   editedAt?: number
   writeId?: string
+  writeOrder?: { writer: string; sequence: number }
   submission?: SubmitSnapshot
 }
 
@@ -27,6 +28,7 @@ const databaseName = 'banira-personal-drafts'
 const ttl = 8 * 60 * 60 * 1000
 const newId = () => crypto.getRandomValues(new Uint32Array(4)).join('-')
 const writer = newId()
+let sequence = 0
 let connection: ReturnType<typeof openDB<DraftDatabase>> | undefined
 let writes: Promise<unknown> = Promise.resolve()
 const storage = () => connection ??= openDB<DraftDatabase>(databaseName, 1, {
@@ -101,26 +103,39 @@ export function draftPersistence(owner: string, assignment: string, version: str
   return {
     async load() {
       const copies: CachedCopy[] = []
+      const superseded: CachedCopy[] = []
       try {
         const entry = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null') as CachedDraft | null
         if (valid(entry)) copies.push({ key: sessionKey, entry })
         else sessionStorage.removeItem(sessionKey)
       } catch { /* Cache is optional. */ }
-      if (!allowPersonal || !personalDrafts(owner)) return { copies, failure: false }
+      if (!allowPersonal || !personalDrafts(owner)) return { copies, superseded, failure: false }
       try {
+        const session = copies[0]?.entry.writeOrder
         await writes
         const range = IDBKeyRange.bound(idbKey, idbKey + '.\uffff')
         const tx = (await storage()).transaction('drafts')
         for (let cursor = await tx.store.openCursor(range); cursor; cursor = await cursor.continue()) {
           if (cursor.value.owner === owner && cursor.value.schema === 1 && valid(cursor.value)) {
-            copies.push({ key: cursor.key, entry: cursor.value })
+            const copy = { key: cursor.key, entry: cursor.value }
+            const device = copy.entry.writeOrder
+            // Reload can interrupt a pending IndexedDB write after sessionStorage
+            // has advanced. Compare only ordered writes by the very same document.
+            // A cloned tab may still have an older session than the live writer.
+            if (session && device && session.writer === device.writer && cursor.key === idbKey + '.' + session.writer
+              && Number.isSafeInteger(session.sequence) && Number.isSafeInteger(device.sequence)
+              && session.sequence > device.sequence) {
+              superseded.push(copy)
+            } else copies.push(copy)
           }
         }
-        return { copies, failure: false }
-      } catch { return { copies, failure: true } }
+        return { copies, superseded, failure: false }
+      } catch { return { copies, superseded, failure: true } }
     },
-    async save(draft?: Omit<CachedDraft, 'expiresAt' | 'writeId'>, replaced: CachedCopy[] = []) {
-      const entry = draft && { ...draft, expiresAt: Date.now() + ttl, writeId: newId() }
+    async save(draft?: Omit<CachedDraft, 'expiresAt' | 'writeId' | 'writeOrder'>, replaced: CachedCopy[] = []) {
+      const entry = draft && {
+        ...draft, expiresAt: Date.now() + ttl, writeId: newId(), writeOrder: { writer, sequence: ++sequence },
+      }
       let failure = false
       try {
         if (entry) sessionStorage.setItem(sessionKey, JSON.stringify(entry))

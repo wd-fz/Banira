@@ -128,7 +128,8 @@ export async function createDraftSession(
   }
 
   async function restore() {
-    const { copies, failure } = await store.load()
+    const { copies, superseded, failure } = await store.load()
+    replacedCopies.push(...superseded)
     const savedAnswers = serialized(server.answers)
     const remaining = []
     for (const copy of copies) {
