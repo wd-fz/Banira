@@ -9,7 +9,7 @@ database=sqlite
 if [[ $variant == pg18 ]]; then database=postgresql; fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-args=("$repo/scripts/bundle_ci_candidate.py" assemble release indexes candidate/oci.tar "$work/unused" "$cli")
+args=("$repo/scripts/bundle_ci_candidate.py" assemble release indexes candidate/oci.tar "$cli")
 python3 "${args[@]}" "$work/external" --arch "$arch" --variant "$variant" --ingress-mode external
 python3 "${args[@]}" "$work/dns" --arch "$arch" --variant "$variant" --ingress-mode dns \
   --dns-oci dns-candidate/dns-oci.tar --dns-indexes dns-indexes

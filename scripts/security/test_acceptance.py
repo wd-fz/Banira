@@ -25,6 +25,11 @@ class Acceptance(unittest.TestCase):
                         dict(backup_seconds=[2]), dict(restore_seconds=[1, float("nan"), 2]), dict(elf=[])):
             with self.assertRaises(ValueError):
                 metrics(dict(data, **changes), report, "release", "pg18")
+        data.pop("deb")
+        with self.assertRaises(ValueError):
+            metrics(data, report, "release", "pg18")
+        data["apk"] = ["sqlite-libs", "postgresql18-client"]
+        self.assertEqual(metrics(data, report, "release", "pg18")["os_packages"], 2)
         first = dict(database="one", metrics=measured)
         second = dict(database="one", metrics=dict(measured, expanded_bytes=800))
         self.assertEqual(comparison(first, second)["expanded_bytes"], -20)

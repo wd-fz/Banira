@@ -8,6 +8,10 @@
 
 新版本发布后，从正式 Release 读取清单。SQLite 使用 `images.base.digest`，PostgreSQL 18 使用 `images.postgres["18"].digest`。使用同一个摘要启动三个业务服务。当前 Dockerfile 仅接受 PostgreSQL 18，不能将其他主版本直接交给该客户端。SQLite 专用镜像不包含 PostgreSQL 驱动。见[运行镜像清单](../docs/security/RUNTIME_IMAGE.md)。Caddy 固定到经过验证的镜像索引。
 
+从 v0.5.0 起，标准代理使用项目在 GHCR 构建的 Caddy，镜像名为 `ghcr.io/wd-fz/banira:proxy-运行编号-尝试次数`，同时固定 SHA-256。只包含 Caddy 标准模块。部署及升级时请保留已有的 Caddy 数据卷和本地 CA。镜像站需同步归档中 `deploy/compose.yaml` 指定的代理摘要及对应平台层。历史归档继续从 Docker Hub 获取当时的 `library/caddy`。
+
+从旧版切换时，先在联网中转机和目标机更新并校验 v0.5.0 的原生 CLI，再执行预取、离线打包或导入。准备回退时一并保留旧版归档、镜像、校验材料和数据库备份。已有离线目录继续按原清单校验，不要手动替换其中的代理层。宿主机无需安装 Python。容器内的 Python 3.13 与学生判题用的 CPython 3.12 WASI 相互独立。
+
 ```sh
 export BANIRA_IMAGE=ghcr.io/wd-fz/banira@sha256:替换为版本清单中的摘要
 docker pull "$BANIRA_IMAGE"

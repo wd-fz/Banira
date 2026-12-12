@@ -21,7 +21,8 @@ app_port=${BANIRA_INGRESS_EXTERNAL_APP_PORT:-18530}
 resource_port=${BANIRA_INGRESS_EXTERNAL_RESOURCE_PORT:-18531}
 origin="https://$app:$public"
 resources="https://$resource:$public"
-fixture_caddy=caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+fixture_caddy=$(awk '$1=="image:" && $2~/^ghcr.io\/wd-fz\/banira:proxy-/ {print $2}' "$repo/deploy/compose.yaml")
+[[ $fixture_caddy =~ ^ghcr\.io/wd-fz/banira:proxy-[0-9]+-[0-9]+@sha256:[a-f0-9]{64}$ ]]
 export NO_PROXY="$app,$resource,$unrelated,127.0.0.1,${NO_PROXY:-}"
 offline=${BANIRA_INGRESS_TEST_OFFLINE:-0}
 variant=${BANIRA_INGRESS_TEST_DATABASE:-sqlite}

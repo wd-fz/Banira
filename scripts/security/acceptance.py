@@ -123,7 +123,7 @@ def main():
     lines = [f"### Strict image policy — {status}",
              f"Raw {result['raw']}, unique {result['unique']}",
              f"Blocking rows {result['strict_blocks']}, pending unrated {result['pending_unrated']}, exceptions 0",
-             "The official proxy and CI-only database are tracked separately in Security.",
+             "The managed proxy and CI-only database are tracked separately in Security.",
              "This review summary never authorizes publication."]
     for name, case in result["images"].items():
         lines.append(f"- {name} {case['manifest']} — {case['strict_blocks']} blocking rows")
