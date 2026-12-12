@@ -115,27 +115,27 @@ def verify(command, work):
     )
     assert "15000 / 15002" in text and "配置预览（未安装）" in text
 
-    secret = "private-test-value-never-print".ljust(40, "x")
-    dns = work / "dns.env"
-    dns.write_text(f"CF_API_TOKEN={secret}\n")
-    dns.chmod(0o600)
-    pg = work / "postgres.env"
-    pg.write_text(
-        f"BANIRA_DATABASE_URL=postgresql://user:{secret}@pg.school.test/banira\n"
-    )
-    pg.chmod(0o600)
+    # A synthetic canary, never a real token or connection string. Keep both
+    # fixtures private from creation, including when the runner uses umask 022.
+    canary = "TUI-REDACTION-TEST".ljust(40, "0")
+    with tempfile.NamedTemporaryFile(dir=work, mode="w", delete=False) as dns:
+        dns.write(f"CF_API_TOKEN={canary}\n")
+    with tempfile.NamedTemporaryFile(dir=work, mode="w", delete=False) as pg:
+        pg.write(
+            f"BANIRA_DATABASE_URL=postgresql://user:{canary}@pg.school.test/banira\n"
+        )
     text = terminal(
         preset,
         [
             (start, "5\r\r"),
-            ("DNS 凭据文件", f"{dns}\r\r\r"),
+            ("DNS 凭据文件", f"{dns.name}\r\r\r"),
             (MENU, "5\r2\r"),
-            ("BANIRA_DATABASE_URL", f"{pg}\r"),
+            ("BANIRA_DATABASE_URL", f"{pg.name}\r"),
             (MENU, "6\r2\rv0.5.0\r\r"),
         ],
     )
     assert "PostgreSQL 18" in text and "离线 · v0.5.0" in text and "cloudflare" in text
-    assert secret not in text and "配置预览（未安装）" in text
+    assert canary not in text and "配置预览（未安装）" in text
 
     text = terminal(preset, [(start, "\r\r\r\r")], term="dumb")
     assert (

@@ -125,6 +125,8 @@ asset=banira-linux-$arch
 [[ -z $cli_version || ( ${#cli_version} -le 80 && $cli_version =~ $version_pattern ) ]] || fail 'CLI 标签格式无效。'
 if [[ $attestation == true ]]; then
   command -v gh >/dev/null || fail '启用证明校验需要 GitHub CLI。'
+  gh attestation verify --help >/dev/null 2>&1 ||
+    fail '当前 gh 不支持发布证明校验，请更新 GitHub CLI。'
 fi
 if [[ $ui != on || $preview != true ]]; then
   command -v docker >/dev/null || fail '请先安装 Docker Engine 和 Compose。'
@@ -200,8 +202,8 @@ read -r checksum filename < "$scratch/$asset.sha256" || fail 'CLI 校验文件�
 if [[ $attestation == true ]]; then
   progress '正在核对 GitHub 发布证明…'
   gh attestation verify "$scratch/$asset" --repo wd-fz/Banira \
-    --signer-workflow wd-fz/Banira/.github/workflows/release.yml --source-ref "refs/tags/$cli_version" >/dev/null ||
-    fail 'CLI 来源证明校验失败。'
+    --signer-workflow wd-fz/Banira/.github/workflows/release.yml --source-ref "refs/tags/$cli_version" >/dev/null 2>&1 ||
+    fail 'CLI 来源证明校验失败，未执行安装程序。请检查版本标签、gh 登录状态和证明下载网络。'
 fi
 chmod 700 "$scratch/$asset"
 cli=$scratch/$asset
