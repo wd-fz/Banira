@@ -4,7 +4,9 @@ import { computed, onMounted, ref } from 'vue'
 import { assemble, programParts } from '../../app/format'
 import type { Answer, Blank, Sample } from '../../app/models'
 import AppButton from '../../ui/components/AppButton.vue'
-import { engineNames, needsFullPython, preloadPython, python, runPython, type PythonEngine, type RunResult } from '../../ui/python'
+import { engineNames, needsFullPython, python, type PythonEngine } from '../../ui/python'
+
+import { preloadPython, useProgramRunner } from '../../ui/python/programRunner'
 
 const props = defineProps<{
   code: string
@@ -31,8 +33,7 @@ function width(text = '') {
   return Math.max(3, columns + 1) + 'ch'
 }
 const stdin = ref(props.samples?.[0]?.input ?? '')
-const running = ref(false)
-const result = ref<RunResult>()
+const { running, result, engine: selected, run: execute } = useProgramRunner()
 const expected = computed(() => props.samples?.find(sample => sample.input === stdin.value)?.output)
 const matches = computed(() => result.value?.status === 'ok' && expected.value !== undefined && sameOutput(result.value.stdout, expected.value))
 const loadingEngine = computed(() => running.value && python.loading ? engineNames[python.loading] : '')
@@ -52,9 +53,8 @@ function update(id: string, text: string) {
 
 async function run(engine: PythonEngine = python.preferred) {
   if (running.value) return
-  running.value = true
-  result.value = await runPython(assemble(props.code, filled.value), stdin.value, engine)
-  running.value = false
+  selected.value = engine
+  await execute(assemble(props.code, filled.value), stdin.value)
 }
 
 // MicroPython is half a megabyte: fetch it while the student reads the question,

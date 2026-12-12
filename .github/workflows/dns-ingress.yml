@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
           cache-dependency-path: deploy/caddy-dns/go.sum
       - name: Build and verify locked DNS modules
         working-directory: deploy/caddy-dns

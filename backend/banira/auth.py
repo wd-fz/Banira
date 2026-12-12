@@ -113,6 +113,7 @@ def rate_limit(username_key, ip, *, reauth=False):
                 (digest(f"reauth:ip:{ip}"), current_app.config["LOGIN_IP_ATTEMPTS"])]
     else:
         keys = [(digest(f"ip:{ip}"), current_app.config["LOGIN_IP_ATTEMPTS"]),
+                (digest(f"account:{username_key}"), current_app.config["LOGIN_ACCOUNT_ATTEMPTS"]),
                 (digest(f"user:{ip}:{username_key}"), current_app.config["LOGIN_ATTEMPTS"])]
     for key, limit in keys:
         window = db.session.get(LoginWindow, key)

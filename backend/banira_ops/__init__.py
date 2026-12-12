@@ -1,5 +1,6 @@
 """Independent HTTPS control plane for Banira Operations."""
 
+import base64
 import json
 import os
 import re
@@ -9,10 +10,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 from flask import Flask, abort, g, jsonify, request, send_from_directory
 
 from banira.config import origin as validated_origin
+from banira.http_security import RequestJSON, ambiguous_fields, transport_headers
 
 HEX_ID = re.compile(r"[0-9a-f]{32}")
 ROLES = ("viewer", "operator", "owner")
@@ -61,6 +63,8 @@ def store():
         from flask import current_app
 
         db = sqlite3.connect(current_app.config["OPS_DATABASE"], timeout=3)
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("PRAGMA secure_delete=ON")
         db.row_factory = sqlite3.Row
         g.ops_db = db
     return g.ops_db
@@ -97,13 +101,50 @@ def audit(event, result, actor=None):
     store().execute("INSERT INTO audit(at,actor,event,result) VALUES (?,?,?,?)", (int(time.time()), actor, event, result))
 
 
+def factor_cipher(db, key_path):
+    """Re-encrypt old TOTP secrets under a host-held key in one SQLite transaction."""
+    try:
+        file = os.open(key_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(file, "rb") as source:
+            key = source.read(65)
+        if not re.fullmatch(b"[0-9a-f]{64}", key):
+            raise ValueError("invalid key")
+        cipher = Fernet(base64.urlsafe_b64encode(bytes.fromhex(key.decode("ascii"))))
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            marker = db.execute("SELECT secret FROM keyring WHERE name='factor-check'").fetchone()
+            legacy = db.execute("SELECT secret FROM keyring WHERE name='factor'").fetchone()
+            if marker and cipher.decrypt(marker[0]) != b"banira-ops-factor-v1":
+                raise ValueError("incorrect factor key")
+            if legacy:
+                previous = Fernet(legacy[0])
+                rows = db.execute("SELECT rowid,secret FROM factor WHERE method='totp'").fetchall()
+                for row in rows:
+                    encrypted = cipher.encrypt(previous.decrypt(row["secret"])).decode()
+                    db.execute("UPDATE factor SET secret=? WHERE rowid=?", (encrypted, row["rowid"]))
+                db.execute("DELETE FROM pending")
+                db.execute("DELETE FROM keyring WHERE name='factor'")
+            elif not marker and db.execute("SELECT 1 FROM factor WHERE method='totp' LIMIT 1").fetchone():
+                raise ValueError("lost key metadata")
+            if not marker:
+                db.execute("INSERT INTO keyring VALUES ('factor-check', ?)",
+                           (cipher.encrypt(b"banira-ops-factor-v1").decode(),))
+        if legacy:
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return cipher
+    except (OSError, ValueError, InvalidToken):
+        raise RuntimeError("Operations factor key unavailable or inconsistent") from None
+
+
 def create_app(settings=None):
     app = Flask(__name__, static_folder=None)
+    app.json = RequestJSON(app)
     app.config.update(
         OPS_ORIGIN=os.environ.get("BANIRA_OPS_ORIGIN"),
         OPS_INSTANCE=os.environ.get("BANIRA_OPS_INSTANCE"),
         OPS_CONTROL="/run/banira-ops/control/control.json",
         OPS_DATABASE="/var/lib/banira-ops/identity.sqlite3",
+        OPS_FACTOR_KEY="/run/banira-ops/control/factor.key",
         OPS_STATUS="/run/banira-ops/status",
         OPS_REQUESTS="/run/banira-ops/requests",
         OPS_BUSINESS_KEY="/run/banira-ops/business/key",
@@ -136,18 +177,24 @@ def create_app(settings=None):
         db = store()
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA)
-        with db:
-            db.execute("INSERT OR IGNORE INTO keyring VALUES ('factor', ?)", (Fernet.generate_key().decode(),))
-        app.extensions["ops_factor_cipher"] = Fernet(db.execute("SELECT secret FROM keyring WHERE name='factor'").fetchone()[0])
-        db.close()
+        try:
+            app.extensions["ops_factor_cipher"] = factor_cipher(db, app.config["OPS_FACTOR_KEY"])
+        finally:
+            db.close()
         g.pop("ops_db", None)
 
     @app.before_request
     def isolate():
         if request.path.startswith("/api/v1/ops/auth/"):
             request.max_content_length = 64 * 1024
+        elif request.path.startswith("/api/v1/ops/"):
+            request.max_content_length = 256 * 1024
+        elif request.path.startswith("/api/"):
+            request.max_content_length = (2 if request.is_json else 23) * 1024 * 1024
         if not request.is_secure or request.host.lower() != parsed.netloc:
             raise OpsError(421, "OPS_HTTPS_OR_HOST_REQUIRED")
+        if ambiguous_fields():
+            raise OpsError(400, "OPS_INVALID_INPUT")
         g.ops_control = read_control()
         if not g.ops_control.get("enabled") or g.ops_control.get("origin") != origin:
             raise OpsError(503, "OPS_DISABLED")
@@ -165,7 +212,7 @@ def create_app(settings=None):
                 + (f"frame-src {resource}" if resource else "frame-src 'none'")
             ),
         })
-        return response
+        return transport_headers(response, origin)
 
     @app.teardown_appcontext
     def close(_error):

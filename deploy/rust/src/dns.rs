@@ -22,7 +22,7 @@ use std::time::Duration;
 pub const MANIFEST: &str = "ingress-manifest.json";
 pub const PROOF: &str = "ingress-provenance.jsonl";
 pub const CADDY_VERSION: &str = "v2.11.9";
-pub const GO_VERSION: &str = "1.26.12";
+pub const GO_VERSION: &str = "1.27.5";
 pub const CONTAINER_CREDENTIALS: &str = "/run/banira-dns/credentials.env";
 const PUBLIC_DNS: [&str; 2] = [
     "https://dns.alidns.com/resolve",

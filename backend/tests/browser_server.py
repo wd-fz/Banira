@@ -14,6 +14,7 @@ from banira.ai.provider import Completion
 from banira.auth import hash_password
 from banira.jobs import claim, run_job
 from banira.models import Preference, SystemSettings, User, db
+from banira.sandbox import available
 from banira.resources import create_resource_app
 
 main_port = int(os.getenv("BANIRA_TEST_APP_PORT", "4361"))
@@ -85,6 +86,8 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
     stopping = Event()
 
     def process_test_jobs():
+        with app.app_context():
+            assert available()
         handlers = app.extensions["banira_job_handlers"]
         while not stopping.wait(0.25):
             with app.app_context():

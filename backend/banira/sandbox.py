@@ -8,7 +8,8 @@ test's stdin; its output is collected in memory, and anything past the cap
 is dropped rather than written anywhere.
 
 The runtime is a single pinned file, installed with `manage.py python install`.
-Its compiled form is cached next to it, so a run starts in tens of milliseconds.
+Only the verified module is cached, in process memory. Compiled cache files
+are native code and must never be trusted as input.
 """
 
 import hashlib
@@ -20,7 +21,8 @@ import tempfile
 import threading
 import urllib.request
 from dataclasses import asdict, dataclass
-from math import ceil
+from functools import lru_cache
+from math import ceil, isfinite
 from pathlib import Path
 from time import monotonic
 
@@ -52,20 +54,28 @@ def install(path=None, url=RUNTIME_URL):
     """Downloads the pinned runtime and checks it byte for byte."""
     path = Path(path or runtime_path())
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_suffix(".part")
+    partial = None
     digest = hashlib.sha256()
-    with urllib.request.urlopen(url, timeout=120) as response, partial.open("wb") as output:
-        while chunk := response.read(1 << 20):
-            digest.update(chunk)
-            output.write(chunk)
-    if digest.hexdigest() != RUNTIME_SHA256:
-        partial.unlink(missing_ok=True)
-        raise RuntimeError("Python 运行时校验失败，文件可能不完整或被篡改。")
-    partial.replace(path)
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
+            partial = Path(output.name)
+            with urllib.request.urlopen(url, timeout=120) as response:
+                while chunk := response.read(1 << 20):
+                    if output.tell() + len(chunk) > 32 << 20:
+                        raise RuntimeError("Python 运行时文件过大。")
+                    digest.update(chunk)
+                    output.write(chunk)
+        if digest.hexdigest() != RUNTIME_SHA256:
+            raise RuntimeError("Python 运行时校验失败，文件可能不完整或被篡改。")
+        partial.chmod(0o644)
+        partial.replace(path)
+    finally:
+        if partial is not None:
+            partial.unlink(missing_ok=True)
     return path
 
 
-def _engine(path):
+def _engine(path, *, trusted_module=None):
     import wasmtime
 
     key = str(path)
@@ -76,29 +86,20 @@ def _engine(path):
             return None
         config = wasmtime.Config()
         config.epoch_interruption = True
+        config.cranelift_opt_level = "none"
         engine = wasmtime.Engine(config)
-        cache = path.with_name(path.name + "." + RUNTIME_SHA256[:12] + ".cwasm")
-        module = None
-        if cache.is_file():
-            try:
-                module = wasmtime.Module.deserialize_file(engine, str(cache))
-            except Exception:
-                module = None
-        if module is None:
-            if hashlib.sha256(path.read_bytes()).hexdigest() != RUNTIME_SHA256:
+        if trusted_module is not None:
+            # Only read from the parent's anonymous stdin pipe, never from files or job input.
+            module = wasmtime.Module.deserialize(engine, trusted_module)
+        else:
+            with path.open("rb") as source:
+                wasm = source.read((32 << 20) + 1)
+            if hashlib.sha256(wasm).hexdigest() != RUNTIME_SHA256:
                 raise RuntimeError("Python 运行时文件与固定版本不符。")
-            module = wasmtime.Module.from_file(engine, str(path))
             try:
-                with tempfile.NamedTemporaryFile(dir=cache.parent, delete=False) as staged:
-                    temporary = Path(staged.name)
-                    try:
-                        staged.write(module.serialize())
-                        staged.close()
-                        temporary.replace(cache)
-                    finally:
-                        temporary.unlink(missing_ok=True)
-            except OSError:
-                pass
+                module = wasmtime.Module(engine, wasm)
+            except wasmtime.WasmtimeError as exc:
+                raise RuntimeError("Python 运行时不可用。") from exc
         # One clock for every run: each store's deadline counts these ticks.
         ticker = threading.Event()
 
@@ -127,11 +128,14 @@ def run(code, stdin="", *, seconds=None, memory_mb=None, output_limit=None):
 
 
 def execute(path, code, stdin, seconds, memory_mb, output_limit):
-    import wasmtime
-
+    if (not isfinite(seconds) or not 0 < seconds <= 110
+            or not 0 < memory_mb <= 1024 or not 0 < output_limit <= 1 << 20):
+        return Result("unavailable")
     try:
+        import wasmtime
+
         loaded = _engine(path)
-    except RuntimeError:
+    except (ImportError, OSError, RuntimeError, ValueError):
         loaded = None
     if loaded is None:
         return Result("unavailable")
@@ -161,8 +165,8 @@ def execute(path, code, stdin, seconds, memory_mb, output_limit):
         wasi.stdout_custom = collect("stdout")
         wasi.stderr_custom = collect("stderr")
         with wasmtime.Store(engine) as store, wasmtime.Linker(engine) as linker:
-            store.set_limits(memory_size=memory_mb * 1024 * 1024)
-            store.set_epoch_deadline(max(1, round(seconds / TICK)))
+            store.set_limits(memory_size=memory_mb * 1024 * 1024, memories=1, instances=1, tables=2)
+            store.set_epoch_deadline(max(1, ceil(seconds / TICK)))
             store.set_wasi(wasi)
             linker.define_wasi()
             status = "ok"
@@ -178,6 +182,14 @@ def execute(path, code, stdin, seconds, memory_mb, output_limit):
     return Result("output_limit" if exceeded else status, text["stdout"], text["stderr"])
 
 
+@lru_cache(maxsize=1)
+def _compiled(path):
+    loaded = _engine(path)
+    if loaded is None:
+        raise RuntimeError("Python 运行时不可用。")
+    return bytes(loaded[1].serialize())
+
+
 def isolated_batch(code, inputs, deadline):
     from flask import current_app
 
@@ -185,18 +197,26 @@ def isolated_batch(code, inputs, deadline):
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise TimeoutError
+    runtime = runtime_path().resolve()
+    try:
+        artifact = _compiled(runtime)
+    except (ImportError, OSError, ValueError, RuntimeError):
+        return [Result("unavailable")] * len(inputs)
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError
     request = json.dumps({
         "code": code, "inputs": inputs, "seconds": config["PYTHON_TIMEOUT"],
         "memory": config["PYTHON_MEMORY_MB"], "output": config["PYTHON_OUTPUT_LIMIT"],
         "cpuSeconds": ceil(remaining),
-    }).encode()
+    }).encode() + b"\n" + artifact
     # No application settings, database connection or expected test output go to the runner.
     environment = {name: os.environ[name] for name in ("SystemRoot", "WINDIR") if name in os.environ}
     environment["RAYON_NUM_THREADS"] = "1"
     with tempfile.TemporaryDirectory(prefix="banira-judge-") as folder:
         environment.update(TMPDIR=folder, TEMP=folder, TMP=folder)
         result = subprocess.run(
-            [sys.executable, "-I", str(Path(__file__).resolve()), str(runtime_path().resolve())],
+            [sys.executable, "-I", str(Path(__file__).resolve()), str(runtime)],
             input=request, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             env=environment, cwd=folder, timeout=remaining, check=False,
         )
@@ -234,9 +254,10 @@ def limit_child_resources(cpu_seconds):
 
 
 if __name__ == "__main__":
-    config = json.load(sys.stdin.buffer)
+    config = json.loads(sys.stdin.buffer.readline())
     limit_child_resources(config["cpuSeconds"])
     runtime = Path(sys.argv[1])
+    _engine(runtime, trusted_module=sys.stdin.buffer.read())
     results = [
         asdict(execute(runtime, config["code"], data, config["seconds"], config["memory"], config["output"]))
         for data in config["inputs"]

@@ -68,7 +68,10 @@ with TemporaryDirectory(prefix="banira-ops-browser-") as work:
             path, base_url=business_origin, headers=headers, data=body, method=method,
         )
 
+    factor_key = path / "factor.key"
+    factor_key.write_text(token_hex(32))
     app = create_app({
+        "OPS_FACTOR_KEY": factor_key,
         "OPS_ORIGIN": origin, "OPS_INSTANCE": instance, "OPS_CONTROL": control,
         "OPS_DATABASE": path / "identity.sqlite3", "OPS_STATUS": path, "OPS_REQUESTS": request_directory,
         "OPS_BUSINESS_KEY": bridge_key, "OPS_BUSINESS_SENDER": send, "OPS_APP_ORIGIN": business_origin,
