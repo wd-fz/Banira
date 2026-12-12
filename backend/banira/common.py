@@ -10,6 +10,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 
 from .models import AuditLog, db
+from .ops_permit import actor as ops_actor
 
 
 class ApiError(Exception):
@@ -90,7 +91,11 @@ class Input(BaseModel):
 
 def payload(schema):
     try:
-        return schema.model_validate(request.get_json())
+        data = request.get_json()
+        if isinstance(data, dict) and ops_actor() and "password" in schema.model_fields:
+            # The independently verified Operations identity does not have a business password.
+            data = {**data, "password": None}
+        return schema.model_validate(data)
     except ValidationError as exc:
         issues = [
             {"path": ".".join(map(str, item["loc"])), "message": "该字段的格式或取值无效。"}
@@ -103,6 +108,10 @@ def role_required(role=None, initial=False):
     def decorate(fn):
         @wraps(fn)
         def view(*args, **kwargs):
+            if delegated := ops_actor():
+                if role not in {None, delegated.role}:
+                    raise ApiError(403, "OPS_BUSINESS_DENIED", "运维业务授权不涵盖此操作。")
+                return fn(*args, **kwargs)
             if not current_user.is_authenticated:
                 raise ApiError(401, "LOGIN_REQUIRED", "请先登录。")
             account = request.headers.get("X-Banira-Account")
@@ -166,6 +175,12 @@ def handle_db_error(error: OperationalError):
 
 def audit(action, target_type, target_id, actor=None, *, detail=None):
     actor_id = actor if actor is not None else getattr(current_user, "id", None)
+    if delegated := ops_actor():
+        actor_id = None
+        detail = {**(detail or {}), "operations": {
+            "actorId": delegated.actor, "teacherId": delegated.teacher, "reason": delegated.reason,
+            "requestId": delegated.nonce,
+        }}
     db.session.add(
         AuditLog(
             actor_id=actor_id, action=action, target_type=target_type, target_id=target_id, created_at=now(),

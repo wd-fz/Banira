@@ -49,7 +49,7 @@ def apply_grades(run_id, results, error=None):
         return
     for answer_id, result in results.items():
         grade = db.session.get(Grade, answer_id)
-        if grade.revision != result["revision"] or grade.grader_id is not None:
+        if grade.revision != result["revision"] or grade.grader_id is not None or grade.ops_grader_id is not None:
             continue
         submission.objective_units += result["scoreUnits"] - ((grade.detail or {}).get("autoScoreUnits") or 0)
         grade.units = result["scoreUnits"]
@@ -59,7 +59,7 @@ def apply_grades(run_id, results, error=None):
     if error:
         grades = db.session.scalars(
             select(Grade).join(Answer, Answer.id == Grade.answer_id).join(Question, Question.id == Answer.question_id)
-            .where(Answer.submission_id == submission.id, Question.kind == KIND, Grade.grader_id.is_(None))
+            .where(Answer.submission_id == submission.id, Question.kind == KIND, Grade.grader_id.is_(None), Grade.ops_grader_id.is_(None))
         )
         for grade in grades:
             if grade.units is None:
@@ -107,7 +107,7 @@ def process(payload):
         .join(Question, Question.id == Answer.question_id)
         .join(Grade, Grade.answer_id == Answer.id)
         .join(AnswerKey, AnswerKey.question_id == Question.id)
-        .where(Answer.submission_id == task.submission_id, Question.kind == KIND, Grade.grader_id.is_(None))
+        .where(Answer.submission_id == task.submission_id, Question.kind == KIND, Grade.grader_id.is_(None), Grade.ops_grader_id.is_(None))
         .order_by(Question.position)
     ).all()
     db.session.remove()

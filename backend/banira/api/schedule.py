@@ -3,7 +3,6 @@ from hashlib import sha256
 from typing import Annotated
 
 from flask import Blueprint
-from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import func, select
 
@@ -38,6 +37,8 @@ from ..models import (
     db,
     identifier,
 )
+from ..ops_permit import ops_actor_id, ordinary_actor
+from ..ops_permit import owner_id as teaching_owner_id
 from ..publications import freeze_publication, publication_material
 from .teacher import class_options, owned_assignment
 
@@ -94,7 +95,7 @@ def summary(plan):
 
 def owned(plan_id):
     plan = db.session.get(ScheduledPublication, plan_id)
-    if plan is None or plan.owner_id != current_user.id:
+    if plan is None or plan.owner_id != teaching_owner_id():
         not_found()
     return plan
 
@@ -191,7 +192,7 @@ handler = Handler(lambda content: lambda: apply_scheduled(content), fail_schedul
 @bp.get(PREFIX)
 @role_required("teacher")
 def plans():
-    owner = current_user.id
+    owner = teaching_owner_id()
     versions = db.session.execute(
         select(Version.id, Version.title, Version.number).join(Homework, Homework.id == Version.homework_id)
         .where(Homework.owner_id == owner, Homework.archived_at.is_(None))
@@ -212,7 +213,7 @@ def plans():
 @role_required("teacher")
 def schedule():
     body = payload(ScheduleInput)
-    plan = ScheduledPublication(id=identifier(), owner_id=current_user.id, revision=0, created_at=now())
+    plan = ScheduledPublication(id=identifier(), owner_id=teaching_owner_id(), revision=0, created_at=now())
     update_plan(plan, body)
     db.session.add(plan)
     audit("schedule_publication", "scheduled_publication", plan.id)
@@ -379,7 +380,8 @@ def supplement(assignment_id):
         for student, classes in roster.items() for class_id in classes
     )
     record = Supplement(
-        id=identifier(), assignment_id=assignment.id, actor_id=current_user.id, request_id=body.requestId,
+        id=identifier(), assignment_id=assignment.id, actor_id=ordinary_actor(), ops_actor_id=ops_actor_id(),
+        request_id=body.requestId,
         request_hash=request_hash, recipients=roster, previous_count=previous, created_at=now(),
     )
     db.session.add(record)

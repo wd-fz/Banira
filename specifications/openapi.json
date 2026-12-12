@@ -587,6 +587,9 @@
                       "type": "string",
                       "format": "date-time"
                     },
+                    "schoolTimeZone": {
+                      "type": "string"
+                    },
                     "workerLastSeen": {
                       "anyOf": [
                         {
@@ -650,6 +653,7 @@
                     "freeBytes",
                     "releaseVersion",
                     "serverNow",
+                    "schoolTimeZone",
                     "workerLastSeen",
                     "workerOnline",
                     "lastBackupAt",
@@ -14924,10 +14928,17 @@
         "additionalProperties": false,
         "properties": {
           "password": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Password",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
           },
           "reason": {
             "maxLength": 200,
@@ -14947,10 +14958,17 @@
         "additionalProperties": false,
         "properties": {
           "password": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Password",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
           },
           "reason": {
             "maxLength": 200,
@@ -14984,10 +15002,17 @@
         "additionalProperties": false,
         "properties": {
           "password": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Password",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
           },
           "reason": {
             "maxLength": 200,
@@ -15053,10 +15078,17 @@
         "additionalProperties": false,
         "properties": {
           "password": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Password",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
           },
           "reason": {
             "maxLength": 200,
@@ -15125,10 +15157,17 @@
         "additionalProperties": false,
         "properties": {
           "password": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Password",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
           },
           "reason": {
             "maxLength": 200,
@@ -15569,10 +15608,17 @@
         "additionalProperties": false,
         "properties": {
           "password": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Password",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
           }
         },
         "required": [

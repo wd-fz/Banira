@@ -4,11 +4,10 @@ from tempfile import TemporaryDirectory
 from typing import Annotated
 
 from flask import Blueprint, current_app, request
-from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import func, select
 
-from ..auth import load_user
+from ..auth import require_teaching_writer
 from ..common import (
     ApiError,
     Input,
@@ -25,6 +24,7 @@ from ..common import (
 from ..homework_versions import add_version
 from ..hwf import knowledge_points, read_package, read_upload
 from ..models import AnswerKey, Homework, Version, db, identifier
+from ..ops_permit import owner_id as teaching_owner_id
 from ..resources import resource_link
 from ..scoring import public_question, questions_for
 from ..storage import provider, source_options
@@ -52,7 +52,7 @@ class CloudImport(Input):
 
 def owned_homework(homework_id, *, active=False):
     homework = db.session.get(Homework, homework_id)
-    if not homework or homework.owner_id != current_user.id or (active and homework.archived_at):
+    if not homework or homework.owner_id != teaching_owner_id() or (active and homework.archived_at):
         not_found()
     return homework
 
@@ -91,7 +91,7 @@ def templates():
         )
         .outerjoin(Version, (Version.homework_id == Homework.id) & (Version.number == versions.c.latest))
         .where(
-            Homework.owner_id == current_user.id,
+            Homework.owner_id == teaching_owner_id(),
             Homework.archived_at.is_(None),
         )
         .order_by(Homework.updated_at.desc(), Homework.id)
@@ -107,7 +107,7 @@ def templates():
 @role_required("teacher")
 def new_template():
     body = payload(CreateHomework)
-    item = Homework(id=identifier(), owner_id=current_user.id, title=body.title, updated_at=now())
+    item = Homework(id=identifier(), owner_id=teaching_owner_id(), title=body.title, updated_at=now())
     db.session.add(item)
     return summarize(item, count=0), 201
 
@@ -163,12 +163,11 @@ def versions(homework_id):
 
 
 def persist(package, stage, homework_id):
-    actor = current_user.id
+    actor = teaching_owner_id()
     moved = False
     begin_write()
     try:
-        if not load_user(actor):
-            raise ApiError(401, "LOGIN_REQUIRED", "请先登录。")
+        require_teaching_writer(actor)
         homework = owned_homework(homework_id, active=True) if homework_id else None
         version = add_version(package, actor, homework)
         destination = Path(current_app.config["DATA_DIR"], "homeworks", "public", version.id)
@@ -259,7 +258,7 @@ def owned_version(version_id):
     version = db.session.scalar(
         select(Version)
         .join(Homework, Homework.id == Version.homework_id)
-        .where(Version.id == version_id, Homework.owner_id == current_user.id)
+        .where(Version.id == version_id, Homework.owner_id == teaching_owner_id())
     )
     if not version:
         not_found()

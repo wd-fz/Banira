@@ -27,6 +27,7 @@ from ..models import (
     db,
     identifier,
 )
+from ..ops_permit import owner_id as teaching_owner_id
 from ..publications import active_class_roster
 from ..scoring import answered, grade_answer, normalize_answers, question_from_public, solution
 from ..settings import current_settings
@@ -66,7 +67,7 @@ class LiveAnswerInput(Input):
 
 def owned(quiz_id):
     quiz = db.session.get(LiveQuiz, quiz_id)
-    if quiz is None or quiz.owner_id != current_user.id:
+    if quiz is None or quiz.owner_id != teaching_owner_id():
         not_found()
     return quiz
 
@@ -182,12 +183,12 @@ def state(quiz, *, teacher=False, joined=False):
 def teacher_list():
     versions = db.session.execute(
         select(Version.id, Version.title, Version.number).join(Homework, Homework.id == Version.homework_id)
-        .where(Homework.owner_id == current_user.id, Version.renderer == "native", Homework.archived_at.is_(None))
+        .where(Homework.owner_id == teaching_owner_id(), Version.renderer == "native", Homework.archived_at.is_(None))
         .order_by(Version.created_at.desc(), Version.id).limit(100)
     )
     return {
         "quizzes": page_of(
-            select(LiveQuiz).where(LiveQuiz.owner_id == current_user.id)
+            select(LiveQuiz).where(LiveQuiz.owner_id == teaching_owner_id())
             .order_by(LiveQuiz.created_at.desc(), LiveQuiz.id), summary,
         ),
         "classes": class_options(active_only=True),
@@ -246,10 +247,10 @@ def source_questions(body):
 @role_required("teacher")
 def create_quiz():
     body = payload(LiveQuizInput)
-    classes, _ = active_class_roster(current_user.id, body.classIds)
+    classes, _ = active_class_roster(teaching_owner_id(), body.classIds)
     questions = source_questions(body)
     quiz = LiveQuiz(
-        id=identifier(), owner_id=current_user.id, title=body.title, state="LOBBY", revision=0,
+        id=identifier(), owner_id=teaching_owner_id(), title=body.title, state="LOBBY", revision=0,
         position=-1, duration_seconds=body.durationSeconds, allow_changes=body.allowChanges, created_at=now(),
     )
     db.session.add(quiz)

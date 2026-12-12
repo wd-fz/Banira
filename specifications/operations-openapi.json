@@ -50,6 +50,54 @@
         }
       }
     },
+    "/api/v1/python-runner": {
+      "get": {
+        "summary": "Owner 通过独立资源站运行教学 Python",
+        "security": [
+          {
+            "opsSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "errorCode"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ops/auth/session": {
       "get": {
         "summary": "读取当前运维会话与 CSRF 令牌",
@@ -802,6 +850,19 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "logs": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -815,7 +876,8 @@
                     "jobs",
                     "backup",
                     "transaction",
-                    "network"
+                    "network",
+                    "logs"
                   ]
                 }
               }

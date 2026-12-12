@@ -7,7 +7,6 @@ from typing import Annotated, Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from flask import Blueprint, current_app, request, send_file
-from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import select
 
@@ -15,6 +14,7 @@ from ..common import ApiError, Input, audit, iso, not_found, now, page_of, paylo
 from ..homework_versions import add_version, version_document
 from ..hwf import canonical, fail, read_native, read_upload, strict_json
 from ..models import Asset, HomeworkDraft, Version, db, identifier
+from ..ops_permit import owner_id as teaching_owner_id
 from .homework import owned_homework, owned_version
 
 bp = Blueprint("editor", __name__)
@@ -86,7 +86,7 @@ def detail(draft):
 
 def owned(draft_id):
     draft = db.session.get(HomeworkDraft, draft_id)
-    if draft is None or draft.owner_id != current_user.id or draft.archived_at is not None:
+    if draft is None or draft.owner_id != teaching_owner_id() or draft.archived_at is not None:
         not_found()
     return draft
 
@@ -102,7 +102,7 @@ def create(document, version=None, *, origins=None):
     timestamp = now()
     draft = HomeworkDraft(
         id=identifier(),
-        owner_id=current_user.id,
+        owner_id=teaching_owner_id(),
         homework_id=version.homework_id if version else None,
         base_version_id=version.id if version else None,
         revision=0,
@@ -121,7 +121,7 @@ def create(document, version=None, *, origins=None):
 def list_drafts():
     return page_of(
         select(HomeworkDraft)
-        .where(HomeworkDraft.owner_id == current_user.id, HomeworkDraft.archived_at.is_(None))
+        .where(HomeworkDraft.owner_id == teaching_owner_id(), HomeworkDraft.archived_at.is_(None))
         .order_by(HomeworkDraft.updated_at.desc(), HomeworkDraft.id),
         summary,
     )
@@ -227,7 +227,7 @@ def commit_draft(draft_id):
         return {"templateId": version.homework_id, "versionId": version.id, "message": "版本已保存。"}
     require_editable(draft, body.baseRevision)
     homework = owned_homework(draft.homework_id, active=True) if draft.homework_id else None
-    version = add_version(read_native(draft.document), current_user.id, homework, origins=draft.bank_origins)
+    version = add_version(read_native(draft.document), teaching_owner_id(), homework, origins=draft.bank_origins)
     draft.committed_version_id = version.id
     draft.homework_id = version.homework_id
     draft.commit_request_id = body.requestId

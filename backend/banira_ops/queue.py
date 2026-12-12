@@ -16,10 +16,6 @@ from .auth import audit, db, deny, payload, require_session
 
 ID = re.compile(r"[0-9a-f]{32}")
 LIMIT = 8192
-ACTIVE = {
-    "status.refresh", "network.diagnose", "tls.diagnose", "service.restart",
-    "backup.create", "backup.verify",
-}
 
 
 @cache
@@ -32,7 +28,6 @@ def contract():
             "risk": row["x-banira-risk"], "fields": row["then"]["properties"]["params"]["properties"],
         }
         for row in model["allOf"]
-        if row["if"]["properties"]["action"]["const"] in ACTIVE
     }
     return Draft202012Validator(model, format_checker=FormatChecker()), catalog
 

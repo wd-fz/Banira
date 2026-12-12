@@ -9,7 +9,6 @@ from time import time
 from typing import Annotated
 
 from flask import Blueprint, current_app, request
-from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import func, select, text
 
@@ -27,6 +26,7 @@ from ..config import ROOT
 from ..jobs import Handler, enqueue, latest_heartbeat
 from ..maintenance import backup, hash_file
 from ..models import AiUsage, AuditLog, BackgroundJob, ClassRoom, SystemSettings, User, db, identifier
+from ..ops_permit import ordinary_actor
 from ..settings import DEFAULTS, current_settings
 
 bp = Blueprint("admin", __name__)
@@ -35,7 +35,7 @@ BACKUP_RETENTION = timedelta(days=30)
 
 
 class Authorize(Input):
-    password: Annotated[str, StringConstraints(min_length=1, max_length=256)]
+    password: Annotated[str, StringConstraints(min_length=1, max_length=256)] | None
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
@@ -119,7 +119,7 @@ def overview():
         "jobs": by_state, "sandboxInstalled": current_app.config["PYTHON_WASM"].is_file(),
         "freeBytes": usage.free,
         "releaseVersion": metadata.read_text(encoding="ascii").strip() if metadata.is_file() else None,
-        "serverNow": iso(stamp), "workerLastSeen": iso(worker),
+        "serverNow": iso(stamp), "workerLastSeen": iso(worker), "schoolTimeZone": current_app.config["SCHOOL_ZONE"],
         "workerOnline": bool(worker and stamp - timedelta(seconds=45) <= worker <= stamp + timedelta(seconds=5)),
         "lastBackupAt": iso(last_backup),
         "ai": {
@@ -156,7 +156,7 @@ def create_teacher(body):
     password = make_password()
     user = User(
         id=identifier(), username=body.username, username_key=key, display_name=body.displayName, role="teacher",
-        password_hash=hash_password(password), created_by=current_user.id, must_change_password=True,
+        password_hash=hash_password(password), created_by=ordinary_actor(), must_change_password=True,
     )
     db.session.add(user)
     audit("admin_create_teacher", "user", user.id, detail={"reason": body.reason})

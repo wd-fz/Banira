@@ -675,6 +675,14 @@ impl<'a> Docker<'a> {
         if let Some(overlay) = &ingress_overlay {
             docker.arg("-f").arg(overlay.path());
         }
+        let ops_overlay = if path.restore_trial {
+            None
+        } else {
+            crate::ops::business_overlay(self, release)?
+        };
+        if let Some(overlay) = &ops_overlay {
+            docker.arg("-f").arg(overlay.path());
+        }
         docker.env("BANIRA_DEPLOYMENT_MODE", &release.mode).env(
             "BANIRA_RESOLVED_DIGEST",
             release.digest.as_deref().unwrap_or_default(),

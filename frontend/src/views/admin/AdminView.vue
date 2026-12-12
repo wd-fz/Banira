@@ -13,7 +13,7 @@ import EditorField from '../teacher/editor/EditorField.vue'
 import AdminUpdates from './AdminUpdates.vue'
 
 const props = defineProps<{ model: AdminPage; lite?: boolean }>()
-const { demo } = useUiController()
+const { demo, operations } = useUiController()
 const Pagination = defineAsyncComponent(() => import('../../ui/components/AppPagination.vue'))
 const labels = { overview: '概况', users: '账号', settings: '系统设置', jobs: '后台任务', audit: '操作日志', backups: '备份', updates: '系统更新' }
 const actions = { deactivate: '停用账号', 'reset-password': '重置密码', 'revoke-sessions': '撤销所有会话' }
@@ -85,11 +85,11 @@ async function confirm() {
         <EditorField v-model="username" :lite="lite" label="教师账号" :maxlength="100" />
         <EditorField v-model="name" :lite="lite" label="教师姓名" :maxlength="80" />
       </template>
-      <EditorField v-model="password" :lite="lite" label="当前管理员密码" type="password" :maxlength="256" />
+      <EditorField v-if="!operations" v-model="password" :lite="lite" label="当前管理员密码" type="password" :maxlength="256" />
       <EditorField v-model="reason" :lite="lite" label="操作理由" :maxlength="200" />
       <div class="button-row">
         <EditorButton :lite="lite" :disabled="pending" @click="selection = undefined; password = ''">取消</EditorButton>
-        <EditorButton :lite="lite" :disabled="pending || !password || !reason.trim()" primary @click="confirm">确认操作</EditorButton>
+        <EditorButton :lite="lite" :disabled="pending || (!operations && !password) || !reason.trim()" primary @click="confirm">确认操作</EditorButton>
       </div>
     </section>
     <section v-if="credentials?.length" aria-label="初始密码" class="surface-card stack">

@@ -14,10 +14,12 @@ type HomeworkSdk = {
 
 declare global {
   var __BANIRA_PARENT_ORIGIN__: string | undefined
+  var __BANIRA_OPS_PARENT_ORIGIN__: string | undefined
   interface Window { HomeworkSDK: HomeworkSdk }
 }
 
-const trusted = globalThis.__BANIRA_PARENT_ORIGIN__
+const trusted = [globalThis.__BANIRA_PARENT_ORIGIN__, globalThis.__BANIRA_OPS_PARENT_ORIGIN__]
+let parentOrigin: string | undefined
 let channelId: string | undefined
 let context: HomeworkContext | undefined
 let answers: AnswerMap = {}
@@ -31,8 +33,12 @@ const ready = new Promise<HomeworkContext>((resolve, reject) => {
 void ready.catch(() => undefined)
 
 function send(type: string, payload?: unknown) {
-  if (!trusted || window.parent === window) return
-  window.parent.postMessage({ type, protocolVersion, ...(channelId ? { channelId, payload } : {}) }, trusted)
+  if (window.parent === window) return
+  const message = { type, protocolVersion, ...(channelId ? { channelId, payload } : {}) }
+  if (parentOrigin) window.parent.postMessage(message, parentOrigin)
+  else if (type === 'READY') {
+    for (const origin of trusted) if (origin) window.parent.postMessage(message, origin)
+  }
 }
 
 function publish(event: EventName, value: unknown) {
@@ -40,7 +46,7 @@ function publish(event: EventName, value: unknown) {
 }
 
 function receive(event: MessageEvent) {
-  if (event.source !== window.parent || event.origin !== trusted) return
+  if (event.source !== window.parent || !trusted.includes(event.origin) || (parentOrigin && parentOrigin !== event.origin)) return
   const data = messageHeader(event.data)
   if (!data || !isRecord(data.payload) || typeof data.channelId !== 'string') return
   if (!channelId && data.type === 'INIT' && data.channelId.length === 36) {
@@ -50,6 +56,7 @@ function receive(event: MessageEvent) {
       || typeof value.deadlineAt !== 'string') return
     context = value as unknown as HomeworkContext
     answers = { ...context.answers }
+    parentOrigin = event.origin
     channelId = data.channelId
     stopWaiting()
     resolveReady(structuredClone(context))
@@ -96,6 +103,7 @@ window.addEventListener('pagehide', () => {
   window.removeEventListener('message', receive)
   listeners.clear()
   channelId = undefined
+  parentOrigin = undefined
   context = undefined
   answers = {}
 }, { once: true })

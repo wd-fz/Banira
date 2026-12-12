@@ -8,12 +8,19 @@ export class ApiFailure extends Error {
   }
 }
 
-export function createApi() {
+interface Transport {
+  csrfPath?: string
+  headers?: () => Record<string, string>
+  reauthenticate?: () => Promise<boolean>
+}
+
+export function createApi(options: Transport = {}) {
   let token: Promise<string> | undefined
   let account: string | undefined
 
   async function send<T>(path: string, init: RequestInit = {}, csrf?: string, decode?: (response: Response) => Promise<T>): Promise<T> {
     const headers = new Headers(init.headers)
+    for (const [name, value] of Object.entries(options.headers?.() ?? {})) headers.set(name, value)
     if (csrf) headers.set('X-CSRF-Token', csrf)
     if (typeof init.body === 'string') headers.set('Content-Type', 'application/json')
     const timer = new AbortController()
@@ -30,7 +37,7 @@ export function createApi() {
       const body = await response.json().catch(() => undefined)
       if (!response.ok || body === undefined) {
         const error = body?.error
-        throw new ApiFailure(response.status, error?.code ?? 'SERVICE_UNAVAILABLE',
+        throw new ApiFailure(response.status, error?.code ?? body?.errorCode ?? 'SERVICE_UNAVAILABLE',
           error?.message ?? '暂时无法连接作业服务，请重试。', error?.details)
       }
       return body as T
@@ -44,7 +51,7 @@ export function createApi() {
   }
 
   function csrf() {
-    token ??= send<{ csrfToken: string }>('/auth/csrf').then(result => result.csrfToken).catch(error => {
+    token ??= send<{ csrfToken: string }>(options.csrfPath ?? '/auth/csrf').then(result => result.csrfToken).catch(error => {
       token = undefined
       throw error
     })
@@ -62,6 +69,10 @@ export function createApi() {
     try {
       return await send(path, request, current, decode)
     } catch (error) {
+      if (error instanceof ApiFailure && error.code === 'OPS_REAUTH_REQUIRED' && options.reauthenticate && await options.reauthenticate()) {
+        token = undefined
+        return send(path, request, await csrf(), decode)
+      }
       if (!(error instanceof ApiFailure) || error.code !== 'CSRF_FAILED') throw error
       if (token && await token === current) token = undefined
       return send(path, request, await csrf(), decode)

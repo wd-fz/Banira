@@ -115,7 +115,7 @@ def test_operations_openapi(console):
     described = {(path, verb.upper()) for path, routes in data["paths"].items() for verb in routes}
     actual = {
         (re.sub(r"<([^>]+)>", r"{\1}", rule.rule), method) for rule in client.application.url_map.iter_rules()
-        if rule.rule.startswith("/api/")
+        if rule.rule.startswith("/api/v1/ops/") or rule.rule == "/api/v1/python-runner"
         for method in rule.methods - {"HEAD", "OPTIONS"}
     }
     assert actual == described

@@ -9,6 +9,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from .common import ApiError, begin_write, digest, now
 from .models import AuthSession, LoginWindow, Preference, User, db
+from .ops_permit import actor as ops_actor
+from .ops_permit import gate as ops_gate
 from .settings import current_settings
 
 UI_ENGINES = ("md3e", "miuix", "konsta", "html")
@@ -86,6 +88,21 @@ def load_user(user_id):
     return user
 
 
+def require_teaching_writer(owner_id):
+    delegated = ops_actor()
+    if delegated is None:
+        if not load_user(owner_id):
+            raise ApiError(401, "LOGIN_REQUIRED", "请先登录。")
+        return
+    try:
+        ops_gate()
+    except (OSError, ValueError):
+        raise ApiError(403, "OPS_BUSINESS_DENIED", "运维业务授权无效或已过期。") from None
+    owner = db.session.get(User, owner_id, populate_existing=True)
+    if delegated.role != "teacher" or delegated.teacher != owner_id or owner is None or owner.role != "teacher":
+        raise ApiError(403, "OPS_BUSINESS_DENIED", "运维业务授权不涵盖此操作。")
+
+
 def rate_limit(username_key, ip, *, reauth=False):
     current = now()
     begin_write()
@@ -114,6 +131,18 @@ def rate_limit(username_key, ip, *, reauth=False):
 
 def verify_reauthentication(password, role):
     """Check outside the write lock. The caller runs the returned check inside its write."""
+    if delegated := ops_actor():
+        def recheck_ops():
+            try:
+                ops_gate()
+            except (OSError, ValueError):
+                raise ApiError(403, "REAUTH_REQUIRED", "运维会话需要重新认证。") from None
+            if not delegated.fresh or delegated.role != role:
+                raise ApiError(403, "REAUTH_REQUIRED", "运维会话需要重新认证。")
+        recheck_ops()
+        return recheck_ops
+    if not isinstance(password, str):
+        raise ApiError(403, "REAUTH_REQUIRED", "请输入当前账号密码以确认操作。")
     user_id = current_user.id
     rate_limit(user_id, request.remote_addr, reauth=True)
     user = load_user(user_id)

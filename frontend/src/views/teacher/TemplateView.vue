@@ -11,6 +11,7 @@ import AppChip from '../../ui/components/AppChip.vue'
 import AppEmpty from '../../ui/components/AppEmpty.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
 import AppSelect from '../../ui/components/AppSelect.vue'
+import BusinessDownload from '../../ui/components/BusinessDownload.vue'
 import HtmlFrame from '../../ui/components/HtmlFrame.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import RichContent from '../../ui/components/RichContent.vue'
@@ -68,7 +69,7 @@ watch(() => props.model.versions, versions => {
           <AppButton variant="text" :aria-expanded="editing" @click="editing = !editing"><Tags :size="17" aria-hidden="true" /> {{ editing ? '收起知识点标注' : '标注知识点（可选）' }}</AppButton>
           <AppButton variant="tonal" data-page-motion="sheet" :to="{ name: 'teacher-publish', query: { version: version.id } }">发布此版本</AppButton>
           <AppButton v-if="version.renderer === 'native'" variant="outlined" :loading="pending" @click="copy">复制为草稿</AppButton>
-          <a v-if="!controller.demo" :href="'/api/v1/teacher/versions/' + version.id + '/export'">导出版本</a>
+          <BusinessDownload v-if="!controller.demo" :path="'/teacher/versions/' + version.id + '/export'">导出版本</BusinessDownload>
         </div>
       </div>
       <KnowledgeEditor v-if="editing" :version-id="version.id" :questions="taggable" :suggestions="suggestions" />

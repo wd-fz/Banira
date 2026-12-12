@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { useUiController } from '../../app/controller'
 import type { ImportKind, SpreadsheetPreview } from '../../app/publications'
 import { useOperation } from '../../app/useOperation'
+import BusinessDownload from '../../ui/components/BusinessDownload.vue'
 import EditorButton from './editor/EditorButton.vue'
 
 const props = defineProps<{ kind: ImportKind; classId?: string; lite?: boolean }>()
@@ -43,7 +44,7 @@ async function commit() {
   <details v-if="!demo" class="surface-card stack">
     <summary>Excel 批量导入</summary>
     <div class="stack">
-      <a :href="'/api/v1/teacher/import-templates/' + kind">下载 Excel 模板</a>
+      <BusinessDownload :path="'/teacher/import-templates/' + kind">下载 Excel 模板</BusinessDownload>
       <label>Excel 文件 <input type="file" accept=".xlsx" :disabled="pending" @change="choose"></label>
       <div><EditorButton :lite="lite" :disabled="!file || pending" @click="check">预览 Excel 导入</EditorButton></div>
       <p v-if="error" role="alert">{{ error }}</p>
@@ -53,7 +54,7 @@ async function commit() {
         <ul v-if="preview.issues.length">
           <li v-for="(issue, index) in preview.issues" :key="index">{{ issue.path }} · {{ issue.message }}</li>
         </ul>
-        <p v-if="preview.errorCount"><a :href="'/api/v1/teacher/imports/' + preview.id + '/errors'">下载错误报告</a></p>
+        <p v-if="preview.errorCount"><BusinessDownload :path="'/teacher/imports/' + preview.id + '/errors'">下载错误报告</BusinessDownload></p>
         <label v-if="preview.errorCount"><input v-model="partial" type="checkbox"> 仅导入有效行</label>
         <div><EditorButton primary :lite="lite" :disabled="pending || !preview.validCount || Boolean(preview.errorCount && !partial)" @click="commit">确认导入 Excel</EditorButton></div>
       </template>

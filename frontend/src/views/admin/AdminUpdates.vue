@@ -173,10 +173,10 @@ async function submit() {
         <EditorField v-model="minutes" :lite="lite" type="number" label="维护窗口（15 到 240 分钟）" />
       </template>
       <EditorField v-model="reason" :lite="lite" label="操作理由" :maxlength="200" />
-      <EditorField v-model="password" :lite="lite" label="当前管理员密码" type="password" :maxlength="256" />
+      <EditorField v-if="!controller.operations" v-model="password" :lite="lite" label="当前管理员密码" type="password" :maxlength="256" />
       <div class="button-row">
         <EditorButton :lite="lite" :disabled="pending" @click="close">关闭</EditorButton>
-        <EditorButton :lite="lite" primary :disabled="pending || !password || !reason.trim() || (edit === 'request' && (!maintenance || Number(minutes) < 15 || Number(minutes) > 240))"
+        <EditorButton :lite="lite" primary :disabled="pending || (!controller.operations && !password) || !reason.trim() || (edit === 'request' && (!maintenance || Number(minutes) < 15 || Number(minutes) > 240))"
           @click="submit">{{ edit === 'request' ? '确认提交申请' : '确认撤销' }}</EditorButton>
       </div>
     </form>

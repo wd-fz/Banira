@@ -1,11 +1,13 @@
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
+import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
   root: fileURLToPath(new URL('./ops', import.meta.url)),
   publicDir: false,
-  plugins: [vue()],
+  worker: { format: 'es' },
+  plugins: [vue(), VitePWA({ disable: true, injectRegister: null, manifest: false })],
   build: {
     outDir: fileURLToPath(new URL('./dist-ops', import.meta.url)),
     emptyOutDir: true,

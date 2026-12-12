@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -7,7 +8,7 @@ from flask import Flask, abort, current_app, g, send_from_directory
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.security import safe_join
 
-from .config import resource_settings
+from .config import origin, resource_settings
 from .html_policy import inline_sources
 from .ingress_proxy import trust_proxy
 
@@ -44,12 +45,20 @@ def create_resource_app(overrides=None):
     app = Flask("banira_resources", static_folder=None)
     app.config.update(resource_settings(overrides))
     app.config["TRUSTED_HOSTS"] = [urlsplit(app.config["RESOURCE_ORIGIN"]).hostname]
+    management = (overrides or {}).get("OPS_MANAGEMENT_ORIGIN") or os.getenv("BANIRA_OPS_MANAGEMENT_ORIGIN")
+    if management:
+        management = origin(management, "BANIRA_OPS_MANAGEMENT_ORIGIN")
+        target = urlsplit(management)
+        if target.scheme != "https" or target.hostname in {
+            urlsplit(app.config[key]).hostname for key in ("RESOURCE_ORIGIN", "APP_ORIGIN")
+        }:
+            raise RuntimeError("Operations requires a separate trusted HTTPS hostname")
     trust_proxy(app, app.config["RESOURCE_ORIGIN"], resource=True)
 
     @app.after_request
     def security_headers(response):
         resource = app.config["RESOURCE_ORIGIN"]
-        main = app.config["APP_ORIGIN"]
+        main = " ".join(filter(None, (app.config["APP_ORIGIN"], management)))
         content_policy = (
             f"sandbox allow-scripts; default-src 'none'; script-src {resource}{getattr(g, 'inline_sources', '')}; "
             f"style-src {resource} 'unsafe-inline'; img-src {resource} data:; font-src {resource}; "
@@ -108,6 +117,8 @@ def create_resource_app(overrides=None):
         if not path.is_file():
             abort(404)
         source = f"globalThis.__BANIRA_PARENT_ORIGIN__={json.dumps(app.config['APP_ORIGIN'])};\n"
+        if management:
+            source += f"globalThis.__BANIRA_OPS_PARENT_ORIGIN__={json.dumps(management)};\n"
         return app.response_class(source.encode() + path.read_bytes(), mimetype="text/javascript")
 
     return app

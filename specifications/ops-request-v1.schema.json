@@ -487,6 +487,9 @@
         "hostUid": {
           "type": "integer",
           "minimum": 0
+        },
+        "pinned": {
+          "type": ["object", "null"]
         }
       }
     },

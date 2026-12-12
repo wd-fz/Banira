@@ -3,7 +3,6 @@ import io
 from typing import Annotated
 
 from flask import Blueprint, Response, request
-from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import and_, case, exists, func, select
 
@@ -41,6 +40,8 @@ from ..models import (
     Version,
     db,
 )
+from ..ops_permit import ops_actor_id, ordinary_actor
+from ..ops_permit import owner_id as teaching_owner_id
 from ..publications import freeze_publication, publication_material
 from ..queries import assignment_labels, attempt_status, filter_status, receipt_status, version_stats
 from ..scoring import public_question, score_summary
@@ -78,7 +79,7 @@ class GradeSet(Input):
 
 def owned_assignment(assignment_id):
     assignment = db.session.get(Assignment, assignment_id)
-    if not assignment or assignment.owner_id != current_user.id:
+    if not assignment or assignment.owner_id != teaching_owner_id():
         not_found()
     return assignment
 
@@ -87,7 +88,7 @@ def selected_class(class_id):
     if not class_id:
         return None
     if not db.session.scalar(
-        select(ClassRoom.id).where(ClassRoom.id == class_id, ClassRoom.owner_id == current_user.id)
+        select(ClassRoom.id).where(ClassRoom.id == class_id, ClassRoom.owner_id == teaching_owner_id())
     ):
         not_found()
     return class_id
@@ -109,7 +110,7 @@ def frozen_roster(assignment_id, class_id=None):
 
 
 def class_options(active_only=False):
-    query = select(ClassRoom.id, ClassRoom.name).where(ClassRoom.owner_id == current_user.id)
+    query = select(ClassRoom.id, ClassRoom.name).where(ClassRoom.owner_id == teaching_owner_id())
     if active_only:
         query = query.where(ClassRoom.archived_at.is_(None))
     return [
@@ -124,7 +125,7 @@ def assignment_options():
         for key, title in db.session.execute(
             select(Assignment.id, Assignment.title)
             .where(
-                Assignment.owner_id == current_user.id,
+                Assignment.owner_id == teaching_owner_id(),
             )
             .order_by(Assignment.published_at.desc(), Assignment.id)
         )
@@ -162,7 +163,7 @@ def publication_query():
         )
         .outerjoin(submissions, submissions.c.assignment_id == Assignment.id)
         .where(
-            Assignment.owner_id == current_user.id,
+            Assignment.owner_id == teaching_owner_id(),
         )
         .order_by(Assignment.published_at.desc(), Assignment.id)
     )
@@ -186,14 +187,14 @@ def publication_draft(body):
     deadline = from_local(body.deadlineLocal)
     if deadline <= now():
         raise ApiError(422, "INVALID_DATE", "截止时间须晚于现在。")
-    version, classes, roster = publication_material(current_user.id, body.versionId, body.classIds)
+    version, classes, roster = publication_material(teaching_owner_id(), body.versionId, body.classIds)
     return version, classes, deadline, roster
 
 
 @bp.get("/teacher/dashboard")
 @role_required("teacher")
 def dashboard():
-    owner = current_user.id
+    owner = teaching_owner_id()
     class_count = db.session.scalar(
         select(func.count())
         .select_from(ClassRoom)
@@ -247,7 +248,7 @@ def publications():
             Homework,
             Homework.id == Version.homework_id,
         )
-        .where(Homework.owner_id == current_user.id, Homework.archived_at.is_(None))
+        .where(Homework.owner_id == teaching_owner_id(), Homework.archived_at.is_(None))
         .order_by(Version.created_at.desc())
     )
     versions = versions.all()
@@ -279,7 +280,7 @@ def knowledge_suggestions():
         select(Question.knowledge)
         .join(Version, Version.id == Question.version_id)
         .join(Homework, Homework.id == Version.homework_id)
-        .where(Homework.owner_id == current_user.id, Question.knowledge.is_not(None))
+        .where(Homework.owner_id == teaching_owner_id(), Question.knowledge.is_not(None))
     )
     counts = {}
     for points in rows:
@@ -302,7 +303,7 @@ def publish():
     body = payload(PublishInput)
     version, classes, deadline, roster = publication_draft(body)
     assignment, count = freeze_publication(
-        current_user.id, version, classes, roster, deadline, now(), expected_count=body.expectedAudienceCount,
+        teaching_owner_id(), version, classes, roster, deadline, now(), expected_count=body.expectedAudienceCount,
     )
     return {"id": assignment.id, "audienceCount": count, "message": f"已发布给 {count} 名学生。"}, 201
 
@@ -355,7 +356,7 @@ def submissions_query():
         )
         .outerjoin(Draft, and_(Draft.assignment_id == Assignment.id, Draft.student_id == User.id))
         .where(
-            Assignment.owner_id == current_user.id,
+            Assignment.owner_id == teaching_owner_id(),
         )
     )
     return query, state
@@ -479,7 +480,8 @@ def save_scores(submission_id):
         db.session.add(
             GradingLog(
                 answer_id=grade.answer_id,
-                actor_id=current_user.id,
+                actor_id=ordinary_actor(),
+                ops_actor_id=ops_actor_id(),
                 before={"scoreUnits": grade.units, "feedback": grade.feedback},
                 after={"scoreUnits": item.scoreUnits, "feedback": item.feedback},
                 created_at=marked,
@@ -487,12 +489,13 @@ def save_scores(submission_id):
         )
         grade.units = item.scoreUnits
         grade.feedback = item.feedback
-        grade.grader_id = current_user.id
+        grade.grader_id = ordinary_actor()
+        grade.ops_grader_id = ops_actor_id()
         grade.graded_at = marked if item.scoreUnits is not None else None
         grade.revision += 1
     if changed:
         pending = any(grade.units is None for _, _, grade in rows)
-        if not any(question.kind == FULL_PYTHON and grade.grader_id is None for question, _, grade in rows):
+        if not any(question.kind == FULL_PYTHON and not (grade.grader_id or grade.ops_grader_id) for question, _, grade in rows):
             submission.judge_pending = False
         submission.status = "PENDING_REVIEW" if pending else "GRADED"
         submission.total_units = None if pending else sum(grade.units for _, _, grade in rows)
@@ -507,7 +510,7 @@ def rejudge(submission_id):
     submission, _, rows = review_record(submission_id)
     if submission.judge_pending:
         return {"message": "答卷正在判分。", "status": "PENDING_JUDGE"}, 202
-    candidates = [grade for question, _, grade in rows if question.kind == FULL_PYTHON and grade.grader_id is None]
+    candidates = [grade for question, _, grade in rows if question.kind == FULL_PYTHON and not (grade.grader_id or grade.ops_grader_id)]
     if not candidates:
         raise ApiError(422, "NO_JUDGE_ANSWERS", "没有可自动重判的题目。")
     for grade in candidates:
