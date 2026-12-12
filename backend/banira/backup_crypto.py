@@ -15,7 +15,7 @@ CHUNK = 1024 * 1024
 
 
 def read_key(path):
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | os.O_NONBLOCK)
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     with os.fdopen(fd, "rb") as stream:
         metadata = os.fstat(fd)
         if (not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1

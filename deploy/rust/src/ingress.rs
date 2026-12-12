@@ -526,8 +526,12 @@ impl Ingress {
             } else {
                 ""
             };
-            let log = if resource { "" } else { "\tlog\n" };
-            content.push_str(&format!("https://{host}:443 {{\n{tls}\tencode zstd gzip\n\treverse_proxy {upstream} {{\n\t\theader_up Host {authority}\n\t\theader_up X-Forwarded-Host {authority}\n\t\theader_up X-Forwarded-Proto https\n\t\theader_up -Forwarded\n\t\theader_up -X-Forwarded-Port\n{headers}\t}}\n{log}}}\n"));
+            let log = if resource {
+                ""
+            } else {
+                "\tlog {\n\t\tformat filter {\n\t\t\twrap json\n\t\t\tfields {\n\t\t\t\trequest>uri delete\n\t\t\t\trequest>headers delete\n\t\t\t\trequest>remote_ip delete\n\t\t\t\trequest>client_ip delete\n\t\t\t\tresp_headers delete\n\t\t\t}\n\t\t}\n\t}\n"
+            };
+            content.push_str(&format!("https://{host}:443 {{\n{tls}\tencode zstd gzip\n\treverse_proxy {upstream} {{\n\t\theader_up Host {authority}\n\t\theader_up X-Forwarded-Host {authority}\n\t\theader_up X-Forwarded-Proto https\n\t\theader_up -Forwarded\n\t\theader_up -X-Forwarded-Port\n\t\theader_up -X-Banira-Ops-Permit\n\t\theader_up -X-Banira-Proxy-Token\n{headers}\t}}\n{log}}}\n"));
         }
         Ok(content)
     }

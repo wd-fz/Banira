@@ -257,6 +257,9 @@ pub fn export(instance: &Instance, args: &Export) -> Result<String> {
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header Forwarded "";
+        proxy_set_header X-Banira-Ops-Permit "";
+        # The default access log includes signed URIs and personal identifiers.
+        access_log off;
 {strip}        include {auth};
     }}
 }}
@@ -285,6 +288,7 @@ pub fn export(instance: &Instance, args: &Export) -> Result<String> {
         header_up X-Forwarded-Proto https
         header_up X-Forwarded-For {{http.request.remote.host}}
         header_up -Forwarded
+        header_up -X-Banira-Ops-Permit
 {strip}        import {auth}
     }}
 }}

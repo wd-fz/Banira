@@ -1,10 +1,29 @@
 {$BANIRA_APP_HOST} {
 	encode zstd gzip
-	reverse_proxy app:5000
-	log
+	reverse_proxy app:5000 {
+		header_up -X-Banira-Ops-Permit
+		header_up -X-Banira-Proxy-Token
+	}
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+				request>remote_ip delete
+				request>client_ip delete
+				resp_headers delete
+			}
+		}
+	}
 }
 
 {$BANIRA_RESOURCE_HOST} {
 	encode zstd gzip
-	reverse_proxy resources:5001
+	reverse_proxy resources:5001 {
+		header_up -Cookie
+		header_up -Authorization
+		header_up -X-Banira-Ops-Permit
+		header_up -X-Banira-Proxy-Token
+	}
 }

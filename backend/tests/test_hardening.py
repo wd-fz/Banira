@@ -184,3 +184,11 @@ def test_database_subprocess_never_inherits_service_credentials(app, monkeypatch
     assert observed["env"]["PGPASSWORD"] == token
     assert token not in str(observed["args"])
     assert not any(key.startswith("BANIRA_") for key in observed["env"])
+
+
+def test_unhandled_error_log_redacts_student_path_and_exception(app, caplog):
+    marker = token_hex(24)
+    with app.test_request_context(f"/school/{marker}?signed={marker}"):
+        app.log_exception((ValueError, ValueError(marker), None))
+    assert "exception=ValueError" in caplog.text
+    assert marker not in caplog.text

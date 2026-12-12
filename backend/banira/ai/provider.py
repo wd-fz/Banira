@@ -66,6 +66,14 @@ def student_usable():
     return config["AI_STUDENT_APPROVED"] and bool(config["AI_MODERATION_MODEL"]) and usable()
 
 
+LOCAL_NETWORKS = tuple(ipaddress.ip_network(block) for block in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7",
+))
+TRANSITION_NETWORKS = tuple(ipaddress.ip_network(block) for block in (
+    "64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16",
+))
+
+
 def permissible_address(address, local):
     ip = ipaddress.ip_address(address.split("%", 1)[0])
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
@@ -73,7 +81,9 @@ def permissible_address(address, local):
     if ip.is_unspecified or ip.is_multicast or ip.is_link_local:
         return False
     if local:
-        return ip.is_loopback or (ip.is_private and not ip.is_reserved)
+        return ip.is_loopback or any(ip in network for network in LOCAL_NETWORKS)
+    if any(ip in network for network in TRANSITION_NETWORKS):
+        return False
     return ip.is_global and not ip.is_reserved
 
 

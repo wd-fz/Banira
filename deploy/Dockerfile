@@ -32,7 +32,6 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
       apt-get purge -y --auto-remove curl; \
     fi; \
     rm -rf /var/lib/apt/lists/*; \
-    python -c 'import sqlite3; assert sqlite3.sqlite_version_info >= (3, 46, 1), sqlite3.sqlite_version'; \
     python -m pip uninstall -y pip; \
     rm -rf /usr/local/lib/python3.12/ensurepip; \
     chmod -R a+rX /opt/banira && \
@@ -48,6 +47,41 @@ RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     install -d -m 0700 -o banira-ops -g banira-ops /var/lib/banira-ops && \
     install -d -m 0750 -o banira -g banira /var/lib/banira /var/lib/banira/homeworks /var/lib/banira/homeworks/public && \
     install -d -m 0700 -o banira -g banira /var/lib/banira/private
+
+# Pinned Debian archive packages. Verify before dpkg, never enable a rolling APT source.
+# The snapshot file identifier is only a fallback locator, never a trust anchor.
+RUN python - <<'PYTHON'
+import hashlib
+import pathlib
+import subprocess
+import tempfile
+import urllib.error
+import urllib.request
+
+arch = subprocess.check_output(["dpkg", "--print-architecture"], text=True).strip()
+digest, snapshot = {
+    "amd64": ("ffc824ffcf0031d997987da0fcca9991bf0e58b650e96f7f1625bef18d1ebfb0", "3497aa47974951a3d9385beb9bd7f4559a13a4f5"),
+    "arm64": ("3c075144b1c8826fc73139fa69d2ed1f85d592d6fafc508d89a85bd157866d11", "3b7ea08c121a1dd079ebb5e8ee6729fbdbf6a2ad"),
+}[arch]
+package = f"libsqlite3-0_3.55.0-1_{arch}.deb"
+for url in (f"https://deb.debian.org/debian/pool/main/s/sqlite3/{package}",
+            f"https://snapshot.debian.org/file/{snapshot}"):
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            data = response.read(2 * 1024 * 1024)
+    except (OSError, urllib.error.URLError):
+        continue
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise SystemExit("SQLite package checksum mismatch")
+    with tempfile.TemporaryDirectory() as directory:
+        deb = pathlib.Path(directory) / package
+        deb.write_bytes(data)
+        subprocess.run(["dpkg", "-i", str(deb)], check=True)
+    break
+else:
+    raise SystemExit("SQLite package unavailable")
+PYTHON
+RUN python -c 'import sqlite3; assert sqlite3.sqlite_version_info >= (3, 55, 0), sqlite3.sqlite_version'
 
 WORKDIR /opt/banira/backend
 USER 10001:10001

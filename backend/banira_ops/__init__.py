@@ -11,10 +11,10 @@ from urllib.parse import urlsplit
 
 from argon2 import PasswordHasher
 from cryptography.fernet import Fernet, InvalidToken
-from flask import Flask, abort, g, jsonify, request, send_from_directory
+from flask import abort, g, jsonify, request, send_from_directory
 
 from banira.config import origin as validated_origin
-from banira.http_security import RequestJSON, ambiguous_fields, transport_headers
+from banira.http_security import PrivateFlask, RequestJSON, ambiguous_fields, transport_headers
 
 HEX_ID = re.compile(r"[0-9a-f]{32}")
 ROLES = ("viewer", "operator", "owner")
@@ -137,7 +137,7 @@ def factor_cipher(db, key_path):
 
 
 def create_app(settings=None):
-    app = Flask(__name__, static_folder=None)
+    app = PrivateFlask(__name__, static_folder=None)
     app.json = RequestJSON(app)
     app.config.update(
         OPS_ORIGIN=os.environ.get("BANIRA_OPS_ORIGIN"),

@@ -2,8 +2,18 @@
 
 import math
 
-from flask import request
+from flask import Flask, g, request
 from flask.json.provider import DefaultJSONProvider
+
+
+class PrivateFlask(Flask):
+    def log_exception(self, exc_info):
+        # Flask defaults include the path, exception values and SQL parameters.
+        # Only static route names and server-generated identifiers are safe here.
+        self.logger.error(
+            "Request failed endpoint=%s request_id=%s exception=%s",
+            request.endpoint or "unmatched", getattr(g, "request_id", "unknown"), exc_info[0].__name__,
+        )
 
 
 def unique_keys(pairs):

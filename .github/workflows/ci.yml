@@ -126,15 +126,16 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
         env:
           POSTGRES_USER: banira
           POSTGRES_PASSWORD: banira-ci-only
           POSTGRES_DB: banira_test
         ports:
-          - 5432:5432
+          - 127.0.0.1:5432:5432
         options: >-
-          --health-cmd "pg_isready -U banira" --health-interval 5s --health-timeout 5s --health-retries 10
+          --user postgres --cap-drop=ALL --security-opt=no-new-privileges
+          --health-cmd "pg_isready -U banira -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:

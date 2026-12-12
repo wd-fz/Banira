@@ -117,14 +117,61 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        if: matrix.language == 'go'
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: deploy/caddy-dns/go.sum
       - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           languages: ${{ matrix.language }}
-          build-mode: none
+          build-mode: ${{ matrix.language == 'go' && 'manual' || 'none' }}
           queries: security-extended
+      - if: matrix.language == 'go'
+        working-directory: deploy/caddy-dns
+        env:
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+        run: go build -mod=readonly -buildvcs=false -o "$RUNNER_TEMP/caddy" .
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           category: /language:${{ matrix.language }}
+
+  runtime-images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: bash scripts/security/tools.sh trivy
+      - name: Check upstream proxy and isolated test database separately
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir upstream
+          caddy=$(awk '$1=="image:" && $2~/^caddy:/ {print $2}' deploy/compose.yaml)
+          postgres=$(awk '$1=="image:" && $2~/^postgres:/ {print $2}' .github/workflows/ci.yml)
+          for ref in "$caddy" "$postgres"; do
+            [[ $ref =~ ^(caddy|postgres):[A-Za-z0-9.-]+@sha256:[a-f0-9]{64}$ ]]
+            trivy image --image-src remote --platform "linux/$ARCH" --scanners vuln --format json \
+              --output "upstream/${ref%%:*}.json" --no-progress "$ref"
+          done
+          jq -r 'input_filename, ([.Results[].Vulnerabilities[]?.Severity] | group_by(.) | map({level: .[0], count: length}))' upstream/*.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: upstream-images-${{ matrix.arch }}
+          path: upstream/
+          if-no-files-found: error
+          retention-days: 45
+      - name: Block releases with unresolved production proxy advisories
+        if: github.ref_type == 'tag' || github.event_name == 'schedule'
+        run: python3 scripts/security/gate.py --image --release upstream/caddy.json
 
   published:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

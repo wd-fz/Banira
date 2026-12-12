@@ -67,6 +67,12 @@ jobs:
           uv run --project backend --locked --no-dev --python 3.12 python examples/package_html.py
           uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py "$VERSION" "$RUNNER_TEMP/release"
           uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py "$VERSION" "$RUNNER_TEMP/release"
+      - name: Check built workspaces and packaged server for credentials
+        run: bash scripts/security/tools.sh gitleaks
+      - run: |
+          for directory in frontend/dist frontend/dist-ops sdk/dist "$RUNNER_TEMP/release"; do
+            gitleaks dir --redact=100 --max-archive-depth=3 "$directory"
+          done
       - name: Start the unpacked release with Docker Compose
         env:
           VERSION: ${{ steps.version.outputs.name }}

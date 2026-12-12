@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
-from flask import Flask, abort, g, jsonify, request, send_from_directory
+from flask import abort, g, jsonify, request, send_from_directory
 from flask_migrate import Migrate
 from flask_wtf.csrf import CSRFError, CSRFProtect
 from sqlalchemy import event, text
@@ -13,7 +13,7 @@ from werkzeug.security import generate_password_hash
 from .auth import login_manager
 from .common import ApiError, error_response, handle_db_error, role_required
 from .config import ROOT, config
-from .http_security import RequestJSON, ambiguous_fields, transport_headers
+from .http_security import PrivateFlask, RequestJSON, ambiguous_fields, transport_headers
 from .ingress_proxy import trust_proxy
 from .models import db
 from .ops_permit import actor as ops_actor
@@ -27,7 +27,7 @@ migrate = Migrate()
 
 
 def create_app(overrides=None):
-    app = Flask(__name__, static_folder=None)
+    app = PrivateFlask(__name__, static_folder=None)
     app.json = RequestJSON(app)
     app.config.update(config(overrides))
     inspect_settings(app.config)

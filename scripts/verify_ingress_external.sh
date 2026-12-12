@@ -118,8 +118,8 @@ else
 fi
 if [[ $variant == postgresql ]]; then
   gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
-  docker run -d --name "$project-pg" -p "$gateway::5432" -e POSTGRES_DB=banira \
-    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-ingress-test postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 >/dev/null
+  docker run -d --user postgres --cap-drop=ALL --security-opt=no-new-privileges --name "$project-pg" -p "$gateway::5432" -e POSTGRES_DB=banira \
+    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-ingress-test postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58 >/dev/null
   for attempt in {1..35}; do
     if docker exec "$project-pg" pg_isready -h 127.0.0.1 -U banira -d banira; then break; fi
     sleep 1
