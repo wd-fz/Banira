@@ -15,6 +15,7 @@ from banira.auth import hash_password
 from banira.jobs import claim, run_job
 from banira.models import Preference, SystemSettings, User, db
 from banira.resources import create_resource_app
+from banira.sandbox import available
 
 main_port = int(os.getenv("BANIRA_TEST_APP_PORT", "4361"))
 resource_port = int(os.getenv("BANIRA_TEST_RESOURCE_PORT", "4362"))
@@ -53,7 +54,7 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
     with app.app_context():
         for username, display_name in [
             ("sample-teacher", "林老师"), ("lite-teacher", "陈老师"), ("authoring-teacher", "周老师"),
-            ("offline-teacher", "许老师"),
+            ("offline-teacher", "许老师"), ("trial-teacher", "试运行教师"),
             ("live-teacher", "课堂教师"),
         ]:
             db.session.add(
@@ -63,7 +64,7 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
                     role="teacher",
                     display_name=display_name,
                     password_hash=hash_password("classroom-initial-2026"),
-                    must_change_password=username not in {"offline-teacher", "live-teacher"},
+                    must_change_password=username not in {"offline-teacher", "live-teacher", "trial-teacher"},
                 )
             )
         for role in ("teacher", "student"):
@@ -85,6 +86,8 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
     stopping = Event()
 
     def process_test_jobs():
+        with app.app_context():
+            assert available()
         handlers = app.extensions["banira_job_handlers"]
         while not stopping.wait(0.25):
             with app.app_context():

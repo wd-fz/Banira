@@ -90,6 +90,10 @@ export function hasAnswer(question: Question, answer: Answer | undefined) {
   }
 }
 
+export function blankLabel(label: string | undefined, index: number) {
+  return label?.trim() ? label : `第 ${index + 1} 空`
+}
+
 export function answerText(question: Question, answer: Answer | undefined) {
   if (answer == null) return '未作答'
   if (question.type === 'single_choice' || question.type === 'multiple_choice') {
@@ -101,7 +105,7 @@ export function answerText(question: Question, answer: Answer | undefined) {
   if (question.type === 'programming' && !Array.isArray(answer)) return assemble(question.code, answer)
   if (question.type === 'fill_blank' && !Array.isArray(answer)) {
     return question.blanks.map(({ id, label }, index) =>
-      `${label ?? `第 ${index + 1} 空`}：${answer[id]?.trim() ? answer[id] : '未填写'}`,
+      `${blankLabel(label, index)}：${answer[id]?.trim() ? answer[id] : '未填写'}`,
     ).join('\n')
   }
   return '未作答'

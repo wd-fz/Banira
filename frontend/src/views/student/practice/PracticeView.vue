@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import type { Answers } from '../../../app/models'
 import type { PracticeSet } from '../../../app/practice'
 import { useOperation } from '../../../app/useOperation'
@@ -11,6 +11,11 @@ const props = defineProps<{ model: PracticeSet; lite?: boolean }>()
 const RichContent = defineAsyncComponent(() => import('../../../ui/components/RichContent.vue'))
 const QuestionInput = defineAsyncComponent(() => import('../QuestionInput.vue'))
 const router = useRouter()
+const route = useRoute()
+const requested = computed(() => {
+  const count = Number(route.query.requested)
+  return [5, 10, 20].includes(count) && count > props.model.questionCount ? count : null
+})
 const { run, pending, error } = useOperation()
 const index = ref(0)
 const item = computed(() => props.model.questions[index.value])
@@ -29,6 +34,7 @@ async function submit() {
     <header class="page-heading"><div><RouterLink :to="{ name: 'student-review' }">复习</RouterLink>
       <h1 v-if="!lite" id="page-title" tabindex="-1">{{ model.title }}</h1><h2 v-else>{{ model.title }}</h2>
     </div></header>
+    <p v-if="requested" role="status">本次请求 {{ requested }} 题，符合条件且不重复的已公开题目只有 {{ model.questionCount }} 题。</p>
     <p>共 {{ model.questionCount }} 题，练习分数单独记录。</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <section v-if="item" class="surface-card stack" :key="item.id">

@@ -1,3 +1,4 @@
+from decimal import ROUND_HALF_UP, Decimal
 from urllib.parse import urlencode
 
 from flask import Blueprint, request
@@ -32,8 +33,12 @@ from .queries import submission_status, version_stats
 bp = Blueprint("analytics", __name__)
 
 
+def rounded(value):
+    return float(Decimal(str(value)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)) if value is not None else None
+
+
 def pct(numerator, denominator):
-    return round(numerator * 100 / denominator, 1) if denominator else None
+    return rounded(Decimal(str(numerator)) * 100 / Decimal(str(denominator))) if denominator else None
 
 
 def percent(value):
@@ -75,24 +80,31 @@ def overview():
     graded = Submission.total_units.is_not(None)
     share = case((graded & (stats.c.max_units > 0), Submission.total_units * 100.0 / stats.c.max_units))
     pending = func.coalesce(func.sum(case((submission_status() == "PENDING_REVIEW", 1), else_=0)), 0)
+    # A pupil can join another class after publication. Only frozen pairs
+    # attribute submissions to a class, even if the current roster overlaps.
+    snapshot = AssignmentStudentClass
     done = (
         select(
+            snapshot.class_id,
             Submission.student_id.label("student_id"),
             func.count().label("submitted"),
-            func.avg(share).label("average"),
+            func.sum(share).label("earned"),
+            func.count(share).label("marked"),
             pending.label("pending"),
         )
+        .select_from(Submission)
+        .join(snapshot, (snapshot.assignment_id == Submission.assignment_id) & (snapshot.student_id == Submission.student_id))
         .join(Assignment, Assignment.id == Submission.assignment_id)
         .join(stats, stats.c.version_id == Assignment.version_id)
         .where(mine)
-        .group_by(Submission.student_id)
+        .group_by(snapshot.class_id, Submission.student_id)
         .subquery()
     )
     given = (
-        select(AssignmentStudent.student_id.label("student_id"), func.count().label("assigned"))
-        .join(Assignment, Assignment.id == AssignmentStudent.assignment_id)
+        select(snapshot.class_id, snapshot.student_id, func.count().label("assigned"))
+        .join(Assignment, Assignment.id == snapshot.assignment_id)
         .where(mine)
-        .group_by(AssignmentStudent.student_id)
+        .group_by(snapshot.class_id, snapshot.student_id)
         .subquery()
     )
     members = db.session.execute(
@@ -103,32 +115,37 @@ def overview():
             User.display_name,
             func.coalesce(given.c.assigned, 0),
             func.coalesce(done.c.submitted, 0),
-            done.c.average,
+            done.c.earned,
+            done.c.marked,
             func.coalesce(done.c.pending, 0),
         )
         .select_from(ClassRoom)
         .outerjoin(ClassMember, ClassMember.class_id == ClassRoom.id)
         .outerjoin(User, (User.id == ClassMember.student_id) & (User.role == "student"))
-        .outerjoin(given, given.c.student_id == User.id)
-        .outerjoin(done, done.c.student_id == User.id)
+        .outerjoin(given, (given.c.class_id == ClassRoom.id) & (given.c.student_id == User.id))
+        .outerjoin(done, (done.c.class_id == ClassRoom.id) & (done.c.student_id == User.id))
         .where(ClassRoom.owner_id == teacher, ClassRoom.archived_at.is_(None))
         .order_by(ClassRoom.name, ClassRoom.id, User.username_key)
     )
     classes = {}
-    for class_id, name, student_id, student_name, assigned, submitted, average, waiting in members:
+    totals = {}
+    for class_id, name, student_id, student_name, assigned, submitted, earned, marked, waiting in members:
         group = classes.setdefault(class_id, {"id": class_id, "name": name, "students": []})
         if student_id:
+            if marked:
+                total, count = totals.get(class_id, (0, 0))
+                totals[class_id] = total + earned, count + marked
             group["students"].append({
                 "id": student_id,
                 "name": student_name,
                 "assigned": assigned,
                 "submitted": submitted,
                 "pending": waiting,
-                "average": round(float(average), 1) if average is not None else None,
+                "average": rounded(earned / marked) if marked else None,
             })
-    for group in classes.values():
-        scored = [student["average"] for student in group["students"] if student["average"] is not None]
-        group["average"] = round(sum(scored) / len(scored), 1) if scored else None
+    for class_id, group in classes.items():
+        total, count = totals.get(class_id, (0, 0))
+        group["average"] = rounded(total / count) if count else None
 
     audience = (
         select(AssignmentStudent.assignment_id.label("assignment_id"), func.count().label("audience"))
@@ -173,7 +190,7 @@ def overview():
                 "deadlineAt": iso(deadline),
                 "audience": count,
                 "submitted": submitted,
-                "average": round(float(average), 1) if average is not None else None,
+                "average": rounded(average),
                 "pending": waiting,
             }
             for key, title, deadline, count, submitted, average, waiting in assignments

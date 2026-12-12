@@ -11,7 +11,7 @@ from sqlalchemy import JSON, and_, case, cast, exists, func, select
 from sqlalchemy.orm import aliased
 
 from ..common import ApiError, Input, iso, not_found, now, page_of, payload, role_required, write
-from ..hwf import SUBJECTIVE, canonical
+from ..hwf import PLACEHOLDER, SUBJECTIVE, canonical
 from ..jobs import Handler, JobError, enqueue
 from ..judging import KIND as FULL_PYTHON
 from ..judging import grade_tests
@@ -177,6 +177,22 @@ def sets():
         .order_by(PracticeSet.created_at.desc(), PracticeSet.id), set_dto)
 
 
+def practice_shape(question):
+    """Compare the ordered, public task, independent of database and editor IDs."""
+    visible = dict(question.public)
+    if "options" in visible:
+        visible["options"] = [
+            {key: value for key, value in option.items() if key != "id"} for option in visible["options"]
+        ]
+    if "blanks" in visible:
+        blanks = visible["blanks"]
+        visible["blanks"] = [(blank.get("label") or "").strip() for blank in blanks]
+        if question.kind == "programming":
+            positions = {blank["id"]: i for i, blank in enumerate(blanks)}
+            visible["code"] = PLACEHOLDER.sub(lambda match: "{{%d}}" % positions[match[1]], visible["code"])
+    return sha256(canonical([question.kind, visible])).digest()
+
+
 @bp.post(SETS)
 @write
 @role_required("student")
@@ -195,7 +211,7 @@ def create_set():
     ).limit(500))
     snapshots, seen = [], set()
     for answer, question, _, _, rule, _ in rows:
-        shape = (question.kind, question.public.get("content"))
+        shape = practice_shape(question)
         if shape in seen:
             continue
         seen.add(shape)

@@ -43,6 +43,7 @@ export async function createDraftSession(
   let timer: number | undefined
   let flight: Promise<void> | undefined
   let submitting = false
+  let retries = 0
 
   function report() {
     if (!disposed) update(answers, state, Boolean(submission))
@@ -74,6 +75,16 @@ export async function createDraftSession(
     }, 10_000 + Math.random() * 5_000)
   }
 
+  // Retry transient draft writes only. Revalidate the account before every retry.
+  function retrySync(error: unknown) {
+    if (timer !== undefined || !dirty || remote || submission || submitting || disposed || !navigator.onLine) return
+    if (!(error instanceof ApiFailure) || (error.status !== 0 && error.status < 500) || retries >= 3) return
+    timer = window.setTimeout(() => {
+      timer = undefined
+      void resume()
+    }, 2_000 * 2 ** retries++)
+  }
+
   function fail(error: unknown) {
     if (error instanceof ApiFailure && error.code === 'DRAFT_CONFLICT') {
       if (error.details.answers) remote = error.details as unknown as ServerDraft
@@ -94,9 +105,13 @@ export async function createDraftSession(
     const { entry } = copy
     editedAt = editedTime(entry)
     if (entry.submission) {
+      // A pending POST is not a draft acknowledgement. A later explicit
+      // rejection may release the snapshot while these answers still need saving.
       answers = entry.answers
       revision = entry.revision
+      dirty = true
       submission = entry.submission
+      state = { status: 'error', message: '提交结果待核对。重试将使用同一份答卷。' }
       return
     }
     answers = entry.answers
@@ -162,6 +177,7 @@ export async function createDraftSession(
       return
     }
     answers = edited
+    retries = 0
     editedAt = Date.now()
     dirty = true
     if (!remote) {
@@ -178,6 +194,7 @@ export async function createDraftSession(
     report()
     try {
       const result = await api.change<ServerDraft>(`${path}/draft`, 'PUT', { baseRevision: revision, answers: snapshot })
+      retries = 0
       revision = result.revision
       dirty = snapshot !== answers
       state = dirty ? { status: 'dirty' } : { status: 'saved', savedAt: result.updatedAt }
@@ -186,7 +203,7 @@ export async function createDraftSession(
       if (dirty) schedule()
     } catch (error) {
       fail(error)
-      if (error instanceof ApiFailure && error.status >= 500) schedule()
+      retrySync(error)
       throw error
     }
   }
@@ -202,6 +219,7 @@ export async function createDraftSession(
   async function resolve(choice: 'local' | 'server') {
     if (!remote || disposed) return
     revision = remote.revision
+    retries = 0
     if (choice === 'server') {
       answers = remote.answers
       state = { status: 'saved', savedAt: remote.updatedAt }
@@ -210,12 +228,20 @@ export async function createDraftSession(
       cache()
       report()
     } else {
+      // This choice is an edit even when the original local draft was clean.
+      // Persist the decision before the network can go away or conflict again.
       remote = undefined
+      dirty = true
+      editedAt = Date.now()
+      state = { status: 'dirty' }
+      cache()
+      report()
       await save()
     }
   }
 
   async function submit() {
+    if (submitting) throw new ApiFailure(409, 'SUBMIT_BUSY', '正在核对交卷结果。')
     if (!navigator.onLine) throw new ApiFailure(0, 'OFFLINE', '恢复网络后才能确认交卷。')
     if (state.status === 'local-conflict') throw new ApiFailure(409, 'LOCAL_DRAFT_CONFLICT', '请先选择要恢复的草稿。')
     if (remote) throw new ApiFailure(409, 'DRAFT_CONFLICT', '请先处理草稿冲突。')
@@ -232,7 +258,8 @@ export async function createDraftSession(
       submission = undefined
       cache()
     } catch (error) {
-      if (error instanceof ApiFailure && error.status >= 400 && error.status < 500) {
+      if (error instanceof ApiFailure && error.status >= 400 && error.status < 500 && error.status !== 408) {
+        if (submission && error.code !== 'ALREADY_SUBMITTED') dirty = true
         submission = undefined
         fail(error)
       } else {
@@ -247,10 +274,14 @@ export async function createDraftSession(
   }
 
   async function resume() {
-    if (!dirty || remote || submission || disposed) return
+    if (!dirty || remote || submission || submitting || disposed) return
     try {
-      if (await options.recheck() && !disposed) await save()
-    } catch { /* An interrupted resync can be retried from the same draft. */ }
+      if (!await options.recheck() || disposed) return
+    } catch (error) {
+      retrySync(error)
+      return
+    }
+    await save().catch(() => undefined)
   }
 
   function dispose() {

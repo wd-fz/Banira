@@ -4,23 +4,18 @@ import { assignmentInsights, level, levelNames, percent } from '../../../app/ana
 import type { AssignmentDetail } from '../../../app/analytics'
 import { formatDate } from '../../../app/format'
 import type { Palette } from './charts'
-import { compareOption, distributionOption, rankingOption, statusOption } from './charts'
+import { compareOption, distributionOption, rankingOption, statusNames, statusOption } from './charts'
 import EChart from './EChart.vue'
 import type { Target } from './target'
 
 const props = defineProps<{ detail: AssignmentDetail }>()
 const emit = defineEmits<{ open: [Target] }>()
 const stat = computed(() => props.detail.stat)
-const count = (status: string) => props.detail.students.filter(item => item.status === status).length
-const status = computed(() => (palette: Palette) => statusOption([
-  { name: '已批改', value: count('GRADED'), tone: 'mint' }, { name: '待批改', value: count('PENDING_REVIEW'), tone: 'gold' },
-  { name: '逾期未交', value: count('MISSING'), tone: 'error' }, { name: '未提交（未截止）', value: count('OPEN'), tone: 'muted' },
-], palette))
+const status = computed(() => (palette: Palette) => statusOption(props.detail.students, palette))
 const distribution = computed(() => (palette: Palette) => distributionOption(props.detail.distribution, palette))
 const questions = computed(() => (palette: Palette) => compareOption(props.detail.questions.map(item => ({ label: `第${item.number}题 ${item.typeLabel}`, rate: item.rate, fullRate: item.fullRate })), stat.value.averageRate, palette))
 const knowledge = computed(() => (palette: Palette) => rankingOption(props.detail.knowledge.filter(item => item.rate != null), palette))
 const insights = computed(() => assignmentInsights(props.detail))
-const statusNames = { GRADED: '已批改', PENDING_JUDGE: '判分中', PENDING_REVIEW: '待批改', MISSING: '逾期未交', OPEN: '未提交' } as const
 const statusLevel = { GRADED: 'high', PENDING_JUDGE: 'mid', PENDING_REVIEW: 'mid', MISSING: 'low', OPEN: 'none' } as const
 const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
 </script>

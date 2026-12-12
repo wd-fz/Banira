@@ -1,6 +1,6 @@
 // The analysis HTML and CSV tables use the same dashboard data.
 import {
-  assignmentDetail, assignmentInsights, dashboardInsights, knowledgeDetail, knowledgeInsights, level, levelNames, percent,
+  assignmentDetail, assignmentInsights, dashboardInsights, displayRate, knowledgeDetail, knowledgeInsights, level, levelNames, percent,
 } from '../../../app/analytics'
 import type { Dashboard, Level } from '../../../app/analytics'
 import { downloadBlob } from '../../../app/download'
@@ -77,7 +77,7 @@ export function buildReport(board: Dashboard, options: ReportOptions) {
         question.rate == null || detail.stat.rate == null ? '—' : `${question.rate >= detail.stat.rate ? '+' : ''}${Math.round((question.rate - detail.stat.rate) * 10) / 10}`,
       ]), [3, 5, 6])}
       ${detail.byClass.length > 1 ? `<p class="muted">各班：${detail.byClass.map(item => `${escape(item.name)} ${percent(item.rate)}`).join('；')}</p>` : ''}
-      ${detail.students.some(item => item.rate != null && item.rate < 60) ? `<p class="muted">低于 60% 的学生：${detail.students.filter(item => item.rate != null && item.rate < 60).map(item => `${escape(item.name)}（${item.rate}%）`).join('、')}</p>` : ''}
+      ${detail.students.some(item => item.rate != null && item.rate < 60) ? `<p class="muted">低于 60% 的学生：${detail.students.filter(item => item.rate != null && item.rate < 60).map(item => `${escape(item.name)}（${percent(item.rate)}）`).join('、')}</p>` : ''}
     </article>`).join('') : '<p class="muted">还没有标注知识点的题目。</p>')
 
   section('classes', `${number()}、班级对比`, table(['班级', '学生', '应交', '已交', '提交率', '平均得分率', '及格率', '优秀率'],
@@ -173,22 +173,23 @@ export function buildCsv(board: Dashboard, kind: CsvKind) {
     return csv([
       ['学生', '用户名', '班级', '布置', '提交', '缺交', '待批改', '平均得分率', '最高', '最低', '趋势', ...names.map(name => `知识点:${name}`)],
       ...board.students.map(item => [item.name, item.username, item.classNames, item.assigned, item.submitted, item.missing, item.pending,
-        item.averageRate, item.best, item.worst, item.trend, ...names.map(name => item.knowledge.get(name) ?? null)]),
+        displayRate(item.averageRate), displayRate(item.best), displayRate(item.worst), item.trend,
+        ...names.map(name => displayRate(item.knowledge.get(name)))]),
     ])
   }
   if (kind === 'knowledge') {
     const classes = board.classes.filter(item => item.submitted)
     return csv([
       ['知识点', '题数', '作业数', '作答次数', '学生数', '得分率', '满分率', '水平', ...classes.map(item => `班级:${item.name}`)],
-      ...board.knowledge.map(item => [item.name, item.questions, item.assignments, item.answers, item.students, item.rate, item.fullRate,
-        levelNames[item.level], ...classes.map(group => group.knowledge.get(item.name) ?? null)]),
+      ...board.knowledge.map(item => [item.name, item.questions, item.assignments, item.answers, item.students, displayRate(item.rate), displayRate(item.fullRate),
+        levelNames[item.level], ...classes.map(group => displayRate(group.knowledge.get(item.name)))]),
     ])
   }
   return csv([
     ['作业', '发布日期', '题号', '题型', '知识点', '题干', '满分(分)', '作答', '得分率', '满分率'],
     ...[...board.questions].sort((a, b) => a.publishedAt.localeCompare(b.publishedAt) || a.number - b.number).map(item => [
       item.assignmentTitle, item.publishedAt.slice(0, 10), item.number, item.typeLabel, item.knowledge.join('、'), item.content,
-      item.maxUnits / 100, item.answers, item.rate, item.fullRate,
+      item.maxUnits / 100, item.answers, displayRate(item.rate), displayRate(item.fullRate),
     ]),
   ])
 }

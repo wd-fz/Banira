@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useUiController } from '../app/controller'
-import { answerText, assignmentStates, formatDate, formatScore, hasAnswer, questionTypes, timeZoneLabel } from '../app/format'
+import { answerText, assignmentStates, blankLabel, formatDate, formatScore, hasAnswer, questionTypes, timeZoneLabel } from '../app/format'
 import type { Answer, Attempt } from '../app/models'
 import { online } from '../app/offline'
 import { useOperation } from '../app/useOperation'
@@ -92,6 +92,8 @@ async function submit() {
   if (await run({ type: 'submit', assignmentId: assignment.value.id })) {
     submitted.value = true
     await router.push({ name: 'student-result', params: { id: assignment.value.id } })
+  } else {
+    confirmSubmit.value = false
   }
 }
 </script>
@@ -132,7 +134,7 @@ async function submit() {
         </template>
         <template v-else-if="question.type === 'fill_blank'">
           <p v-for="(blank, number) in question.blanks" :key="blank.id">
-            <label>{{ blank.label ?? ('第 ' + (number + 1) + ' 空') }}<br>
+            <label>{{ blankLabel(blank.label, number) }}<br>
               <input :value="filled[blank.id] ?? ''" maxlength="20000" @input="fill(blank.id, $event)" @compositionend="fill(blank.id, $event)">
             </label>
           </p>
