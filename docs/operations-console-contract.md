@@ -62,3 +62,9 @@ banira ops status
 首次通过密码后选择 TOTP 或 WebAuthn 注册。在后续登录中使用对应因子。TOTP 时间片防重放，WebAuthn 验证 RP ID、Origin、签名和用户验证。再次认证的有效期为五分钟。普通运维会话有效期为一小时，密码重置、停用、撤销或权限变更会使现有会话失效。宿主恢复 MFA 会撤销会话并要求重新登记。
 
 `banira ops disable` 关闭监听并撤销运维会话。控制台在独立 Compose 项目以 UID 10003 运行。身份控制文件只读挂载，认证状态保存在独立 Docker 卷。保护管理 TLS 私钥、身份配置及认证卷，并在宿主机按独立安全资产管理。 [独立 HTTP 契约](../specifications/operations-openapi.json)
+
+## P2 独立界面与遥测
+
+管理站由独立 Vue 入口构建。登录后可查看服务、数据库引擎、任务、备份、网络、证书和最近的认证审计。ECharts 展示宿主 CPU、内存与实例磁盘的实测趋势。普通站点、资源 Origin、Pages 和普通 PWA 保持各自发行目录。
+
+宿主维护代理定期写入只读快照。Console 显示采样时间和来源，代理离线时明确标记状态。可用 `banira ops refresh` 立即采样。管理员可检查既有 `banira agent` 服务以恢复自动采集。

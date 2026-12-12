@@ -557,6 +557,22 @@ def operations_specification():
     add("post", auth + "/webauthn/options", "获取 WebAuthn 选项", {"type": "object"}, cookie="opsPending")
     add("post", auth + "/webauthn/verify", "验证 WebAuthn 签名", session, credential, "opsPending")
     add("post", auth + "/logout", "撤销当前独立会话", obj(ok=B), cookie="opsSession")
+    state = {"enum": ["current", "stale", "unavailable"]}
+    add("get", "/api/v1/ops/status", "查看脱敏宿主状态", obj(
+        state=state, sampledAt=nullable(D), source=nullable(S), version=nullable(S), desiredVersion=nullable(S),
+        services=nullable(array(obj(name=S, state=S, health=nullable(S)))), database=nullable({"type": "object"}),
+        jobs=nullable({"type": "object"}), backup=nullable({"type": "object"}),
+        transaction=nullable({"type": "object"}), network=nullable({"type": "object"}),
+    ), cookie="opsSession")
+    capacity = obj(freeBytes=I, totalBytes=I)
+    add("get", "/api/v1/ops/metrics", "有界宿主资源采样历史", obj(
+        state=state, sampledAt=nullable(D), source=nullable(S), samples=array(
+            obj(at=D, cpuPercent=nullable({"type": "number"}), memory=nullable(capacity), disk=nullable(capacity)),
+        ),
+    ), cookie="opsSession")
+    add("get", "/api/v1/ops/audit", "最近一百条独立认证审计记录", obj(items=array(
+        obj(id=I, at=I, actor=nullable(S), event=S, result=S),
+    )), cookie="opsSession")
     return {
         "openapi": "3.1.0",
         "info": {"title": "Banira Operations API", "version": "1.0.0", "description": "独立管理 HTTPS Origin"},

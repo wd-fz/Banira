@@ -9,6 +9,7 @@ pub mod network;
 pub mod oci;
 pub mod operations;
 pub mod ops;
+mod ops_monitor;
 pub mod protocol;
 pub mod source;
 pub mod tls;

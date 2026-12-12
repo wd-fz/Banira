@@ -14,7 +14,8 @@
     "preview:pages": "vite preview --mode pages",
     "typecheck": "vue-tsc --noEmit",
     "test": "playwright test",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "build:ops": "vite build --config vite.ops.config.ts"
   },
   "dependencies": {
     "@codemirror/lang-python": "6.2.1",

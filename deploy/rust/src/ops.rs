@@ -61,6 +61,8 @@ pub enum Action {
     },
     ListUsers,
     Status,
+    /// Collect a fresh, allowlisted Operations sample.
+    Refresh,
 }
 
 #[derive(Args)]
@@ -121,6 +123,10 @@ fn mkdir(path: &Path, mode: u32) -> Result<()> {
 
 fn control_file(instance: &Instance) -> PathBuf {
     directory(instance).join("control/control.json")
+}
+
+pub(crate) fn enabled(instance: &Instance, settings: &Settings) -> Result<bool> {
+    Ok(Control::load(instance, settings)?.enabled)
 }
 
 impl Control {
@@ -259,6 +265,7 @@ fn setup(
     origin: &Origin,
 ) -> Result<()> {
     let dir = directory(docker.instance);
+    mkdir(&dir.join("status"), 0o755)?;
     let read_only = |source: PathBuf, target: &str| {
         json!({
             "type":"bind","source":source,"target":target,"read_only":true,"bind":{"create_host_path":false},
@@ -281,6 +288,7 @@ fn setup(
             "volumes":[
                 read_only(dir.join("control"), "/run/banira-ops/control"),
                 read_only(dir.join("tls"), "/run/banira-ops/tls"),
+                read_only(dir.join("status"), "/run/banira-ops/status"),
                 {"type":"volume","source":"identity","target":"/var/lib/banira-ops"}
             ],
         }},
@@ -410,6 +418,14 @@ pub fn execute(
             return Ok(json!({
                 "enabled":control.enabled,"origin":control.origin,"bind":control.bind,"users":control.users.len()
             }));
+        }
+        Action::Refresh => {
+            if !control.enabled {
+                return fail("OPS_DISABLED", 3);
+            }
+            let installed = crate::operations::status(docker, release, settings)?;
+            crate::ops_monitor::publish(docker, settings, &installed, true)?;
+            return Ok(json!({"ok":true}));
         }
         Action::ListUsers => {
             return Ok(json!({"users":control.users.values().map(|user| {
