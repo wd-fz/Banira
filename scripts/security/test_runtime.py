@@ -43,3 +43,19 @@ class Runtime(unittest.TestCase):
             self.assertTrue((root / source).is_file())
             self.assertIn(source, docker.split())
             self.assertIn("!" + source, scope)
+
+    def test_server_has_no_desktop_runtime_dependency(self):
+        root = Path(__file__).resolve().parents[2]
+        paths = [root / "scripts/manage.py", *(root / "backend").glob("*.py")]
+        for directory in ("banira", "banira_ops", "migrations"):
+            paths.extend((root / "backend" / directory).rglob("*.py"))
+        for path in paths:
+            for node in ast.walk(ast.parse(path.read_bytes())):
+                if isinstance(node, ast.Import):
+                    modules = [name.name for name in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    modules = [node.module]
+                else:
+                    continue
+                for module in modules:
+                    self.assertNotIn(module.split(".")[0], {"_tkinter", "tkinter", "turtle", "idlelib"}, path.name)
