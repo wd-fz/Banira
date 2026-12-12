@@ -61,7 +61,7 @@ jobs:
           test "$(docker image inspect -f '{{.Architecture}}' banira-caddy-dns:ci)" = "$ARCH"
           docker run --rm --network none banira-caddy-dns:ci caddy list-modules |
             sed -n 's/^dns\.providers\.//p' | diff -u <( { jq -r '.providers|keys[]' deploy/caddy-dns/sources.json; echo banira_huaweicloud; } | sort) -
-      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
         with:
           image: banira-caddy-dns:ci
           format: spdx-json
