@@ -6,7 +6,7 @@ use crate::host::{
 };
 use crate::ingress::Origin;
 use crate::transaction;
-use argon2::password_hash::{PasswordHasher, SaltString};
+use argon2::password_hash::PasswordHasher;
 use argon2::{Algorithm, Argon2, Params, Version};
 use clap::{Args, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
@@ -343,11 +343,9 @@ fn password() -> Result<String> {
     if first != checked || !(14..=256).contains(&first.chars().count()) || first.trim().is_empty() {
         return fail("OPS_INVALID_PASSWORD", 3);
     }
-    let salt = SaltString::encode_b64(random(16)?.as_bytes())
-        .map_err(|_| Error::new("OPS_RANDOM_FAILED", 4))?;
     let params = Params::new(65_536, 3, 1, None).map_err(|_| Error::new("OPS_ARGON2_FAILED", 4))?;
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password(first.as_bytes(), &salt)
+        .hash_password(first.as_bytes())
         .map(|encoded| encoded.to_string())
         .map_err(|_| Error::new("OPS_ARGON2_FAILED", 4))
 }

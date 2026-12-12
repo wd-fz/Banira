@@ -29,14 +29,15 @@ def sample(values):
 
 
 def metrics(data, report, recipe, variant):
+    packages = data.get("apk") or data.get("deb")
     if (data["variant"] != variant or data["recipe"] != recipe or data["fingerprint_verified"] is not True
-            or data["cases_per_batch"] != 3 or not data["deb"] or not data["python"]
+            or data["cases_per_batch"] != 3 or not packages or not data["python"]
             or (recipe == "release" and not data["elf"])):
         raise ValueError("Missing measurements or recovery mismatch")
     return {
         "compressed_bytes": positive(report["oci"]["compressed_bytes"]),
         "expanded_bytes": positive(report["expanded_bytes"]),
-        "deb_packages": len(data["deb"]), "python_distributions": len(data["python"]),
+        "os_packages": len(packages), "python_distributions": len(data["python"]),
         "build_seconds": positive(data["build_ns"]) / 1e9,
         "startup_seconds": positive(data["startup_ns"]) / 1e9,
         "rss_kib": positive(data["rss_kib"]),

@@ -40,7 +40,7 @@ jobs:
       - name: Python lock including development dependencies
         if: always()
         run: |
-          uv export --project backend --locked --no-emit-project -o "$RUNNER_TEMP/requirements.txt" >/dev/null
+          uv export --project backend --all-extras --locked --no-emit-project -o "$RUNNER_TEMP/requirements.txt" >/dev/null
           uvx --python 3.12 pip-audit@2.10.1 --require-hashes --disable-pip -r "$RUNNER_TEMP/requirements.txt" -f json -o security-reports/python.json
       - name: npm including development dependencies
         if: always()

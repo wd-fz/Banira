@@ -111,11 +111,25 @@ pub fn archive_name(version: &str) -> String {
     format!("banira-{version}.tar.gz")
 }
 
-pub fn sha256(reader: impl Read) -> io::Result<String> {
-    let mut reader = reader;
+pub(crate) fn sha256_bytes(mut reader: impl Read) -> io::Result<[u8; 32]> {
     let mut hash = Sha256::new();
-    io::copy(&mut reader, &mut hash)?;
-    Ok(format!("{:x}", hash.finalize()))
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return Ok(hash.finalize().into()),
+            Ok(n) => hash.update(&buffer[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+pub(crate) fn digest_hex(digest: &[u8]) -> String {
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub fn sha256(reader: impl Read) -> io::Result<String> {
+    Ok(digest_hex(&sha256_bytes(reader)?))
 }
 
 pub fn limited_file(path: &Path, limit: usize) -> io::Result<Vec<u8>> {

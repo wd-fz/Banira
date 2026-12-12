@@ -9,18 +9,33 @@ updates:
   - package-ecosystem: docker
     directories: [/deploy, /deploy/caddy-dns]
     schedule: {interval: daily}
+    groups:
+      docker-updates:
+        patterns: ["*"]
   - package-ecosystem: docker-compose
     directory: /deploy
     schedule: {interval: daily}
   - package-ecosystem: uv
     directory: /backend
     schedule: {interval: weekly}
+    groups:
+      uv-updates:
+        patterns: ["*"]
   - package-ecosystem: npm
     directories: [/frontend, /sdk]
     schedule: {interval: weekly}
+    groups:
+      npm-updates:
+        patterns: ["*"]
   - package-ecosystem: cargo
     directory: /deploy/rust
     schedule: {interval: weekly}
+    groups:
+      cargo-updates:
+        patterns: ["*"]
   - package-ecosystem: gomod
     directory: /deploy/caddy-dns
     schedule: {interval: weekly}
+    groups:
+      gomod-updates:
+        patterns: ["*"]

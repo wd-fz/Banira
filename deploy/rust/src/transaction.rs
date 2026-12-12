@@ -4,7 +4,7 @@ use crate::host::{
     Compose, Docker, Error, Instance, MANAGE, Release, Result, Run, SERVICES, Settings, atomic,
     conform, fail, now, random, read_json, secure_file, sync_dir, write_json,
 };
-use crate::manifest::{hex, sha256, tag};
+use crate::manifest::{digest_hex, hex, sha256, sha256_bytes, tag};
 use crate::operations::{
     BACKUP_ID, Backup, PROBE, backup, identity, inspect, journal, prepare_gate, prepare_images,
     probe, stage, start, tls_check, verify_backup, verify_running_images, worker,
@@ -99,9 +99,7 @@ fn config_digest(instance: &Instance) -> Result<String> {
         hash.update([0]);
         let path = instance.config.join(name);
         if path.is_file() {
-            let mut digest = Sha256::new();
-            std::io::copy(&mut File::open(path)?, &mut digest)?;
-            hash.update(digest.finalize());
+            hash.update(sha256_bytes(File::open(path)?)?);
         }
     }
     // Keep the digest of pre-ingress instances and their in-flight journals unchanged.
@@ -109,15 +107,13 @@ fn config_digest(instance: &Instance) -> Result<String> {
         let name = crate::ingress::FILE;
         hash.update(name.as_bytes());
         hash.update([0]);
-        let mut digest = Sha256::new();
-        std::io::copy(&mut File::open(instance.config.join(name))?, &mut digest)?;
-        hash.update(digest.finalize());
+        hash.update(sha256_bytes(File::open(instance.config.join(name))?)?);
         if let Some(generation) = crate::tls::generation(instance)? {
             hash.update(b"tls/current\0");
             hash.update(generation.as_bytes());
         }
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(digest_hex(&hash.finalize()))
 }
 
 struct Transaction<'a> {
