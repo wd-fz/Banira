@@ -124,8 +124,11 @@ def record(folder, variant, arch, revision, identity, database):
     if not bill["spdxVersion"].startswith("SPDX-2.") or not bill["packages"] or not bill["documentNamespace"]:
         raise ValueError("Missing SPDX inventory")
     packages = {p["name"] for p in bill["packages"]}
-    if not dns and ("libsqlite3-0" not in packages or ("postgresql-client-18" in packages) != (variant == "pg18")):
-        raise ValueError("Incorrect database inventory")
+    if not dns:
+        names = {"alpine": ("sqlite-libs", "postgresql18-client"),
+                 "debian": ("libsqlite3-0", "postgresql-client-18")}.get(metadata["OS"]["Family"])
+        if not names or names[0] not in packages or (names[1] in packages) != (variant == "pg18"):
+            raise ValueError("Incorrect database inventory")
     if dns and metadata["OS"]["Family"] != "alpine":
         raise ValueError("Incorrect DNS runtime")
     findings = []

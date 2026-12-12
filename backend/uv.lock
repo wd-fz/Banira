@@ -123,6 +123,11 @@ dependencies = [
     { name = "webauthn" },
 ]
 
+[package.optional-dependencies]
+postgres-runtime = [
+    { name = "psycopg", extra = ["c"] },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "pytest" },
@@ -143,12 +148,14 @@ requires-dist = [
     { name = "openpyxl", specifier = "==3.1.5" },
     { name = "pillow", specifier = ">=11,<14" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
+    { name = "psycopg", extras = ["c"], marker = "extra == 'postgres-runtime'", specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.10,<3" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = ">=2025" },
     { name = "waitress", specifier = ">=3,<4" },
     { name = "wasmtime", specifier = ">=41,<52" },
     { name = "webauthn", specifier = ">=2.7,<4" },
 ]
+provides-extras = ["postgres-runtime"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -850,6 +857,9 @@ wheels = [
 binary = [
     { name = "psycopg-binary", marker = "implementation_name != 'pypy'" },
 ]
+c = [
+    { name = "psycopg-c", marker = "implementation_name != 'pypy'" },
+]
 
 [[package]]
 name = "psycopg-binary"
@@ -912,6 +922,12 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/ec/27/22d7d9865c4722abc12be9a15be1f671624f7d440afb66cbd719dcb44a3e/psycopg_binary-3.3.9-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:6ab13f8174a0a63d0b9ec39ac27dd129a4d78f22099f146455b5c3a73957cfb2", size = 3629954, upload-time = "2026-11-12T09:04:01.437Z" },
     { url = "https://files.pythonhosted.org/packages/fb/4e/d066faaffcb5b9d0ef593c2903e767bdd22a12ee36e117c3f13d59cc5efb/psycopg_binary-3.3.9-cp315-cp315-win_amd64.whl", hash = "sha256:d5281f3453caebc911b2c5553398d59e217a8101f6b2596311256ba3772167fb", size = 3010099, upload-time = "2026-11-12T09:04:04.907Z" },
 ]
+
+[[package]]
+name = "psycopg-c"
+version = "3.3.9"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/bc/2b/09dece13af82681cad81a70d21da76ecf37bc280a15693a3fe966751649f/psycopg_c-3.3.9.tar.gz", hash = "sha256:591fcbcb40e089235a7f096b9e887e71ccae78fd337aba198d918e33707c5e01", size = 702497, upload-time = "2026-11-12T09:04:09.093Z" }
 
 [[package]]
 name = "pyasn1"

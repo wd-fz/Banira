@@ -11,6 +11,7 @@ import sqlite3
 import ssl
 import subprocess
 import sys
+import sysconfig
 import unicodedata
 from pathlib import Path
 from time import monotonic
@@ -25,7 +26,8 @@ def inventory(variant, packages, commands):
     if commands & {"gcc", "g++", "make", "uv", "curl", "postgres", "initdb", "sqlite3", "pip", "node"}:
         raise ValueError("Unexpected runtime utility")
     pg = variant == "pg18"
-    if ("psycopg" in packages) != pg or any((tool in commands) != pg for tool in ("pg_dump", "pg_restore")):
+    if (any((name in packages) != pg for name in ("psycopg", "psycopg-c"))
+            or any((tool in commands) != pg for tool in ("pg_dump", "pg_restore"))):
         raise ValueError("Database client does not match the image variant")
 
 
@@ -47,14 +49,18 @@ def contract(variant, python):
             raise ValueError("Unexpected build or private asset")
     if variant == "pg18":
         from psycopg import pq
-        assert pq.__impl__ == "python" and pq.version() >= 180000
+        assert pq.__impl__ == "c" and pq.version() >= 180000
     binaries = [Path(sys.executable), *Path("/opt/venv").rglob("*.so"),
-                *Path("/usr/local/lib/python3.12/lib-dynload").glob("*.so")]
+                *Path(sysconfig.get_config_var("DESTSHARED")).glob("*.so")]
     if variant == "pg18":
-        binaries += [Path("/usr/lib/postgresql/18/bin") / tool for tool in ("pg_dump", "pg_restore")]
+        binaries += [Path(shutil.which(tool)).resolve(strict=True) for tool in ("pg_dump", "pg_restore")]
     dependencies = set()
     for binary in binaries:
-        result = subprocess.run(["ldd", str(binary)], capture_output=True, text=True, check=True)
+        env = os.environ.copy()
+        if binary.suffix == ".so":
+            # musl resolves Python symbols eagerly even in ldd inspection mode.
+            env["LD_PRELOAD"] = sysconfig.get_config_var("INSTSONAME")
+        result = subprocess.run(["ldd", str(binary)], capture_output=True, text=True, check=True, env=env)
         for line in result.stdout.splitlines():
             if "not found" in line:
                 raise ValueError(f"Unresolved library for {binary.name}")
@@ -62,7 +68,25 @@ def contract(variant, python):
                 dependencies.add(line.strip().split(" => ")[0])
     if not {"libsqlite3.so.0", "libssl.so.3", "libz.so.1"} <= dependencies:
         raise ValueError("Incomplete ABI inventory")
+    if ("libpq.so.5" in dependencies) != (variant == "pg18"):
+        raise ValueError("Unexpected PostgreSQL library linkage")
     return sorted(dependencies)
+
+
+def os_inventory():
+    installed = Path("/lib/apk/db/installed")
+    if installed.is_file():
+        packages = []
+        for record in installed.read_text().strip().split("\n\n"):
+            fields = {line[0]: line[2:] for line in record.splitlines() if line.startswith(("P:", "V:", "o:"))}
+            packages.append([fields["P"], fields.get("o", fields["P"]), fields["V"]])
+        return {"apk": sorted(packages)}
+    # Debian packages are still measured for the historical reference image.
+    packages = subprocess.check_output(
+        ["dpkg-query", "-W", "-f", "${db:Status-Abbrev}\t${binary:Package}\t${source:Package}\t${Version}\n"],
+        text=True).splitlines()
+    return {"deb": [row.split("\t")[1:] for row in packages if row.startswith("ii ")]}
+
 
 
 def probe():
@@ -76,10 +100,7 @@ def probe():
     assert Image.open(io.BytesIO(gzip.decompress(gzip.compress(data.getvalue())))).size == (16, 16)
     sqlite = sqlite3.connect(":memory:").execute("SELECT sqlite_version(), sqlite_source_id()").fetchone()
     lib = next(line.split()[-1] for line in Path("/proc/self/maps").read_text().splitlines() if "/libsqlite3.so" in line)
-    packages = subprocess.check_output(
-        ["dpkg-query", "-W", "-f", "${db:Status-Abbrev}\t${binary:Package}\t${source:Package}\t${Version}\n"],
-        text=True).splitlines()
-    deb = [row.split("\t")[1:] for row in packages if row.startswith("ii ")]
+    system = os_inventory()
     python = sorted((pkg.name, pkg.version) for pkg in importlib.metadata.distributions())
     # Read the Gunicorn processes, excluding the measurement process itself.
     rss = []
@@ -90,7 +111,7 @@ def probe():
                                 if line.startswith("VmRSS:")))
         except (FileNotFoundError, ProcessLookupError):
             continue
-    assert rss and deb and python and sqlite[0] == sqlite3.sqlite_version
+    assert rss and all(system.values()) and python and sqlite[0] == sqlite3.sqlite_version
     variant, recipe = sys.argv[2:]
     if recipe == "reference":
         assert {"psycopg-binary", "waitress"} <= {name.lower() for name, _ in python}
@@ -100,7 +121,7 @@ def probe():
     else:
         assert recipe == "release"
         libraries = contract(variant, python)
-    print(json.dumps(dict(variant=variant, recipe=recipe, elf=libraries, rss_kib=sum(rss), gunicorn_processes=len(rss), deb=deb, python=python,
+    print(json.dumps(dict(variant=variant, recipe=recipe, elf=libraries, rss_kib=sum(rss), gunicorn_processes=len(rss), python=python, **system,
                           sqlite_version=sqlite[0], sqlite_source=sqlite[1], sqlite_library=lib,
                           tls=ssl.OPENSSL_VERSION, interpreter=sys.version)))
 

@@ -23,6 +23,10 @@ dependencies = [
   "webauthn>=2.7,<4",
 ]
 
+[project.optional-dependencies]
+# Link the PG18 container to its distribution's libpq via the compiled adapter.
+postgres-runtime = ["psycopg[c]>=3.2,<4"]
+
 [dependency-groups]
 dev = ["pytest>=8,<10", "ruff>=0.11,<1"]
 
