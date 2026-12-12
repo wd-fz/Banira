@@ -30,7 +30,9 @@ test('Konsta uses solid mobile surfaces and keeps the saved theme and motion pre
   })
   await page.goto(demo + '/student/assignments')
   const root = page.locator('.banira')
-  await expect(root).toHaveAttribute('data-ui-engine', 'konsta')
+  // On a cold dev server Vite compiles the lazy Vue components on first use.
+  // Allow the engine's own load window, and still require the selected engine.
+  await expect(root).toHaveAttribute('data-ui-engine', 'konsta', { timeout: 15_000 })
   await expect(root).toHaveAttribute('data-theme', 'dark')
   await expect(root).toHaveAttribute('data-motion', 'reduced')
   const tabBar = page.locator('.bottom-nav')

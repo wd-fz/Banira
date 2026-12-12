@@ -1,5 +1,6 @@
 """Publish the tested image archives as immutable OCI indexes."""
 
+import hashlib
 import json
 import os
 import re
@@ -32,16 +33,39 @@ def index(reference):
     return result
 
 
+def manifest_bytes(digest):
+    if not matches(digest, DIGEST):
+        raise ValueError("Invalid registry manifest digest")
+    raw = docker("buildx", "imagetools", "inspect", "--raw", f"{IMAGE}@{digest}").encode()
+    if "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("Registry manifest digest mismatch")
+    return raw
+
+
 def verify_staged_image(directory, architecture, digest):
     receipt = json.loads((directory / "evidence.json").read_bytes())
     if not matches(digest, DIGEST) or receipt["arch"] != architecture or receipt["revision"] != os.environ["GITHUB_SHA"]:
         raise ValueError("Invalid staging identity")
     # Registry compression may differ. The raw config digest binds all runtime
     # settings and every uncompressed layer that was exercised by native CI.
-    remote = json.loads(docker("buildx", "imagetools", "inspect", "--raw", f"{IMAGE}@{digest}"))
+    remote = json.loads(manifest_bytes(digest))
+    if "manifests" in remote:
+        # Docker can push an index containing the native image and provenance.
+        # Publish only the uniquely selected Linux descriptor, never a nested index.
+        platforms = [item for item in remote["manifests"]
+                     if item["platform"]["os"] == "linux" and item["platform"]["architecture"] == architecture]
+        if remote["schemaVersion"] != 2 or len(platforms) != 1:
+            raise ValueError("Ambiguous staging platform")
+        digest = platforms[0]["digest"]
+        raw = manifest_bytes(digest)
+        if len(raw) != platforms[0]["size"]:
+            raise ValueError("Staged platform size mismatch")
+        remote = json.loads(raw)
     expected = receipt["oci"]["config"]
-    if not matches(expected, DIGEST) or remote["config"]["digest"] != expected:
+    if (not matches(expected, DIGEST) or remote["schemaVersion"] != 2 or not remote["layers"]
+            or remote["config"]["digest"] != expected):
         raise ValueError("Registry content differs from the tested native image")
+    return digest
 
 
 def remote_digest(ref):
@@ -71,9 +95,11 @@ def publish(version, staging, candidates, variant):
         result = re.search(r"digest: (sha256:[a-f0-9]{64})", output)
         if not result or not matches(result[1], DIGEST):
             raise ValueError("Missing pushed image digest")
-        verify_staged_image(artifact.parent, architecture, result[1])
-        platforms[architecture] = result[1]
-        refs.append(f"{IMAGE}@{result[1]}")
+        verified = verify_staged_image(artifact.parent, architecture, result[1])
+        platforms[architecture] = verified
+        refs.append(f"{IMAGE}@{verified}")
+        # Keep the staging tag, release the shared load tag before the next arch.
+        docker("image", "rm", "banira-candidate:local")
     candidate = f"{IMAGE}:{staging}-{variant}"
     docker("buildx", "imagetools", "create", "-t", candidate, *refs)
     descriptor = index(candidate)

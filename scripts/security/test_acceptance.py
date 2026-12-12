@@ -40,6 +40,7 @@ class Acceptance(unittest.TestCase):
         import json
         from unittest.mock import patch
 
+        from evidence import checksum
         from publish_images import verify_staged_image
 
         digest, sha = "sha256:" + "1" * 64, "2" * 64
@@ -47,10 +48,25 @@ class Acceptance(unittest.TestCase):
             path = Path(folder)
             (path / "evidence.json").write_text(json.dumps(dict(arch="amd64", revision=sha, oci={"config": digest})))
             with patch("publish_images.docker") as inspect:
-                inspect.return_value = json.dumps({"config": {"digest": digest}})
-                verify_staged_image(path, "amd64", digest)
+                native = json.dumps(dict(schemaVersion=2, config={"digest": digest}, layers=[{"digest": digest}]))
+                identity = checksum(native.encode())
+                inspect.return_value = native
+                self.assertEqual(verify_staged_image(path, "amd64", identity), identity)
                 with self.assertRaises(ValueError):
-                    verify_staged_image(path, "arm64", digest)
-                inspect.return_value = json.dumps({"config": {"digest": "sha256:" + sha}})
+                    verify_staged_image(path, "arm64", identity)
                 with self.assertRaises(ValueError):
                     verify_staged_image(path, "amd64", digest)
+                altered = native.replace(digest, "sha256:" + sha)
+                inspect.return_value = altered
+                with self.assertRaises(ValueError):
+                    verify_staged_image(path, "amd64", checksum(altered.encode()))
+                platform = dict(digest=identity, size=len(native), platform=dict(os="linux", architecture="amd64"))
+                proof = dict(platform=dict(os="unknown", architecture="unknown"))
+                index = json.dumps(dict(schemaVersion=2, manifests=[proof, platform]))
+                inspect.side_effect = [index, native]
+                self.assertEqual(verify_staged_image(path, "amd64", checksum(index.encode())), identity)
+                for entries in ([proof], [platform, platform], [dict(platform, size=1)]):
+                    invalid = json.dumps(dict(schemaVersion=2, manifests=entries))
+                    inspect.side_effect = [invalid, native]
+                    with self.assertRaises(ValueError):
+                        verify_staged_image(path, "amd64", checksum(invalid.encode()))
