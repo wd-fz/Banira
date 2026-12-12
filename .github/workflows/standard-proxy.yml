@@ -65,15 +65,23 @@ jobs:
           bash scripts/security/image.sh banira-proxy:test reports/proxy.json
           jq -e 'any(.packages[]; .name == "github.com/caddyserver/caddy/v2")' reports/proxy.spdx.json
           python3 scripts/security/gate.py --release --image reports/proxy.json
-          docker inspect --format '{{.Id}}' banira-proxy:test > reports/image-id
+          # Preserve the scanned config and archive bytes across Docker stores.
+          docker tag banira-proxy:test "banira-proxy:test-$ARCH"
+          docker save "banira-proxy:test-$ARCH" | gzip -1 > image.tar.gz
+          sha256sum image.tar.gz | cut -d' ' -f1 > reports/archive.sha256
+          path=$(tar -xzOf image.tar.gz manifest.json | jq -er 'select(length==1) | .[0].Config')
+          [[ $path =~ ^(blobs/sha256/[a-f0-9]{64}|[a-f0-9]{64}\.json)$ ]]
+          tar -xzOf image.tar.gz "$path" > "$RUNNER_TEMP/config.json"
+          jq -e --arg arch "$ARCH" --arg sha "$GITHUB_SHA" \
+            '.os=="linux" and .architecture==$arch and .config.Labels["org.opencontainers.image.revision"]==$sha and
+             (.rootfs.diff_ids|length)>0' "$RUNNER_TEMP/config.json"
+          sha256sum "$RUNNER_TEMP/config.json" | cut -d' ' -f1 > reports/config.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: standard-proxy-reports-${{ matrix.arch }}
           path: reports/
           if-no-files-found: error
-      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: docker save banira-proxy:test | gzip -1 > image.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
@@ -113,20 +121,19 @@ jobs:
             reports="candidates/standard-proxy-reports-$arch"
             python3 scripts/security/gate.py --release --image "$reports/proxy.json"
             archive="candidates/standard-proxy-image-$arch/image.tar.gz"
+            printf '%s  %s\n' "$(cat "$reports/archive.sha256")" "$archive" | sha256sum -c -
+            config="sha256:$(cat "$reports/config.sha256")"
+            [[ $config =~ ^sha256:[a-f0-9]{64}$ ]]
             docker load -i "$archive"
-            image_id=$(cat "$reports/image-id")
-            test "$(docker inspect --format '{{.Id}} {{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}' banira-proxy:test)" = "$image_id $arch $GITHUB_SHA"
-            # Docker's containerd store uses an index ID when provenance is
-            # attached. Bind the runtime config to the saved, scanned artifact.
-            path=$(tar -xzOf "$archive" manifest.json | jq -er 'select(length==1) | .[0].Config')
-            [[ $path =~ ^(blobs/sha256/[a-f0-9]{64}|[a-f0-9]{64}\.json)$ ]]
-            config="sha256:$(tar -xzOf "$archive" "$path" | sha256sum | cut -d' ' -f1)"
-            docker tag banira-proxy:test "$tag-$arch"
-            docker push "$tag-$arch"
+            docker image inspect "banira-proxy:test-$arch" --format '{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}' |
+              grep -Fx "$arch $GITHUB_SHA"
+            docker tag "banira-proxy:test-$arch" "$tag-$arch"
+            docker push "$tag-$arch" | tee "$arch.push"
+            pushed=$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$arch.push")
             docker buildx imagetools inspect --raw "$tag-$arch" > "$arch.json"
             digest="sha256:$(sha256sum "$arch.json" | cut -d' ' -f1)"
+            test "$digest" = "$pushed"
             if jq -e 'has("manifests")' "$arch.json" >/dev/null; then
-              test "$digest" = "$image_id"
               digest=$(jq -er --arg arch "$arch" '[.manifests[] | select(.platform.os=="linux" and .platform.architecture==$arch)] |
                 select(length==1) | .[0].digest' "$arch.json")
               [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
