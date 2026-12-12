@@ -290,7 +290,7 @@ jobs:
         run: |
           mkdir -p native-sbom
           cp deploy/rust/Cargo.lock "native/banira-linux-$ARCH" native-sbom/
-      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
         with:
           path: native-sbom
           format: spdx-json
@@ -336,7 +336,7 @@ jobs:
           path: recipe
       - name: Build and exercise the native candidate from the release archive
         run: bash scripts/build_native_candidate.sh release
-      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
         with:
           image: banira-candidate:local
           format: spdx-json
@@ -396,7 +396,7 @@ jobs:
       - name: Exercise the reference recipe with the same archive, runner and workload
         if: needs.build.outputs.paired == 'true'
         run: bash scripts/build_native_candidate.sh reference
-      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
         if: needs.build.outputs.paired == 'true'
         with:
           image: banira-reference:local

@@ -1,0 +1,138 @@
+name: Build standard Caddy
+
+on:
+  pull_request:
+    paths: ['deploy/caddy-dns/**', '.github/workflows/standard-proxy.yml']
+  push:
+    branches: [main]
+    paths: ['deploy/caddy-dns/go.*', 'deploy/caddy-dns/Dockerfile', '.github/workflows/standard-proxy.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GIT_DEFAULT_HASH: sha256
+  REPOSITORY: ghcr.io/wd-fz/banira
+
+jobs:
+  build:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-latest, arch: amd64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: deploy/caddy-dns/go.sum
+      - name: Build upstream standard modules with the reviewed Go lock
+        working-directory: deploy/caddy-dns
+        env:
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+        run: |
+          go mod verify
+          go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w' -o caddy github.com/caddyserver/caddy/v2/cmd/caddy
+          go version -m caddy
+          docker build --pull -t banira-proxy:test --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.description=Standard Caddy for Banira" .
+          test "$(docker inspect --format '{{.Architecture}}' banira-proxy:test)" = "$ARCH"
+          docker run --rm --network none banira-proxy:test caddy list-modules > "$RUNNER_TEMP/modules"
+          grep -Fx http.handlers.reverse_proxy "$RUNNER_TEMP/modules"
+          if grep -q '^dns\.providers\.' "$RUNNER_TEMP/modules"; then exit 1; fi
+          docker run --rm --network none -e BANIRA_APP_HOST=main.example.org -e BANIRA_RESOURCE_HOST=resources.example.net \
+            -v "$GITHUB_WORKSPACE/deploy/compose.Caddyfile:/etc/caddy/Caddyfile:ro" banira-proxy:test caddy validate --config /etc/caddy/Caddyfile
+      - run: mkdir reports
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
+        with:
+          image: banira-proxy:test
+          format: spdx-json
+          output-file: reports/proxy.spdx.json
+          upload-artifact: false
+      - run: bash scripts/security/tools.sh trivy
+      - name: Check the shipped filesystem, Go binary, SBOM and secrets
+        run: |
+          bash scripts/security/image.sh banira-proxy:test reports/proxy.json
+          jq -e 'any(.packages[]; .name == "github.com/caddyserver/caddy/v2")' reports/proxy.spdx.json
+          python3 scripts/security/gate.py --release --image reports/proxy.json
+          docker inspect --format '{{.Id}}' banira-proxy:test > reports/config
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: standard-proxy-reports-${{ matrix.arch }}
+          path: reports/
+          if-no-files-found: error
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: docker save banira-proxy:test | gzip -1 > image.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: standard-proxy-image-${{ matrix.arch }}
+          path: image.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.repository == 'wd-fz/Banira'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: standard-proxy-*
+          path: candidates
+      - name: Verify both native configs and publish a unique proxy index
+        id: publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="$REPOSITORY:proxy-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          refs=()
+          for arch in amd64 arm64; do
+            reports="candidates/standard-proxy-reports-$arch"
+            python3 scripts/security/gate.py --release --image "$reports/proxy.json"
+            docker load -i "candidates/standard-proxy-image-$arch/image.tar.gz"
+            config=$(cat "$reports/config")
+            test "$(docker inspect --format '{{.Id}} {{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}' banira-proxy:test)" = "$config $arch $GITHUB_SHA"
+            docker tag banira-proxy:test "$tag-$arch"
+            docker push "$tag-$arch"
+            docker buildx imagetools inspect --raw "$tag-$arch" > "$arch.json"
+            jq -e --arg config "$config" '.config.digest==$config' "$arch.json"
+            digest="sha256:$(sha256sum "$arch.json" | cut -d' ' -f1)"
+            refs+=("$REPOSITORY@$digest")
+          done
+          docker buildx imagetools create -t "$tag" "${refs[@]}"
+          docker buildx imagetools inspect --raw "$tag" > index.json
+          jq -e --arg amd "${refs[0]#*@}" --arg arm "${refs[1]#*@}" \
+            '(.manifests|length)==2 and all(.manifests[];.platform.os=="linux") and
+             any(.manifests[];.platform.architecture=="amd64" and .digest==$amd) and
+             any(.manifests[];.platform.architecture=="arm64" and .digest==$arm)' index.json
+          digest="sha256:$(sha256sum index.json | cut -d' ' -f1)"
+          docker buildx imagetools inspect "$REPOSITORY@$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$tag@$digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-name: ghcr.io/wd-fz/banira
+          subject-digest: ${{ steps.publish.outputs.digest }}
