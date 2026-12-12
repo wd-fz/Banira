@@ -8,7 +8,12 @@ variant=${3:?base or pg18}
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$bundle/deploy"
 test "$(cat ../release-version)" = "$version"
-export BANIRA_IMAGE=banira-candidate:local BANIRA_APP_HOST=banira.test BANIRA_RESOURCE_HOST=banira-res.test
+case ${4:-release} in
+  release) export BANIRA_IMAGE=banira-candidate:local ;;
+  reference) export BANIRA_IMAGE=banira-reference:local ;;
+  *) exit 2 ;;
+esac
+export BANIRA_APP_HOST=banira.test BANIRA_RESOURCE_HOST=banira-res.test
 export BANIRA_SECRET_KEY="$(openssl rand -hex 32)" BANIRA_RESOURCE_KEY="$(openssl rand -hex 32)"
 unset BANIRA_DATABASE_URL
 sed -i '/^{\$BANIRA_.*HOST} {/a\    tls internal' compose.Caddyfile
@@ -47,10 +52,10 @@ cleanup() {
 }
 trap cleanup EXIT
 "${compose[@]}" config --format json | python3 -c '
-import json, sys
+import json, os, sys
 data = json.load(sys.stdin)["services"]
 for name in ("app", "worker", "resources"):
-    assert "build" not in data[name] and data[name]["image"] == "banira-candidate:local"
+    assert "build" not in data[name] and data[name]["image"] == os.environ["BANIRA_IMAGE"]
 assert data["resources"]["networks"].keys() == {"resources"}
 '
 if [[ $variant == pg18 ]]; then "${compose[@]}" up -d --wait postgres; fi
@@ -86,7 +91,7 @@ with create_app().app_context():
     result, = isolated_batch("print(int(input()) * 2)", ["3\n"], monotonic() + 45)
     assert result.status == "ok" and result.stdout.strip() == "6"
 PY
-"${compose[@]}" exec -T app python - probe "$variant" < "$root/scripts/security/runtime_probe.py" > "$tmp/runtime.json"
+"${compose[@]}" exec -T app python - probe "$variant" "${4:-release}" < "$root/scripts/security/runtime_probe.py" > "$tmp/runtime.json"
 "${compose[@]}" exec -T worker python - benchmark < "$root/scripts/security/runtime_probe.py" > "$tmp/worker.json"
 port=$("${compose[@]}" port caddy 443)
 port=${port##*:}

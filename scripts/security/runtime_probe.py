@@ -91,7 +91,16 @@ def probe():
         except (FileNotFoundError, ProcessLookupError):
             continue
     assert rss and deb and python and sqlite[0] == sqlite3.sqlite_version
-    print(json.dumps(dict(elf=contract(sys.argv[2], python), rss_kib=sum(rss), gunicorn_processes=len(rss), deb=deb, python=python,
+    variant, recipe = sys.argv[2:]
+    if recipe == "reference":
+        assert {"psycopg-binary", "waitress"} <= {name.lower() for name, _ in python}
+        assert Path("/opt/banira/backend/uv.lock").is_file()
+        assert bool(shutil.which("pg_restore")) == (variant == "pg18")
+        libraries = []
+    else:
+        assert recipe == "release"
+        libraries = contract(variant, python)
+    print(json.dumps(dict(variant=variant, recipe=recipe, elf=libraries, rss_kib=sum(rss), gunicorn_processes=len(rss), deb=deb, python=python,
                           sqlite_version=sqlite[0], sqlite_source=sqlite[1], sqlite_library=lib,
                           tls=ssl.OPENSSL_VERSION, interpreter=sys.version)))
 
