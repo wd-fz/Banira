@@ -21,14 +21,14 @@ jobs:
           - runner: ubuntu-24.04-arm
             arch: arm64
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
           cache-dependency-path: deploy/caddy-dns/go.sum
       - name: Build and verify locked DNS modules
         working-directory: deploy/caddy-dns
@@ -67,15 +67,11 @@ jobs:
           format: spdx-json
           output-file: dns-evidence/dns.spdx.json
           upload-artifact: false
-      - uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
-        with:
-          image-ref: banira-caddy-dns:ci
-          scanners: vuln,license
-          format: json
-          output: dns-evidence/dns.vulnerabilities.json
-          exit-code: '0'
+      - run: bash scripts/security/tools.sh trivy
+      - name: Scan the exact native image
+        run: bash scripts/security/image.sh banira-caddy-dns:ci dns-evidence/dns.vulnerabilities.json
       - run: gzip -1 dns-evidence/dns-image.tar
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: dns-image-${{ matrix.arch }}
           path: |
@@ -85,16 +81,21 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           overwrite: true
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: dns-oci-${{ matrix.arch }}
           path: dns-evidence/dns-oci.tar
           compression-level: 0
           if-no-files-found: error
           overwrite: true
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: dns-index-${{ matrix.arch }}
           path: dns-evidence/dns-${{ matrix.arch }}.json
           if-no-files-found: error
           overwrite: true
+      - name: Evaluate complete image report before promotion
+        run: |
+          flags=(--image)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then flags+=(--release); fi
+          python3 scripts/security/gate.py "${flags[@]}" dns-evidence/dns.vulnerabilities.json

@@ -194,7 +194,8 @@ def specification():
             "summary": title,
             "tags": [role or "account"],
             "security": [
-                {**({"session": []} if role else {}), **({"csrf": []} if write else {})}
+                {**({cookie: []} if role else {}), **({"csrf": []} if write else {})}
+                for cookie in (["session", "localSession"] if role else [""])
             ] if (role or write) else [],
             "responses": {str(status): {"description": "成功", "content": content(response, mime)}},
         }
@@ -520,7 +521,8 @@ def specification():
         "paths": paths,
         "components": {
             "securitySchemes": {
-                "session": {"type": "apiKey", "in": "cookie", "name": "banira_session"},
+                "session": {"type": "apiKey", "in": "cookie", "name": "__Host-banira_session"},
+                "localSession": {"type": "apiKey", "in": "cookie", "name": "banira_session", "description": "仅限 HTTP 开发环境"},
                 "csrf": {"type": "apiKey", "in": "header", "name": "X-CSRF-Token"},
             },
             "schemas": schemas,

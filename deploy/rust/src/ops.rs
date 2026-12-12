@@ -522,6 +522,14 @@ fn setup(
     origin: &Origin,
 ) -> Result<()> {
     let dir = directory(docker.instance);
+    // This file is mounted only in Operations, outside the writable identity volume.
+    let factor_key = dir.join("control/factor.key");
+    if factor_key.is_symlink() {
+        return fail("UNSAFE_OPS_DIRECTORY", 3);
+    }
+    if !factor_key.try_exists()? {
+        atomic(&factor_key, random(32)?.as_bytes(), 0o444)?;
+    }
     mkdir(&dir.join("status"), 0o755)?;
     mkdir(&dir.join("requests"), 0o1777)?;
     mkdir(&dir.join("ledger"), 0o700)?;

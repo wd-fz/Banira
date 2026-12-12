@@ -6,6 +6,8 @@
   <img src="docs/assets/banira-vanilla.webp" alt="Banira 宣传立绘。香草穿着蓝白服装，手持触控笔与显示 Python 代码的平板。" width="360">
 </p>
 
+[安全体系与整改记录](docs/security/README.md) · [生产加固与备份](docs/security/HARDENING.md) · [私密报告安全问题](SECURITY.md)
+
 ## 名称由来
 
 **Banira** 取自《猫娘乐园》（NEKOPARA）中的角色**香草（Vanilla）**。香草的日文名是「バニラ」，罗马字写作 Banira。
@@ -83,6 +85,8 @@ uv run --project backend --env-file .env python scripts/dev.py
 可在教师端直接导入 [JSON 示例](examples/native-hwf.json)，它包含单选、多选、判断、填空和两道编程题。运行 `python examples/package_html.py` 生成交互作业包 `examples/conditional-branches.zip`，并将 ZIP 上传为新模板。
 
 ```sh
+# 判题用例必须加载经过 SHA-256 校验的 WASM。离线环境提前放入对应文件。
+uv run --project backend --env-file .env python scripts/manage.py python install
 uv run --directory backend ruff check .
 uv run --directory backend pytest -q -s
 npm --prefix sdk run typecheck

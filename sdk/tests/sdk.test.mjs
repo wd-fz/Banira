@@ -10,7 +10,16 @@ const channel = '00000000-0000-4000-8000-000000000001'
 function mount() {
   const out = []
   const listeners = new Map()
-  const parent = { postMessage: (message, target) => out.push({ message, target }) }
+  let active
+  const parent = { postMessage(message, target, ports) {
+    assert.equal(ports.length, 1)
+    active = ports[0]
+    out.push({ message, target })
+  } }
+  class MessageChannel {
+    port1 = { closed: false, close() { this.closed = true }, postMessage: message => out.push({ message }) }
+    port2 = this.port1
+  }
   const window = {
     parent,
     setInterval() { return 1 },
@@ -20,17 +29,18 @@ function mount() {
     addEventListener(name, listener) { listeners.set(name, listener) },
     removeEventListener(name) { listeners.delete(name) },
   }
-  const context = createContext({ window, TextEncoder, structuredClone, __BANIRA_PARENT_ORIGIN__: origin })
+  const context = createContext({ window, MessageChannel, URL, TextEncoder, structuredClone, __BANIRA_PARENT_ORIGIN__: origin })
   runInContext(source, context)
   function deliver(body, from = origin, sender = parent) {
     const data = runInContext('JSON.parse(' + JSON.stringify(JSON.stringify(body)) + ')', context)
-    listeners.get('message')?.({ source: sender, origin: from, data })
+    if (from === origin && sender === parent) active.onmessage?.({ data })
+    else listeners.get('message')?.({ source: sender, origin: from, data })
   }
-  return { out, deliver, listeners, sdk: window.HomeworkSDK }
+  return { out, deliver, listeners, active, sdk: window.HomeworkSDK }
 }
 
 test('SDK restores answers, validates updates, and binds notifications to its channel', async () => {
-  const { out, deliver, sdk, listeners } = mount()
+  const { out, deliver, sdk, listeners, active } = mount()
   assert.equal(out[0].target, origin)
   assert.equal(out[0].message.type, 'READY')
   const init = { type: 'INIT', protocolVersion: 1, channelId: channel, payload: {
@@ -62,4 +72,6 @@ test('SDK restores answers, validates updates, and binds notifications to its ch
   assert.equal(updates, 1)
   listeners.get('pagehide')()
   assert.equal(listeners.has('message'), false)
+  assert.equal(active.closed, true)
+  assert.equal(out.filter(item => item.target).length, 1)
 })

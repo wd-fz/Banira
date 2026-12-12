@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod backup_crypto;
 pub mod bundle;
 pub mod dns;
 pub mod external;

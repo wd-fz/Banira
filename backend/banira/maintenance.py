@@ -3,6 +3,7 @@ import os
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 from contextlib import closing
 from pathlib import Path
@@ -76,10 +77,18 @@ def pg_matching(program):
 def pg_tool(program, *args):
     """Runs pg_dump or pg_restore against the configured database; the password goes in the environment."""
     url = make_url(current_app.config["SQLALCHEMY_DATABASE_URI"])
-    environment = dict(os.environ)
+    environment = {
+        name: value for name, value in os.environ.items()
+        if name in {"PATH", "HOME", "SYSTEMROOT", "TMPDIR", "LANG", "LC_ALL", "PGPASSFILE",
+                    "PGSSLMODE", "PGSSLROOTCERT", "PGSSLCERT", "PGSSLKEY", "PGSERVICEFILE", "PGPASSWORD"}
+    }
     if url.password:
         environment["PGPASSWORD"] = url.password
-    target = url.set(drivername="postgresql", password=None).render_as_string(hide_password=False)
+    if "password" in url.query:
+        environment["PGPASSWORD"] = url.query["password"]
+    target = url._replace(drivername="postgresql", password=None).difference_update_query(
+        ["password"]
+    ).render_as_string(hide_password=False)
     try:
         subprocess.run(
             [pg_program(program), *args, "--dbname", target],
@@ -92,8 +101,7 @@ def pg_tool(program, *args):
     except FileNotFoundError:
         raise ValueError(f"找不到 {program}，请安装与数据库服务器同一主版本的 PostgreSQL 客户端。") from None
     except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or "").strip().splitlines()
-        raise ValueError(f"{program} 失败：{detail[-1] if detail else exc.returncode}") from None
+        raise ValueError(f"{program} 失败，退出状态 {exc.returncode}。") from None
 
 
 def inspect_live(assets):
@@ -156,7 +164,16 @@ def check_data():
     return len(inspect_database(current_app.config["DATABASE"], current_app.config["DATA_DIR"]))
 
 
-def backup(output):
+def backup(output, *, key_file=None):
+    if key_file:
+        from .backup_crypto import convert
+
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=output.parent) as scratch:
+            archive = Path(scratch, "plain.zip")
+            count = backup(archive)
+            convert(archive, output, key_file)
+            return count
     root = current_app.config["DATA_DIR"]
     database = current_app.config["DATABASE"]
     if output.exists():
@@ -197,7 +214,8 @@ def backup(output):
                 )
         finally:
             db.session.rollback()
-        with output.open("xb") as target, staged.open("rb") as source:
+        fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as target, staged.open("rb") as source:
             try:
                 shutil.copyfileobj(source, target)
             except Exception:
@@ -210,20 +228,29 @@ def backup(output):
 
 def unpack(archive_path, root):
     with ZipFile(archive_path) as archive:
-        if archive.getinfo("manifest.json").file_size > 16 * 1024 * 1024:
+        from .http_security import unique_keys
+
+        index = archive.getinfo("manifest.json")
+        if index.file_size > 16 * 1024 * 1024 or index.flag_bits & 1 or stat.S_ISLNK(index.external_attr >> 16):
             raise ValueError("备份清单超过大小限制。")
-        manifest = json.loads(archive.read("manifest.json"))
+        manifest = json.loads(archive.read("manifest.json"), object_pairs_hook=unique_keys)
         if manifest.get("format") != 1 or not isinstance(manifest.get("files"), list):
             raise ValueError("备份清单版本无效。")
         names = archive.namelist()
         if len(names) != len(set(names)) or len(manifest["files"]) != len(names) - 1:
             raise ValueError("备份包含重复或多余的文件。")
+        if sum(item.file_size for item in archive.infolist()) > shutil.disk_usage(root).free:
+            raise ValueError("备份展开所需空间不足。")
         extracted = set()
         for entry in manifest["files"]:
             name = entry["path"]
             if (
                 not safe_relative(name)
                 or name in extracted
+                or type(entry["size"]) is not int
+                or not re.fullmatch("[0-9a-f]{64}", entry["sha256"])
+                or archive.getinfo(name).flag_bits & 1
+                or stat.S_ISLNK(archive.getinfo(name).external_attr >> 16)
                 or archive.getinfo(name).file_size != entry["size"]
             ):
                 raise ValueError("备份文件与清单不符。")
@@ -281,7 +308,14 @@ def restore_postgres(archive_path):
     return previous
 
 
-def restore(archive_path):
+def restore(archive_path, *, key_file=None):
+    if key_file:
+        from .backup_crypto import convert
+
+        with TemporaryDirectory(dir=current_app.config["DATA_DIR"]) as scratch:
+            verified_archive = Path(scratch, "verified.zip")
+            convert(archive_path, verified_archive, key_file, decrypt=True)
+            return restore(verified_archive)
     if postgres():
         return restore_postgres(archive_path)
     root = current_app.config["DATA_DIR"]

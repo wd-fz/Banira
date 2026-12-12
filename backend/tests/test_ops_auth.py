@@ -32,7 +32,10 @@ def console(tmp_path):
     snapshot = dict(schemaVersion=1, instanceId=token_hex(16), origin=ORIGIN, enabled=True, users={"ops-owner": user})
     control.write_text(json.dumps(snapshot))
     (tmp_path / "requests").mkdir()
+    factor_key = tmp_path / "factor.key"
+    factor_key.write_text(token_hex(32))
     app = create_app({
+        "OPS_FACTOR_KEY": factor_key,
         "TESTING": True, "OPS_ORIGIN": ORIGIN, "OPS_INSTANCE": snapshot["instanceId"],
         "OPS_CONTROL": control, "OPS_DATABASE": tmp_path / "ops.sqlite",
         "OPS_STATUS": tmp_path,

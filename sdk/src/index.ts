@@ -19,7 +19,8 @@ declare global {
 }
 
 const trusted = [globalThis.__BANIRA_PARENT_ORIGIN__, globalThis.__BANIRA_OPS_PARENT_ORIGIN__]
-let parentOrigin: string | undefined
+let active: MessagePort | undefined
+const pending = new Set<MessagePort>()
 let channelId: string | undefined
 let context: HomeworkContext | undefined
 let answers: AnswerMap = {}
@@ -35,9 +36,17 @@ void ready.catch(() => undefined)
 function send(type: string, payload?: unknown) {
   if (window.parent === window) return
   const message = { type, protocolVersion, ...(channelId ? { channelId, payload } : {}) }
-  if (parentOrigin) window.parent.postMessage(message, parentOrigin)
+  if (active) active.postMessage(message)
   else if (type === 'READY') {
-    for (const origin of trusted) if (origin) window.parent.postMessage(message, origin)
+    for (const origin of trusted) {
+      if (!origin || !/^https?:\/\//.test(origin) || new URL(origin).origin !== origin) continue
+      // A fresh port for each permitted destination and handshake attempt.
+      // An unrelated parent receives neither the port nor any business data.
+      const { port1, port2 } = new MessageChannel()
+      pending.add(port1)
+      port1.onmessage = event => receive(event, port1)
+      window.parent.postMessage(message, origin, [port2])
+    }
   }
 }
 
@@ -45,8 +54,8 @@ function publish(event: EventName, value: unknown) {
   for (const callback of listeners.get(event) ?? []) callback(value)
 }
 
-function receive(event: MessageEvent) {
-  if (event.source !== window.parent || !trusted.includes(event.origin) || (parentOrigin && parentOrigin !== event.origin)) return
+function receive(event: MessageEvent, port: MessagePort) {
+  if (active ? active !== port : !pending.has(port)) return
   const data = messageHeader(event.data)
   if (!data || !isRecord(data.payload) || typeof data.channelId !== 'string') return
   if (!channelId && data.type === 'INIT' && data.channelId.length === 36) {
@@ -56,7 +65,7 @@ function receive(event: MessageEvent) {
       || typeof value.deadlineAt !== 'string') return
     context = value as unknown as HomeworkContext
     answers = { ...context.answers }
-    parentOrigin = event.origin
+    active = port
     channelId = data.channelId
     stopWaiting()
     resolveReady(structuredClone(context))
@@ -88,22 +97,22 @@ function receive(event: MessageEvent) {
 function stopWaiting() {
   window.clearTimeout(deadline)
   window.clearInterval(readyPing)
+  for (const port of pending) if (port !== active) port.close()
+  pending.clear()
 }
 
 const readyPing = window.setInterval(() => send('READY'), 280)
 const deadline = window.setTimeout(() => {
   stopWaiting()
-  window.removeEventListener('message', receive)
   rejectReady(new Error('Homework SDK initialization timed out'))
 }, 12_000)
 
-window.addEventListener('message', receive)
 window.addEventListener('pagehide', () => {
   stopWaiting()
-  window.removeEventListener('message', receive)
   listeners.clear()
   channelId = undefined
-  parentOrigin = undefined
+  active?.close()
+  active = undefined
   context = undefined
   answers = {}
 }, { once: true })

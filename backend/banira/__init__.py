@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
-from flask import Flask, abort, g, jsonify, request, send_from_directory
+from flask import abort, g, jsonify, request, send_from_directory
 from flask_migrate import Migrate
 from flask_wtf.csrf import CSRFError, CSRFProtect
 from sqlalchemy import event, text
@@ -13,6 +13,7 @@ from werkzeug.security import generate_password_hash
 from .auth import login_manager
 from .common import ApiError, error_response, handle_db_error, role_required
 from .config import ROOT, config
+from .http_security import PrivateFlask, RequestJSON, ambiguous_fields, transport_headers
 from .ingress_proxy import trust_proxy
 from .models import db
 from .ops_permit import actor as ops_actor
@@ -26,7 +27,8 @@ migrate = Migrate()
 
 
 def create_app(overrides=None):
-    app = Flask(__name__, static_folder=None)
+    app = PrivateFlask(__name__, static_folder=None)
+    app.json = RequestJSON(app)
     app.config.update(config(overrides))
     inspect_settings(app.config)
     app.logger.setLevel(app.config["LOG_LEVEL"])
@@ -55,6 +57,7 @@ def create_app(overrides=None):
                 cursor = connection.cursor()
                 try:
                     cursor.execute(f"PRAGMA busy_timeout={int(timeout)}")
+                    cursor.execute("PRAGMA trusted_schema=OFF")
                     cursor.execute("PRAGMA foreign_keys=ON")
                     cursor.execute("PRAGMA journal_mode")
                     if cursor.fetchone()[0] != "wal":
@@ -80,12 +83,17 @@ def create_app(overrides=None):
             response.headers["Retry-After"] = "60"
             response.headers["Cache-Control"] = "no-store"
             return response
+        if request.path.startswith("/api/") and request.is_json:
+            request.max_content_length = app.config["MAX_JSON_BYTES"]
         if bridge_configured:
             admit_operations()
         if not ops_actor() and request.path.startswith("/api/") and request.method not in {"GET", "HEAD", "OPTIONS"}:
             origin = request.headers.get("Origin")
             if origin and origin != app.config["APP_ORIGIN"]:
                 raise ApiError(403, "BAD_ORIGIN", "请求来源未获允许。")
+
+        if request.path.startswith("/api/") and ambiguous_fields(form=True):
+            raise ApiError(400, "BAD_REQUEST", "请求字段重复。")
 
     check_default_csrf = app.config.get("WTF_CSRF_CHECK_DEFAULT", True)
     app.config["WTF_CSRF_CHECK_DEFAULT"] = False
@@ -120,6 +128,9 @@ def create_app(overrides=None):
     @app.after_request
     def response_headers(response):
         finish_operations(response)
+        if app.config["SESSION_COOKIE_NAME"].startswith("__Host-") and "banira_session" in request.cookies:
+            # Never authenticate from the legacy name on HTTPS.
+            response.delete_cookie("banira_session", path="/", secure=True, httponly=True, samesite="Lax")
         resource = app.config["RESOURCE_ORIGIN"]
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -135,7 +146,7 @@ def create_app(overrides=None):
         if request.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Request-Id"] = getattr(g, "request_id", uuid4().hex)
-        return response
+        return transport_headers(response, app.config["APP_ORIGIN"])
 
     @app.get("/api/v1/health")
     def health():

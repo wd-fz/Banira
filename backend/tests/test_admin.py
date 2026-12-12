@@ -1,9 +1,13 @@
+from secrets import token_bytes
+from zipfile import ZipFile
+
 import pytest
 from conftest import TEST_PASSWORD, account, change, sign_in
 from sqlalchemy import select
 from werkzeug.security import generate_password_hash
 
 from banira import auth
+from banira.backup_crypto import MAGIC, convert
 from banira.jobs import claim, heartbeat_path, run_job
 from banira.maintenance import hash_file
 from banira.models import AuditLog, BackgroundJob, ClassMember, ClassRoom, User, db, identifier
@@ -11,7 +15,13 @@ from banira.models import AuditLog, BackgroundJob, ClassMember, ClassRoom, User,
 AUTH = {"password": TEST_PASSWORD, "reason": "合成数据运维测试"}
 
 
-def test_admin_reauth_roles_locks_and_backup(app):
+@pytest.mark.parametrize("encrypted", [False, True])
+def test_admin_reauth_roles_locks_and_backup(app, tmp_path, encrypted):
+    if encrypted:
+        key = tmp_path / "backup.key"
+        key.write_bytes(token_bytes(32))
+        key.chmod(0o600)
+        app.config["MANAGED_BACKUP_KEY_FILE"] = key
     admin_id = account(app, "web-admin", "admin")
     account(app, "web-teacher", "teacher")
     account(app, "web-student", "student")
@@ -43,7 +53,17 @@ def test_admin_reauth_roles_locks_and_backup(app):
         assert run_job(claim(("backup",)), app.extensions["banira_job_handlers"]["backup"])
         job = db.session.get(BackgroundJob, backup.json["id"])
         assert job.state == "SUCCEEDED"
-        (archive,) = app.config["MANAGED_BACKUP_DIR"].glob("banira-*.zip")
+        folder = app.config["MANAGED_BACKUP_DIR"]
+        if encrypted:
+            (archive,) = folder.glob("banira-*.bkp")
+            assert not list(folder.glob("*.zip"))
+            assert archive.read_bytes().startswith(MAGIC)
+            reopened = tmp_path / "verified.zip"
+            convert(archive, reopened, key, decrypt=True)
+            with ZipFile(reopened) as verified:
+                assert "manifest.json" in verified.namelist() and verified.testzip() is None
+        else:
+            (archive,) = folder.glob("banira-*.zip")
         checksum = hash_file(archive)
         heartbeat = heartbeat_path()
         heartbeat.parent.mkdir(parents=True, exist_ok=True)

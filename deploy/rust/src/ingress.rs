@@ -449,7 +449,12 @@ impl Ingress {
         let ports = self.listeners().into_iter().map(|(ip, port, target)| {
             json!({"host_ip":ip,"published":port.to_string(),"target":target,"protocol":"tcp"})
         }).collect::<Vec<_>>();
-        let configs = json!({"banira_ingress":{"content":self.caddyfile()?}});
+        // Compose copies inline configs into the container root, which fails
+        // with read_only. A stable, content-addressed bind also survives
+        // process exits, Docker restarts and rollback to an earlier origin.
+        let contents = self.caddyfile()?;
+        let path = ingress_file(instance, &contents)?;
+        let configs = json!({"banira_ingress":{"file":path}});
         let mut command = vec![
             "caddy",
             "run",
@@ -526,11 +531,28 @@ impl Ingress {
             } else {
                 ""
             };
-            let log = if resource { "" } else { "\tlog\n" };
-            content.push_str(&format!("https://{host}:443 {{\n{tls}\tencode zstd gzip\n\treverse_proxy {upstream} {{\n\t\theader_up Host {authority}\n\t\theader_up X-Forwarded-Host {authority}\n\t\theader_up X-Forwarded-Proto https\n\t\theader_up -Forwarded\n\t\theader_up -X-Forwarded-Port\n{headers}\t}}\n{log}}}\n"));
+            let log = if resource {
+                ""
+            } else {
+                "\tlog {\n\t\tformat filter {\n\t\t\twrap json\n\t\t\tfields {\n\t\t\t\trequest>uri delete\n\t\t\t\trequest>headers delete\n\t\t\t\trequest>remote_ip delete\n\t\t\t\trequest>client_ip delete\n\t\t\t\tresp_headers delete\n\t\t\t}\n\t\t}\n\t}\n"
+            };
+            content.push_str(&format!("https://{host}:443 {{\n{tls}\theader -Server\n\theader >Strict-Transport-Security \"max-age=31536000\"\n\tencode zstd gzip\n\treverse_proxy {upstream} {{\n\t\theader_up Host {authority}\n\t\theader_up X-Forwarded-Host {authority}\n\t\theader_up X-Forwarded-Proto https\n\t\theader_up -Forwarded\n\t\theader_up -X-Forwarded-Port\n\t\theader_up -X-Banira-Ops-Permit\n\t\theader_up -X-Banira-Proxy-Token\n{headers}\t}}\n{log}}}\n"));
         }
         Ok(content)
     }
+}
+
+fn ingress_file(instance: &Instance, contents: &str) -> Result<PathBuf> {
+    let digest = crate::manifest::sha256(contents.as_bytes())?;
+    let path = instance.config.join(format!("Caddyfile-{digest}"));
+    if path.try_exists()? || path.is_symlink() {
+        if secure_file(&path, 128 * 1024, None)? != contents.as_bytes() {
+            return fail("INGRESS_CONFIG_CHANGED", 3);
+        }
+    } else {
+        crate::host::atomic(&path, contents.as_bytes(), 0o600)?;
+    }
+    Ok(path)
 }
 
 pub fn show(instance: &Instance, layout: &Layout) -> Result<Value> {
@@ -814,6 +836,22 @@ mod tests {
             volumes: BTreeMap::new(),
             database: "sqlite".into(),
         }
+    }
+
+    #[test]
+    fn protects_read_only_ingress_across_restarts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let instance = Instance::new(tmp.path()).unwrap();
+        fs::create_dir_all(&instance.config).unwrap();
+        let first = ingress_file(&instance, "one").unwrap();
+        let second = ingress_file(&instance, "two").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(ingress_file(&instance, "one").unwrap(), first);
+        fs::write(&first, "changed").unwrap();
+        assert!(ingress_file(&instance, "one").is_err());
+        fs::remove_file(&first).unwrap();
+        std::os::unix::fs::symlink(second, first).unwrap();
+        assert!(ingress_file(&instance, "one").is_err());
     }
 
     #[test]

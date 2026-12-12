@@ -286,7 +286,12 @@ def retry_backup(job_id, body):
 
 
 def backup_file(backup_id):
-    return Path(current_app.config["MANAGED_BACKUP_DIR"]) / f"banira-{backup_id}.zip"
+    folder = Path(current_app.config["MANAGED_BACKUP_DIR"])
+    sealed = folder / f"banira-{backup_id}.bkp"
+    plain = sealed.with_suffix(".zip")
+    if plain.is_file():
+        return plain
+    return sealed if sealed.is_file() or current_app.config["MANAGED_BACKUP_KEY_FILE"] else plain
 
 
 def backup_dto(job):
@@ -310,7 +315,7 @@ def backup_job(content):
     if not target.is_file():
         with TemporaryDirectory(dir=folder) as directory:
             staged = Path(directory, target.name)
-            backup(staged)
+            backup(staged, key_file=current_app.config["MANAGED_BACKUP_KEY_FILE"])
             staged.replace(target)
 
     with TemporaryDirectory(dir=folder) as directory:
@@ -319,7 +324,7 @@ def backup_job(content):
         checksum.chmod(0o600)
         checksum.replace(target.with_suffix(".sha256"))
     cutoff = time() - BACKUP_RETENTION.total_seconds()
-    for item in folder.glob("banira-*.zip"):
+    for item in (*folder.glob("banira-*.zip"), *folder.glob("banira-*.bkp")):
         if item != target and item.is_file() and item.stat().st_mtime < cutoff:
             item.unlink(missing_ok=True)
             item.with_suffix(".sha256").unlink(missing_ok=True)

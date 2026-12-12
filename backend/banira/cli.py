@@ -132,9 +132,10 @@ def register_cli(app):
 
     @app.cli.command("backup")
     @click.argument("output", type=click.Path(path_type=Path))
-    def backup_data(output):
+    @click.option("--key-file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+    def backup_data(output, key_file):
         try:
-            count = backup(output.resolve())
+            count = backup(output.absolute(), key_file=key_file)
         except (ValueError, OSError, DatabaseError) as exc:
             raise click.ClickException(str(exc)) from None
         click.echo(f"备份完成，共 {count} 个文件。")
@@ -142,12 +143,13 @@ def register_cli(app):
     @app.cli.command("restore")
     @click.argument("archive", type=click.Path(exists=True, dir_okay=False, path_type=Path))
     @click.confirmation_option(prompt="已停止主站、资源端和后台任务进程，确认从此备份恢复？")
-    def restore_data(archive):
+    @click.option("--key-file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+    def restore_data(archive, key_file):
         from .api.ai import suspend_after_restore
         from .jobs import heartbeat_path
 
         try:
-            previous = restore(archive.resolve())
+            previous = restore(archive.resolve(), key_file=key_file)
             heartbeat_path().unlink(missing_ok=True)
             suspend_after_restore()
         except (ValueError, OSError, DatabaseError) as exc:

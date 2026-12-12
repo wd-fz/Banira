@@ -57,8 +57,8 @@ printf '127.0.0.1 %s %s\n' "$app" "$resource" | sudo tee -a /etc/hosts >/dev/nul
 pg_args=()
 if [[ $database == postgresql ]]; then
   address=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
-  docker run -d --name "$project-pg" -p "$address::5432" \
-    -e POSTGRES_DB=banira -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-baseline-only postgres:18
+  docker run -d --user postgres --cap-drop=ALL --security-opt=no-new-privileges --name "$project-pg" -p "$address::5432" \
+    -e POSTGRES_DB=banira -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-baseline-only postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
   for attempt in {1..30}; do
     if docker exec "$project-pg" pg_isready -U banira -d banira; then break; fi
     sleep 1

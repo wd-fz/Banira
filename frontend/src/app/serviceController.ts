@@ -368,7 +368,7 @@ export function createServiceController(router: Router, options: {
       case 'logout':
         await api.change('/auth/logout', 'POST')
         api.resetToken()
-        setIdentity(null)
+        await setIdentity(null)
         return {}
       case 'profile:save':
         setIdentity(await api.change('/me', 'PATCH', { displayName: action.displayName }))

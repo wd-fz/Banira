@@ -3,7 +3,7 @@
 // can be stopped by terminating this worker without freezing the page.
 // MicroPython (~0.5 MB) is the default; Pyodide (full CPython, ~13 MB) loads
 // only when chosen. Each loads the first time it is asked for.
-import microWasm from '@micropython/micropython-webassembly-pyscript/micropython.wasm?url'
+declare const __BANIRA_MICRO_WASM__: string
 
 type Engine = 'micropython' | 'pyodide'
 interface Request { id: number; engine: Engine; code: string; stdin: string }
@@ -36,12 +36,13 @@ def __banira_run(source, stdin):
 async function micropython(): Promise<Runner> {
   const { loadMicroPython } = await import('@micropython/micropython-webassembly-pyscript/micropython.mjs')
   const mp = await loadMicroPython({
-    url: microWasm,
+    url: new URL(import.meta.env.BASE_URL + __BANIRA_MICRO_WASM__, self.location.origin).href,
     heapsize: 32 * 1024 * 1024,
     linebuffer: false,
     stdout: write('out'),
     stderr: write('err'),
   })
+  mp.registerJsModule('js', Object.create(null))
   mp.runPython(HARNESS)
   return {
     async run(code, stdin) {
@@ -54,7 +55,10 @@ async function micropython(): Promise<Runner> {
 
 async function pyodide(): Promise<Runner> {
   const { loadPyodide } = await import('pyodide')
-  const py = await loadPyodide({ indexURL: new URL(import.meta.env.BASE_URL + 'pyodide/', self.location.origin).href })
+  const py = await loadPyodide({
+    indexURL: new URL(import.meta.env.BASE_URL + 'pyodide/v1/', self.location.origin).href,
+    jsglobals: Object.create(null),
+  })
   // Raw writes keep a last line printed without a newline.
   py.setStdout({ write: (bytes: Uint8Array) => { write('out')(bytes); return bytes.length } })
   py.setStderr({ write: (bytes: Uint8Array) => { write('err')(bytes); return bytes.length } })

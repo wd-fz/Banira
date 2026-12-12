@@ -239,6 +239,9 @@ pub fn export(instance: &Instance, args: &Export) -> Result<String> {
                     r#"server {{
     listen {server_port} ssl;
     server_name {host};
+    server_tokens off;
+    proxy_hide_header Strict-Transport-Security;
+    add_header Strict-Transport-Security "max-age=31536000" always;
     ssl_certificate {cert};
     ssl_certificate_key {key};
     if ($host != {host}) {{ return 421; }}
@@ -257,6 +260,9 @@ pub fn export(instance: &Instance, args: &Export) -> Result<String> {
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header Forwarded "";
+        proxy_set_header X-Banira-Ops-Permit "";
+        # The default access log includes signed URIs and personal identifiers.
+        access_log off;
 {strip}        include {auth};
     }}
 }}
@@ -272,6 +278,8 @@ pub fn export(instance: &Instance, args: &Export) -> Result<String> {
                 output.push_str(&format!(
                     r#"{origin} {{
     tls {cert} {key}
+    header -Server
+    header >Strict-Transport-Security "max-age=31536000"
     @wrong_sni expression `{{http.request.tls.server_name}} != "{host}"`
     respond @wrong_sni 421
     request_body {{
@@ -285,6 +293,7 @@ pub fn export(instance: &Instance, args: &Export) -> Result<String> {
         header_up X-Forwarded-Proto https
         header_up X-Forwarded-For {{http.request.remote.host}}
         header_up -Forwarded
+        header_up -X-Banira-Ops-Permit
 {strip}        import {auth}
     }}
 }}

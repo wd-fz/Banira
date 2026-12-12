@@ -15,6 +15,7 @@ from ..auth import (
     load_user,
     new_session,
     preferences,
+    rate_limit,
     revoke_sessions,
     user_info,
     verify_login,
@@ -99,6 +100,7 @@ def update_me():
 def password():
     body = payload(PasswordChange)
     uid = current_user.id
+    rate_limit(uid, request.remote_addr, reauth=True)
     old_hash = current_user.password_hash
     if not check_password_hash(old_hash, body.currentPassword):
         raise ApiError(422, "WRONG_PASSWORD", "当前密码不正确。")

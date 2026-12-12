@@ -232,7 +232,11 @@ def test_untrusted_endpoint_uses_exact_hosts_and_forbids_internal_peers(app):
         assert configured_endpoint({**config, "AI_BASE_URL": url}) is None
     for address in ("127.0.0.1", "::ffff:127.0.0.1", "::1", "192.168.0.1", "169.254.169.254"):
         assert not permissible_address(address, local=False)
-    assert permissible_address("127.0.0.1", local=True)
+    for address in ("127.0.0.1", "10.1.2.3", "172.16.1.3", "192.168.0.2", "fd00::42", "::1"):
+        assert permissible_address(address, local=True)
+    for address in ("192.0.2.1", "2001:db8::1", "64:ff9b::1", "2002::1", "198.18.0.2"):
+        assert not permissible_address(address, local=True)
+        assert not permissible_address(address, local=False)
     assert not permissible_address("169.254.169.254", local=True)
     assert permissible_address("8.8.8.8", local=False)
     assert not permissible_address("8.8.8.8", local=True)

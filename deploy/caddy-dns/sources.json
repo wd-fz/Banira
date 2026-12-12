@@ -1,5 +1,5 @@
 {
-  "go": "1.26.12",
+  "go": "1.27.5",
   "xcaddy": {
     "version": "v0.4.7",
     "commit": "e0e8f68a0f4bef11bfd04c4fb3091052ad36132f"

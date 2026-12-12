@@ -54,8 +54,8 @@ if [[ $database == postgresql ]]; then
   variant=pg18
   pg=(--pg-major 18)
   gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
-  docker run -d --name "$project-postgres" -p "$gateway::5432" -e POSTGRES_DB=banira \
-    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-offline-ci postgres:18
+  docker run -d --user postgres --cap-drop=ALL --security-opt=no-new-privileges --name "$project-postgres" -p "$gateway::5432" -e POSTGRES_DB=banira \
+    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-offline-ci postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
   # The image's initialization server only listens on the Unix socket.
   for attempt in {1..30}; do
     if docker exec "$project-postgres" pg_isready -h 127.0.0.1 -U banira -d banira; then break; fi
@@ -190,6 +190,18 @@ docker exec -i "$(service app)" python - seed-program < "$repo/scripts/lifecycle
 jq -e '.fixture.submissions[0][3]==300' "$work/graded.json"
 "${cli[@]}" doctor | jq -e .ok
 saved=$("${cli[@]}" backup --json | jq -er .id)
+# Verify the historical container archive and its encrypted copy. The host
+# management commands retain their Python-free PATH throughout this rehearsal.
+openssl rand 32 > "$work/backup.key"
+chmod 600 "$work/backup.key"
+copy_args=(--key-file "$work/backup.key" --json)
+"${cli[@]}" backup-copy --input "$root/backups/$saved.zip" --output "$work/fixture.bkp" "${copy_args[@]}" | jq -e .encrypted
+"${cli[@]}" backup-copy --decrypt --input "$work/fixture.bkp" --output "$work/reopened.zip" "${copy_args[@]}" | jq -e .ok
+cmp "$root/backups/$saved.zip" "$work/reopened.zip"
+if "${cli[@]}" backup-copy --decrypt --input "$work/fixture.bkp" --output "$work/reopened.zip" "${copy_args[@]}" >/dev/null; then
+  echo 'Backup export overwrote existing file' >&2
+  exit 1
+fi
 if [[ -n $next_version ]]; then
   "${cli[@]}" bundle verify "$work/candidate" | jq -e --arg version "$next_version" '.verified and .version==$version'
   "${cli[@]}" bundle import "$work/candidate" | jq -e .verified
@@ -230,6 +242,19 @@ if [[ -n $next_version ]]; then
     jq -e '.ok and .ingress.endpoint.httpsPort==18473 and .ingress.endpoint.httpPort==null'
   "${cli[@]}" doctor | jq -e .ok
   if [[ $ops_checks == 1 ]]; then
+    # Rust -> Python -> Rust, with a pipe for key material and an anonymous inner archive.
+    cat "$work/backup.key" "$work/fixture.bkp" | docker exec -i "$(service app)" python -c '
+import sys, tempfile
+from banira.backup_crypto import transform
+
+key = sys.stdin.buffer.read(32)
+with tempfile.TemporaryFile() as verified:
+    transform(sys.stdin.buffer, verified, key, decrypt=True)
+    verified.seek(0)
+    transform(verified, sys.stdout.buffer, key, decrypt=False)
+' > "$work/python.bkp"
+    "${cli[@]}" backup-copy --decrypt --input "$work/python.bkp" --output "$work/python.zip" "${copy_args[@]}" | jq -e .ok
+    cmp "$work/reopened.zip" "$work/python.zip"
     ops_project="banira-ops-$(jq -er .instanceId "$root/config/instance.json")"
     ops_args=(--root "$root" --work "$work" --hostname "$ops_host" --bind 10.243.165.1 --app-origin "https://$app:18473")
     if [[ $database == postgresql ]]; then

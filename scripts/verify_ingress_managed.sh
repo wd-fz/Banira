@@ -53,8 +53,8 @@ printf '%s  %s\n' "$(jq -er .archive.sha256 "$manifest")" "$archive" | sha256sum
 install=(install --project "$project" --app-host "$app" --resource-host "$resource" --manifest "$manifest" --archive "$archive")
 if [[ $database == postgresql ]]; then
   gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
-  docker run -d --name "$project-pg" -p "$gateway::5432" -e POSTGRES_DB=banira \
-    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-managed-ci postgres:18 >/dev/null
+  docker run -d --user postgres --cap-drop=ALL --security-opt=no-new-privileges --name "$project-pg" -p "$gateway::5432" -e POSTGRES_DB=banira \
+    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-managed-ci postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58 >/dev/null
   for attempt in {1..35}; do
     if docker exec "$project-pg" pg_isready -h 127.0.0.1 -U banira -d banira; then break; fi
     sleep 1
@@ -103,7 +103,8 @@ if [[ ${BANIRA_INGRESS_BROWSER:-0} == 1 ]]; then
   mkdir -p "$HOME/.pki/nssdb"
   if [[ ! -f $HOME/.pki/nssdb/cert9.db ]]; then certutil -N --empty-password -d "$nss"; fi
   certutil -A -d "$nss" -n "$project" -t 'C,,' -i "$ca"
-  BANIRA_TEST_APP_ORIGIN="$origin" BANIRA_TEST_RESOURCE_ORIGIN="$resources" NODE_EXTRA_CA_CERTS="$ca" \
+  BANIRA_TEST_RELEASE="$(jq -er .runningVersion "$work/installed.json")" \
+    BANIRA_TEST_APP_ORIGIN="$origin" BANIRA_TEST_RESOURCE_ORIGIN="$resources" NODE_EXTRA_CA_CERTS="$ca" \
     npm --prefix "$repo/frontend" exec -- playwright test --config "$repo/frontend/playwright.ingress.config.ts"
 fi
 

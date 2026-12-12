@@ -22,7 +22,10 @@ if [[ $variant == pg18 ]]; then
   export BANIRA_DATABASE_URL=postgresql://banira:ci-only@postgres:5432/banira
   cat >> compose.candidate.yaml <<'YAML'
   postgres:
-    image: postgres:18
+    user: postgres
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
     networks: [main]
     environment:
       POSTGRES_DB: banira
@@ -63,6 +66,13 @@ for service in app worker; do
   "${compose[@]}" exec -T "$service" sh -ec 'test ! -S /var/run/docker.sock'
   test "$("${compose[@]}" exec -T "$service" cat /opt/banira/release-version)" = "$version"
 done
+"${compose[@]}" exec -T app python - <<'PYTHON'
+import ctypes, ctypes.util, sqlite3
+assert sqlite3.sqlite_version_info >= (3, 55, 0), sqlite3.sqlite_version
+assert not ctypes.util.find_library("minizip")
+assert not hasattr(ctypes.CDLL("libz.so.1"), "zipOpenNewFileInZip4_64")
+print("SQLite", sqlite3.sqlite_version, "libz without MiniZip")
+PYTHON
 worker=$("${compose[@]}" ps -q worker)
 test "$(docker inspect --format '{{.Config.User}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$worker")" = '10001:10001 2147483648 256'
 "${compose[@]}" exec -T worker python - <<'PY'
@@ -81,7 +91,9 @@ for attempt in {1..15}; do
 done
 tls=(curl -fsS --max-time 15 --cacert "$tmp/ca.crt" --noproxy '*'
   --resolve "banira.test:$port:127.0.0.1" --resolve "banira-res.test:$port:127.0.0.1")
-"${tls[@]}" "https://banira.test:$port/api/v1/health"
+"${tls[@]}" -D "$tmp/headers" "https://banira.test:$port/api/v1/health"
+tr -d '\r' < "$tmp/headers" | grep -Fxi 'strict-transport-security: max-age=31536000'
+if grep -qi '^server:' "$tmp/headers"; then exit 1; fi
 "${tls[@]}" "https://banira.test:$port/lite.html" | grep '/assets/'
 "${tls[@]}" "https://banira-res.test:$port/sdk/banira.js" -o "$tmp/sdk.js"
 grep -Fq 'BANIRA_PARENT_ORIGIN__="https://banira.test"' "$tmp/sdk.js"

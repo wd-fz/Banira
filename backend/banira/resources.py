@@ -4,12 +4,13 @@ import re
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-from flask import Flask, abort, current_app, g, send_from_directory
+from flask import abort, current_app, g, request, send_from_directory
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from werkzeug.security import safe_join
 
 from .config import origin, resource_settings
 from .html_policy import inline_sources
+from .http_security import PrivateFlask, transport_headers
 from .ingress_proxy import trust_proxy
 
 RESOURCE_TYPES = {
@@ -42,7 +43,7 @@ def resource_link(version, status="loading"):
 
 
 def create_resource_app(overrides=None):
-    app = Flask("banira_resources", static_folder=None)
+    app = PrivateFlask("banira_resources", static_folder=None)
     app.config.update(resource_settings(overrides))
     app.config["TRUSTED_HOSTS"] = [urlsplit(app.config["RESOURCE_ORIGIN"]).hostname]
     management = (overrides or {}).get("OPS_MANAGEMENT_ORIGIN") or os.getenv("BANIRA_OPS_MANAGEMENT_ORIGIN")
@@ -77,12 +78,28 @@ def create_resource_app(overrides=None):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()"
-        return response
+        return transport_headers(response, resource)
 
     @app.get("/python-runner.html", defaults={"folder": "", "name": "python-runner.html"})
     @app.get("/assets/<path:name>", defaults={"folder": "assets"})
     @app.get("/pyodide/<path:name>", defaults={"folder": "pyodide"})
     def python_runner(folder, name):
+        if not folder:
+            # Fetch metadata is a navigation safeguard. Authorization of the
+            # execution channel still checks the exact parent origin and window.
+            if request.headers.get("Sec-Fetch-Dest", "iframe") != "iframe":
+                abort(404)
+            index = Path(app.config["UI_DIR"], "python-runner.html")
+            if not index.is_file():
+                abort(404)
+            g.python_runner = True
+            parents = " ".join(filter(None, (app.config["APP_ORIGIN"], management)))
+            from markupsafe import escape
+
+            html = index.read_text(encoding="utf-8").replace(
+                "<head>", f'<head><meta name="banira-parents" content="{escape(parents)}">', 1,
+            )
+            return app.response_class(html, mimetype="text/html")
         if folder and Path(name).suffix.lower() not in {".js", ".mjs", ".wasm", ".json", ".zip"}:
             abort(404)
         g.python_runner = True

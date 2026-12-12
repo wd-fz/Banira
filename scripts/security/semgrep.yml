@@ -1,0 +1,50 @@
+rules:
+  - id: banira-python-no-shell
+    languages: [python]
+    message: Use an argument vector and a typed action without a shell.
+    severity: ERROR
+    pattern-either:
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+  - id: banira-no-native-file-cache
+    languages: [python]
+    severity: ERROR
+    message: Only load the authenticated parent module from its private pipe.
+    pattern: wasmtime.Module.deserialize_file(...)
+  - id: banira-no-unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Use strict, schema-validated input.
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: yaml.unsafe_load(...)
+      - pattern: eval(...)
+      - pattern: exec(...)
+  - id: banira-no-unsafe-tls
+    languages: [python]
+    severity: ERROR
+    message: Verify certificate chains and hostnames.
+    pattern-either:
+      - pattern: ssl._create_unverified_context(...)
+      - pattern: $CONTEXT.check_hostname = False
+      - pattern: $R.$METHOD(..., verify=False, ...)
+  - id: banira-no-js-dynamic-code
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Do not evaluate dynamically supplied code on the application origin.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: document.write(...)
+  - id: banira-no-rust-insecure-tls
+    languages: [rust]
+    severity: ERROR
+    message: Require trusted TLS for host operations.
+    pattern: $BUILDER.danger_accept_invalid_certs(true)
+  - id: banira-no-insecure-go-tls
+    languages: [go]
+    severity: ERROR
+    message: Require TLS certificate verification.
+    pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'

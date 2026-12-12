@@ -3,7 +3,7 @@ import { useTrialOutput } from '../ui/python/trial'
 import { computed, ref } from 'vue'
 import { assemble, blankLabel } from '../app/format'
 import type { Answer, Question } from '../app/models'
-import type { PythonEngine, RunResult } from '../ui/python'
+import { useProgramRunner } from '../ui/python/programRunner'
 import LiteText from './LiteText.vue'
 
 const props = defineProps<{
@@ -20,9 +20,8 @@ const blanks = computed(() => props.question.blanks.map(({ id, label }, index) =
 })))
 const preview = computed(() => assemble(props.question.code, Object.fromEntries(blanks.value.map(({ id, number }) => [id, filled.value[id] || number]))))
 const stdin = ref(props.question.samples?.[0]?.input ?? '')
-const runtime = ref<PythonEngine>('micropython')
-const running = ref(false)
-const result = ref<RunResult>()
+const { engine: runtime, running, result, run: execute } = useProgramRunner()
+runtime.value = 'micropython'
 const labels = { ok: '运行完成', error: '运行出错', timeout: '运行超时', unavailable: 'Python 运行环境加载失败' }
 
 const { begin, visible } = useTrialOutput(running, [
@@ -36,19 +35,7 @@ function edit(id: string, event: Event) {
 }
 
 async function run() {
-  if (running.value) return
-  running.value = true
-  const engine = runtime.value
-  const code = assemble(props.question.code, filled.value)
-  const input = stdin.value
-  try {
-    const { runPython } = await import('../ui/python')
-    result.value = await runPython(code, input, engine)
-  } catch {
-    result.value = { status: 'unavailable', stdout: '', stderr: '', engine }
-  } finally {
-    running.value = false
-  }
+  await execute(assemble(props.question.code, filled.value), stdin.value)
 }
 </script>
 
