@@ -5,6 +5,7 @@ import importlib.metadata
 import io
 import json
 import os
+import shutil
 import socket
 import sqlite3
 import ssl
@@ -15,10 +16,58 @@ from pathlib import Path
 from time import monotonic
 from zoneinfo import ZoneInfo
 
-from PIL import Image
+
+def inventory(variant, packages, commands):
+    if variant not in {"base", "pg18"}:
+        raise ValueError("Unknown server variant")
+    if packages & {"waitress", "pytest", "ruff", "pip", "psycopg-binary"}:
+        raise ValueError("Development or duplicate package installed")
+    if commands & {"gcc", "g++", "make", "uv", "curl", "postgres", "initdb", "sqlite3", "pip", "node"}:
+        raise ValueError("Unexpected runtime utility")
+    pg = variant == "pg18"
+    if ("psycopg" in packages) != pg or any((tool in commands) != pg for tool in ("pg_dump", "pg_restore")):
+        raise ValueError("Database client does not match the image variant")
+
+
+def contract(variant, python):
+    candidates = {"gcc", "g++", "make", "uv", "curl", "postgres", "initdb", "sqlite3", "pip", "node",
+                  "pg_dump", "pg_restore"}
+    inventory(variant, {name.lower() for name, _ in python}, {cmd for cmd in candidates if shutil.which(cmd)})
+    base = Path("/opt/banira")
+    for name in ("LICENSE", "release-version", "runtime/cpython-LICENSE", "runtime/wasm-runtime-LICENSE",
+                 "runtime/wasm-runtime-NOTICE", "runtime/python-3.12.0.wasm", "backend/ops_wsgi.py",
+                 "backend/migrations/env.py", "frontend/dist/sw.js", "frontend/dist-ops/index.html",
+                 "sdk/dist/banira.js", "backend/banira/operations_capabilities.json"):
+        if not (base / name).is_file() or not (base / name).stat().st_size:
+            raise ValueError(f"Required asset missing: {name}")
+    for path in base.rglob("*"):
+        if (path.is_symlink() or path.name in {"tests", "node_modules", "uv.lock", "pyproject.toml",
+                                             "__pycache__", ".git", ".env", ".venv"}
+                or path.suffix in {".pem", ".key", ".pyc", ".map", ".sqlite3", ".pgdump"}):
+            raise ValueError("Unexpected build or private asset")
+    if variant == "pg18":
+        from psycopg import pq
+        assert pq.__impl__ == "python" and pq.version() >= 180000
+    binaries = [Path(sys.executable), *Path("/opt/venv").rglob("*.so"),
+                *Path("/usr/local/lib/python3.12/lib-dynload").glob("*.so")]
+    if variant == "pg18":
+        binaries += [Path("/usr/lib/postgresql/18/bin") / tool for tool in ("pg_dump", "pg_restore")]
+    dependencies = set()
+    for binary in binaries:
+        result = subprocess.run(["ldd", str(binary)], capture_output=True, text=True, check=True)
+        for line in result.stdout.splitlines():
+            if "not found" in line:
+                raise ValueError(f"Unresolved library for {binary.name}")
+            if " => " in line:
+                dependencies.add(line.strip().split(" => ")[0])
+    if not {"libsqlite3.so.0", "libssl.so.3", "libz.so.1"} <= dependencies:
+        raise ValueError("Incomplete ABI inventory")
+    return sorted(dependencies)
 
 
 def probe():
+    from PIL import Image
+
     assert os.getuid() == 10001 and not Path("/var/run/docker.sock").exists()
     assert ssl.create_default_context().get_ca_certs() and socket.getaddrinfo("worker", 5000)
     assert ZoneInfo("Asia/Shanghai") and unicodedata.normalize("NFC", "中文") == "中文"
@@ -42,7 +91,7 @@ def probe():
         except (FileNotFoundError, ProcessLookupError):
             continue
     assert rss and deb and python and sqlite[0] == sqlite3.sqlite_version
-    print(json.dumps(dict(rss_kib=sum(rss), gunicorn_processes=len(rss), deb=deb, python=python,
+    print(json.dumps(dict(elf=contract(sys.argv[2], python), rss_kib=sum(rss), gunicorn_processes=len(rss), deb=deb, python=python,
                           sqlite_version=sqlite[0], sqlite_source=sqlite[1], sqlite_library=lib,
                           tls=ssl.OPENSSL_VERSION, interpreter=sys.version)))
 
