@@ -1,0 +1,162 @@
+"""Independent HTTPS control plane for Banira Operations."""
+
+import json
+import os
+import re
+import sqlite3
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from argon2 import PasswordHasher
+from cryptography.fernet import Fernet
+from flask import Flask, g, jsonify, request
+
+HEX_ID = re.compile(r"[0-9a-f]{32}")
+ROLES = ("viewer", "operator", "owner")
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS session (
+    token TEXT PRIMARY KEY, actor TEXT NOT NULL, generation TEXT NOT NULL,
+    expires INTEGER NOT NULL, fresh_until INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS pending (
+    token TEXT PRIMARY KEY, actor TEXT NOT NULL, generation TEXT NOT NULL,
+    session TEXT, expires INTEGER NOT NULL, mode TEXT NOT NULL, challenge TEXT
+);
+CREATE TABLE IF NOT EXISTS factor (
+    actor TEXT NOT NULL, generation TEXT NOT NULL, method TEXT NOT NULL,
+    credential TEXT NOT NULL, secret TEXT NOT NULL, counter INTEGER NOT NULL,
+    PRIMARY KEY (actor, generation, method, credential)
+);
+CREATE TABLE IF NOT EXISTS rate (
+    id TEXT PRIMARY KEY, expires INTEGER NOT NULL, attempts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL,
+    actor TEXT, event TEXT NOT NULL, result TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS keyring (
+    name TEXT PRIMARY KEY, secret TEXT NOT NULL
+);
+"""
+
+
+class OpsError(Exception):
+    def __init__(self, status, code):
+        super().__init__(code)
+        self.status = status
+        self.code = code
+
+
+def store():
+    if "ops_db" not in g:
+        from flask import current_app
+
+        db = sqlite3.connect(current_app.config["OPS_DATABASE"], timeout=3)
+        db.row_factory = sqlite3.Row
+        g.ops_db = db
+    return g.ops_db
+
+
+def strict_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def read_control():
+    from flask import current_app
+
+    try:
+        path = Path(current_app.config["OPS_CONTROL"])
+        file = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(file, "rb") as stream:
+            raw = stream.read(256 * 1024 + 1)
+        if len(raw) > 256 * 1024:
+            raise ValueError("configuration limit")
+        document = json.loads(raw, object_pairs_hook=strict_object)
+        if document["schemaVersion"] != 1 or document["instanceId"] != current_app.config["OPS_INSTANCE"]:
+            raise ValueError("configuration identity")
+        return document
+    except (OSError, ValueError, KeyError, TypeError):
+        raise OpsError(503, "OPS_CONFIG_UNAVAILABLE") from None
+
+
+def audit(event, result, actor=None):
+    store().execute("INSERT INTO audit(at,actor,event,result) VALUES (?,?,?,?)", (int(time.time()), actor, event, result))
+
+
+def create_app(settings=None):
+    app = Flask(__name__, static_folder=None)
+    app.config.update(
+        OPS_ORIGIN=os.environ.get("BANIRA_OPS_ORIGIN"),
+        OPS_INSTANCE=os.environ.get("BANIRA_OPS_INSTANCE"),
+        OPS_CONTROL="/run/banira-ops/control/control.json",
+        OPS_DATABASE="/var/lib/banira-ops/identity.sqlite3",
+        MAX_CONTENT_LENGTH=128 * 1024 * 1024,
+    )
+    app.config.update(settings or {})
+    origin = app.config["OPS_ORIGIN"]
+    parsed = urlsplit(origin or "")
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.path or parsed.query or parsed.fragment or not HEX_ID.fullmatch(app.config["OPS_INSTANCE"] or "")):
+        raise RuntimeError("A valid, independent management HTTPS origin and instance are required")
+    app.extensions["ops_rp_id"] = parsed.hostname
+    app.extensions["ops_password"] = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=1)
+    app.extensions["ops_dummy_hash"] = app.extensions["ops_password"].hash(os.urandom(32))
+    with app.app_context():
+        db = store()
+        db.execute("PRAGMA journal_mode=WAL")
+        db.executescript(SCHEMA)
+        with db:
+            db.execute("INSERT OR IGNORE INTO keyring VALUES ('factor', ?)", (Fernet.generate_key().decode(),))
+        app.extensions["ops_factor_cipher"] = Fernet(db.execute("SELECT secret FROM keyring WHERE name='factor'").fetchone()[0])
+        db.close()
+        g.pop("ops_db", None)
+
+    @app.before_request
+    def isolate():
+        if request.path.startswith("/api/v1/ops/auth/"):
+            request.max_content_length = 64 * 1024
+        if not request.is_secure or request.host.lower() != parsed.netloc:
+            raise OpsError(421, "OPS_HTTPS_OR_HOST_REQUIRED")
+        g.ops_control = read_control()
+        if not g.ops_control.get("enabled") or g.ops_control.get("origin") != origin:
+            raise OpsError(503, "OPS_DISABLED")
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and request.headers.get("Origin") != origin:
+            raise OpsError(403, "OPS_ORIGIN_REQUIRED")
+
+    @app.after_request
+    def headers(response):
+        response.headers.update({
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+            "X-Frame-Options": "DENY", "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+            "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        })
+        return response
+
+    @app.teardown_appcontext
+    def close(_error):
+        if db := g.pop("ops_db", None):
+            db.close()
+
+    @app.errorhandler(OpsError)
+    def handled(error):
+        return jsonify(errorCode=error.code), error.status
+
+    @app.errorhandler(sqlite3.OperationalError)
+    def store_error(_error):
+        return jsonify(errorCode="OPS_STORAGE_UNAVAILABLE"), 503
+
+    @app.get("/api/v1/ops/health")
+    def health():
+        store().execute("SELECT 1")
+        return {"status": "ok"}
+
+    from .auth import register_auth
+
+    register_auth(app)
+    return app

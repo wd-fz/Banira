@@ -4,6 +4,7 @@ use banira_maintenance::external;
 use banira_maintenance::host::{Docker, Error, Instance, Result, lock, private_umask};
 use banira_maintenance::ingress;
 use banira_maintenance::operations::{self, Adopt, Install};
+use banira_maintenance::ops;
 use banira_maintenance::source::{Channel, Source};
 use banira_maintenance::tls::{self, Mode};
 use banira_maintenance::transaction::{self, Approval, Restore, Update};
@@ -126,6 +127,11 @@ enum Operation {
     Ingress {
         #[command(subcommand)]
         action: ingress::Action,
+    },
+    /// Manage the optional Banira Operations control plane.
+    Ops {
+        #[command(subcommand)]
+        action: ops::Action,
     },
 }
 
@@ -525,6 +531,24 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
     let settings = instance.settings()?;
     let release = instance.release(None)?;
     match operation {
+        Operation::Ops { action } => {
+            match action {
+                ops::Action::Enable(args) => {
+                    confirmed("Enable the private Operations listener?", args.yes)?
+                }
+                ops::Action::Disable { yes } => {
+                    confirmed("Disable Operations and revoke its sessions?", *yes)?
+                }
+                ops::Action::ResetMfa { .. } => {
+                    confirmed("Revoke the Operations user's enrolled MFA?", false)?
+                }
+                _ => (),
+            }
+            return Ok((
+                ops::execute(&docker, &release, &settings, action, &guard)?,
+                0,
+            ));
+        }
         Operation::Resume => {
             if banira_maintenance::dns::rotation_pending(instance) {
                 return Ok((

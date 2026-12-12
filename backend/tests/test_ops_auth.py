@@ -1,0 +1,154 @@
+import base64
+import hashlib
+import hmac
+import json
+import struct
+from secrets import token_hex
+
+import cbor2
+import pytest
+from argon2 import PasswordHasher
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from banira_ops import auth, create_app
+from tests.conftest import ROOT
+
+ORIGIN = "https://ops.school.test:9443"
+PASSWORD = "fixture-operations-identity-only"
+AUTH = "/api/v1/ops/auth"
+
+
+@pytest.fixture
+def console(tmp_path):
+    control = tmp_path / "control.json"
+    user = dict(
+        id=token_hex(16), username="ops-owner", role="owner", active=True,
+        passwordHash=PasswordHasher(time_cost=3, memory_cost=65536, parallelism=1).hash(PASSWORD),
+        generation=token_hex(16), mfaGeneration=token_hex(16),
+    )
+    snapshot = dict(schemaVersion=1, instanceId=token_hex(16), origin=ORIGIN, enabled=True, users={"ops-owner": user})
+    control.write_text(json.dumps(snapshot))
+    app = create_app({
+        "TESTING": True, "OPS_ORIGIN": ORIGIN, "OPS_INSTANCE": snapshot["instanceId"],
+        "OPS_CONTROL": control, "OPS_DATABASE": tmp_path / "ops.sqlite",
+    })
+    return app.test_client(), snapshot, control
+
+
+def get(client, path="/session"):
+    return client.get(AUTH + path, base_url=ORIGIN)
+
+
+def post(client, path, data, csrf=None, origin=ORIGIN):
+    if csrf is None:
+        csrf = get(client).json["csrfToken"]
+    return client.post(AUTH + path, base_url=ORIGIN, json=data, headers={"Origin": origin, "X-CSRF-Token": csrf})
+
+
+def code(secret, at):
+    step = at // 30
+    hashed = hmac.digest(base64.b32decode(secret), struct.pack(">Q", step), "sha1")
+    start = hashed[-1] & 15
+    number = (int.from_bytes(hashed[start:start + 4]) & 0x7fff_ffff) % 1_000_000
+    return f"{number:06d}"
+
+
+def begin(client):
+    result = post(client, "/login", {"username": "ops-owner", "password": PASSWORD})
+    assert result.status_code == 200
+    return result.json
+
+
+def test_totp_sessions_step_up_and_immediate_host_revocation(console, monkeypatch):
+    client, snapshot, control = console
+    timestamp = auth.stamp()
+    monkeypatch.setattr(auth, "stamp", lambda: timestamp)
+    assert begin(client)["stage"] == "enroll"
+    assert get(client).json["user"] is None
+    secret = post(client, "/totp/enroll", {}).json["secret"]
+    verified = post(client, "/totp/verify", {"code": code(secret, timestamp)})
+    assert verified.status_code == 200
+    assert verified.json["user"]["role"] == "owner"
+    cookie = next(header for header in verified.headers.getlist("Set-Cookie") if header.startswith(auth.SESSION + "="))
+    assert all(flag in cookie for flag in ("Secure", "HttpOnly", "Path=/", "SameSite=Strict"))
+    assert "Domain=" not in cookie
+    assert not get(client).json["fresh"]
+    assert post(client, "/reauth", {"password": PASSWORD}).json["stage"] == "reauth"
+    assert post(client, "/totp/verify", {"code": code(secret, timestamp)}).status_code == 401
+    timestamp += 30
+    assert post(client, "/totp/verify", {"code": code(secret, timestamp)}).json["fresh"]
+    snapshot["users"]["ops-owner"]["generation"] = token_hex(16)
+    control.write_text(json.dumps(snapshot))
+    assert get(client).json["user"] is None
+
+
+def test_https_origin_csrf_and_disabled_boundaries(console):
+    client, snapshot, control = console
+    assert client.get(AUTH + "/session", base_url="http://ops.school.test:9443").status_code == 421
+    assert client.get(AUTH + "/session", base_url="https://banira.school.test:9443").status_code == 421
+    assert post(client, "/login", {}, origin="https://banira.school.test").status_code == 403
+    assert post(client, "/login", {}, csrf="wrong").json["errorCode"] == "OPS_CSRF_REQUIRED"
+    assert post(client, "/login", {"username": "ops-owner", "password": "wrong"}).json == post(
+        client, "/login", {"username": "missing-user", "password": "wrong"}
+    ).json
+    snapshot["enabled"] = False
+    control.write_text(json.dumps(snapshot))
+    assert get(client).json == {"errorCode": "OPS_DISABLED"}
+
+
+def test_login_failures_are_durably_limited(console):
+    client, _, _ = console
+    for _ in range(8):
+        assert post(client, "/login", {"username": "ops-owner", "password": "wrong"}).status_code == 401
+    assert post(client, "/login", {"username": "ops-owner", "password": PASSWORD}).status_code == 429
+
+
+def test_operations_openapi(console):
+    client, _, _ = console
+    data = json.loads((ROOT / "specifications/operations-openapi.json").read_bytes())
+    described = {(path, verb.upper()) for path, routes in data["paths"].items() for verb in routes}
+    actual = {
+        (rule.rule, method) for rule in client.application.url_map.iter_rules()
+        for method in rule.methods - {"HEAD", "OPTIONS"}
+    }
+    assert actual == described
+
+
+def b64(raw):
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def test_webauthn_registration_and_signed_assertion(console):
+    client, _, _ = console
+    assert begin(client)["stage"] == "enroll"
+    options = post(client, "/webauthn/options", {}).json
+    key = ec.generate_private_key(ec.SECP256R1())
+    numbers = key.public_key().public_numbers()
+    public = cbor2.dumps({
+        1: 2, 3: -7, -1: 1, -2: numbers.x.to_bytes(32, "big"), -3: numbers.y.to_bytes(32, "big")
+    })
+    credential = bytes.fromhex(token_hex(16))
+    rp = hashlib.sha256(b"ops.school.test").digest()
+    data = rp + b"\x45" + bytes(4) + bytes(16) + len(credential).to_bytes(2, "big") + credential + public
+    client_data = json.dumps({"type": "webauthn.create", "origin": ORIGIN, "challenge": options["challenge"]}).encode()
+    verified = post(client, "/webauthn/verify", {
+        "id": b64(credential), "rawId": b64(credential), "type": "public-key",
+        "response": {"clientDataJSON": b64(client_data), "attestationObject": b64(cbor2.dumps({
+            "fmt": "none", "attStmt": {}, "authData": data,
+        }))},
+    })
+    assert verified.status_code == 200, verified.json
+    assert post(client, "/logout", {}).status_code == 200
+    assert begin(client)["methods"] == ["webauthn"]
+    options = post(client, "/webauthn/options", {}).json
+    data = rp + b"\x05" + (1).to_bytes(4, "big")
+    client_data = json.dumps({"type": "webauthn.get", "origin": ORIGIN, "challenge": options["challenge"]}).encode()
+    signed = key.sign(data + hashlib.sha256(client_data).digest(), ec.ECDSA(hashes.SHA256()))
+    assertion = {
+        "id": b64(credential), "rawId": b64(credential), "type": "public-key",
+        "response": {"clientDataJSON": b64(client_data), "authenticatorData": b64(data), "signature": b64(signed)},
+    }
+    accepted = post(client, "/webauthn/verify", assertion)
+    assert accepted.status_code == 200, accepted.json
+    assert post(client, "/webauthn/verify", assertion).status_code == 401

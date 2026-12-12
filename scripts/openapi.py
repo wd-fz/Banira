@@ -524,9 +524,56 @@ def specification():
     }
 
 
+def operations_specification():
+    user = obj(id=S, username=S, role={"enum": ["viewer", "operator", "owner"]})
+    session = obj(user=nullable(user), csrfToken=S, fresh=B)
+    stage = obj(stage={"enum": ["login", "enroll", "reauth"]}, methods=array({"enum": ["totp", "webauthn"]}))
+    credential = obj(id=S, rawId=S, type={"const": "public-key"}, response={"type": "object"})
+    auth = "/api/v1/ops/auth"
+    paths = {}
+
+    def add(method, path, title, response, body=None, cookie=None):
+        security = {} if cookie is None else {cookie: []}
+        if method == "post":
+            security["opsCsrf"] = []
+        operation = {
+            "summary": title,
+            "security": [security] if security else [],
+            "responses": {
+                "200": {"description": "成功", "content": content(response)},
+                "default": {"description": "错误", "content": content(obj(errorCode=S))},
+            },
+        }
+        if body:
+            operation["requestBody"] = {"required": True, "content": content(body)}
+        paths.setdefault(path, {})[method] = operation
+
+    add("get", "/api/v1/ops/health", "管理服务健康检查", obj(status={"const": "ok"}))
+    add("get", auth + "/session", "读取当前运维会话与 CSRF 令牌", session)
+    add("post", auth + "/login", "校验独立运维密码", stage, obj(username=S, password=S))
+    add("post", auth + "/reauth", "发起敏感操作再次认证", stage, obj(password=S), "opsSession")
+    add("post", auth + "/totp/enroll", "获取本站 TOTP 注册信息", obj(secret=S, uri=S), cookie="opsPending")
+    add("post", auth + "/totp/verify", "校验一次性验证码", session, obj(code=S), "opsPending")
+    add("post", auth + "/webauthn/options", "获取 WebAuthn 选项", {"type": "object"}, cookie="opsPending")
+    add("post", auth + "/webauthn/verify", "验证 WebAuthn 签名", session, credential, "opsPending")
+    add("post", auth + "/logout", "撤销当前独立会话", obj(ok=B), cookie="opsSession")
+    return {
+        "openapi": "3.1.0",
+        "info": {"title": "Banira Operations API", "version": "1.0.0", "description": "独立管理 HTTPS Origin"},
+        "paths": paths,
+        "components": {"securitySchemes": {
+            "opsSession": {"type": "apiKey", "in": "cookie", "name": "__Host-banira_ops"},
+            "opsPending": {"type": "apiKey", "in": "cookie", "name": "__Host-banira_ops_pending"},
+            "opsCsrf": {"type": "apiKey", "in": "header", "name": "X-CSRF-Token"},
+        }},
+    }
+
+
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT / "backend"))
     output = ROOT / "specifications" / "openapi.json"
     # Keep operation schemas readable without expanding identical common response objects.
     data = specification()
     output.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    operations = output.with_name("operations-openapi.json")
+    operations.write_text(json.dumps(operations_specification(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

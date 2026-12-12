@@ -1,0 +1,676 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Banira Operations API",
+    "version": "1.0.0",
+    "description": "独立管理 HTTPS Origin"
+  },
+  "paths": {
+    "/api/v1/ops/health": {
+      "get": {
+        "summary": "管理服务健康检查",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "ok"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "errorCode"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ops/auth/session": {
+      "get": {
+        "summary": "读取当前运维会话与 CSRF 令牌",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "username": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "enum": [
+                                "viewer",
+                                "operator",
+                                "owner"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "username",
+                            "role"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "csrfToken": {
+                      "type": "string"
+                    },
+                    "fresh": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "user",
+                    "csrfToken",
+                    "fresh"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "errorCode"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ops/auth/login": {
+      "post": {
+        "summary": "校验独立运维密码",
+        "security": [
+          {
+            "opsCsrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "stage": {
+                      "enum": [
+                        "login",
+                        "enroll",
+                        "reauth"
+                      ]
+                    },
+                    "methods": {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "totp",
+                          "webauthn"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "stage",
+                    "methods"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "errorCode"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ops/auth/reauth": {
+      "post": {
+        "summary": "发起敏感操作再次认证",
+        "security": [
+          {
+            "opsSession": [],
+            "opsCsrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "stage": {
+                      "enum": [
+                        "login",
+                        "enroll",
+                        "reauth"
+                      ]
+                    },
+                    "methods": {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "totp",
+                          "webauthn"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "stage",
+                    "methods"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "errorCode"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ops/auth/totp/enroll": {
+      "post": {
+        "summary": "获取本站 TOTP 注册信息",
+        "security": [
+          {
+            "opsPending": [],
+            "opsCsrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "secret": {
+                      "type": "string"
+                    },
+                    "uri": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "secret",
+                    "uri"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "errorCode"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ops/auth/totp/verify": {
+      "post": {
+        "summary": "校验一次性验证码",
+        "security": [
+          {
+            "opsPending": [],
+            "opsCsrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "username": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "enum": [
+                                "viewer",
+                                "operator",
+                                "owner"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "username",
+                            "role"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "csrfToken": {
+                      "type": "string"
+                    },
+                    "fresh": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "user",
+                    "csrfToken",
+                    "fresh"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "errorCode"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ops/auth/webauthn/options": {
+      "post": {
+        "summary": "获取 WebAuthn 选项",
+        "security": [
+          {
+            "opsPending": [],
+            "opsCsrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "errorCode"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ops/auth/webauthn/verify": {
+      "post": {
+        "summary": "验证 WebAuthn 签名",
+        "security": [
+          {
+            "opsPending": [],
+            "opsCsrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "username": {
+                              "type": "string"
+                            },
+                            "role": {
+                              "enum": [
+                                "viewer",
+                                "operator",
+                                "owner"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "username",
+                            "role"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "csrfToken": {
+                      "type": "string"
+                    },
+                    "fresh": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "user",
+                    "csrfToken",
+                    "fresh"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "errorCode"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "rawId": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "const": "public-key"
+                  },
+                  "response": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "id",
+                  "rawId",
+                  "type",
+                  "response"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ops/auth/logout": {
+      "post": {
+        "summary": "撤销当前独立会话",
+        "security": [
+          {
+            "opsSession": [],
+            "opsCsrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "errorCode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "errorCode"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "opsSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-banira_ops"
+      },
+      "opsPending": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-banira_ops_pending"
+      },
+      "opsCsrf": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-CSRF-Token"
+      }
+    }
+  }
+}

@@ -8,6 +8,7 @@ pub mod manifest;
 pub mod network;
 pub mod oci;
 pub mod operations;
+pub mod ops;
 pub mod protocol;
 pub mod source;
 pub mod tls;

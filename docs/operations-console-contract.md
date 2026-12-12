@@ -43,3 +43,22 @@ Owner 请求由运维服务签署短时授权。业务服务独立检查签名�
 Ops v1 请求与现有更新桥接 v1 独立。请求使用 32 位十六进制实例、请求、操作者与审计 ID，绑定 UTC 时间、固定动作与参数。请求和审批由不同权限域保存，审批绑定请求文件的 SHA-256、有效期和宿主检查结果。风险等级来自固定动作定义。R2 使用再认证、教学维护窗口和宿主策略。R3 须由宿主显式审批。申请、待审批、执行和终态分别记录，重启后保留原结果及恢复状态。 [协议 Schema](../specifications/ops-request-v1.schema.json)
 
 现有更新桥目录、请求格式和审批语义保持兼容。普通 app、worker、resources 的生产安装和 HTML 资源边界继续使用原验收。旧版本没有 Ops 配置时按停用处理。
+
+## P1 启用与身份管理
+
+为管理机配置独立主机名、受信证书和管理网段。示例监听仅在宿主机回环地址可达。证书须覆盖管理主机名。私有 CA 同时需要在授权终端信任。
+
+```sh
+banira ops enable --host ops.school.example --bind 127.0.0.1 --port 9443 \
+  --cert-file /secure/ops-chain.pem --key-file /secure/ops-key.pem \
+  --ca-file /secure/school-root.pem --owner school-operator
+banira ops create-user monitoring --role viewer
+banira ops list-users
+banira ops status
+```
+
+首次启用须已有 Owner 或通过 `--owner` 创建。CLI 从终端接收并确认独立密码。密码按 Argon2id v19、64 MiB、3 轮、并行度 1 与随机盐存储。宿主可使用 `ops set-role`、`ops reset-password`、`ops revoke-sessions`、`ops reset-mfa` 和 `ops disable-user` 管理身份。
+
+首次通过密码后选择 TOTP 或 WebAuthn 注册。在后续登录中使用对应因子。TOTP 时间片防重放，WebAuthn 验证 RP ID、Origin、签名和用户验证。再次认证的有效期为五分钟。普通运维会话有效期为一小时，密码重置、停用、撤销或权限变更会使现有会话失效。宿主恢复 MFA 会撤销会话并要求重新登记。
+
+`banira ops disable` 关闭监听并撤销运维会话。控制台在独立 Compose 项目以 UID 10003 运行。身份控制文件只读挂载，认证状态保存在独立 Docker 卷。保护管理 TLS 私钥、身份配置及认证卷，并在宿主机按独立安全资产管理。 [独立 HTTP 契约](../specifications/operations-openapi.json)
