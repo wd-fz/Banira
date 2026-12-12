@@ -65,7 +65,7 @@ jobs:
           bash scripts/security/image.sh banira-proxy:test reports/proxy.json
           jq -e 'any(.packages[]; .name == "github.com/caddyserver/caddy/v2")' reports/proxy.spdx.json
           python3 scripts/security/gate.py --release --image reports/proxy.json
-          docker inspect --format '{{.Id}}' banira-proxy:test > reports/config
+          docker inspect --format '{{.Id}}' banira-proxy:test > reports/image-id
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -112,14 +112,28 @@ jobs:
           for arch in amd64 arm64; do
             reports="candidates/standard-proxy-reports-$arch"
             python3 scripts/security/gate.py --release --image "$reports/proxy.json"
-            docker load -i "candidates/standard-proxy-image-$arch/image.tar.gz"
-            config=$(cat "$reports/config")
-            test "$(docker inspect --format '{{.Id}} {{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}' banira-proxy:test)" = "$config $arch $GITHUB_SHA"
+            archive="candidates/standard-proxy-image-$arch/image.tar.gz"
+            docker load -i "$archive"
+            image_id=$(cat "$reports/image-id")
+            test "$(docker inspect --format '{{.Id}} {{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}' banira-proxy:test)" = "$image_id $arch $GITHUB_SHA"
+            # Docker's containerd store uses an index ID when provenance is
+            # attached. Bind the runtime config to the saved, scanned artifact.
+            path=$(tar -xzOf "$archive" manifest.json | jq -er 'select(length==1) | .[0].Config')
+            [[ $path =~ ^(blobs/sha256/[a-f0-9]{64}|[a-f0-9]{64}\.json)$ ]]
+            config="sha256:$(tar -xzOf "$archive" "$path" | sha256sum | cut -d' ' -f1)"
             docker tag banira-proxy:test "$tag-$arch"
             docker push "$tag-$arch"
             docker buildx imagetools inspect --raw "$tag-$arch" > "$arch.json"
-            jq -e --arg config "$config" '.config.digest==$config' "$arch.json"
             digest="sha256:$(sha256sum "$arch.json" | cut -d' ' -f1)"
+            if jq -e 'has("manifests")' "$arch.json" >/dev/null; then
+              test "$digest" = "$image_id"
+              digest=$(jq -er --arg arch "$arch" '[.manifests[] | select(.platform.os=="linux" and .platform.architecture==$arch)] |
+                select(length==1) | .[0].digest' "$arch.json")
+              [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+              docker buildx imagetools inspect --raw "$REPOSITORY@$digest" > "$arch.json"
+              test "sha256:$(sha256sum "$arch.json" | cut -d' ' -f1)" = "$digest"
+            fi
+            jq -e --arg config "$config" '.schemaVersion==2 and .config.digest==$config and (.layers | length)>0' "$arch.json"
             refs+=("$REPOSITORY@$digest")
           done
           docker buildx imagetools create -t "$tag" "${refs[@]}"
