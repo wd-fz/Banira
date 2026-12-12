@@ -37,6 +37,12 @@ CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL,
     actor TEXT, event TEXT NOT NULL, result TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS business_audit (
+    id TEXT PRIMARY KEY, at INTEGER NOT NULL, actor TEXT NOT NULL, teacher TEXT,
+    method TEXT NOT NULL, path TEXT NOT NULL, reason TEXT NOT NULL,
+    status INTEGER, changes INTEGER
+);
+CREATE INDEX IF NOT EXISTS business_audit_at ON business_audit (at);
 CREATE TABLE IF NOT EXISTS keyring (
     name TEXT PRIMARY KEY, secret TEXT NOT NULL
 );

@@ -571,9 +571,13 @@ def operations_specification():
     state = {"enum": ["current", "stale", "unavailable"]}
     add("get", "/api/v1/ops/status", "查看脱敏宿主状态", obj(
         state=state, sampledAt=nullable(D), source=nullable(S), version=nullable(S), desiredVersion=nullable(S),
+        uptimeSeconds=nullable(I), candidate=nullable(obj(
+            version=nullable(S), digest=nullable(S), checkedAt=nullable(D), errorCode=nullable(S),
+        )),
         services=nullable(array(obj(name=S, state=S, health=nullable(S)))), database=nullable({"type": "object"}),
         jobs=nullable({"type": "object"}), backup=nullable({"type": "object"}),
         transaction=nullable({"type": "object"}), network=nullable({"type": "object"}),
+        lifecycle=nullable(obj(state=nullable(S), version=nullable(S), errorCode=nullable(S))),
         logs=nullable(array({"type": "object"})),
     ), cookie="opsSession")
     capacity = obj(freeBytes=I, totalBytes=I)
@@ -582,9 +586,10 @@ def operations_specification():
             obj(at=D, cpuPercent=nullable({"type": "number"}), memory=nullable(capacity), disk=nullable(capacity)),
         ),
     ), cookie="opsSession")
-    add("get", "/api/v1/ops/audit", "最近一百条独立认证审计记录", obj(items=array(
+    add("get", "/api/v1/ops/audit", "最近的独立认证与业务代管审计记录", obj(items=array(
         obj(id=I, at=I, actor=nullable(S), event=S, result=S),
-    )), cookie="opsSession")
+    ), business=array(obj(id=S, at=I, actor=S, teacher=nullable(S), method=S, path=S, reason=S,
+                          status=nullable(I), changes=nullable(I)))), cookie="opsSession")
     add("get", "/api/v1/ops/requests", "读取宿主队列记录与动作权限", obj(
         items=array({"type": "object"}), actions=array({"type": "object"}),
     ), cookie="opsSession")

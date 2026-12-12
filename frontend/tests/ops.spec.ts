@@ -48,6 +48,8 @@ test('an independent Operations login survives reload and keeps truthful unavail
   await page.getByRole('link', { name: '班级与学生' }).click()
   await page.getByRole('link', { name: '运维验收班', exact: true }).click()
   await expect(page.getByRole('heading', { name: '运维验收班', exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '运维验收班', exact: true })).toBeVisible()
   await page.getByText('Excel 批量导入', { exact: true }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: '下载 Excel 模板', exact: true }).click()

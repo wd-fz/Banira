@@ -14,6 +14,8 @@ suffix=${BANIRA_INGRESS_TEST_SUFFIX:-ingress-external.test}
 app="app.$suffix"
 resource="resources.$suffix"
 unrelated="unrelated.$suffix"
+ops_host="operations.$suffix"
+ops_project=
 public=${BANIRA_INGRESS_EXTERNAL_PUBLIC_PORT:-18468}
 app_port=${BANIRA_INGRESS_EXTERNAL_APP_PORT:-18530}
 resource_port=${BANIRA_INGRESS_EXTERNAL_RESOURCE_PORT:-18531}
@@ -45,6 +47,12 @@ cleanup() {
   docker ps -aq --filter "label=com.docker.compose.project=$project" | xargs -r docker rm -f >/dev/null
   docker network ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker network rm >/dev/null
   docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null
+  if [[ -n $ops_project ]]; then
+    docker ps -aq --filter "label=com.docker.compose.project=$ops_project" | xargs -r docker rm -f >/dev/null
+    docker volume ls -q --filter "label=com.docker.compose.project=$ops_project" | xargs -r docker volume rm >/dev/null
+    docker network ls -q --filter "label=com.docker.compose.project=$ops_project" | xargs -r docker network rm >/dev/null
+    docker network rm "$ops_project-business" >/dev/null 2>&1
+  fi
   if [[ $variant == postgresql ]]; then docker rm -fv "$project-pg" >/dev/null 2>&1; fi
   if [[ -n $namespace ]]; then sudo ip netns del "$namespace"; fi
   if [[ -n $host_link ]]; then sudo ip link del "$host_link" 2>/dev/null; fi
@@ -86,7 +94,7 @@ DOCKER
   "${instance[@]}" bundle import "$release" | jq -e .verified
 fi
 if [[ $suffix != localhost ]]; then
-  printf '%s %s %s %s\n' "$address" "$app" "$resource" "$unrelated" | sudo tee -a /etc/hosts >/dev/null
+  printf '%s %s %s %s %s\n' "$address" "$app" "$resource" "$unrelated" "$ops_host" | sudo tee -a /etc/hosts >/dev/null
 fi
 service() {
   docker ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"
@@ -226,6 +234,17 @@ for format in nginx caddy; do
   "${instance[@]}" doctor | jq -e '.ok and .ingressReadiness.state == "verified" and (.checks.tls.certificates.app.notAfter | length > 0)'
   if [[ $format == nginx ]]; then
     docker exec -i "$(service app)" python - seed-program < "$repo/scripts/lifecycle_fixture.py" > "$work/data.json"
+    if [[ ${BANIRA_CI_OPERATIONS:-0} == 1 ]]; then
+      ops_project="banira-ops-$(jq -er .instanceId "$root/config/instance.json")"
+      python3 "$repo/scripts/verify_ops_deployment.py" candidate --no-queue --root "$root" --work "$work" \
+        --hostname "$ops_host" --bind "$address" --app-origin "$origin" -- "${instance[@]}"
+    fi
+  fi
+  if [[ -n $ops_project ]]; then
+    "${instance[@]}" ops refresh | jq -e .ok
+    curl --noproxy '*' -fsS --max-time 10 --cacert "$work/ops-ca.pem" \
+      "https://$ops_host:19443/api/v1/ops/health" | jq -e '.status == "ok"'
+    https "$resources/sdk/banira.js" | grep -F "BANIRA_OPS_PARENT_ORIGIN__=\"https://$ops_host:19443\"" > /dev/null
   fi
   if [[ $format == caddy && ${BANIRA_INGRESS_BROWSER:-0} == 1 ]]; then
     nss="sql:$HOME/.pki/nssdb"

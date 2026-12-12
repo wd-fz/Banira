@@ -134,7 +134,7 @@ def password_ok(user, password):
     if not isinstance(password, str) or not 1 <= len(password) <= 256:
         return False
     hasher = current_app.extensions["ops_password"]
-    hashed = user["passwordHash"] if user else current_app.extensions["ops_dummy_hash"]
+    hashed = user["passwordHash"] if user and user["active"] else current_app.extensions["ops_dummy_hash"]
     try:
         return hasher.verify(hashed, password)
     except VerificationError:

@@ -73,6 +73,9 @@ def test_distinct_operations_actor_and_teacher_scope(tmp_path):
         assert db.session.get(ClassRoom, identity).owner_id == teacher
         accepted = db.session.get(OperationsBusinessAudit, envelope["nonce"])
         assert accepted.actor_id == operator and accepted.teacher_id == teacher and accepted.status == 201
+        write = next(change for change in accepted.changes if change["entity"] == "classes")
+        assert write["operation"] == "create" and write["id"] == [identity]
+        assert write["fields"]["name"] == {"before": None, "after": "present"}
         events = db.session.query(AuditLog).filter_by(target_id=identity).all()
         assert events[0].actor_id is None and events[0].detail["operations"]["actorId"] == operator
         assert db.session.get(User, operator) is None

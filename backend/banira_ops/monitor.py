@@ -5,7 +5,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import current_app
+from flask import current_app, g
 
 from . import strict_object
 from .auth import db, require_session
@@ -38,8 +38,16 @@ def register_monitor(app):
     @require_session()
     def status():
         data, _, state = observation()
-        fields = ("sampledAt", "source", "version", "desiredVersion", "services", "database", "jobs", "backup", "transaction", "network", "logs")
-        return {"state": state, **{field: data.get(field) for field in fields}}
+        fields = ("sampledAt", "source", "version", "desiredVersion", "uptimeSeconds", "candidate", "services",
+                  "database", "jobs", "backup", "transaction", "network", "logs")
+        try:
+            path = Path(current_app.config["OPS_STATUS"]) / "lifecycle.json"
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+                lifecycle = json.loads(source.read(4097), object_pairs_hook=strict_object)
+            lifecycle = {field: lifecycle.get(field) for field in ("state", "version", "errorCode")}
+        except (OSError, ValueError, TypeError, AttributeError):
+            lifecycle = None
+        return {"state": state, "lifecycle": lifecycle, **{field: data.get(field) for field in fields}}
 
     @app.get("/api/v1/ops/metrics")
     @require_session()
@@ -51,4 +59,10 @@ def register_monitor(app):
     @require_session()
     def audit_events():
         rows = db().execute("SELECT id, at, actor, event, result FROM audit ORDER BY id DESC LIMIT 100")
-        return {"items": [dict(row) for row in rows]}
+        business = []
+        if g.ops_user["role"] == "owner":
+            business = [dict(row) for row in db().execute(
+                "SELECT id, at, actor, teacher, method, path, reason, status, changes FROM business_audit "
+                "ORDER BY at DESC, rowid DESC LIMIT 100",
+            )]
+        return {"items": [dict(row) for row in rows], "business": business}

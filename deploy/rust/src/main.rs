@@ -542,6 +542,14 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
                 ops::Action::ResetMfa { .. } => {
                     confirmed("Revoke the Operations user's enrolled MFA?", false)?
                 }
+                ops::Action::ImportSecurity { yes, .. } => confirmed(
+                    "Import missing Operations identities in disabled state?",
+                    *yes,
+                )?,
+                ops::Action::PruneAudit { yes, .. } => confirmed(
+                    "Apply host retention to expired Operations security events?",
+                    *yes,
+                )?,
                 ops::Action::Approve { request_id, yes } => {
                     eprintln!(
                         "{}",
