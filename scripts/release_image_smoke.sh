@@ -54,7 +54,10 @@ for name in ("app", "worker", "resources"):
 assert data["resources"]["networks"].keys() == {"resources"}
 '
 if [[ $variant == pg18 ]]; then "${compose[@]}" up -d --wait postgres; fi
+"${compose[@]}" pull caddy
+started=$(date +%s%N)
 "${compose[@]}" up -d --no-build --wait --wait-timeout 150
+startup_ns=$(( $(date +%s%N) - started ))
 "${compose[@]}" exec -T app python - seed-program < "$root/scripts/lifecycle_fixture.py" > "$tmp/fixture.json"
 jq -e '.fixture.submissions[0][3] == 300' "$tmp/fixture.json"
 "${compose[@]}" exec -T app python /opt/banira/scripts/manage.py check-data
@@ -83,6 +86,8 @@ with create_app().app_context():
     result, = isolated_batch("print(int(input()) * 2)", ["3\n"], monotonic() + 45)
     assert result.status == "ok" and result.stdout.strip() == "6"
 PY
+"${compose[@]}" exec -T app python - probe < "$root/scripts/security/runtime_probe.py" > "$tmp/runtime.json"
+"${compose[@]}" exec -T worker python - benchmark < "$root/scripts/security/runtime_probe.py" > "$tmp/worker.json"
 port=$("${compose[@]}" port caddy 443)
 port=${port##*:}
 for attempt in {1..15}; do
@@ -100,6 +105,7 @@ grep -Fq 'BANIRA_PARENT_ORIGIN__="https://banira.test"' "$tmp/sdk.js"
 if [[ $variant == pg18 ]]; then
   "${compose[@]}" exec -T app pg_dump --version | grep -E 'PostgreSQL\) 18\.'
   "${compose[@]}" stop worker resources app
+  "${compose[@]}" exec -T postgres createdb -U banira banira_encrypted
   "${compose[@]}" run --rm --no-deps -T app sh -ec \
     'python /opt/banira/scripts/manage.py backup /tmp/fixture.zip >&2; cat /tmp/fixture.zip' > "$tmp/backup.zip"
   "${compose[@]}" exec -T postgres createdb -U banira banira_rehearsal
@@ -107,4 +113,13 @@ if [[ $variant == pg18 ]]; then
     -e BANIRA_DATABASE_URL=postgresql://banira:ci-only@postgres:5432/banira_rehearsal \
     -e BANIRA_DATA_DIR=/tmp/rehearsal app sh -ec \
     'mkdir -p /tmp/rehearsal; cat > /tmp/restore.zip; python /opt/banira/scripts/manage.py restore --yes /tmp/restore.zip; python /opt/banira/scripts/manage.py check-data' < "$tmp/backup.zip"
+else
+  "${compose[@]}" stop worker resources app
+fi
+"${compose[@]}" run --rm --no-deps -T -v "$root/scripts/lifecycle_fixture.py:/tmp/fingerprint.py:ro" \
+  app python - < "$root/scripts/security/rehearse.py" > "$tmp/rehearsal.json"
+if [[ -n ${RUNTIME_REPORT:-} ]]; then
+  jq -s --argjson startup_ns "$startup_ns" --argjson build_ns "${BUILD_NS:?}" \
+    'add + {startup_ns:$startup_ns, build_ns:$build_ns}' \
+    "$tmp/runtime.json" "$tmp/worker.json" "$tmp/rehearsal.json" > "$RUNTIME_REPORT"
 fi

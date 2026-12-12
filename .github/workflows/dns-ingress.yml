@@ -70,7 +70,25 @@ jobs:
       - run: bash scripts/security/tools.sh trivy
       - name: Scan the exact native image
         run: bash scripts/security/image.sh banira-caddy-dns:ci dns-evidence/dns.vulnerabilities.json
-      - run: gzip -1 dns-evidence/dns-image.tar
+      - name: Bind the DNS manifest and artifacts
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          gzip -1 dns-evidence/dns-image.tar
+          python3 scripts/security/evidence.py dns-evidence dns "$ARCH" --oci dns-evidence/dns-oci.tar
+          python3 scripts/security/evidence.py dns-evidence dns "$ARCH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: review-dns-${{ matrix.arch }}
+          path: |
+            dns-evidence/dns.vulnerabilities.json
+            dns-evidence/dns.spdx.json
+            dns-evidence/database.json
+            dns-evidence/evidence.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: dns-image-${{ matrix.arch }}
@@ -78,6 +96,7 @@ jobs:
             dns-evidence/dns-image.tar.gz
             dns-evidence/dns.spdx.json
             dns-evidence/dns.vulnerabilities.json
+            dns-evidence/evidence.json
           compression-level: 0
           if-no-files-found: error
           overwrite: true
