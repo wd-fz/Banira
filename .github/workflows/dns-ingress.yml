@@ -26,7 +26,7 @@ jobs:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
           cache-dependency-path: deploy/caddy-dns/go.sum
@@ -61,7 +61,7 @@ jobs:
           test "$(docker image inspect -f '{{.Architecture}}' banira-caddy-dns:ci)" = "$ARCH"
           docker run --rm --network none banira-caddy-dns:ci caddy list-modules |
             sed -n 's/^dns\.providers\.//p' | diff -u <( { jq -r '.providers|keys[]' deploy/caddy-dns/sources.json; echo banira_huaweicloud; } | sort) -
-      - uses: anchore/sbom-action@cbc38865ddc58538a945a03d89c790e960422bf2 # v0.24.4
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
         with:
           image: banira-caddy-dns:ci
           format: spdx-json
