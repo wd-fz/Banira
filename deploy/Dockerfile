@@ -116,6 +116,27 @@ RUN --mount=type=bind,from=archives,source=/verified,target=/verified \
     install -d -m 0750 -o banira -g banira /var/lib/banira /var/lib/banira/homeworks /var/lib/banira/homeworks/public; \
     install -d -m 0700 -o banira -g banira /var/lib/banira/private
 
+# The pinned slim image ships an unusable optional CPython GUI extension.
+# Keep working builds intact. Never remove a dpkg file or tolerate another
+# missing dependency. Runtime checks still require every shipped ELF to link.
+RUN python - <<'PYTHON'
+import hashlib
+from pathlib import Path
+import subprocess
+
+for path in Path("/usr/local/lib/python3.12/lib-dynload").glob("_tkinter.*.so"):
+    output = subprocess.check_output(["ldd", str(path)], text=True)
+    missing = {line.split()[0] for line in output.splitlines() if "not found" in line}
+    if not missing:
+        continue
+    if missing != {"libtk8.6.so", "libtcl8.6.so"} or path.is_symlink():
+        raise SystemExit("Unexpected CPython extension linkage")
+    if subprocess.run(["dpkg-query", "--search", str(path)], capture_output=True).returncode != 1:
+        raise SystemExit("Cannot prove the optional extension is outside dpkg")
+    print("Omitting unlinked GUI extension", path.name, hashlib.sha256(path.read_bytes()).hexdigest(), sorted(missing))
+    path.unlink()
+PYTHON
+
 COPY --from=dependencies /opt/venv /opt/venv
 COPY --from=assets /opt/banira /opt/banira
 ARG BANIRA_VERSION=development
