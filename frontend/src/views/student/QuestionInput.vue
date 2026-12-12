@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
+import { blankLabel } from '../../app/format'
 import type { Answer, Question } from '../../app/models'
 import AppChoiceGroup from '../../ui/components/AppChoiceGroup.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
@@ -43,7 +44,7 @@ function choose(option: string | boolean, checked: boolean) {
       :disabled="disabled" :label-id="labelId" @select="choose" />
     <div v-else-if="question.type === 'fill_blank'" class="stack">
       <AppTextField v-for="(blank, index) in question.blanks" :key="blank.id"
-        :label="blank.label ?? `第 ${index + 1} 空`" :model-value="filled[blank.id] ?? ''" maxlength="20000"
+        :label="blankLabel(blank.label, index)" :model-value="filled[blank.id] ?? ''" maxlength="20000"
         @update:model-value="emit('change', { ...filled, [blank.id]: $event })" />
     </div>
     <ProgramInput v-else-if="question.type === 'programming'" :code="question.code" :blanks="question.blanks"

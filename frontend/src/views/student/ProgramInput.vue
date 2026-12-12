@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Check, Play, X } from '@lucide/vue'
+import { useTrialOutput } from '../../ui/python/trial'
 import { computed, onMounted, ref } from 'vue'
-import { assemble, programParts } from '../../app/format'
+import { assemble, blankLabel, programParts } from '../../app/format'
 import type { Answer, Blank, Sample } from '../../app/models'
 import AppButton from '../../ui/components/AppButton.vue'
 import { engineNames, needsFullPython, python, type PythonEngine } from '../../ui/python'
@@ -24,7 +25,7 @@ const emit = defineEmits<{ change: [value: Answer] }>()
 
 const filled = computed<Record<string, string>>(() => props.value && typeof props.value === 'object' && !Array.isArray(props.value) ? props.value : {})
 const parts = computed(() => programParts(props.code))
-const labels = computed(() => Object.fromEntries(props.blanks.map((blank, index) => [blank.id, blank.label ?? `第 ${index + 1} 空`])))
+const labels = computed(() => Object.fromEntries(props.blanks.map((blank, index) => [blank.id, blankLabel(blank.label, index)])))
 const circled = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
 const numbers = computed(() => Object.fromEntries(props.blanks.map((blank, index) => [blank.id, circled[index] ?? String(index + 1)])))
 /** A blank's width in monospace columns: wide (CJK) characters take two. */
@@ -35,7 +36,10 @@ function width(text = '') {
 const stdin = ref(props.samples?.[0]?.input ?? '')
 const { running, result, engine: selected, run: execute } = useProgramRunner()
 const expected = computed(() => props.samples?.find(sample => sample.input === stdin.value)?.output)
-const matches = computed(() => result.value?.status === 'ok' && expected.value !== undefined && sameOutput(result.value.stdout, expected.value))
+const { begin, visible } = useTrialOutput(running, [
+  () => props.blanks, () => assemble(props.code, filled.value), stdin, () => props.samples,
+])
+const matches = computed(() => visible.value && result.value?.status === 'ok' && expected.value !== undefined && sameOutput(result.value.stdout, expected.value))
 const loadingEngine = computed(() => running.value && python.loading ? engineNames[python.loading] : '')
 
 function sameOutput(actual: string, wanted: string) {
@@ -49,6 +53,11 @@ function sameOutput(actual: string, wanted: string) {
 
 function update(id: string, text: string) {
   emit('change', { ...filled.value, [id]: text })
+}
+
+function start(engine?: PythonEngine) {
+  begin()
+  void run(engine)
 }
 
 async function run(engine: PythonEngine = python.preferred) {
@@ -98,10 +107,10 @@ onMounted(() => {
         <textarea v-model="stdin" rows="2" spellcheck="false" />
       </label>
       <div class="run-bar">
-        <AppButton variant="tonal" :loading="running" @click="run()"><Play :size="16" aria-hidden="true" /> 运行</AppButton>
+        <AppButton variant="tonal" :loading="running" @click="start()"><Play :size="16" aria-hidden="true" /> 运行</AppButton>
         <span class="run-engine">{{ loadingEngine ? `正在加载 ${loadingEngine}…` : engineNames[python.preferred] }}</span>
       </div>
-      <div v-if="result" class="run-output" role="status" aria-live="polite" :data-status="result.status">
+      <div v-if="visible && result" class="run-output" role="status" aria-live="polite" :data-status="result.status">
         <div class="run-head">
           <strong>{{ { ok: '运行完成', error: '运行出错', timeout: '运行超时', unavailable: 'Python 运行环境加载失败' }[result.status] }}</strong>
           <span v-if="result.ms !== undefined" class="muted">{{ result.ms }} ms · {{ engineNames[result.engine] }}</span>
@@ -111,7 +120,7 @@ onMounted(() => {
         <pre v-if="result.stderr" class="run-stderr">{{ result.stderr }}</pre>
         <p v-if="result.status === 'ok' && !result.stdout" class="muted">程序没有输出。</p>
         <AppButton v-if="needsFullPython(result) || (result.status === 'unavailable' && result.engine === 'micropython')"
-          variant="text" @click="run('pyodide')">改用完整 Python 运行</AppButton>
+          variant="text" @click="start('pyodide')">改用完整 Python 运行</AppButton>
       </div>
     </section>
     </template>

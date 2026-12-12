@@ -1,0 +1,10 @@
+[
+  {"maximum":10000,"scores":[8425],"display":"84.3%","pass":100,"excellent":0,"bins":[0,0,0,1,0]},
+  {"maximum":10000,"scores":[5999,8499],"display":"72.5%","pass":50,"excellent":0,"bins":[1,0,0,1,0]},
+  {"maximum":10000,"scores":[5999,6000,6001,8499,8500,8501,null],"display":"72.5%","pass":83.3,"excellent":33.3,"bins":[1,2,0,3,0]},
+  {"maximum":20000,"scores":[11999,12000,16999,17000],"display":"72.5%","pass":75,"excellent":25,"bins":[1,1,0,2,0]},
+  {"maximum":10000,"scores":[8425,8434],"display":"84.3%","pass":100,"excellent":0,"bins":[0,0,0,2,0]},
+  {"maximum":10000,"scores":[8405,8404],"display":"84%","pass":100,"excellent":0,"bins":[0,0,0,2,0]},
+  {"maximum":10000,"scores":[null],"display":"—","pass":null,"excellent":null,"bins":[0,0,0,0,0]},
+  {"maximum":10000,"scores":[],"display":"—","pass":null,"excellent":null,"bins":[0,0,0,0,0]}
+]

@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useTrialOutput } from '../ui/python/trial'
 import { computed, ref } from 'vue'
-import { assemble } from '../app/format'
+import { assemble, blankLabel } from '../app/format'
 import type { Answer, Question } from '../app/models'
 import { useProgramRunner } from '../ui/python/programRunner'
 import LiteText from './LiteText.vue'
@@ -15,13 +16,17 @@ const emit = defineEmits<{ change: [value: Record<string, string>] }>()
 
 const filled = computed(() => props.value && typeof props.value === 'object' && !Array.isArray(props.value) ? props.value : {})
 const blanks = computed(() => props.question.blanks.map(({ id, label }, index) => ({
-  id, label: label ?? `第 ${index + 1} 空`, number: '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'[index] ?? `[${index + 1}]`,
+  id, label: blankLabel(label, index), number: '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'[index] ?? `[${index + 1}]`,
 })))
 const preview = computed(() => assemble(props.question.code, Object.fromEntries(blanks.value.map(({ id, number }) => [id, filled.value[id] || number]))))
 const stdin = ref(props.question.samples?.[0]?.input ?? '')
 const { engine: runtime, running, result, run: execute } = useProgramRunner()
 runtime.value = 'micropython'
 const labels = { ok: '运行完成', error: '运行出错', timeout: '运行超时', unavailable: 'Python 运行环境加载失败' }
+
+const { begin, visible } = useTrialOutput(running, [
+  () => props.question, () => assemble(props.question.code, filled.value), stdin, runtime,
+])
 
 function edit(id: string, event: Event) {
   if ((event as InputEvent).isComposing) return
@@ -65,9 +70,9 @@ async function run() {
         <option value="pyodide">完整 Python（Pyodide）</option>
       </select>
     </label></p>
-    <button type="button" :disabled="running" @click="run">运行</button>
+    <button type="button" :disabled="running" @click="begin(); run()">运行</button>
     <p v-if="running" role="status">正在运行…</p>
-    <template v-else-if="result">
+    <template v-else-if="visible && result">
       <p role="status">{{ labels[result.status] }}{{ result.status === 'ok' && !result.stdout ? '，程序没有输出。' : '' }}</p>
       <p v-if="result.stdout"><label>运行输出<br><textarea :value="result.stdout" cols="25" rows="3" readonly></textarea></label></p>
       <p v-if="result.stderr"><label>错误信息<br><textarea :value="result.stderr" cols="25" rows="4" readonly></textarea></label></p>

@@ -54,7 +54,7 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
     with app.app_context():
         for username, display_name in [
             ("sample-teacher", "林老师"), ("lite-teacher", "陈老师"), ("authoring-teacher", "周老师"),
-            ("offline-teacher", "许老师"),
+            ("offline-teacher", "许老师"), ("trial-teacher", "试运行教师"),
             ("live-teacher", "课堂教师"),
         ]:
             db.session.add(
@@ -64,7 +64,7 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
                     role="teacher",
                     display_name=display_name,
                     password_hash=hash_password("classroom-initial-2026"),
-                    must_change_password=username not in {"offline-teacher", "live-teacher"},
+                    must_change_password=username not in {"offline-teacher", "live-teacher", "trial-teacher"},
                 )
             )
         for role in ("teacher", "student"):

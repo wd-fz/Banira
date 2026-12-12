@@ -29,7 +29,12 @@ function filter() {
 
 async function practice(topic?: string, item?: ReviewItem) {
   const result = await run({ type: 'practice:create', count: Number(length.value) as 5 | 10 | 20, topic, reviewId: item?.id })
-  if (result?.practiceSet) await router.push({ name: 'student-practice', params: { id: result.practiceSet.id } })
+  if (!result?.practiceSet) return
+  const requested = item ? 1 : Number(length.value)
+  await router.push({
+    name: 'student-practice', params: { id: result.practiceSet.id },
+    query: result.practiceSet.questionCount < requested ? { requested: String(requested) } : {},
+  })
 }
 </script>
 
