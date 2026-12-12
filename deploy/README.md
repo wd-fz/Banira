@@ -49,6 +49,8 @@ bash banira-install.sh --cli ./banira-linux-amd64 --cli-checksum ./banira-linux-
 
 传入完整双域名、`--yes`、`--json`、`--no-tui`、高级 CLI 参数或重定向输入输出时，脚本默认沿用原生 CLI 行为。需要 JSON 预览时显式提供双域名和 `--dry-run --json`。强制打开 `--tui` 需要交互终端，且只接受向导可展示的选项。已指定的离线模式和发布证明要求会保留。直接调用 `banira install` 仍可使用原生问答。
 
+向导可搭配 v0.5.0 发布的 CLI 使用。固定 v0.4.0 等缺少端口参数的旧 CLI 时，脚本自动沿用旧版问答。显式指定 `--tui` 会提示升级 CLI 或改用 `--no-tui`。
+
 ## 宿主机维护命令
 
 从 v0.3.0 迁移时，下载并校验发行版的独立二进制。运行 `./banira-linux-amd64 --root "$HOME/banira" upgrade-cli --checksum ./banira-linux-amd64.sha256 --yes`。arm64 使用对应产物。`--restore-previous` 可恢复同一实例以前的启动器和代理单元。业务数据的恢复由 `rollback` 实施。 [部署体验实施记录](../docs/deployment-experience-report.md)

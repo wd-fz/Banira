@@ -95,6 +95,13 @@ def verify(command, work):
     )
     assert "\x1b[1;36m" not in text
 
+    # A fast paste can span Readline inputs and the single-key menu.
+    terminal(
+        preset,
+        [(start, "2\r"), ("主站域名", "\r\r4\r"), ("监听设置", ":q\r")],
+        status=130,
+    )
+
     text = terminal(
         preset,
         [

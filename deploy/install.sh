@@ -96,6 +96,7 @@ seed_menu() {
   [[ -z $archive && -z $manifest || -n $archive && -n $manifest ]]
 }
 
+requested_ui=$ui
 if [[ $ui != off ]]; then
   if [[ ! -t 0 || ! -t 1 || ! -t 2 ]]; then
     [[ $ui != on ]] || fail '--tui 需要交互终端。自动部署请提供两个域名和所需参数。'
@@ -204,6 +205,15 @@ if [[ $attestation == true ]]; then
 fi
 chmod 700 "$scratch/$asset"
 cli=$scratch/$asset
+if [[ $ui == on ]]; then
+  # Older native installers (including v0.4.0) do not accept listener options.
+  capabilities=$("$cli" install --help) || fail '无法读取安装程序支持的选项。'
+  if [[ $capabilities != *--https-port* ]]; then
+    [[ $requested_ui == auto ]] || fail '此版本 CLI 不支持菜单中的端口设置，请使用 --no-tui 或新版 CLI。'
+    progress '此版本不支持自定义端口，正在打开原生安装问答。'
+    ui=off
+  fi
+fi
 if [[ $ui == off ]]; then
   "$cli" install "${args[@]}"
   exit 0
@@ -275,7 +285,8 @@ menu() {
     fi
     case $key in
       q|Q|$'\004') cancel ;;
-      '') return ;;
+      # Readline can leave a queued Return as CR when switching back to a menu.
+      ''|$'\r') return ;;
       k) choice=$(( (choice + $# - 2) % $# + 1 )) ;;
       j) choice=$(( choice % $# + 1 )) ;;
       [1-9]) if (( key <= $# )); then choice=$key; fi ;;
