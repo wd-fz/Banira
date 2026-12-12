@@ -11,7 +11,7 @@ require (
 	github.com/caddyserver/certmagic v0.25.6
 	github.com/libdns/huaweicloud v1.0.1
 	github.com/libdns/libdns v1.1.1
-	github.com/miekg/dns v1.1.73
+	github.com/miekg/dns v1.1.74
 )
 
 require (
