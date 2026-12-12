@@ -43,3 +43,9 @@ P2 依赖 [P1](RUNTIME_IMAGE.md)、[P0](RUNTIME_REVIEW.md) 和包含 #51 的 #50
 - 只在维护者授权的目标网络复核真实 DNS、公开 CA、校内信任链和备份密钥托管。P2 对照阶段未发布新制品，发布后另行登记标签、索引、平台摘要、正式签名、保留期和复查负责人。
 
 P1 的 ELF 复核进一步发现官方 slim 层原有的无效 Tk 扩展。P2 同步该调整并保留原版 P0 参照配方。四格的正式候选均需重新通过全部扩展的动态依赖检查，不能复用前一提交的测试结果。
+
+## 标准代理复核与前端兼容性
+
+- [双架构标准代理构建](https://github.com/wd-fz/Banira/actions/runs/48984166228) 从主线提交 `8bc27b7` 发布，两个平台的严格扫描均通过。按 `deploy/compose.yaml` 中的索引摘要取回原始 OCI 索引，核验 GitHub 签发的来源证明、签发工作流 `standard-proxy.yml`、主线引用与完整提交。用离线打包器的 Rust 代码分别获取 AMD64 与 ARM64 的清单、配置及镜像层，确认索引完全一致。
+- [依赖组 #72](https://github.com/wd-fz/Banira/pull/72) 原本同时升级两套工具链。Vue 的类型检查与 ESLint 目前共同支持 TypeScript 6.0.3，独立 SDK 已采用 7.0.2。前端升级到 7 之前须复查 vue-tsc、Volar 和 typescript-eslint 的兼容范围。主站与演示使用 Vite 8 默认压缩器，Operations 单独启用 Tailwind 编译。
+- 真实进程复测覆盖任务队列可读性与心跳，缺失、过期或超前的心跳都会使容器健康检查失败。原有 `worker status` 仍可用于排查队列。Python 3.13 后端 109 项测试通过，3.12 复测路径与心跳兼容性。Rust 18 项及安全工具 14 项通过。
