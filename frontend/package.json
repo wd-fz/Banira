@@ -56,5 +56,10 @@
     "vite-plugin-pwa": "2.0.0",
     "vue-eslint-parser": "10.5.1",
     "vue-tsc": "3.3.14"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": "14.0.9"
+    }
   }
 }

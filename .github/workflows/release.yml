@@ -21,7 +21,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.name }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:
           GIT_DEFAULT_HASH: sha256
         with:
@@ -39,7 +39,7 @@ jobs:
             version="v0.4.1-ci.$GITHUB_RUN_NUMBER"
           fi
           printf 'name=%s\n' "$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
           cache: npm
@@ -56,7 +56,7 @@ jobs:
       - run: npm --prefix frontend run typecheck
       - run: npm --prefix frontend run build
       - run: npm --prefix frontend run build:ops
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: runtime/python-3.12.0.wasm
           key: python-wasm-e5dc5a398b07
@@ -158,7 +158,7 @@ jobs:
           grep -Fq "BANIRA_PARENT_ORIGIN__=\"https://$BANIRA_APP_HOST\"" "$RUNNER_TEMP/banira-sdk.js"
           "${curl_tls[@]}" "https://$BANIRA_RESOURCE_HOST:$port/python-runner.html" -o "$RUNNER_TEMP/python-runner.html"
           grep -q '/assets/python-' "$RUNNER_TEMP/python-runner.html"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: banira-server
           path: |
@@ -173,16 +173,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: banira-server
           path: release
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
           cache: npm
@@ -208,7 +208,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:
           GIT_DEFAULT_HASH: sha256
         with:
@@ -234,7 +234,7 @@ jobs:
       TARGET: ${{ matrix.platform.target }}
       VERSION: ${{ needs.build.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:
           GIT_DEFAULT_HASH: sha256
         with:
@@ -255,8 +255,8 @@ jobs:
       - name: Test the binary and bootstrap on the native runner
         run: |
           test "$(docker version --format '{{.Server.Arch}}')" = "$ARCH"
-          docker pull alpine:3.22
-          docker run --rm --network none -v "$PWD/native:/native:ro" alpine:3.22 \
+          docker pull alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+          docker run --rm --network none -v "$PWD/native:/native:ro" alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
             sh -ec '! command -v python3 && ! command -v python && /native/banira-linux-"$1" --version' sh "$ARCH" |
             grep -Fx "banira ${VERSION#v}"
           bash deploy/install.sh app.example.edu resources.example.net --directory "$RUNNER_TEMP/dry-run" \
@@ -276,7 +276,7 @@ jobs:
           format: spdx-json
           output-file: native/banira-linux-${{ matrix.platform.arch }}.spdx.json
           upload-artifact: false
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: native-${{ matrix.platform.arch }}
           path: native/
@@ -299,12 +299,12 @@ jobs:
       VARIANT: ${{ matrix.variant }}
       ARCH: ${{ matrix.runner.arch }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: banira-server
           path: release
@@ -348,7 +348,7 @@ jobs:
         run: |
           docker save banira-candidate:local | gzip -1 > release/image.tar.gz
           echo "linux/$ARCH $VARIANT passed Compose, TLS, isolation, and WASI checks." >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: image-${{ matrix.variant }}-${{ matrix.runner.arch }}
           path: |
@@ -358,14 +358,14 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           overwrite: true
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: oci-${{ matrix.variant }}-${{ matrix.runner.arch }}
           path: release/oci.tar
           if-no-files-found: error
           compression-level: 0
           overwrite: true
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: oci-index-${{ matrix.variant }}-${{ matrix.runner.arch }}
           path: release/${{ matrix.variant }}-${{ matrix.runner.arch }}.json
@@ -390,25 +390,25 @@ jobs:
       BANIRA_OFFLINE_BASELINE: v0.4.0
       BANIRA_CI_OPERATIONS: '1'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: banira-server
           path: release
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: native-${{ matrix.platform.arch }}
           path: native
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: oci-index-*
           merge-multiple: true
           path: indexes
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: oci-${{ env.VARIANT }}-${{ matrix.platform.arch }}
           path: candidate
@@ -443,34 +443,34 @@ jobs:
       VARIANT: ${{ matrix.variant }}
       BANIRA_CI_OPERATIONS: '1'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: banira-server
           path: release
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: native-${{ matrix.platform.arch }}
           path: native
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: oci-index-*
           merge-multiple: true
           path: indexes
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: oci-${{ matrix.variant }}-${{ matrix.platform.arch }}
           path: candidate
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: dns-index-*
           merge-multiple: true
           path: dns-indexes
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: dns-oci-${{ matrix.platform.arch }}
           path: dns-candidate
@@ -494,16 +494,16 @@ jobs:
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: image-*
           path: candidates
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: dns-image-*
           path: candidates
@@ -516,7 +516,7 @@ jobs:
           python3 scripts/publish_images.py "$VERSION" candidates images.json
           python3 scripts/publish_ingress_images.py "$VERSION" candidates ingress-manifest.json
           jq -r '"base="+.base.digest' images.json >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: verified-indexes
           path: |
@@ -539,29 +539,29 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: banira-server
           path: release
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: verified-indexes
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: image-*
           path: evidence
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: native-*
           merge-multiple: true
           path: release
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: dns-image-*
           path: evidence

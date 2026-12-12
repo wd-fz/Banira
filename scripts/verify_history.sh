@@ -50,7 +50,7 @@ trap cleanup EXIT
 if [[ $database == postgresql ]]; then
   gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
   docker run -d --name "$project-pg" -p "$gateway::5432" \
-    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-history-only -e POSTGRES_DB=banira_history postgres:18
+    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-history-only -e POSTGRES_DB=banira_history postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
   for attempt in {1..30}; do
     if docker exec "$project-pg" pg_isready -U banira -d banira_history; then break; fi
     sleep 1

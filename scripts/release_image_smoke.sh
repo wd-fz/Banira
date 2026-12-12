@@ -22,7 +22,7 @@ if [[ $variant == pg18 ]]; then
   export BANIRA_DATABASE_URL=postgresql://banira:ci-only@postgres:5432/banira
   cat >> compose.candidate.yaml <<'YAML'
   postgres:
-    image: postgres:18
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     networks: [main]
     environment:
       POSTGRES_DB: banira
@@ -63,6 +63,13 @@ for service in app worker; do
   "${compose[@]}" exec -T "$service" sh -ec 'test ! -S /var/run/docker.sock'
   test "$("${compose[@]}" exec -T "$service" cat /opt/banira/release-version)" = "$version"
 done
+"${compose[@]}" exec -T app python - <<'PYTHON'
+import ctypes, ctypes.util, sqlite3
+assert sqlite3.sqlite_version_info >= (3, 46, 1), sqlite3.sqlite_version
+assert not ctypes.util.find_library("minizip")
+assert not hasattr(ctypes.CDLL("libz.so.1"), "zipOpenNewFileInZip4_64")
+print("SQLite", sqlite3.sqlite_version, "libz without MiniZip")
+PYTHON
 worker=$("${compose[@]}" ps -q worker)
 test "$(docker inspect --format '{{.Config.User}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$worker")" = '10001:10001 2147483648 256'
 "${compose[@]}" exec -T worker python - <<'PY'
