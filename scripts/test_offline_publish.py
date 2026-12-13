@@ -1,6 +1,46 @@
 import unittest
+from unittest.mock import call, patch
 
-from offline_publish import plan, required
+from offline_publish import ensure_release, plan, required
+
+
+@patch("offline_publish.time.sleep")
+@patch("offline_publish.gh")
+@patch("offline_publish.releases")
+class DraftVisibility(unittest.TestCase):
+    tag = "v0.5.1"
+    draft = {"tag_name": tag, "draft": True, "id": 1}
+
+    def test_delayed_visibility_creates_only_once(self, releases, gh, sleep):
+        releases.side_effect = [[], [], [{"tag_name": "v0.5.0"}], [self.draft]]
+        self.assertEqual(ensure_release(self.tag), self.draft)
+        gh.assert_called_once()
+        self.assertEqual(gh.call_args.args[:3], ("release", "create", self.tag))
+        self.assertIn("--draft", gh.call_args.args)
+        self.assertEqual(sleep.call_args_list, [call(1), call(2)])
+
+    def test_timeout_stops_before_upload(self, releases, gh, sleep):
+        releases.return_value = []
+        with self.assertRaisesRegex(RuntimeError, "Retry the publish job"):
+            ensure_release(self.tag)
+        self.assertEqual(releases.call_count, 7)
+        self.assertEqual(sum(c.args[0] for c in sleep.call_args_list), 30)
+        gh.assert_called_once()
+
+    def test_existing_release_needs_no_create_or_delay(self, releases, gh, sleep):
+        for draft in (True, False):
+            existing = dict(self.draft, draft=draft)
+            releases.return_value = [existing]
+            self.assertEqual(ensure_release(self.tag), existing)
+        gh.assert_not_called()
+        sleep.assert_not_called()
+
+    def test_ambiguous_response_fails_immediately(self, releases, gh, sleep):
+        releases.side_effect = [[], [self.draft, dict(self.draft, id=2)]]
+        with self.assertRaisesRegex(ValueError, "Multiple releases"):
+            ensure_release(self.tag)
+        gh.assert_called_once()
+        sleep.assert_not_called()
 
 
 class Promotion(unittest.TestCase):
