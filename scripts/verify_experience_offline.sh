@@ -10,9 +10,9 @@ root="$work/instance"
 project="banira-offline-${GITHUB_RUN_ID:-$$}-$database"
 namespace=banira-offline
 app=banira-offline.test
-resource=resource-offline.test
+resource="resource-offline.test"
 baseline=${BANIRA_OFFLINE_BASELINE:-v0.3.0}
-case "$baseline" in v0.3.0|v0.4.0) ;; *) exit 2 ;; esac
+case "$baseline" in v0.3.0|v0.4.0|v0.5.0) ;; *) exit 2 ;; esac
 ops_checks=${BANIRA_CI_OPERATIONS:-0}
 ops_host=operations-offline.test
 ops_project=
@@ -26,11 +26,17 @@ cleanup() {
     docker ps -aq --filter "label=com.docker.compose.project=$project" |
       xargs -r docker inspect --format '{{.Name}} {{.State.Status}} {{.State.Error}}'
   fi
+  if [[ -n ${BANIRA_PREBUILT:-} ]]; then
+    chmod -R u+w "$work/read only media" 2>/dev/null
+    docker ps -aq --filter "label=com.docker.compose.project=$project-fresh" | xargs -r docker rm -f
+    docker volume ls -q --filter "label=com.docker.compose.project=$project-fresh" | xargs -r docker volume rm
+    docker network ls -q --filter "label=com.docker.compose.project=$project-fresh" | xargs -r docker network rm
+  fi
   for type in container network volume; do
     ids=$(docker "$type" ls -q -a --filter "label=com.docker.compose.project=$project" 2>/dev/null || \
       docker "$type" ls -q --filter "label=com.docker.compose.project=$project")
     if [[ -n $ids ]]; then
-      if [[ $type == container ]]; then docker rm -f $ids; else docker "$type" rm $ids; fi
+      if [[ $type == container ]]; then xargs -r docker rm -f <<< "$ids"; else xargs -r docker "$type" rm <<< "$ids"; fi
     fi
   done
   if [[ -n $ops_project ]]; then
@@ -75,24 +81,28 @@ if [[ $baseline == v0.3.0 ]]; then
   # This historical release predates the authenticated native CLI assets.
   compatibility=(--compatibility-cli "$native")
 fi
-for attempt in 1 2 3; do
+for attempt in 1 2 3 4; do
   if "$native" --root "$root" bundle create --version "$baseline" --arch "$arch" \
     "${compatibility[@]}" "${pg[@]}" --output "$work/offline" > "$work/bundle-preparation.json"; then
     cat "$work/bundle-preparation.json"
     break
   fi
   cat "$work/bundle-preparation.json"
-  if (( attempt == 3 )) || ! jq -e '.errorCode == "NETWORK_ACCESS_DENIED" or .errorCode == "NETWORK_TIMEOUT" or .errorCode == "UNTRUSTED_REGISTRY_REDIRECT"' "$work/bundle-preparation.json"; then
+  if (( attempt == 4 )) || ! jq -e '.errorCode == "NETWORK_ACCESS_DENIED" or .errorCode == "NETWORK_TIMEOUT" or .errorCode == "NETWORK_RATE_LIMITED" or .errorCode == "UNTRUSTED_REGISTRY_REDIRECT"' "$work/bundle-preparation.json"; then
     exit 1
   fi
-  sleep "$((attempt * 3))"
+  sleep "$((attempt * 8))"
 done
 next_version=
+candidate="$work/candidate"
+package="$work/read only media"
 if [[ -n ${BANIRA_CI_RELEASE:-} ]]; then
   next_version=$(jq -er .version "$BANIRA_CI_RELEASE/release-manifest.json")
   python3 "$repo/scripts/bundle_ci_candidate.py" assemble "$BANIRA_CI_RELEASE" "${BANIRA_CI_INDEXES:?OCI descriptors}" \
-    "${BANIRA_CI_OCI:?native OCI archive}" "$native" "$work/candidate" --arch "$arch" --variant "$variant" \
+    "${BANIRA_CI_OCI:?native OCI archive}" "$native" "$candidate" --arch "$arch" --variant "$variant" \
     --managed-proxy "${BANIRA_CI_PROXY:?verified proxy export}"
+fi
+if [[ -n $next_version || -n ${BANIRA_PREBUILT:-} ]]; then
   mkdir "$work/proof-tools"
   ln -s "$(command -v gh)" "$work/proof-tools/gh"
   gh attestation trusted-root > "$work/trusted-root.jsonl"
@@ -138,6 +148,39 @@ offline=(sudo ip netns exec "$namespace" runuser -u "$(id -un)" -- env "PATH=$wo
 if "${offline[@]}" curl --max-time 2 -fsS https://api.github.com/ -o /dev/null; then exit 1; fi
 cli=("${offline[@]}" /usr/bin/env "PATH=$work/tests" "XDG_CONFIG_HOME=$work/xdg" "$native" --root "$root")
 "${offline[@]}" /usr/bin/env "PATH=$work/tests" /bin/bash -c '! command -v python && ! command -v python3 && ! command -v node'
+if [[ -n ${BANIRA_PREBUILT:-} ]]; then
+  "${offline[@]}" "$native" offline unpack "$BANIRA_PREBUILT" --checksum "$BANIRA_PREBUILT.sha256" \
+    --output "$package" | jq -e '.verified'
+  cmp "$native" "$package/managed/banira-linux-$arch"
+  next_version=$(jq -er .version "$package/offline-manifest.json")
+  candidate="$package/managed"
+  installer=("${offline[@]}" bash "$package/install.sh")
+  credentials=()
+  if [[ -f $candidate/release-provenance.jsonl ]]; then
+    credentials=(--require-attestation --trusted-root "$work/trusted-root.jsonl")
+  fi
+  fresh="$work/fresh"
+  new=("$app" "$resource" --directory "$fresh" --project "$project-fresh" "${credentials[@]}")
+  if [[ $database == postgresql ]]; then
+    docker exec "$project-postgres" createdb -U banira portable
+    printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-offline-ci@%s/portable\n' "$address" > "$work/fresh.env"
+    new+=(--env-file "$work/fresh.env")
+  fi
+  chmod -R a-w "$package"
+  "${installer[@]}" "${new[@]}" --dry-run | jq -e '.tlsMode=="internal" and .imageMode=="offline"'
+  test ! -e "$fresh"
+  if ! "${installer[@]}" "${new[@]}" --yes | tee "$work/fresh.json" |
+      jq -e --arg expected "$next_version" '.runningVersion==$expected and .digest==.runningDigest and (.tls.sha256|length==64)'; then
+    cat "$work/fresh.json"
+    exit 1
+  fi
+  "${offline[@]}" "$fresh/bin/banira" doctor | jq -e '.ok and .checks.tls.ok and .checks.worker.ok'
+  if "${installer[@]}" "${new[@]}" --yes > "$work/reinstall.json"; then exit 1; fi
+  jq -e '.errorCode=="INSTANCE_EXISTS"' "$work/reinstall.json"
+  "${installer[@]}" --directory "$fresh" --import-only --ingress-mode dns "${credentials[@]}" | jq -e '.verified and .ingressMode=="dns"'
+  "${installer[@]}" --directory "$fresh" --import-only "${credentials[@]}" | jq -e '.verified'
+  docker ps -aq --filter "label=com.docker.compose.project=$project-fresh" | xargs -r docker rm -f
+fi
 if "${cli[@]}" bundle create --version "$baseline" --arch "$arch" --output "$work/small/bundle" > "$work/small-result.json"; then exit 1; fi
 jq -e '.errorCode=="DISK_SPACE"' "$work/small-result.json"
 sudo umount "$work/small"
@@ -161,7 +204,7 @@ if ! "${cli[@]}" bundle import "$work/offline" | tee "$work/import.json" | jq -e
 fi
 if [[ -n $next_version ]]; then
   proof_cli=("${offline[@]}" /usr/bin/env "PATH=$work/proof-tools:$work/tests" "$native" --root "$root" --require-attestation)
-  if [[ $baseline == v0.4.0 ]]; then
+  if [[ $baseline != v0.3.0 ]]; then
     "${proof_cli[@]}" bundle verify "$work/offline" --trusted-root "$work/trusted-root.jsonl" | jq -e .verified
   fi
   proof=(--offline --archive "$work/offline/banira-$baseline.tar.gz" --proof "$work/offline/release-provenance.jsonl"
@@ -204,14 +247,18 @@ if "${cli[@]}" backup-copy --decrypt --input "$work/fixture.bkp" --output "$work
   exit 1
 fi
 if [[ -n $next_version ]]; then
-  "${cli[@]}" bundle verify "$work/candidate" | jq -e --arg version "$next_version" '.verified and .version==$version'
-  "${cli[@]}" bundle import "$work/candidate" | jq -e .verified
+  "${cli[@]}" bundle verify "$candidate" | jq -e --arg version "$next_version" '.verified and .version==$version'
+  "${cli[@]}" bundle import "$candidate" | jq -e .verified
   mv "$root/config/ca.pem" "$work/initial-ca.pem"
   if "${cli[@]}" update --offline --version "$next_version" --yes > "$work/rejected-tls.json"; then exit 1; fi
   mv "$work/initial-ca.pem" "$root/config/ca.pem"
   jq -e '.phase=="FAILED_SAFE" and (.writesOpened | not)' "$work/rejected-tls.json"
   test ! -e "$root/config/maintenance/enabled"
-  "${cli[@]}" update --offline --version "$next_version" --dry-run | jq -e '.phase=="PREFLIGHT"'
+  update=("${cli[@]}" update --offline --version "$next_version")
+  if [[ -n ${BANIRA_PREBUILT:-} ]]; then
+    update=("${installer[@]}" --directory "$root" --upgrade "${credentials[@]}")
+  fi
+  "${update[@]}" --dry-run | jq -e '.phase=="PREFLIGHT"'
   for phase in maintenance migration; do
     printf '%s\n' "$phase" > "$work/tests/interrupt"
     interrupted=0
@@ -233,7 +280,7 @@ if [[ -n $next_version ]]; then
     "${cli[@]}" doctor | jq -e .ok
     docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/graded.json" -
   done
-  "${cli[@]}" update --offline --version "$next_version" --yes | jq -e '.phase=="SUCCEEDED"'
+  "${update[@]}" --yes | jq -e '.phase=="SUCCEEDED"'
   "${cli[@]}" status | jq -e --arg version "$next_version" '.runningVersion==$version and .digest!=null and .digest==.runningDigest'
   if [[ -n ${BANIRA_CI_RECEIPT:-} ]]; then
     # Check the live services after the isolated CLI imports the native bundle.
@@ -252,7 +299,7 @@ if [[ -n $next_version ]]; then
     done
   fi
   docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$work/upgraded.json"
-  jq -e --arg schema "$(jq -er .schemaRevision "$work/candidate/release-manifest.json")" '.schema==$schema' "$work/upgraded.json"
+  jq -e --arg schema "$(jq -er .schemaRevision "$candidate/release-manifest.json")" '.schema==$schema' "$work/upgraded.json"
   cmp <(jq -Sc .fixture "$work/graded.json") <(jq -Sc .fixture "$work/upgraded.json")
   docker exec "$(service caddy)" cat /data/caddy/pki/authorities/local/root.crt | cmp "$root/config/ca.pem" -
   "${cli[@]}" ingress configure --https-port 18473 --disable-http --yes |
