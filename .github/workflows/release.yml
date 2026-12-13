@@ -4,7 +4,7 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['scripts/security/**', '.github/workflows/security.yml', 'deploy/Dockerfile', 'deploy/compose.yaml', 'deploy/rust/**', 'deploy/install.sh', 'deploy/caddy-dns/**', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*candidate*', 'scripts/verify_install_tui.py', 'scripts/verify_experience_offline.sh', 'scripts/verify_ops_deployment.py', '.github/workflows/dns-ingress.yml', '.github/workflows/release.yml']
+    paths: ['scripts/security/**', '.github/workflows/security.yml', 'deploy/Dockerfile', 'deploy/compose.yaml', 'deploy/rust/**', 'deploy/install.sh', 'deploy/caddy-dns/**', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*offline*', 'scripts/*prebuilt*', 'docs/offline-install.md', 'scripts/*candidate*', 'scripts/verify_install_tui.py', 'scripts/verify_experience_offline.sh', 'scripts/verify_ops_deployment.py', '.github/workflows/dns-ingress.yml', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -50,7 +50,7 @@ jobs:
             PYTHONPATH=deploy python3 -c 'import sys; from lifecycle.manifest import version_key; version_key(sys.argv[1])' "$GITHUB_REF_NAME"
             version="$GITHUB_REF_NAME"
           else
-            version="v0.5.0-ci.$GITHUB_RUN_NUMBER"
+            version="v0.5.1-ci.$GITHUB_RUN_NUMBER"
           fi
           printf 'name=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -265,7 +265,7 @@ jobs:
           sudo apt-get install -y musl-tools
           rustup toolchain install 1.93.0 --profile minimal --target "$TARGET"
           BANIRA_BUILD_VERSION="${VERSION#v}" CC=musl-gcc RUSTFLAGS='-C target-feature=+crt-static -C linker=musl-gcc' \
-            cargo +1.93.0 build --release --locked --bin banira --example export_managed --target "$TARGET" --manifest-path deploy/rust/Cargo.toml
+            cargo +1.93.0 build --release --locked --bin banira --example export_managed --example export_release --target "$TARGET" --manifest-path deploy/rust/Cargo.toml
           mkdir -p native
           install -m 0755 "deploy/rust/target/$TARGET/release/banira" "native/banira-linux-$ARCH"
           readelf -h "native/banira-linux-$ARCH"
@@ -297,6 +297,49 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: exporter-${{ matrix.platform.arch }}
+          path: deploy/rust/target/${{ matrix.platform.target }}/release/examples/export_release
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+      - name: Match the scanned standard Caddy to the exact exported layers
+        run: |
+          mkdir proxy-report
+          digest=sha256:$(sha256sum managed-proxy/index.json | cut -d' ' -f1)
+          platform=sha256:$(sha256sum managed-proxy/platform.json | cut -d' ' -f1)
+          image="ghcr.io/wd-fz/banira@$digest"
+          docker pull "$image"
+          docker tag "$image" banira-managed:checked
+          config=$(jq -er '.config.digest' managed-proxy/platform.json)
+          docker image inspect banira-managed:checked | jq -e --arg arch "$ARCH" \
+            --slurpfile config "managed-proxy/blobs/sha256/${config#sha256:}" \
+            '.[0].Architecture==$arch and .[0].Os=="linux" and .[0].RootFS.Layers==$config[0].rootfs.diff_ids'
+          jq -n --arg config "$config" --arg index "$digest" --arg platform "$platform" \
+            '{config:$config,indexDigest:$index,platformDigest:$platform}' > "proxy-report/$ARCH.json"
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
+        with:
+          image: banira-managed:checked
+          format: spdx-json
+          output-file: proxy-report/banira-caddy-${{ matrix.platform.arch }}.spdx.json
+          upload-artifact: false
+      - run: bash scripts/security/tools.sh trivy
+      - name: Enforce the unmodified release gate on the standard Caddy
+        run: |
+          report="proxy-report/banira-caddy-$ARCH.vulnerabilities.json"
+          bash scripts/security/image.sh banira-managed:checked "$report"
+          python3 scripts/security/gate.py --release --image "$report"
+          mv proxy-report/database.json "proxy-report/database-$ARCH.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: proxy-report-${{ matrix.platform.arch }}
+          path: proxy-report/
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
       - name: Inventory Rust dependencies for the native binary
         run: |
           mkdir -p native-sbom
@@ -658,11 +701,260 @@ jobs:
             ingress-manifest.json
           overwrite: true
 
+  freeze:
+    needs: [build, registry, candidate-evidence, native-cli, offline-candidate, ingress-offline, ingress-external, operations]
+    if: >-
+      !cancelled() && !contains(needs.*.result, 'failure') &&
+      (needs.registry.result == 'success' || (github.event_name != 'push' && needs.registry.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: banira-server
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: github.event_name == 'push'
+        with:
+          name: verified-indexes
+          path: .
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: review-*
+          path: evidence
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: proxy-report-*
+          merge-multiple: true
+          path: proxy-reports
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: runtime-review-summary
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: github.event_name != 'push'
+        with:
+          pattern: oci-index-*
+          merge-multiple: true
+          path: indexes
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: github.event_name != 'push'
+        with:
+          pattern: dns-index-*
+          merge-multiple: true
+          path: indexes
+      - run: python3 scripts/test_offline_publish.py
+      - name: Compute unsigned candidate descriptors without a registry
+        if: github.event_name != 'push'
+        run: python3 scripts/offline_release.py candidate-inputs
+      - name: Verify anonymous access to all published indexes
+        if: github.event_name == 'push'
+        run: |
+          while IFS= read -r digest; do
+            docker buildx imagetools inspect "ghcr.io/wd-fz/banira@$digest" >/dev/null
+          done < <(jq -r '[.base.digest, .postgres["18"].digest][]' images.json)
+          dns_image=$(jq -er '.repository + "@" + .digest' ingress-manifest.json)
+          docker buildx imagetools inspect "$dns_image" >/dev/null
+      - name: Freeze the manifests and native evidence
+        run: |
+          cp proxy-reports/banira-* release/
+          python3 scripts/security/gate.py --release --image evidence/review-*/*vulnerabilities.json release/*vulnerabilities.json
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py "$VERSION" release --images images.json
+          bash scripts/cli_release_manifest.sh "$VERSION" "$GITHUB_SHA" release
+          cp ingress-manifest.json release/
+          jq -e --arg sha "$GITHUB_SHA" '.revision == $sha and .strict_blocks == 0 and (.images | length == 6)' release/native-evidence.json
+          for evidence_dir in evidence/review-dns-*; do
+            arch=${evidence_dir##*/review-dns-}
+            cp "$evidence_dir/dns.spdx.json" "release/banira-caddy-dns-$arch.spdx.json"
+            cp "$evidence_dir/dns.vulnerabilities.json" "release/banira-caddy-dns-$arch.vulnerabilities.json"
+          done
+          for evidence_dir in evidence/review-base-* evidence/review-pg18-*; do
+            name=${evidence_dir##*/review-}
+            cp "$evidence_dir/sbom.spdx.json" "release/banira-$name.spdx.json"
+            cp "$evidence_dir/vulnerabilities.json" "release/banira-$name.vulnerabilities.json"
+          done
+          jq -n --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --slurpfile amd64 proxy-reports/amd64.json --slurpfile arm64 proxy-reports/arm64.json \
+            --slurpfile images images.json \
+            --slurpfile ingress ingress-manifest.json \
+            '{
+              schemaVersion:1, workflowRun:$run, images:$images[0], ingress:$ingress[0],
+              standardProxy:{amd64:$amd64[0],arm64:$arm64[0]},
+              checks:["static-native-amd64","static-native-arm64","sqlite","postgresql-18","historical-upgrade","offline-upgrade-rollback","tls","wasi-grading","rust-advisories-licenses","managed-custom-listeners","external-nginx-caddy","browser-four-ui-engines-pwa","dns01-four-provider-contracts","dns01-pebble-issuance-renewal","ingress-offline-amd64-arm64-sqlite-pg18","operations-owner-auth-approval-and-rollback"],
+              scans:[inputs | {artifact:.ArtifactName, severities:([.Results[]?.Vulnerabilities[]?.Severity] |
+                group_by(.) | map({severity:.[0], count:length}))}]
+            }' release/*.vulnerabilities.json > release/verification.json
+      - name: Install with a clean Docker configuration
+        if: github.event_name == 'push'
+        run: bash scripts/verify_registry.sh release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: frozen-release
+          path: release/
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
+  sign-inputs:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'wd-fz/Banira'
+    needs: [build, freeze, registry]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: frozen-release
+          path: release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        id: provenance
+        with:
+          subject-path: |
+            release/banira-*.tar.gz
+            release/banira-linux-amd64
+            release/banira-linux-arm64
+            release/cli-manifest.json
+            release/release-manifest.json
+            release/ingress-manifest.json
+            release/verification.json
+            release/native-evidence.json
+            release/*.spdx.json
+            release/*.vulnerabilities.json
+      - name: Verify the frozen inputs before assembling portable archives
+        working-directory: release
+        env:
+          ATTESTATION_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          bundle="banira-$VERSION.tar.gz"
+          sha256sum -c "$bundle.sha256"
+          install -m 0644 "$ATTESTATION_BUNDLE" release-provenance.jsonl
+          install -m 0644 "$ATTESTATION_BUNDLE" ingress-provenance.jsonl
+          for subject in "$bundle" release-manifest.json ingress-manifest.json cli-manifest.json banira-linux-amd64 banira-linux-arm64 verification.json native-evidence.json ./*.spdx.json ./*.vulnerabilities.json; do
+            gh attestation verify "$subject" --bundle release-provenance.jsonl \
+              --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$VERSION"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-proofs
+          path: release/*-provenance.jsonl
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
+  offline-package:
+    needs: [freeze, sign-inputs]
+    if: >-
+      !cancelled() && needs.freeze.result == 'success' &&
+      (needs.sign-inputs.result == 'success' || (github.event_name != 'push' && needs.sign-inputs.result == 'skipped'))
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, pg18]
+        platform:
+          - {runner: ubuntu-latest, arch: amd64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+    env:
+      ARCH: ${{ matrix.platform.arch }}
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: frozen-release
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: github.event_name == 'push'
+        with:
+          name: release-proofs
+          path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: managed-proxy-${{ matrix.platform.arch }}
+          path: managed-proxy
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: github.event_name == 'push'
+        with:
+          name: exporter-${{ matrix.platform.arch }}
+          path: exporter
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: github.event_name != 'push'
+        with:
+          pattern: oci-index-*
+          merge-multiple: true
+          path: indexes
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: github.event_name != 'push'
+        with:
+          pattern: dns-index-*
+          merge-multiple: true
+          path: indexes
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: github.event_name != 'push'
+        with:
+          name: oci-${{ matrix.variant }}-${{ matrix.platform.arch }}
+          path: candidate
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: github.event_name != 'push'
+        with:
+          name: dns-oci-${{ matrix.platform.arch }}
+          path: dns-candidate
+      - name: Read exact registry descriptors and blobs from frozen digests
+        if: github.event_name == 'push'
+        run: |
+          chmod 755 exporter/export_release
+          exporter/export_release "$ARCH" "$VARIANT"
+      - name: Assemble and validate the three offline bundle modes
+        run: |
+          (cd release && sha256sum -c "banira-linux-$ARCH.sha256" && chmod 755 "banira-linux-$ARCH")
+          options=()
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then options+=(--candidate); fi
+          python3 scripts/offline_release.py assemble --cli "release/banira-linux-$ARCH" --variant "$VARIANT" --arch "$ARCH" "${options[@]}"
+          jq -r '"### \(.name)\nCompressed \(.size) B, expanded \(.expandedBytes) B, built in \(.buildSeconds) s with \(.buildSpaceBytes) B added." ' dist-offline/*.json >> "$GITHUB_STEP_SUMMARY"
+      - run: bash scripts/setup_test_compose.sh
+      - name: Test the final tarball without Internet on native Docker
+        run: bash scripts/verify_prebuilt.sh "$PWD/release/banira-linux-$ARCH" "$ARCH" "$VARIANT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: prebuilt-${{ matrix.variant }}-${{ matrix.platform.arch }}
+          path: dist-offline/
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'wd-fz/Banira'
-    needs: [build, registry]
+    needs: [build, registry, freeze, sign-inputs, offline-package]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     concurrency: banira-release-publication
     permissions:
       contents: write
@@ -678,117 +970,37 @@ jobs:
           GIT_DEFAULT_HASH: sha256
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: banira-server
+          name: frozen-release
           path: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: verified-indexes
+          name: release-proofs
+          path: release
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: image-*
-          path: evidence
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          pattern: native-*
+          pattern: prebuilt-*
           merge-multiple: true
           path: release
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          pattern: dns-image-*
-          path: evidence
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: runtime-review-summary
-          path: release
-      - name: Verify anonymous access and prepare the final manifest
-        run: |
-          while IFS= read -r digest; do
-            docker buildx imagetools inspect "ghcr.io/wd-fz/banira@$digest" >/dev/null
-          done < <(jq -r '[.base.digest, .postgres["18"].digest][]' images.json)
-          uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py "$VERSION" release --images images.json
-          bash scripts/cli_release_manifest.sh "$VERSION" "$GITHUB_SHA" release
-          dns_image=$(jq -er '.repository + "@" + .digest' ingress-manifest.json)
-          docker buildx imagetools inspect "$dns_image" >/dev/null
-          cp ingress-manifest.json release/
-          jq -e --arg sha "$GITHUB_SHA" '.revision == $sha and .strict_blocks == 0 and (.images | length == 6)' release/native-evidence.json
-          for evidence_dir in evidence/dns-image-*; do
-            arch=${evidence_dir##*/dns-image-}
-            cp "$evidence_dir/dns.spdx.json" "release/banira-caddy-dns-$arch.spdx.json"
-            cp "$evidence_dir/dns.vulnerabilities.json" "release/banira-caddy-dns-$arch.vulnerabilities.json"
-          done
-          for evidence_dir in evidence/image-*; do
-            name=${evidence_dir##*/image-}
-            cp "$evidence_dir/sbom.spdx.json" "release/banira-$name.spdx.json"
-            cp "$evidence_dir/vulnerabilities.json" "release/banira-$name.vulnerabilities.json"
-          done
-          jq -n --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            --slurpfile images images.json \
-            --slurpfile ingress ingress-manifest.json \
-            '{
-              schemaVersion:1, workflowRun:$run, images:$images[0], ingress:$ingress[0],
-              checks:["static-native-amd64","static-native-arm64","sqlite","postgresql-18","historical-upgrade","offline-upgrade-rollback","tls","wasi-grading","rust-advisories-licenses","managed-custom-listeners","external-nginx-caddy","browser-four-ui-engines-pwa","dns01-four-provider-contracts","dns01-pebble-issuance-renewal","ingress-offline-amd64-arm64-sqlite-pg18","operations-owner-auth-approval-and-rollback"],
-              scans:[inputs | {artifact:.ArtifactName, severities:([.Results[]?.Vulnerabilities[]?.Severity] |
-                group_by(.) | map({severity:.[0], count:length}))}]
-            }' release/*.vulnerabilities.json > release/verification.json
-      - name: Install with a clean Docker configuration
-        run: bash scripts/verify_registry.sh release
+      - name: Match all four archives against the frozen manifests
+        run: python3 scripts/offline_publish.py index
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        id: provenance
+        id: outer
         with:
           subject-path: |
-            release/banira-*.tar.gz
-            release/banira-linux-amd64
-            release/banira-linux-arm64
-            release/cli-manifest.json
-            release/release-manifest.json
-            release/ingress-manifest.json
-            release/verification.json
-            release/native-evidence.json
-            release/*.spdx.json
-            release/*.vulnerabilities.json
-      - name: Publish the release and verified evidence
-        working-directory: release
+            release/banira-offline-*.tar.gz
+            release/offline-index.json
+      - name: Authenticate the exact tested bytes and promote only a complete draft
         env:
-          ATTESTATION_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          PROOF: ${{ steps.outer.outputs.bundle-path }}
         run: |
-          bundle="banira-$VERSION.tar.gz"
-          sha256sum -c "$bundle.sha256"
-          install -m 0644 "$ATTESTATION_BUNDLE" release-provenance.jsonl
-          install -m 0644 "$ATTESTATION_BUNDLE" ingress-provenance.jsonl
-          for subject in "$bundle" release-manifest.json ingress-manifest.json cli-manifest.json banira-linux-amd64 banira-linux-arm64 verification.json native-evidence.json ./*.spdx.json ./*.vulnerabilities.json; do
-            gh attestation verify "$subject" --bundle release-provenance.jsonl \
+          install -m 0644 "$PROOF" release/offline-provenance.jsonl
+          for subject in release/banira-offline-*.tar.gz release/offline-index.json; do
+            gh attestation verify "$subject" --bundle release/offline-provenance.jsonl \
               --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$VERSION"
           done
-          if ! gh release view "$VERSION" >/dev/null 2>&1; then
-            gh release create "$VERSION" --draft --verify-tag --generate-notes --title "Banira $VERSION"
-          fi
-          if [[ $(gh release view "$VERSION" --json isDraft --jq .isDraft) == true ]]; then
-            gh release upload "$VERSION" "$bundle" release-manifest.json \
-              banira-linux-amd64 banira-linux-arm64 ./*.sha256 cli-manifest.json \
-              verification.json native-evidence.json release-provenance.jsonl ingress-manifest.json ingress-provenance.jsonl ./*.spdx.json ./*.vulnerabilities.json --clobber
-            if [[ "$VERSION" == *-* ]]; then
-              gh release edit "$VERSION" --draft=false --prerelease --latest=false
-            else
-              latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name || true)
-              promote=$(PYTHONPATH=../deploy python3 -c \
-                'import sys; from lifecycle.manifest import version_key; tag, old = sys.argv[1:]; print(str(not old or version_key(tag) > version_key(old)).lower())' \
-                "$VERSION" "$latest")
-              gh release edit "$VERSION" --draft=false --latest="$promote"
-            fi
-          else
-            mkdir -p existing
-            gh release download "$VERSION" --dir existing --pattern release-manifest.json --pattern "$bundle.sha256" --pattern 'banira-linux-*.sha256' --pattern cli-manifest.json --pattern ingress-manifest.json
-            cmp "$bundle.sha256" "existing/$bundle.sha256"
-            cmp cli-manifest.json existing/cli-manifest.json
-            cmp ingress-manifest.json existing/ingress-manifest.json
-            for asset in banira-linux-amd64 banira-linux-arm64; do
-              cmp "$asset.sha256" "existing/$asset.sha256"
-            done
-            diff -u <(jq -S 'del(.publishedAt)' release-manifest.json) <(jq -S 'del(.publishedAt)' existing/release-manifest.json)
-          fi
+          python3 scripts/offline_publish.py publish
 
   latest:
     if: github.event_name == 'push' && github.ref_type == 'tag' && !contains(github.ref_name, '-')
