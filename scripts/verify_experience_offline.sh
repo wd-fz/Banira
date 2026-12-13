@@ -144,11 +144,15 @@ sudo ip netns exec "$namespace" ip link set banira-client up
 sudo ip netns exec "$namespace" ip link set lo up
 printf '10.243.165.1 %s %s %s\n' "$app" "$resource" "$ops_host" | sudo tee -a /etc/hosts >/dev/null
 offline=(sudo ip netns exec "$namespace" runuser -u "$(id -un)" -- env "PATH=$work/tests:$PATH" "OFFLINE_TEST_DOCKER=$OFFLINE_TEST_DOCKER"
-  HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= http_proxy= https_proxy= all_proxy= DOCKER_HOST=unix:///var/run/docker.sock)
+  GH_NO_UPDATE_NOTIFIER=1 HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= http_proxy= https_proxy= all_proxy= DOCKER_HOST=unix:///var/run/docker.sock)
 if "${offline[@]}" curl --max-time 2 -fsS https://api.github.com/ -o /dev/null; then exit 1; fi
 cli=("${offline[@]}" /usr/bin/env "PATH=$work/tests" "XDG_CONFIG_HOME=$work/xdg" "$native" --root "$root")
 "${offline[@]}" /usr/bin/env "PATH=$work/tests" /bin/bash -c '! command -v python && ! command -v python3 && ! command -v node'
 if [[ -n ${BANIRA_PREBUILT:-} ]]; then
+  # A request to the namespace's resolver must be observable even when it fails.
+  for transport in udp tcp; do
+    sudo ip netns exec "$namespace" iptables -I OUTPUT -p "$transport" --dport 53 -j REJECT
+  done
   "${offline[@]}" "$native" offline unpack "$BANIRA_PREBUILT" --checksum "$BANIRA_PREBUILT.sha256" \
     --output "$package" | jq -e '.verified'
   cmp "$native" "$package/managed/banira-linux-$arch"
@@ -166,7 +170,11 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
     printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-offline-ci@%s/portable\n' "$address" > "$work/fresh.env"
     new+=(--env-file "$work/fresh.env")
   fi
+  test -z "$(sudo ip netns exec "$namespace" ip route show default)"
+  "${offline[@]}" bash "$repo/scripts/verify_prebuilt_inputs.sh" "$native" "$package" "$work" \
+    --app-host "$app" --resource-host "$resource" "${install_pg[@]}"
   chmod -R a-w "$package"
+  "${offline[@]}" python3 "$repo/scripts/verify_install_tui.py" --prebuilt "$package" "$fresh" "$app" "$resource" "$variant"
   "${installer[@]}" "${new[@]}" --dry-run | jq -e '.tlsMode=="internal" and .imageMode=="offline"'
   test ! -e "$fresh"
   if ! "${installer[@]}" "${new[@]}" --yes | tee "$work/fresh.json" |
@@ -175,11 +183,22 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
     exit 1
   fi
   "${offline[@]}" "$fresh/bin/banira" doctor | jq -e '.ok and .checks.tls.ok and .checks.worker.ok'
+  if "${offline[@]}" curl --max-time 3 -fsS "https://$app/api/v1/health" >/dev/null; then exit 1; fi
+  "${offline[@]}" curl --max-time 10 --cacert "$fresh/config/ca.pem" -fsS "https://$app/api/v1/health" -o /dev/null
+  docker exec -i "$(docker ps -q --filter "label=com.docker.compose.project=$project-fresh" --filter label=com.docker.compose.service=app)" \
+    python - seed-program < "$repo/scripts/lifecycle_fixture.py" | jq -e '.fixture.submissions[0][3]==300'
   if "${installer[@]}" "${new[@]}" --yes > "$work/reinstall.json"; then exit 1; fi
   jq -e '.errorCode=="INSTANCE_EXISTS"' "$work/reinstall.json"
   "${installer[@]}" --directory "$fresh" --import-only --ingress-mode dns "${credentials[@]}" | jq -e '.verified and .ingressMode=="dns"'
   "${installer[@]}" --directory "$fresh" --import-only "${credentials[@]}" | jq -e '.verified'
+  sudo ip netns exec "$namespace" iptables -nvxL OUTPUT | \
+    awk '/dpt:53/ {n++; packets+=$1} END {exit n!=2 || packets!=0}'
+  test -z "$(sudo ip netns exec "$namespace" ip route show default)"
+  docker cp "$(docker ps -q --filter "label=com.docker.compose.project=$project-fresh" --filter label=com.docker.compose.service=caddy)":/usr/bin/caddy "$work/caddy"
   docker ps -aq --filter "label=com.docker.compose.project=$project-fresh" | xargs -r docker rm -f
+  BANIRA_INGRESS_TEST_OFFLINE=1 BANIRA_INGRESS_TEST_DATABASE="$database" CADDY_EXECUTABLE="$work/caddy" \
+    BANIRA_INGRESS_EXTERNAL_PUBLIC_PORT=18478 BANIRA_INGRESS_EXTERNAL_APP_PORT=18540 BANIRA_INGRESS_EXTERNAL_RESOURCE_PORT=18541 \
+    bash "$repo/scripts/verify_ingress_external.sh" "$native" "$package/external"
 fi
 if "${cli[@]}" bundle create --version "$baseline" --arch "$arch" --output "$work/small/bundle" > "$work/small-result.json"; then exit 1; fi
 jq -e '.errorCode=="DISK_SPACE"' "$work/small-result.json"
@@ -230,6 +249,11 @@ if ! "${cli[@]}" "${install[@]}" | tee "$work/install.json" |
 fi
 service() { docker ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"; }
 test -s "$root/config/ca.pem"
+# Compare only the immutable keys, excluding the DB URL changed by an isolated restore.
+fingerprint() {
+  grep -E '^BANIRA_(SECRET_KEY|RESOURCE_KEY)=' "$root/config/.env" | sort | sha256sum
+}
+fingerprint > "$work/keys"
 docker exec -i "$(service app)" python - seed-program < "$repo/scripts/lifecycle_fixture.py" > "$work/graded.json"
 jq -e '.fixture.submissions[0][3]==300' "$work/graded.json"
 "${cli[@]}" doctor | jq -e .ok
@@ -281,6 +305,7 @@ if [[ -n $next_version ]]; then
     docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/graded.json" -
   done
   "${update[@]}" --yes | jq -e '.phase=="SUCCEEDED"'
+  fingerprint | cmp "$work/keys" -
   "${cli[@]}" status | jq -e --arg version "$next_version" '.runningVersion==$version and .digest!=null and .digest==.runningDigest'
   if [[ -n ${BANIRA_CI_RECEIPT:-} ]]; then
     # Check the live services after the isolated CLI imports the native bundle.
@@ -342,4 +367,6 @@ fi
 docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$work/restored.json"
 cmp "$work/graded.json" "$work/restored.json"
 docker exec "$(service caddy)" cat /data/caddy/pki/authorities/local/root.crt | cmp "$root/config/ca.pem" -
+fingerprint | cmp "$work/keys" -
+test -z "$(sudo ip netns exec "$namespace" ip route show default)"
 echo "Disconnected $arch/$database installation, grading and rollback passed (${next_version:-historical release})"

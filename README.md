@@ -40,7 +40,36 @@ npm --prefix frontend run preview:pages
 
 ## 部署正式服务
 
-在 Linux amd64 或 arm64 服务器上准备 Docker Engine 26+、Docker Compose 2.40.3+、Bash、curl 和 `sha256sum`。准备两个指向服务器的域名，一个供师生登录，另一个隔离 HTML 作业。公网自动签发证书需要开放 TCP 80 和 443。校园内网可用自己的端口。
+在 Linux amd64 或 arm64 上准备 Docker Engine 26+、Docker Compose 2.40.3+、Bash 和 `sha256sum`。将主站与资源站两个不同域名解析到服务器，分别承载师生登录和 HTML 作业。宿主机无需安装 Python、Node.js 或 Rust。
+
+| 使用场景 | 安装方式 |
+|---|---|
+| 校园内网、受限网络、无法访问 GHCR | [下载预制离线包](#下载预制离线包)，首次安装推荐 SQLite |
+| 服务器能够访问 GitHub 和镜像仓库 | [在线安装](#在线安装)，自动获取正式版 |
+
+### 下载预制离线包
+
+运行 `uname -m` 选择架构。下载表中的一个包和同一格的校验文件。可用 U 盘转到离线服务器。已具备 PostgreSQL 18 数据库时才选 PG18，包内只带客户端。
+
+| Linux 架构 | SQLite · 推荐 | PG18 |
+|---|---|---|
+| x86_64 | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-amd64.tar.gz.sha256) | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-pg18-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-pg18-amd64.tar.gz.sha256) |
+| aarch64 | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-arm64.tar.gz.sha256) | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-pg18-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-pg18-arm64.tar.gz.sha256) |
+
+以下以 x86_64 的 SQLite 包为例。在空目录中放好压缩包和来自可信发行页的校验文件后运行。其他规格只需替换第一行的文件名。
+
+```sh
+pkg=banira-offline-v0.5.1-amd64
+sha256sum -c "$pkg.tar.gz.sha256" &&
+  tar -xzf "$pkg.tar.gz" &&
+  bash "$pkg/install.sh"
+```
+
+向导默认使用校内 CA。安装后核对指纹，再向师生设备分发根证书。已有实例用新包的 `bash install.sh --upgrade --directory "$HOME/banira" --dry-run` 预检，核对后换成 `--yes` 升级。[离线安装、校验证明及回退](docs/offline-install.md) · [全部版本](https://github.com/wd-fz/Banira/releases)
+
+### 在线安装
+
+另需 curl。公网自动证书需要开放 TCP 80 和 443，校园内网可使用自定义端口。
 
 在服务器的交互终端运行以下命令，打开**中文部署向导**。脚本自动下载并校验正式版原生 CLI，宿主机无需安装 Python 或额外的菜单工具。
 

@@ -147,6 +147,11 @@ def notes(version):
     return "\n".join(lines) + "\n"
 
 
+def remote_assets(endpoint):
+    pages = json.loads(gh("api", "--paginate", "--slurp", endpoint + "/assets?per_page=100"))
+    return [asset for page in pages for asset in page]
+
+
 def publish(version):
     assets = inventory(version)
     Path("release-notes.md").write_text(notes(version))
@@ -161,7 +166,7 @@ def publish(version):
         current = json.loads(gh("api", endpoint))
         if current["tag_name"] != version:
             raise ValueError("Draft changed tag")
-        stale, missing = plan(assets, current["assets"], current["draft"])
+        stale, missing = plan(assets, remote_assets(endpoint), current["draft"])
         if not current["draft"]:
             print("Published release already matches all assets")
             return
@@ -177,7 +182,7 @@ def publish(version):
             print(f"Upload attempt {attempt + 1} interrupted, checking draft before retry", flush=True)
             time.sleep(5 * (attempt + 1))
     current = json.loads(gh("api", endpoint))
-    plan(assets, current["assets"], False)
+    plan(assets, remote_assets(endpoint), False)
     if current["tag_name"] != version or not current["draft"]:
         raise ValueError("Draft changed before promotion")
     options = ["--draft=false"]
@@ -191,7 +196,7 @@ def publish(version):
     result = json.loads(gh("api", endpoint))
     if result["draft"] or result["tag_name"] != version:
         raise ValueError("Promotion failed")
-    plan(assets, result["assets"], False)
+    plan(assets, remote_assets(endpoint), False)
 
 
 if __name__ == "__main__":

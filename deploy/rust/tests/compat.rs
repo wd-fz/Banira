@@ -29,3 +29,29 @@ fn enforces_legacy_schema_and_tag_order() {
     assert!(tag("v0.3.0-rc.10").unwrap() > tag("v0.3.0-rc.2").unwrap());
     assert!(tag("v0.3.0+sha256").is_err());
 }
+
+#[test]
+fn installed_cli_resolves_instance_without_home() {
+    use std::fs;
+    use std::process::Command;
+
+    let work = tempfile::tempdir().unwrap();
+    let run = |binary: &std::path::Path| {
+        let result = Command::new(binary)
+            .env_remove("HOME")
+            .args(["--json", "offline", "verify"])
+            .arg(work.path().join("missing"))
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(3));
+        strict_json(&result.stdout).unwrap()["errorCode"].clone()
+    };
+    let bin = work.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let cli = bin.join("banira");
+    fs::copy(env!("CARGO_BIN_EXE_banira"), &cli).unwrap();
+    assert_eq!(run(&cli), "HOME_UNAVAILABLE");
+    fs::create_dir(work.path().join("config")).unwrap();
+    fs::write(work.path().join("config/instance.json"), "{}").unwrap();
+    assert_eq!(run(&cli), "UNSAFE_OFFLINE_PATH");
+}

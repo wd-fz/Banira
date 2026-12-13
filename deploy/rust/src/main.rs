@@ -236,8 +236,11 @@ fn root(options: &Cli) -> Result<Instance> {
                     .is_some_and(|root| root.join("config/instance.json").is_file())
         })
         .and_then(Path::parent);
+    if let Some(root) = installed {
+        return Instance::new(root);
+    }
     let home = std::env::var_os("HOME").ok_or_else(|| Error::new("HOME_UNAVAILABLE", 3))?;
-    Instance::new(installed.unwrap_or(Path::new(&home).join("banira").as_path()))
+    Instance::new(&Path::new(&home).join("banira"))
 }
 
 fn input(label: &str, default: &str) -> Result<String> {

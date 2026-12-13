@@ -177,6 +177,21 @@ def verify(command, work):
 
 
 def main():
+    if sys.argv[1] == "--prebuilt":
+        package, root, app, resources, variant = sys.argv[2:]
+        answers = "\r" + app + ENTER + resources + ENTER
+        if variant == "pg18":
+            answers += str(Path(root).parent / "fresh.env") + ENTER
+        preview = terminal(
+            ["bash", Path(package) / "install.sh", "--directory", root, "--dry-run"],
+            [("怎样访问 Banira", answers + ENTER)], timeout=120,
+        )
+        assert "配置预览（未安装）" in preview and "校园内网证书" in preview
+        assert "DNS-01 自动证书" not in preview and "公网自动证书" not in preview
+        assert all("https://" + name in preview for name in (app, resources))
+        assert ("PostgreSQL 18" if variant == "pg18" else "SQLite") in preview
+        assert not Path(root).exists()
+        return
     cli = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)

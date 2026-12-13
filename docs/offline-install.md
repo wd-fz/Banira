@@ -21,7 +21,7 @@ cd "$pkg"
 bash install.sh
 ```
 
-默认向导选用校内 CA。部署完成后，核对两个 URL 和实例目录。用实例的 `bin/banira doctor` 检查服务，`bin/banira tls export-ca` 查看公共证书路径及 DER SHA-256 指纹。通过独立渠道核对后才向学生设备分发 `config/ca.pem`，不要复制 CA 私钥。Arch Linux 可由管理员核对指纹后执行 `sudo trust anchor --store /绝对路径/ca.pem`，再用 `trust list` 检查，部分浏览器有独立信任库。未经核对不要加入全局信任。
+默认向导选用校内 CA。部署完成后，核对两个 URL 和实例目录。用实例的 `bin/banira doctor` 检查服务，`bin/banira tls export-ca` 查看公共证书路径及 DER SHA-256 指纹。通过独立渠道核对后才向学生设备分发 `config/ca.pem`，不要复制 CA 私钥。Arch Linux 可由管理员核对指纹后执行 `sudo install -Dm0644 /绝对路径/ca.pem /etc/ca-certificates/trust-source/anchors/banira.crt && sudo update-ca-trust`，再用 `trust list` 检查，部分浏览器有独立信任库。未经核对不要加入全局信任。
 
 也可以在任意工作目录运行脚本。非交互模式先预览，再将 `--dry-run` 换成 `--yes` 执行。要创建教师，在交互终端执行安装时追加 `--teacher teacher01`，按提示设置密码。
 
@@ -58,6 +58,6 @@ bash install.sh --upgrade --directory "$HOME/banira" --yes
 "$HOME/banira/bin/banira" doctor
 ```
 
-出现 INSTANCE_EXISTS 时停止新装，核对原目录和项目名。中断后先用原实例的 `bin/banira status` 检查事务，再用 `bin/banira resume` 恢复。需要回退时先执行 `bin/banira rollback --backup 编号` 试恢复，确认数据后再加 `--apply --yes`。PG18 每次恢复需额外传入 `--postgres-target 文件` 指向独立空库。不要删除原库、卷或锁文件。
+出现 INSTANCE_EXISTS 时停止新装，核对原目录和项目名。首次安装在写入实例记录后中断，可用 `bin/banira restart --yes` 启动已导入的服务。内网模式再运行 `bin/banira tls export-ca` 和 `bin/banira doctor`。若升级中断，先用原实例的 `bin/banira status` 检查事务，再用 `bin/banira resume` 恢复。需要回退时先执行 `bin/banira rollback --backup 编号` 试恢复，确认数据后再加 `--apply --yes`。PG18 每次恢复需额外传入 `--postgres-target 文件` 指向独立空库。不要删除原库、卷或锁文件。
 
 架构或数据库不符时换包。摘要、证明或镜像缺失时重新核验原始介质。磁盘不足检查实例目录与 Docker 存储。域名解析失败检查本机 hosts，端口冲突检查监听服务，证书错误核对时间、证书链和两个主机名。旧版与自定义运维仍可用 `bundle create`、`bundle verify` 和 `bundle import`。

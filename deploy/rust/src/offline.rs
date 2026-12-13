@@ -244,6 +244,9 @@ impl Package {
         selected: Proxy,
     ) -> Result<Bundle> {
         self.check_tree(dir)?;
+        // The inner format rejects parent components. Resolve only the caller's
+        // container directory, never links or member paths within it.
+        let dir = fs::canonicalize(dir)?;
         let mut result = None;
         for (name, mode) in MODES
             .into_iter()
@@ -502,6 +505,7 @@ fn upgrade(
         return fail("OFFLINE_VARIANT_MISMATCH", 3);
     }
     if old.version == pkg.version {
+        pkg.verify(instance, dir, trusted, attest, mode)?;
         return Ok(json!({"phase":"IDLE","current":old.version,"available":false}));
     }
     if tag(&pkg.version)? < tag(&old.version)? {

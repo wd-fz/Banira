@@ -35,3 +35,30 @@ flowchart TD
 每格使用全新 runner，先检查镜像未缓存，再在无默认路由的命名空间解压安装，校验健康、重复导入、v0.5.0 升级、中断恢复与回退。仅上传通过测试的原压缩包。单文件须小于 2 GiB，打包与晋级任务各限 35 分钟，新增制品保留 7 天。每个构建记录实测压缩、展开、构建新增占用、起始磁盘余量与耗时，写入 Actions 摘要和正式 offline-index.json。
 
 草稿需要 41 个确切文件。晋级前按 GitHub API 的上传状态、大小和 SHA-256 全量比对。失败后仅续传缺失或替换草稿内不完整的预期文件。公开版本仅允许完全一致的重跑。四项本地单测覆盖完整清单、部分上传、未知及重复资产、已有发行不被覆盖。P1 的一次历史下载遇到 NETWORK_RATE_LIMITED，历史准备步骤加入有界退避，断网阶段不重试下载。
+
+## P3  验收方法与记录
+
+- 在全新原生 Linux runner 上确认三个目标镜像未缓存。隔离 CLI 的网络命名空间，拒绝 pull、build 和 buildx，检查默认路由和 DNS 请求计数。对最终压缩包做独立校验、安全解压、只读介质中文向导、内网双站 HTTPS、新装、重复导入和外部 Nginx/Caddy 实测。DNS 使用导入测试，签发与续期继续由独立的 Pebble 流程验收。
+- 复用合成班级、提交、WASI、加密备份、恢复和事务中断测试。历史版 v0.5.0 在同一网络隔离下升级到验收包并回退。比较业务快照、密钥指纹、数据卷和 CA。四 UI、浏览器、PWA、HTML SDK、独立运维权限由原有发行门禁并行覆盖。
+- Arch Linux 为 x86_64 QEMU/KVM 虚拟机，非实体机。用固定摘要的官方 cloudimg，准备 Docker 与 Compose 后关闭虚拟网卡，通过只读介质安装 SQLite 包。验证未信任 CA 时请求失败，临时虚拟机内显式信任后两站 HTTPS 成功。不会写入 runner 的信任库。
+- 本地使用 v0.5.0 的真实公开输入与同一标准代理构建的已存档扫描报告演练了 amd64 SQLite 组包。配置摘要与原扫描一致。历史样包压缩 421686932 字节，展开 441916136 字节，构建新增 863854592 字节，耗时 51.24 秒。未上传或改动任何历史附件。此数据仅供预算参考，正式版本以新索引为准。
+- 本地真实输入拒绝测试覆盖镜像层、CLI、归档和证明被改动，额外或缺失文件，架构和数据库错误，离线 ACME，空间不足，缺失 Docker、无效 socket 和端口冲突。预检首次使用无法解析的测试域名，得到 OFFLINE_DNS_UNAVAILABLE，换成可解析域名后通过。兼容从含父目录分量的外部路径启动，归档内仍拒绝父路径。
+
+## 候选验收实测
+
+[P0 #76](https://github.com/wd-fz/Banira/pull/76) 的七条工作流均通过。[P1 #77](https://github.com/wd-fz/Banira/pull/77) 历史下载遇到一次 NETWORK_RATE_LIMITED，[重跑失败项后通过](https://github.com/wd-fz/Banira/actions/runs/49053414880/attempts/2)。本地从 CI 真实 OCI 和原生程序演练中文预览，首次因剩余空间低于 2 GiB 拒绝，清理本地临时压缩文件后，从含空格的只读目录启动向导及非交互预览均通过。
+
+[P2 #78 的四份压缩包](https://github.com/wd-fz/Banira/actions/runs/49053866539) 使用 v0.5.1-ci.83。四格均通过全新安装、合成班级判题、断网升级及数据恢复。下表的容量单位均为字节。构建新增占用为构建前后磁盘可用空间之差，包含暂存树及压缩包。Actions 存储为上传后的 artifact 大小。
+
+| 架构与数据库 | 压缩 | 展开 | 构建新增占用 | Actions 存储 | 构建秒数 |
+|---|---:|---:|---:|---:|---:|
+| amd64 SQLite | 422008760 | 442512098 | 864829440 | 422010741 | 11.72 |
+| arm64 SQLite | 413704210 | 507041316 | 921083904 | 413706192 | 10.22 |
+| amd64 PG18 | 445931651 | 466529973 | 912773120 | 445933672 | 10.05 |
+| arm64 PG18 | 437316307 | 530767325 | 968421376 | 437318329 | 11.32 |
+
+[P3 #79](https://github.com/wd-fz/Banira/pull/79) 第一次历史迁移中，ARM64 PostgreSQL 的 443 端口被占用，AMD64 SQLite 基线的 Caddy 未启动，后者日志没有给出确切原因。[两项均原样重跑通过](https://github.com/wd-fz/Banira/actions/runs/49054729151/attempts/2)。AMD64 PostgreSQL 的离线候选测试在联网准备时四次返回 NETWORK_ACCESS_DENIED，[换运行机重跑通过](https://github.com/wd-fz/Banira/actions/runs/49054729274/attempts/2)。以上候选与带正式证明的发行附件具有不同的字节身份，正式包以标签工作流和同版 offline-index.json 为准。
+
+P3 的四个 v0.5.1-ci.84 预制包均通过原生断网测试。首次 Arch Linux 虚拟机实际安装成功，随后 [doctor 检查失败](https://github.com/wd-fz/Banira/actions/runs/49054729274/job/150909229451)。cloud-init 未设置 HOME，已安装程序在识别实例后仍试图读取用户主目录。修复后优先使用显式目录或程序所在实例，仅在需要默认目录时读取 HOME。增加无 HOME 的原生命令回归测试，并在虚拟机中显式移除 HOME 后检查服务和导出 CA。
+
+修复后 [v0.5.1-ci.85](https://github.com/wd-fz/Banira/actions/runs/49083416086) 的 20 项 Rust 测试、四格原生安装和回退通过。历史 PostgreSQL 测试遇到一次下载拒绝和一次旧版代理未启动，[原样重跑通过](https://github.com/wd-fz/Banira/actions/runs/49083416111/attempts/2)。[Arch 虚拟机](https://github.com/wd-fz/Banira/actions/runs/49083416086/job/150993837613) 在无 HOME 的环境下通过 doctor 并导出 CA，信任前 curl 返回 60。随后验收脚本退出 1。日志记录了 systemd-networkd 仍有活动套接字、网络服务重新启动，未打印失败命令。虚拟机测试改为核对预先设定的网卡地址和驱动，再解除这张虚拟网卡的驱动绑定。安装前后均打印并核对网卡不存在、IPv4 和 IPv6 无默认路由，并分别检查信任前后的 curl 结果。
