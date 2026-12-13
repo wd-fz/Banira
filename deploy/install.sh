@@ -1,7 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+pack_arch='' pack_variant='' pack_version='' pack_sha256=''
+packaged=false
+package='' trusted_root='' subcommand=install
 usage() {
+  if [[ $packaged == true ]]; then
+    cat <<'HELP'
+bash install.sh [主站域名 资源站域名] [--directory 目录] [--dry-run | --yes]
+  直接运行进入中文向导。默认使用校内 CA，PG18 另需私有 --env-file。
+  --tls-mode internal|custom|external    可指定监听地址、端口与证书路径
+  --upgrade             按现有配置离线升级（--dry-run 暂存并预检，--yes 确认）
+  --import-only         只导入镜像和归档，可加 --ingress-mode managed|dns|external
+  --require-attestation --trusted-root 文件    使用本地 gh 和独立可信根核验证明
+  --teacher 账号        启动后交互式创建教师
+HELP
+    return
+  fi
   cat <<'EOF'
 bash install.sh [主站域名 资源站域名] [选项]
 
@@ -44,6 +59,15 @@ fi
 while (( $# )); do
   case $1 in
     -h|--help) usage; exit 0 ;;
+    --upgrade|--import-only)
+      [[ $packaged == true && $subcommand == install ]] || fail '只能在预制包中选择一种运维操作。'
+      if [[ $1 == --upgrade ]]; then subcommand=upgrade; else subcommand=import; fi
+      ui=off ;;
+    --trusted-root)
+      [[ -n ${2:-} && $2 != --* ]] || fail '请指定独立获取的可信根文件。'
+      trusted_root=$2
+      if [[ $packaged == false ]]; then args+=("$1" "$2"); fi
+      shift ;;
     --tui) ui=on ;;
     --no-tui) ui=off ;;
     --directory|--cli-version|--cli|--cli-checksum)
@@ -96,6 +120,18 @@ seed_menu() {
   [[ -z $archive && -z $manifest || -n $archive && -n $manifest ]]
 }
 
+if [[ $packaged == true ]]; then
+  [[ -z $local_cli && -z $local_checksum && -z $cli_version ]] || fail '预制包使用固定的本地 CLI。'
+  [[ $subcommand == install || $ui == off ]] || fail '升级与导入不接受 --tui。'
+  package=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+  cli_version=$pack_version
+  version=$pack_version
+  offline=true
+  mode=internal
+  if [[ $attestation == true ]]; then
+    [[ -s $trusted_root ]] || fail '离线证明校验需要 --trusted-root 和独立获取的可信根。'
+  fi
+fi
 requested_ui=$ui
 if [[ $ui != off ]]; then
   if [[ ! -t 0 || ! -t 1 || ! -t 2 ]]; then
@@ -122,16 +158,23 @@ case $(uname -m) in
   *) fail '当前 CPU 架构没有已发布的 Banira CLI。' ;;
 esac
 asset=banira-linux-$arch
+if [[ $packaged == true ]]; then
+  [[ $arch == "$pack_arch" ]] || fail "架构不匹配，当前主机需要 $arch 包。"
+  local_cli=$package/managed/$asset
+  local_checksum=$package/$asset.sha256
+  [[ -f $local_cli && ! -L $local_cli && -f $local_checksum && ! -L $local_checksum ]] ||
+    fail '缺少离线 CLI 或校验文件，请重新核对压缩包。'
+fi
 [[ -z $cli_version || ( ${#cli_version} -le 80 && $cli_version =~ $version_pattern ) ]] || fail 'CLI 标签格式无效。'
 if [[ $attestation == true ]]; then
   command -v gh >/dev/null || fail '启用证明校验需要 GitHub CLI。'
   gh attestation verify --help >/dev/null 2>&1 ||
     fail '当前 gh 不支持发布证明校验，请更新 GitHub CLI。'
 fi
-if [[ $ui != on || $preview != true ]]; then
+if [[ $packaged == true || $ui != on || $preview != true ]]; then
   command -v docker >/dev/null || fail '请先安装 Docker Engine 和 Compose。'
 fi
-if [[ $ui == on && $preview == false ]]; then
+if [[ $packaged == true || ( $ui == on && $preview == false ) ]]; then
   progress '检查 Docker Engine 和 Compose…'
   docker compose version --short >/dev/null 2>&1 || fail '请安装 Docker Compose 2.40.3 或更新版本。'
   docker version --format '{{.Server.Version}}' >/dev/null 2>&1 ||
@@ -201,12 +244,34 @@ read -r checksum filename < "$scratch/$asset.sha256" || fail 'CLI 校验文件�
   fail 'CLI SHA-256 校验失败。'
 if [[ $attestation == true ]]; then
   progress '正在核对 GitHub 发布证明…'
-  gh attestation verify "$scratch/$asset" --repo wd-fz/Banira \
+  proof_args=()
+  if [[ $packaged == true ]]; then
+    proof_args=(--bundle "$package/managed/release-provenance.jsonl" --custom-trusted-root "$trusted_root")
+  fi
+  gh attestation verify "$scratch/$asset" "${proof_args[@]}" --repo wd-fz/Banira \
     --signer-workflow wd-fz/Banira/.github/workflows/release.yml --source-ref "refs/tags/$cli_version" >/dev/null 2>&1 ||
     fail 'CLI 来源证明校验失败，未执行安装程序。请检查版本标签、gh 登录状态和证明下载网络。'
 fi
+if [[ $packaged == true && $checksum != "$pack_sha256" ]]; then fail '离线 CLI 与此安装器锁定的摘要不同。'; fi
 chmod 700 "$scratch/$asset"
 cli=$scratch/$asset
+runner=("$cli" install)
+if [[ $packaged == true ]]; then
+  runner=("$cli" offline "$subcommand" "$package")
+  if [[ -n $trusted_root ]]; then runner+=("--trusted-root=$trusted_root"); fi
+  if [[ $subcommand == upgrade && -t 0 && -t 1 && -t 2 ]]; then
+    automatic=false
+    for arg in "${args[@]}"; do
+      case $arg in --yes|--dry-run|--json) automatic=true ;; esac
+    done
+    if [[ $automatic == false ]]; then
+      "${runner[@]}" "${args[@]}" --dry-run
+      printf '确认在维护时段备份并升级至 %s？输入 y 确认 > ' "$pack_version" >&2
+      IFS= read -r answer && [[ $answer == y ]] || exit 130
+      args+=(--yes)
+    fi
+  fi
+fi
 if [[ $ui == on ]]; then
   # Older native installers (including v0.4.0) do not accept listener options.
   capabilities=$("$cli" install --help) || fail '无法读取安装程序支持的选项。'
@@ -217,7 +282,7 @@ if [[ $ui == on ]]; then
   fi
 fi
 if [[ $ui == off ]]; then
-  "$cli" install "${args[@]}"
+  "${runner[@]}" "${args[@]}"
   exit 0
 fi
 progress '已通过 CLI 校验'
@@ -357,6 +422,11 @@ providers=(cloudflare tencentcloud alidns huaweicloud)
 provider=1 cert='' key_file='' ca='' credentials='' env_file=''
 listen=0.0.0.0 http=80 https=443 up_app=15000 up_resource=15001
 database=SQLite
+if [[ $packaged == true ]]; then
+  if [[ $pack_variant == pg18 ]]; then database='PostgreSQL 18'; fi
+  modes=(internal custom external)
+  names=('校园内网证书' '自有证书' '外部反向代理')
+fi
 mode_id=1
 if [[ -n $mode ]]; then
   for i in "${!modes[@]}"; do
@@ -370,12 +440,19 @@ choose_mode() {
 }
 
 mode_page() {
+  if [[ $packaged == true ]]; then
+    menu '01 / 03    怎样访问 Banira？' "离线包 $pack_version · $database · 不发起公网证书申请" "$mode_id" \
+      '校园内网证书    推荐，给设备分发根证书' \
+      '自有证书        已备好证书链和私钥文件' \
+      '外部反向代理    同机已有 Nginx 或 Caddy'
+  else
   menu '01 / 03    怎样访问 Banira？' '选择适合学校网络的 HTTPS 方式。稍后可以修改。' "$mode_id" \
     '公网自动证书      两个公网域名，开放 80 和 443' \
     '校园内网证书      由学校给设备分发根证书' \
     '自有证书          已备好证书链和私钥文件' \
     '外部反向代理      同机已有 Nginx 或 Caddy' \
     'DNS-01 自动证书   通过 DNS 服务商验证域名'
+  fi
   if (( choice != mode_id )); then
     ca='' http=80 https=443
   fi
@@ -421,6 +498,16 @@ ports() {
 }
 
 storage() {
+  if [[ $packaged == true ]]; then
+    page '数据库由离线包固定' "当前包使用 $database，切换数据库需下载对应的离线包。"
+    if [[ $pack_variant == pg18 ]]; then
+      ask env_file '含 BANIRA_DATABASE_URL 的私有配置文件路径（权限 0600）'
+    else
+      printf '  回车返回 > ' >&2
+      IFS= read -r || cancel
+    fi
+    return
+  fi
   local selected=1
   if [[ $database != SQLite ]]; then selected=2; fi
   menu '数据存放在哪里？' '已有 PostgreSQL 18 时才需准备连接配置。' "$selected" \
@@ -436,6 +523,12 @@ storage() {
 
 source_locked=$offline
 release_source() {
+  if [[ $packaged == true ]]; then
+    page '本地离线包' "$pack_version · $pack_arch · $database。版本与来源已锁定。"
+    printf '  回车返回 > ' >&2
+    IFS= read -r || cancel
+    return
+  fi
   local selected=1
   if [[ -n $manifest ]]; then
     page '已指定归档与清单' '要更换文件，请重新指定 --archive 和 --manifest。'
@@ -491,6 +584,11 @@ explain() {
     TLS_*|*CERT*) notice '请核对证书链、私钥、根证书与两个域名。' ;;
     INSTANCE_EXISTS|COMPOSE_PROJECT_EXISTS) notice '此目录或项目已有实例，请使用原实例的维护命令或另选目录和项目名。' ;;
     TOOLS_TOO_OLD) notice '请检查 Docker Engine 26+ 与 Docker Compose 2.40.3+。' ;;
+    OFFLINE_DNS_UNAVAILABLE) notice '两个域名必须能在本机解析，请检查校园 DNS 或 hosts 文件。' ;;
+    DISK_SPACE) notice '磁盘空间不足，请检查安装目录和 Docker 存储卷。' ;;
+    OFFLINE_DIGEST_MISMATCH|BUNDLE_DIGEST_MISMATCH) notice '离线文件摘要不符，请重新验证原始压缩包。' ;;
+    OFFLINE_VARIANT_MISMATCH) notice '数据库规格不匹配，请换用对应的 SQLite 或 PG18 包。' ;;
+    TRANSACTION_ACTIVE) notice '请用原实例的 banira status 检查事务，再按说明运行 resume。' ;;
     *OFFLINE*|*BUNDLE*) notice '请检查离线包导入目录、版本、数据库与代理模式。' ;;
     *) printf '%s\n' "$1" >&2 ;;
   esac
@@ -533,6 +631,7 @@ summary() {
 
 choose_mode
 domains
+if [[ $packaged == true && $pack_variant == pg18 ]]; then storage; fi
 if [[ $offline == true && -z $version && -z $manifest ]]; then release_source; fi
 while :; do
   access=${names[mode_id-1]}
@@ -562,7 +661,7 @@ while :; do
   esac
   build_options
   progress '正在检查域名、证书配置和端口…'
-  if ! plan=$("$cli" install "${options[@]}" --dry-run --json); then
+  if ! plan=$("${runner[@]}" "${options[@]}" --dry-run --json); then
     explain "$plan"
     printf '  按回车返回修改，输入 q 退出 > ' >&2
     IFS= read -r answer || cancel
@@ -592,9 +691,9 @@ summary
 progress '正在准备发行文件和镜像、启动服务并检查健康状态，请稍候…'
 if [[ -n $teacher ]]; then
   # Docker Compose needs the original terminal for interactive account setup.
-  "$cli" install "${options[@]}"
+  "${runner[@]}" "${options[@]}" --yes
 else
-  report=$("$cli" install "${options[@]}" --json) || {
+  report=$("${runner[@]}" "${options[@]}" --yes --json) || {
     status=$?
     explain "$report" '安装未完成'
     if [[ -f $root/config/instance.json ]]; then
@@ -606,7 +705,9 @@ fi
 printf '\n  %s安装完成%s\n  检查服务    %q doctor\n' "$accent" "$reset" "$root/bin/banira"
 printf '  创建管理员  %q create-admin admin\n' "$root/bin/banira"
 case $mode in
-  internal) printf '  核对校内根证书及指纹  %q tls export-ca\n' "$root/bin/banira" ;;
+  internal)
+    if [[ $packaged == true ]]; then "$cli" --root "$root" tls export-ca; fi
+    printf '  核对校内根证书及指纹  %q tls export-ca\n' "$root/bin/banira" ;;
   external) printf '  导出代理配置  %q ingress export --help\n' "$root/bin/banira" ;;
   dns) printf '  DNS 验证和证书签发可能还需几分钟，请用 doctor 确认两个入口就绪。\n' ;;
 esac

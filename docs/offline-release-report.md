@@ -21,3 +21,9 @@ flowchart TD
 `banira offline verify 目录` 校验完整白名单、内容和三份内部清单。独立可信 CLI 还可使用 `offline unpack 压缩包 --checksum 摘要文件 --output 新目录`，在私有暂存目录拒绝不规范路径、重复项、链接、特殊文件、超限体积及多余成员，通过完整校验后才改名。启用来源验证时再传 `--require-attestation --proof offline-provenance.jsonl --trusted-root 受信根文件`。不应先执行未验证下载中的程序。外部可信摘要或独立证明是信任起点。
 
 本地检查包括 Rust 1.93 的 fmt、Clippy、单元及集成测试，覆盖非法归档成员、历史目录、OCI 配置及协议兼容。四格真实制品和资源数据由发行工作流提供。
+
+## P1  安装与升级
+
+安装脚本从自身目录读取受固定摘要约束的原生 CLI。使用同一中文向导，限制可选证书模式，依据包规格选择数据库。原生预检检查系统时间、Docker、空间、域名、端口、证书和既有项目。在同一实例根下按模式导入缓存，复用原安装、备份、事务和回退。升级预览允许填充缓存。完整命令与错误恢复见[离线安装](offline-install.md)。
+
+本地检查覆盖 Bash 语法、ShellCheck、原生安装参数、Rust 测试及 Clippy。四包的真实 Docker 验收在发行矩阵生成最终字节后执行。

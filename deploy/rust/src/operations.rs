@@ -522,6 +522,28 @@ pub struct InstallPlan {
     pub summary: Value,
 }
 
+impl InstallPlan {
+    pub(crate) fn check_offline(&self, docker: &Docker<'_>) -> Result<()> {
+        if ["app", "resource"].iter().any(|site| {
+            self.summary["dns"][site]
+                .as_array()
+                .is_none_or(Vec::is_empty)
+        }) {
+            return fail("OFFLINE_DNS_UNAVAILABLE", 3);
+        }
+        Ingress::check_ports(docker, &self.ingress.ports(&[]))?;
+        let volumes = docker.volumes()?;
+        if !docker.container_ids()?.is_empty()
+            || VOLUMES
+                .iter()
+                .any(|part| volumes.contains(&format!("{}_{part}", docker.project)))
+        {
+            return fail("COMPOSE_PROJECT_EXISTS", 3);
+        }
+        Ok(())
+    }
+}
+
 pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> {
     if !args.dry_run && args.teacher.is_some() && !io::stdin().is_terminal() {
         return fail("INTERACTIVE_TEACHER_REQUIRED", 3);
