@@ -62,3 +62,16 @@ flowchart TD
 P3 的四个 v0.5.1-ci.84 预制包均通过原生断网测试。首次 Arch Linux 虚拟机实际安装成功，随后 [doctor 检查失败](https://github.com/wd-fz/Banira/actions/runs/49054729274/job/150909229451)。cloud-init 未设置 HOME，已安装程序在识别实例后仍试图读取用户主目录。修复后优先使用显式目录或程序所在实例，仅在需要默认目录时读取 HOME。增加无 HOME 的原生命令回归测试，并在虚拟机中显式移除 HOME 后检查服务和导出 CA。
 
 修复后 [v0.5.1-ci.85](https://github.com/wd-fz/Banira/actions/runs/49083416086) 的 20 项 Rust 测试、四格原生安装和回退通过。历史 PostgreSQL 测试遇到一次下载拒绝和一次旧版代理未启动，[原样重跑通过](https://github.com/wd-fz/Banira/actions/runs/49083416111/attempts/2)。[Arch 虚拟机](https://github.com/wd-fz/Banira/actions/runs/49083416086/job/150993837613) 在无 HOME 的环境下通过 doctor 并导出 CA，信任前 curl 返回 60。随后验收脚本退出 1。日志记录了 systemd-networkd 仍有活动套接字、网络服务重新启动，未打印失败命令。虚拟机测试改为核对预先设定的网卡地址和驱动，再解除这张虚拟网卡的驱动绑定。安装前后均打印并核对网卡不存在、IPv4 和 IPv6 无默认路由，并分别检查信任前后的 curl 结果。
+
+## 最终候选验收
+
+2026-12-13，P3 提交 712e96f 的 [v0.5.1-ci.86 验收](https://github.com/wd-fz/Banira/actions/runs/49087177034/attempts/2) 通过。AMD64 SQLite 的历史制品准备首次遭遇 NETWORK_ACCESS_DENIED，ARM64 SQLite 的 v0.3.0 基线首次未能启动 Caddy。[历史基线](https://github.com/wd-fz/Banira/actions/runs/49087177021/attempts/2)和制品准备均在新 runner 上原样重跑通过。未降低扫描、版本、证书或故障恢复要求。
+
+| 真实 Docker 断网验收 | 压缩字节 | 展开字节 | 构建秒数 |
+|---|---:|---:|---:|
+| [amd64 SQLite](https://github.com/wd-fz/Banira/actions/runs/49087177034/job/151004326013) | 422029865 | 442547567 | 9.48 |
+| [arm64 SQLite](https://github.com/wd-fz/Banira/actions/runs/49087177034/job/151004325986) | 413745587 | 507260385 | 10.70 |
+| [amd64 PG18](https://github.com/wd-fz/Banira/actions/runs/49087177034/job/151004326008) | 445944705 | 466565394 | 13.08 |
+| [arm64 PG18](https://github.com/wd-fz/Banira/actions/runs/49087177034/job/151004326015) | 437349009 | 530986052 | 11.78 |
+
+[Arch Linux x86_64 虚拟机](https://github.com/wd-fz/Banira/actions/runs/49087177034/job/151009287752) 在断开网卡后完成 SQLite 安装，未设置 HOME 时可检查服务和导出 CA。信任前 curl 返回 60，虚拟机内显式更新 CA 后两个 HTTPS 站点均通过验证，安装前后无 IPv4 或 IPv6 默认路由，脚本退出码为 0。未使用 Arch Linux 实体机。四个阶段分别人工合并时，各次合并结果的文件树均与对应已验收的 PR 头提交一致。
