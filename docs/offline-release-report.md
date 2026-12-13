@@ -43,3 +43,20 @@ flowchart TD
 - Arch Linux 为 x86_64 QEMU/KVM 虚拟机，非实体机。用固定摘要的官方 cloudimg，准备 Docker 与 Compose 后关闭虚拟网卡，通过只读介质安装 SQLite 包。验证未信任 CA 时请求失败，临时虚拟机内显式信任后两站 HTTPS 成功。不会写入 runner 的信任库。
 - 本地使用 v0.5.0 的真实公开输入与同一标准代理构建的已存档扫描报告演练了 amd64 SQLite 组包。配置摘要与原扫描一致。历史样包压缩 421686932 字节，展开 441916136 字节，构建新增 863854592 字节，耗时 51.24 秒。未上传或改动任何历史附件。此数据仅供预算参考，正式版本以新索引为准。
 - 本地真实输入拒绝测试覆盖镜像层、CLI、归档和证明被改动，额外或缺失文件，架构和数据库错误，离线 ACME，空间不足，缺失 Docker、无效 socket 和端口冲突。预检首次使用无法解析的测试域名，得到 OFFLINE_DNS_UNAVAILABLE，换成可解析域名后通过。兼容从含父目录分量的外部路径启动，归档内仍拒绝父路径。
+
+## 候选验收实测
+
+[P0 #76](https://github.com/wd-fz/Banira/pull/76) 的七条工作流均通过。[P1 #77](https://github.com/wd-fz/Banira/pull/77) 历史下载遇到一次 NETWORK_RATE_LIMITED，[重跑失败项后通过](https://github.com/wd-fz/Banira/actions/runs/49053414880/attempts/2)。本地从 CI 真实 OCI 和原生程序演练中文预览，首次因剩余空间低于 2 GiB 拒绝，清理本地临时压缩文件后，从含空格的只读目录启动向导及非交互预览均通过。
+
+[P2 #78 的四份压缩包](https://github.com/wd-fz/Banira/actions/runs/49053866539) 使用 v0.5.1-ci.83。四格均通过全新安装、合成班级判题、断网升级及数据恢复。下表的容量单位均为字节。构建新增占用为构建前后磁盘可用空间之差，包含暂存树及压缩包。Actions 存储为上传后的 artifact 大小。
+
+| 架构与数据库 | 压缩 | 展开 | 构建新增占用 | Actions 存储 | 构建秒数 |
+|---|---:|---:|---:|---:|---:|
+| amd64 SQLite | 422008760 | 442512098 | 864829440 | 422010741 | 11.72 |
+| arm64 SQLite | 413704210 | 507041316 | 921083904 | 413706192 | 10.22 |
+| amd64 PG18 | 445931651 | 466529973 | 912773120 | 445933672 | 10.05 |
+| arm64 PG18 | 437316307 | 530767325 | 968421376 | 437318329 | 11.32 |
+
+[P3 #79](https://github.com/wd-fz/Banira/pull/79) 第一次历史迁移中，ARM64 PostgreSQL 的 443 端口被占用，AMD64 SQLite 基线的 Caddy 未启动，后者日志没有给出确切原因。[两项均原样重跑通过](https://github.com/wd-fz/Banira/actions/runs/49054729151/attempts/2)。AMD64 PostgreSQL 的离线候选测试在联网准备时四次返回 NETWORK_ACCESS_DENIED，[换运行机重跑通过](https://github.com/wd-fz/Banira/actions/runs/49054729274/attempts/2)。以上候选与带正式证明的发行附件具有不同的字节身份，正式包以标签工作流和同版 offline-index.json 为准。
+
+P3 的四个 v0.5.1-ci.84 预制包均通过原生断网测试。首次 Arch Linux 虚拟机实际安装成功，随后 [doctor 检查失败](https://github.com/wd-fz/Banira/actions/runs/49054729274/job/150909229451)。cloud-init 未设置 HOME，已安装程序在识别实例后仍试图读取用户主目录。修复后优先使用显式目录或程序所在实例，仅在需要默认目录时读取 HOME。增加无 HOME 的原生命令回归测试，并在虚拟机中显式移除 HOME 后检查服务和导出 CA。

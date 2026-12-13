@@ -48,10 +48,11 @@ tar xzf ./*.tar.gz -C /root/offline
 cd /root
 bash /root/offline/*/install.sh app.arch.test files.arch.test --listen-address 127.0.0.1 \
   --directory /root/banira --yes
-/root/banira/bin/banira doctor
-/root/banira/bin/banira tls export-ca
+# cloud-init may omit HOME. The installed CLI must resolve its own instance.
+env -u HOME /root/banira/bin/banira doctor
+env -u HOME /root/banira/bin/banira tls export-ca
 if curl -sS --max-time 5 https://app.arch.test >/dev/null; then exit 1; fi
-trust anchor --store /root/banira/config/ca.pem
+install -Dm0644 /root/banira/config/ca.pem /etc/ca-certificates/trust-source/anchors/banira-test.crt
 update-ca-trust
 curl --fail -sS --max-time 10 https://app.arch.test/ -o /dev/null
 curl -sS --max-time 10 https://files.arch.test/ -o /dev/null
