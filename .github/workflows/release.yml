@@ -100,8 +100,10 @@ jobs:
           tar -xzf "banira-$VERSION.tar.gz"
           cd "banira-$VERSION/deploy"
           test "$(cat ../release-version)" = "$VERSION"
-          export BANIRA_SECRET_KEY="$(openssl rand -hex 32)"
-          export BANIRA_RESOURCE_KEY="$(openssl rand -hex 32)"
+          BANIRA_SECRET_KEY="$(openssl rand -hex 32)"
+          BANIRA_RESOURCE_KEY="$(openssl rand -hex 32)"
+          export BANIRA_SECRET_KEY BANIRA_RESOURCE_KEY
+          # shellcheck disable=SC2016
           sed -i '/^{\$BANIRA_.*HOST} {/a\    tls internal' compose.Caddyfile
           cat > compose.smoke.yaml <<'YAML'
           services:
@@ -122,6 +124,7 @@ jobs:
           resources=$("${compose[@]}" ps -q resources)
           mount_mode=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/srv/homeworks"}}{{.RW}}{{end}}{{end}}' "$resources")
           [[ "$mount_mode" == false ]]
+          # shellcheck disable=SC2016
           "${compose[@]}" exec -T resources sh -ec 'test -r /srv/homeworks && test ! -e /var/lib/banira/private/db.sqlite3 && test -z "${BANIRA_SECRET_KEY:-}"'
           "${compose[@]}" exec -T worker python /opt/banira/scripts/manage.py worker status
           worker=$("${compose[@]}" ps -q worker)
@@ -150,7 +153,7 @@ jobs:
               db.session.commit()
           PY
           "${compose[@]}" start worker
-          for attempt in {1..15}; do
+          for _ in {1..15}; do
             worker_status=$("${compose[@]}" exec -T worker python /opt/banira/scripts/manage.py worker status)
             if grep -Fq '"SUCCEEDED": 1' <<< "$worker_status"; then break; fi
             sleep 1
@@ -161,7 +164,7 @@ jobs:
           endpoint=$("${compose[@]}" port caddy 443)
           port="${endpoint##*:}"
           ca="$RUNNER_TEMP/banira-smoke.crt"
-          for attempt in {1..10}; do
+          for _ in {1..10}; do
             if "${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$ca"; then break; fi
             sleep 1
           done
@@ -939,6 +942,7 @@ jobs:
           python3 scripts/offline_release.py assemble --cli "release/banira-linux-$ARCH" --variant "$VARIANT" --arch "$ARCH" "${options[@]}"
           jq -r '"### \(.name)\nCompressed \(.size) B, expanded \(.expandedBytes) B, built in \(.buildSeconds) s with \(.buildSpaceBytes) B added." ' dist-offline/*.json >> "$GITHUB_STEP_SUMMARY"
       - run: bash scripts/setup_test_compose.sh
+      - run: sudo apt-get update && sudo apt-get install -y nginx
       - name: Test the final tarball without Internet on native Docker
         run: bash scripts/verify_prebuilt.sh "$PWD/release/banira-linux-$ARCH" "$ARCH" "$VARIANT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -950,9 +954,30 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  arch-vm:
+    needs: offline-package
+    if: "!cancelled() && needs.offline-package.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: prebuilt-base-amd64
+          path: dist-offline
+      - name: Install the accepted archive inside an Arch Linux KVM guest
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf cloud-image-utils genisoimage acl
+          bash scripts/verify_prebuilt_arch.sh
+
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'wd-fz/Banira'
-    needs: [build, registry, freeze, sign-inputs, offline-package]
+    needs: [build, registry, freeze, sign-inputs, offline-package, arch-vm]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     concurrency: banira-release-publication
