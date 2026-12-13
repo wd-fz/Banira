@@ -75,3 +75,19 @@ P3 的四个 v0.5.1-ci.84 预制包均通过原生断网测试。首次 Arch Lin
 | [arm64 PG18](https://github.com/wd-fz/Banira/actions/runs/49087177034/job/151004326015) | 437349009 | 530986052 | 11.78 |
 
 [Arch Linux x86_64 虚拟机](https://github.com/wd-fz/Banira/actions/runs/49087177034/job/151009287752) 在断开网卡后完成 SQLite 安装，未设置 HOME 时可检查服务和导出 CA。信任前 curl 返回 60，虚拟机内显式更新 CA 后两个 HTTPS 站点均通过验证，安装前后无 IPv4 或 IPv6 默认路由，脚本退出码为 0。未使用 Arch Linux 实体机。四个阶段分别人工合并时，各次合并结果的文件树均与对应已验收的 PR 头提交一致。
+
+## v0.5.1 正式发行
+
+2026-12-13，P0 至 P3 人工合并后的[主线提交 62f0d36](https://github.com/wd-fz/Banira/commit/62f0d36580699ac8d697ddfc6f20cdb108dc6152b82e926b92b4425139c884f6) 通过验收。[正式发行](https://github.com/wd-fz/Banira/releases/tag/v0.5.1) 共有 41 个附件。以下数据来自带来源证明的[正式索引](https://github.com/wd-fz/Banira/releases/download/v0.5.1/offline-index.json)，容量单位为字节。
+
+| 原生断网验收 | 压缩 | 展开 | 构建新增占用 | 构建秒数 |
+|---|---:|---:|---:|---:|
+| [amd64 SQLite](https://github.com/wd-fz/Banira/actions/runs/49092985688/job/151020735984) | 422058714 | 442604395 | 864989184 | 9.50 |
+| [arm64 SQLite](https://github.com/wd-fz/Banira/actions/runs/49092985688/job/151020735913) | 430224718 | 895970644 | 1326432256 | 13.39 |
+| [amd64 PG18](https://github.com/wd-fz/Banira/actions/runs/49092985688/job/151020735957) | 445970666 | 466621463 | 912887808 | 8.75 |
+| [arm64 PG18](https://github.com/wd-fz/Banira/actions/runs/49092985688/job/151024502321) | 454659697 | 946174803 | 1401122816 | 14.09 |
+
+- [首次 arm64 PG18 验收](https://github.com/wd-fz/Banira/actions/runs/49092985688/job/151020735983) 在新装和重复导入后退出 1。日志未标明触发退出的断言，原因未确定。只重跑失败项及其后续作业，原门禁通过。[Arch Linux x86_64 虚拟机](https://github.com/wd-fz/Banira/actions/runs/49092985688/job/151027682821) 也通过正式包断网验收。
+- [首次上传作业](https://github.com/wd-fz/Banira/actions/runs/49092985688/job/151028774500) 创建草稿后立即查询，列表中尚未出现该标签。作业在上传前停止，草稿内有 0 个附件。确认草稿可见后，[重跑上传作业](https://github.com/wd-fz/Banira/actions/runs/49092985688/job/151029131100) 复用已验收制品，逐一核对远端名称、大小和摘要后发布。[更新 latest](https://github.com/wd-fz/Banira/actions/runs/49092985688/job/151029515263) 成功。
+- 发布后从公开下载链接取回四个包、对应摘要和独立证明。核对 GitHub 资产摘要、SHA-256 文件、受信根、仓库、发行工作流和标签，四个包及索引均通过。两个 amd64 包另用经过来源验证的正式 CLI 严格解包，逐字节对比 CLI、发行清单和 DNS 入口清单。GHCR 的应用镜像 latest 和 v0.5.1 索引摘要均与正式清单一致。
+- 发布后主线补充草稿可见性处理。创建成功后立即查询，如尚未查到，依次等待 1、2、4、8、15 秒再查。只重试读取，超时在上传前停止，返回重复标签立即报错。新增四项单测覆盖延迟、超时、已有草稿或公开版本及重复标签。该改动用于后续发行，v0.5.1 的标签和附件保持不变。

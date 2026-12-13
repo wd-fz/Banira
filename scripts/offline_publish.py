@@ -130,6 +130,23 @@ def state(version):
     return matches[0] if matches else None
 
 
+def ensure_release(version):
+    current = state(version)
+    if current is not None:
+        return current
+    gh("release", "create", version, "--verify-tag", "--draft", "--generate-notes",
+       "--title", f"Banira {version}", "--notes-file", "release-notes.md")
+    # GitHub's authenticated release list can lag behind a successful create.
+    # Retry only the lookup. Never repeat the write or guess a release ID.
+    for delay in (0, 1, 2, 4, 8, 15):
+        if delay:
+            time.sleep(delay)
+        current = state(version)
+        if current is not None:
+            return current
+    raise RuntimeError(f"Created draft for {version} is still not visible. Retry the publish job.")
+
+
 def notes(version):
     prefix = f"https://github.com/{REPO}/releases/download/{version}"
     lines = ["## 预制离线包", "", "首次部署推荐 SQLite。下载一个包和对应校验文件，在目标 Linux 主机上核对摘要、解压并运行 "
@@ -155,11 +172,7 @@ def remote_assets(endpoint):
 def publish(version):
     assets = inventory(version)
     Path("release-notes.md").write_text(notes(version))
-    current = state(version)
-    if current is None:
-        gh("release", "create", version, "--verify-tag", "--draft", "--generate-notes",
-           "--title", f"Banira {version}", "--notes-file", "release-notes.md")
-        current = state(version)
+    current = ensure_release(version)
     release_id = current["id"]
     endpoint = f"{RELEASES}/{release_id}"
     for attempt in range(3):
