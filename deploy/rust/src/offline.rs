@@ -2,7 +2,7 @@
 //! v1/v2 bundle and must independently pass the native OCI and release checks.
 use crate::{
     bundle::{self, Bundle, Proxy},
-    host::{Error, Instance, Result, fail, free_space, read_json, read_text, sync_dir},
+    host::{Docker, Error, Instance, Result, fail, free_space, read_json, read_text, sync_dir},
     manifest::{hex, sha256, tag},
     source::Source,
 };
@@ -23,6 +23,31 @@ const MAX_ARCHIVE: u64 = 2 * 1024 * 1024 * 1024 - 1;
 
 #[derive(Subcommand)]
 pub enum Action {
+    /// Verify and import exactly one entry point. DNS issuance still needs connectivity.
+    Import {
+        path: PathBuf,
+        #[arg(long, value_enum, default_value = "managed")]
+        ingress_mode: Proxy,
+        #[arg(long)]
+        trusted_root: Option<PathBuf>,
+    },
+    /// Install from a fixed package with internal HTTPS by default.
+    #[command(name = "install")]
+    Deploy {
+        path: PathBuf,
+        #[command(flatten)]
+        options: Box<crate::operations::Install>,
+    },
+    /// Stage the matching package and check the existing deployment before switching.
+    Upgrade {
+        path: PathBuf,
+        #[arg(long)]
+        trusted_root: Option<PathBuf>,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        yes: bool,
+    },
     /// Check the complete package and all three inner bundles without Docker.
     Verify {
         path: PathBuf,
@@ -320,9 +345,235 @@ fn extract(input: impl Read, dir: &Path, base: &str) -> Result<()> {
     Ok(())
 }
 
+fn preflight(instance: &Instance, dir: &Path, pkg: &Package) -> Result<()> {
+    let nearest = instance
+        .root
+        .ancestors()
+        .find(|p| p.exists())
+        .ok_or_else(unsafe_path)?;
+    if free_space(nearest)? < 2 * 1024 * 1024 * 1024 {
+        return fail("DISK_SPACE", 3);
+    }
+    let manifest = crate::manifest::Manifest::load(
+        &crate::manifest::limited_file(
+            &dir.join("managed/release-manifest.json"),
+            crate::manifest::MAX_MANIFEST,
+        )?,
+        true,
+    )?;
+    if crate::manifest::utc(&manifest.published_at)?.as_second()
+        > jiff::Timestamp::now().as_second() + 86400
+    {
+        return fail("SYSTEM_CLOCK_BEHIND_RELEASE", 3);
+    }
+    let docker = Docker::new(instance, "banira-preflight")?;
+    if docker.preflight(Some(&manifest))? != pkg.arch {
+        return fail("WRONG_ARCHITECTURE", 3);
+    }
+    Ok(())
+}
+
+fn import(
+    instance: &Instance,
+    dir: &Path,
+    root: Option<&Path>,
+    attest: bool,
+    mode: Proxy,
+) -> Result<Value> {
+    let pkg = Package::load(dir)?;
+    if instance.config.join("instance.json").exists() {
+        let settings = instance.settings()?;
+        if settings.postgres_major != (pkg.variant == "pg18").then_some(18) {
+            return fail("OFFLINE_VARIANT_MISMATCH", 3);
+        }
+        crate::transaction::assert_idle(instance)?;
+    }
+    preflight(instance, dir, &pkg)?;
+    let bundle = pkg.verify(instance, dir, root, attest, mode)?;
+    let selected = match mode {
+        Proxy::Managed => "managed",
+        Proxy::Dns => "dns",
+        Proxy::External => "external",
+    };
+    bundle.import(instance, &dir.join(selected), root)
+}
+
+fn install(
+    instance: &Instance,
+    dir: &Path,
+    mut opts: crate::operations::Install,
+    attest: bool,
+) -> Result<Value> {
+    let pkg = Package::load(dir)?;
+    if instance.config.join("instance.json").exists()
+        || instance.root.join("deploy/compose.yaml").exists()
+    {
+        return fail("INSTANCE_EXISTS", 3);
+    }
+    let pg = (pkg.variant == "pg18").then_some(18);
+    if opts.pg_major.is_some() && opts.pg_major != pg || pg.is_none() && opts.env_file.is_some() {
+        return fail("OFFLINE_VARIANT_MISMATCH", 3);
+    }
+    opts.pg_major = pg;
+    if pg.is_some() {
+        let path = opts
+            .env_file
+            .as_ref()
+            .ok_or_else(|| Error::new("POSTGRES_ENV_FILE_REQUIRED", 3))?;
+        let contents = crate::host::secure_file(path, 65536, None)?;
+        if path.metadata()?.mode() & 0o077 != 0
+            || !std::str::from_utf8(&contents).is_ok_and(|text| {
+                text.lines()
+                    .any(|line| line.trim_start().starts_with("BANIRA_DATABASE_URL="))
+            })
+        {
+            return fail("PRIVATE_POSTGRES_ENV_REQUIRED", 3);
+        }
+    }
+    let src = &mut opts.release;
+    if src.archive.is_some()
+        || src.manifest.is_some()
+        || src.proof.is_some()
+        || src.local_build
+        || src.ingress_manifest.is_some()
+        || src.ingress_proof.is_some()
+        || src.version.as_ref().is_some_and(|v| *v != pkg.version)
+    {
+        return fail("OFFLINE_SOURCE_PINNED", 3);
+    }
+    src.offline = true;
+    src.version = Some(pkg.version.clone());
+    let mode = match opts
+        .https
+        .tls_mode
+        .get_or_insert(crate::tls::Mode::Internal)
+    {
+        crate::tls::Mode::Custom | crate::tls::Mode::Internal => Proxy::Managed,
+        crate::tls::Mode::External => Proxy::External,
+        _ => return fail("OFFLINE_ACME_UNAVAILABLE", 3),
+    };
+    if !opts.dry_run && !opts.yes {
+        return fail("CONFIRMATION_REQUIRED", 3);
+    }
+    preflight(instance, dir, &pkg)?;
+    let plan = crate::operations::plan_install(instance, &opts)?;
+    let docker = Docker::new(instance, &opts.project)?;
+    plan.check_offline(&docker)?;
+    let root = opts.release.trusted_root.as_deref();
+    let bundle = pkg.verify(instance, dir, root, attest, mode)?;
+    if opts.dry_run {
+        return Ok(plan.summary);
+    }
+    let folder = if mode == Proxy::Managed {
+        "managed"
+    } else {
+        "external"
+    };
+    bundle.import(instance, &dir.join(folder), root)?;
+    let mut report = crate::operations::install(instance, &opts, plan, attest)?;
+    let settings = instance.settings()?;
+    report["origins"] = json!(settings.layout.origins);
+    report["root"] = json!(instance.root);
+    report["cli"] = json!(instance.bin.join("banira"));
+    report["check"] = json!([instance.bin.join("banira"), "doctor"]);
+    Ok(report)
+}
+
+fn upgrade(
+    instance: &Instance,
+    dir: &Path,
+    trusted: Option<&Path>,
+    attest: bool,
+    preview: bool,
+    yes: bool,
+) -> Result<Value> {
+    use crate::transaction::{self, Approval, Update};
+    if !preview && !yes {
+        return fail("CONFIRMATION_REQUIRED", 3);
+    }
+    let settings = instance.settings()?;
+    let _lock = crate::host::lock(&settings.project)?;
+    let settings = instance.settings()?;
+    transaction::assert_idle(instance)?;
+    let old = instance.release(None)?;
+    let mode = bundle::instance_proxy(instance)?;
+    let pkg = Package::load(dir)?;
+    if settings.postgres_major != (pkg.variant == "pg18").then_some(18) {
+        return fail("OFFLINE_VARIANT_MISMATCH", 3);
+    }
+    if old.version == pkg.version {
+        return Ok(json!({"phase":"IDLE","current":old.version,"available":false}));
+    }
+    if tag(&pkg.version)? < tag(&old.version)? {
+        return fail("UNSUPPORTED_UPGRADE", 3);
+    }
+    if mode == Proxy::Dns {
+        return fail("OFFLINE_ACME_UNAVAILABLE", 3);
+    }
+    import(instance, dir, trusted, attest, mode)?;
+    let mut update = Update {
+        release: crate::source::ReleaseArgs {
+            offline: true,
+            version: Some(pkg.version),
+            ..Default::default()
+        },
+        dry_run: true,
+        ..Default::default()
+    };
+    let docker = Docker::new(instance, &settings.project)?;
+    let (plan, _) = transaction::update(
+        &docker,
+        &old,
+        &settings,
+        &update,
+        attest,
+        Approval::default(),
+    )?;
+    if preview {
+        return Ok(plan);
+    }
+    update.dry_run = false;
+    Ok(transaction::update(
+        &docker,
+        &old,
+        &settings,
+        &update,
+        attest,
+        Approval::default(),
+    )?
+    .0)
+}
+
 pub fn execute(instance: &Instance, action: &Action, required: bool) -> Result<Value> {
     let attest = required || instance.settings().is_ok_and(|s| s.require_attestation);
     match action {
+        Action::Deploy { path, options } => {
+            install(instance, path, options.as_ref().clone(), attest)
+        }
+        Action::Import {
+            path,
+            ingress_mode,
+            trusted_root,
+        } => import(
+            instance,
+            path,
+            trusted_root.as_deref(),
+            attest,
+            *ingress_mode,
+        ),
+        Action::Upgrade {
+            path,
+            trusted_root,
+            dry_run,
+            yes,
+        } => upgrade(
+            instance,
+            path,
+            trusted_root.as_deref(),
+            attest,
+            *dry_run,
+            *yes,
+        ),
         Action::Verify { path, trusted_root } => {
             let pkg = Package::load(path)?;
             Ok(pkg

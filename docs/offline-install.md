@@ -1,0 +1,63 @@
+# 从预制包离线安装 Banira
+
+在能下载 GitHub Release 附件的设备上获取一个压缩包和它的同名 `.sha256`，通过可信介质带到服务器。用 `uname -m` 查看架构。x86_64 选 amd64，aarch64 选 arm64。普通学校选文件名不含 pg18 的 SQLite 包。只有已准备 PostgreSQL 18 服务时才选 pg18。
+
+## 准备 Linux 主机
+
+- 预装 Docker Engine 26+、Compose 插件 2.40.3+、Bash、GNU coreutils、tar 和 gzip。运行 `docker version` 与 `docker compose version`，确认当前账户可以操作本机 Docker。安装器不会安装宿主软件、修改用户组、防火墙或信任库。
+- 核对系统时间。在解压盘留出发行索引中 expandedBytes 对应的空间，安装目录至少留 2 GiB，Docker 数据盘、后续作业和备份另计。只读介质可存放解压后的包，临时目录须可写、可执行。实例目录应放在持久、可写、私有位置。
+- 分别给主站和资源站配置不同的主机名，如 banira.school.test 和 files.school.test。让服务器及学生设备通过校内 DNS 或 hosts 解析到服务器。仅本机试用可把两者解析到 127.0.0.1，并指定 `--listen-address 127.0.0.1`。默认使用 80 和 443，可在向导中修改或仅开启 HTTPS。
+
+## 校验和安装
+
+从可信发行页独立获取并核对摘要。在只放对应文件的新目录中操作。下面以 v0.5.1 SQLite x86_64 为例，其他规格替换文件名。校验失败立即停止。
+
+```bash
+set -e
+pkg=banira-offline-v0.5.1-amd64
+sha256sum -c "$pkg.tar.gz.sha256"
+tar -xzf "$pkg.tar.gz"
+cd "$pkg"
+bash install.sh
+```
+
+默认向导选用校内 CA。部署完成后，核对两个 URL 和实例目录。用实例的 `bin/banira doctor` 检查服务，`bin/banira tls export-ca` 查看公共证书路径及 DER SHA-256 指纹。通过独立渠道核对后才向学生设备分发 `config/ca.pem`，不要复制 CA 私钥。Arch Linux 可由管理员核对指纹后执行 `sudo trust anchor --store /绝对路径/ca.pem`，再用 `trust list` 检查，部分浏览器有独立信任库。未经核对不要加入全局信任。
+
+也可以在任意工作目录运行脚本。非交互模式先预览，再将 `--dry-run` 换成 `--yes` 执行。要创建教师，在交互终端执行安装时追加 `--teacher teacher01`，按提示设置密码。
+
+```bash
+bash install.sh banira.school.test files.school.test --directory "$HOME/banira" \
+  --https-port 8443 --disable-http --dry-run
+```
+
+PG18 包须另备允许容器访问的专用数据库。用权限 0600 的私有文件保存一行 `BANIRA_DATABASE_URL=postgresql://用户名:经URL编码的密码@内网数据库地址:5432/数据库名`。在向导中填写文件路径，或使用 `--env-file /私有路径/pg.env`。不要把密码放在命令行，容器内的 127.0.0.1 不指向宿主。包只带客户端工具。
+
+## 校验证明与接入方式
+
+同一份下载内的哈希无法证明发布者身份。严格校验需提前独立准备受信任的新版本 gh、Sigstore 可信根和同版外层证明。使用已验证的同版原生 CLI 可以替代上面的 tar 步骤，安全解压到不存在的目录。命令中的可信根须来自独立可信渠道，不能取自待验证包。
+
+```bash
+./banira-linux-amd64 offline unpack "$pkg.tar.gz" --checksum "$pkg.tar.gz.sha256" \
+  --output "$pkg" --require-attestation --trusted-root /可信路径/trusted-root.jsonl \
+  --proof offline-provenance.jsonl
+bash "$pkg/install.sh" --require-attestation --trusted-root /可信路径/trusted-root.jsonl
+```
+
+`--require-attestation` 安装时继续核对包内发行输入。使用受信的本地根及本地证明，不允许降级。单独的 `offline verify 目录` 可检查解压目录及三种入口的内部一致性。
+
+- 自有证书使用 `--tls-mode custom --cert-file 证书链 --key-file 私钥 --ca-file 根证书`，证书需覆盖两个域名。外部 Nginx 或 Caddy 使用 `--tls-mode external`，提前准备证书并配置两组本机上游。用 `bin/banira ingress export --help` 导出配置，启用后再检查两个 HTTPS 入口。
+- 断网环境可以用 `bash install.sh --import-only --ingress-mode dns --directory "$HOME/banira"` 预置镜像，重复导入不会启动实例。公网 ACME、DNS-01 签发与续期需联网，离线向导不会申请证书。远程 AI 和其他外部服务仍有自己的网络要求。
+
+## 升级与排错
+
+保留原实例目录、密钥、卷和备份。取得同架构、同数据库的新版本包，校验、解压后，从新包执行下列命令。预检会导入镜像和缓存归档，保持运行版本。实际切换前安排维护窗口并检查备份空间。强制证明的实例继续传入上述证明参数。
+
+```bash
+bash install.sh --upgrade --directory "$HOME/banira" --dry-run
+bash install.sh --upgrade --directory "$HOME/banira" --yes
+"$HOME/banira/bin/banira" doctor
+```
+
+出现 INSTANCE_EXISTS 时停止新装，核对原目录和项目名。中断后先用原实例的 `bin/banira status` 检查事务，再用 `bin/banira resume` 恢复。需要回退时先执行 `bin/banira rollback --backup 编号` 试恢复，确认数据后再加 `--apply --yes`。PG18 每次恢复需额外传入 `--postgres-target 文件` 指向独立空库。不要删除原库、卷或锁文件。
+
+架构或数据库不符时换包。摘要、证明或镜像缺失时重新核验原始介质。磁盘不足检查实例目录与 Docker 存储。域名解析失败检查本机 hosts，端口冲突检查监听服务，证书错误核对时间、证书链和两个主机名。旧版与自定义运维仍可用 `bundle create`、`bundle verify` 和 `bundle import`。
