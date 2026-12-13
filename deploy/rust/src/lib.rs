@@ -8,6 +8,7 @@ pub mod ingress;
 pub mod manifest;
 pub mod network;
 pub mod oci;
+pub mod offline;
 pub mod operations;
 pub mod ops;
 mod ops_action;

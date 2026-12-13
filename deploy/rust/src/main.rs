@@ -124,7 +124,12 @@ enum Operation {
         #[arg(long, value_enum)]
         ingress_mode: Option<bundle::Proxy>,
     },
-    /// Create, verify or import an offline deployment bundle.
+    /// Validate or safely unpack a prebuilt offline release.
+    Offline {
+        #[command(subcommand)]
+        action: banira_maintenance::offline::Action,
+    },
+    /// Create, verify or import a custom deployment bundle.
     Bundle {
         #[command(subcommand)]
         action: bundle::Action,
@@ -420,6 +425,12 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
         Operation::Adopt(args) => {
             return Ok((
                 operations::adopt(instance, args, cli.require_attestation)?,
+                0,
+            ));
+        }
+        Operation::Offline { action } => {
+            return Ok((
+                banira_maintenance::offline::execute(instance, action, cli.require_attestation)?,
                 0,
             ));
         }

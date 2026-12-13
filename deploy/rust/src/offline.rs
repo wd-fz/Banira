@@ -1,0 +1,456 @@
+//! The outer archive is a transport. Each inner directory remains an ordinary
+//! v1/v2 bundle and must independently pass the native OCI and release checks.
+use crate::{
+    bundle::{self, Bundle, Proxy},
+    host::{Error, Instance, Result, fail, free_space, read_json, read_text, sync_dir},
+    manifest::{hex, sha256, tag},
+    source::Source,
+};
+use clap::Subcommand;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+const MANIFEST: &str = "offline-manifest.json";
+const MODES: [&str; 3] = ["managed", "dns", "external"];
+const MAX_FILES: usize = 640;
+const MAX_EXPANDED: u64 = 6 * 1024 * 1024 * 1024;
+const MAX_ARCHIVE: u64 = 2 * 1024 * 1024 * 1024 - 1;
+
+#[derive(Subcommand)]
+pub enum Action {
+    /// Check the complete package and all three inner bundles without Docker.
+    Verify {
+        path: PathBuf,
+        #[arg(long)]
+        trusted_root: Option<PathBuf>,
+    },
+    /// Check a trusted external checksum and extract atomically to a new directory.
+    Unpack {
+        archive: PathBuf,
+        #[arg(long)]
+        checksum: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        proof: Option<PathBuf>,
+        #[arg(long)]
+        trusted_root: Option<PathBuf>,
+    },
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct Identity {
+    sha256: String,
+    size: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Package {
+    schema_version: u8,
+    version: String,
+    source_commit: String,
+    arch: String,
+    variant: String,
+    modes: Vec<String>,
+    images: Value,
+    files: BTreeMap<String, Identity>,
+}
+
+impl Package {
+    fn name(&self) -> String {
+        format!(
+            "banira-offline-{}{}-{}",
+            self.version,
+            if self.variant == "pg18" { "-pg18" } else { "" },
+            self.arch
+        )
+    }
+
+    fn load(dir: &Path) -> Result<Self> {
+        if dir.is_symlink() || !dir.is_dir() {
+            return fail("UNSAFE_OFFLINE_PATH", 3);
+        }
+        let pkg: Self = read_json(&dir.join(MANIFEST))
+            .map_err(|_| Error::new("INVALID_OFFLINE_MANIFEST", 3))?;
+        let arch = match std::env::consts::ARCH {
+            "x86_64" => "amd64",
+            "aarch64" => "arm64",
+            _ => return fail("UNSUPPORTED_PLATFORM", 3),
+        };
+        if pkg.arch != arch {
+            return fail("WRONG_ARCHITECTURE", 3);
+        }
+        if pkg.schema_version != 1
+            || !matches!(pkg.variant.as_str(), "base" | "pg18")
+            || pkg.modes != MODES
+            || tag(&pkg.version).is_err()
+            || pkg.files.len() >= MAX_FILES
+        {
+            return fail("INVALID_OFFLINE_MANIFEST", 3);
+        }
+        Ok(pkg)
+    }
+
+    fn check_tree(&self, dir: &Path) -> Result<()> {
+        let cli = format!("banira-linux-{}", self.arch);
+        let mut required = BTreeSet::from([
+            "install.sh".to_string(),
+            "README.md".into(),
+            "cli-manifest.json".into(),
+            format!("{cli}.sha256"),
+            "native-evidence.json".into(),
+            "verification.json".into(),
+            format!("{cli}.spdx.json"),
+        ]);
+        for image in [&self.variant[..], "caddy", "caddy-dns"] {
+            for report in ["spdx", "vulnerabilities"] {
+                required.insert(format!("banira-{image}-{}.{report}.json", self.arch));
+            }
+        }
+        let mut todo = vec![dir.to_owned()];
+        let mut count = 0;
+        let mut total = 0u64;
+        while let Some(folder) = todo.pop() {
+            for entry in fs::read_dir(folder)? {
+                let entry = entry?;
+                let path = entry.path();
+                let name = path
+                    .strip_prefix(dir)
+                    .ok()
+                    .and_then(Path::to_str)
+                    .ok_or_else(unsafe_path)?;
+                let meta = fs::symlink_metadata(&path)?;
+                if !safe_name(name) {
+                    return Err(unsafe_path());
+                }
+                if meta.is_dir() {
+                    if !self
+                        .files
+                        .keys()
+                        .any(|file| file.starts_with(&format!("{name}/")))
+                    {
+                        return Err(unsafe_path());
+                    }
+                    todo.push(path);
+                    continue;
+                }
+                if !meta.is_file() || meta.nlink() != 1 {
+                    return Err(unsafe_path());
+                }
+                if name == MANIFEST {
+                    continue;
+                }
+                if !required.remove(name)
+                    && !MODES.iter().any(|m| name.starts_with(&format!("{m}/")))
+                {
+                    return fail("UNEXPECTED_OFFLINE_FILE", 3);
+                }
+                count += 1;
+                total = total.saturating_add(meta.len());
+                if total > MAX_EXPANDED || count >= MAX_FILES || meta.len() == 0 {
+                    return fail("OFFLINE_SIZE_LIMIT", 3);
+                }
+                let identity = self
+                    .files
+                    .get(name)
+                    .ok_or_else(|| Error::new("UNEXPECTED_OFFLINE_FILE", 3))?;
+                if meta.len() != identity.size || sha256(File::open(&path)?)? != identity.sha256 {
+                    return fail("OFFLINE_DIGEST_MISMATCH", 3);
+                }
+            }
+        }
+        if count != self.files.len() || !required.is_empty() {
+            return fail("OFFLINE_FILE_MISSING", 3);
+        }
+        let receipt: Value = read_json(&dir.join("cli-manifest.json"))?;
+        let binary = &receipt["linux"][&self.arch];
+        let expected = &self
+            .files
+            .get(&format!("managed/{cli}"))
+            .ok_or_else(|| Error::new("OFFLINE_FILE_MISSING", 3))?;
+        if receipt["schemaVersion"] != 1
+            || receipt["version"] != self.version
+            || receipt["sourceCommit"] != self.source_commit
+            || binary["name"] != cli
+            || binary["size"] != expected.size
+            || binary["sha256"] != expected.sha256
+            || read_text(&dir.join(format!("{cli}.sha256")), 256)?.trim()
+                != format!("{}  {cli}", expected.sha256)
+        {
+            return fail("CLI_DIGEST_MISMATCH", 3);
+        }
+        let mut shared = vec![cli.as_str(), "release-manifest.json"];
+        if !self.version.contains("-ci.") || dir.join("managed/release-provenance.jsonl").exists() {
+            shared.push("release-provenance.jsonl");
+            if !dir.join("dns/ingress-provenance.jsonl").is_file() {
+                return fail("OFFLINE_PROOF_MISSING", 3);
+            }
+        }
+        for item in shared {
+            let common = self.files.get(&format!("managed/{item}"));
+            if common.is_none()
+                || MODES
+                    .iter()
+                    .any(|mode| self.files.get(&format!("{mode}/{item}")) != common)
+            {
+                return fail("OFFLINE_INPUT_MISMATCH", 3);
+            }
+        }
+        let release: Value = read_json(&dir.join("managed/release-manifest.json"))?;
+        if release["sourceCommit"] != self.source_commit {
+            return fail("OFFLINE_INPUT_MISMATCH", 3);
+        }
+        Ok(())
+    }
+
+    fn verify(
+        &self,
+        instance: &Instance,
+        dir: &Path,
+        root: Option<&Path>,
+        attest: bool,
+        selected: Proxy,
+    ) -> Result<Bundle> {
+        self.check_tree(dir)?;
+        let mut result = None;
+        for (name, mode) in MODES
+            .into_iter()
+            .zip([Proxy::Managed, Proxy::Dns, Proxy::External])
+        {
+            let checked =
+                bundle::verify_bundle(instance, &dir.join(name), root, attest, &self.arch)?;
+            let report = checked.summary();
+            let pg = if self.variant == "base" {
+                Value::Null
+            } else {
+                json!(18)
+            };
+            if report["version"] != self.version
+                || report["pgMajor"] != pg
+                || report["ingressMode"].as_str().unwrap_or("managed") != name
+            {
+                return fail("OFFLINE_VARIANT_MISMATCH", 3);
+            }
+            for (key, image) in [("application", "application"), ("caddy", name)] {
+                if mode == Proxy::External && key == "caddy" {
+                    continue;
+                }
+                let r = &report[key];
+                if self.images[image]
+                    != json!({"indexDigest":r["indexDigest"],"platformDigest":r["platformDigest"],"imageId":r["imageId"]})
+                {
+                    return fail("OFFLINE_IMAGE_IDENTITY", 3);
+                }
+            }
+            if mode == selected {
+                result = Some(checked);
+            }
+        }
+        result.ok_or_else(|| Error::new("INVALID_OFFLINE_MANIFEST", 3))
+    }
+}
+
+fn unsafe_path() -> Error {
+    Error::new("UNSAFE_OFFLINE_PATH", 3)
+}
+fn safe_name(name: &str) -> bool {
+    name.len() <= 255
+        && name.split('/').all(|part| {
+            !matches!(part, "" | "." | "..")
+                && part.len() <= 128
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        })
+}
+
+fn extract(input: impl Read, dir: &Path, base: &str) -> Result<()> {
+    let mut archive = tar::Archive::new(input);
+    let mut seen = BTreeSet::new();
+    let mut total = 0_u64;
+    for entry in archive.entries()?.raw(true) {
+        let mut entry = entry?;
+        let name = entry.path_bytes();
+        let name = std::str::from_utf8(&name)
+            .ok()
+            .and_then(|value| value.strip_prefix(base))
+            .and_then(|value| value.strip_prefix('/'))
+            .filter(|value| safe_name(value))
+            .ok_or_else(unsafe_path)?;
+        if !entry.header().entry_type().is_file() || !seen.insert(name.to_owned()) {
+            return Err(unsafe_path());
+        }
+        let size = entry.size();
+        total = total.saturating_add(size);
+        if size == 0 || size > MAX_ARCHIVE || total > MAX_EXPANDED || seen.len() > MAX_FILES {
+            return fail("OFFLINE_SIZE_LIMIT", 3);
+        }
+        let target = dir.join(name);
+        fs::create_dir_all(target.parent().unwrap())?;
+        let mut file = File::options()
+            .create_new(true)
+            .write(true)
+            .mode(
+                if name == "install.sh"
+                    || name.ends_with("/banira-linux-amd64")
+                    || name.ends_with("/banira-linux-arm64")
+                {
+                    0o700
+                } else {
+                    0o600
+                },
+            )
+            .open(target)?;
+        if io::copy(&mut entry, &mut file)? != size {
+            return fail("OFFLINE_TRUNCATED", 3);
+        }
+    }
+    let mut padding = Vec::new();
+    archive.into_inner().take(10241).read_to_end(&mut padding)?;
+    if padding.len() > 10240 || padding.iter().any(|x| *x != 0) || !seen.contains(MANIFEST) {
+        return fail("INVALID_OFFLINE_ARCHIVE", 3);
+    }
+    Ok(())
+}
+
+pub fn execute(instance: &Instance, action: &Action, required: bool) -> Result<Value> {
+    let attest = required || instance.settings().is_ok_and(|s| s.require_attestation);
+    match action {
+        Action::Verify { path, trusted_root } => {
+            let pkg = Package::load(path)?;
+            Ok(pkg
+                .verify(
+                    instance,
+                    path,
+                    trusted_root.as_deref(),
+                    attest,
+                    Proxy::Managed,
+                )?
+                .summary())
+        }
+        Action::Unpack {
+            archive,
+            checksum,
+            output,
+            proof,
+            trusted_root,
+        } => {
+            let basename = archive
+                .file_name()
+                .and_then(|s| s.to_str())
+                .ok_or_else(unsafe_path)?;
+            let prefix = basename
+                .strip_suffix(".tar.gz")
+                .filter(|s| safe_name(s))
+                .ok_or_else(unsafe_path)?;
+            let expected = read_text(checksum, 512)?;
+            let (digest, name) = expected
+                .trim_end()
+                .split_once("  ")
+                .ok_or_else(|| Error::new("INVALID_OFFLINE_CHECKSUM", 3))?;
+            if !hex(digest, 64)
+                || name != basename
+                || !archive.is_file()
+                || archive.is_symlink()
+                || archive.metadata()?.len() > MAX_ARCHIVE
+                || sha256(File::open(archive)?)? != digest
+            {
+                return fail("OFFLINE_DIGEST_MISMATCH", 3);
+            }
+            if output.try_exists()? || output.is_symlink() {
+                return fail("OFFLINE_OUTPUT_EXISTS", 3);
+            }
+            let parent = output
+                .parent()
+                .filter(|s| !s.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            if free_space(parent)? < archive.metadata()?.len() {
+                return fail("DISK_SPACE", 3);
+            }
+            let stage = tempfile::tempdir_in(parent)?;
+            extract(
+                flate2::read::MultiGzDecoder::new(File::open(archive)?),
+                stage.path(),
+                prefix,
+            )?;
+            let pkg = Package::load(stage.path())?;
+            if prefix != pkg.name() {
+                return fail("OFFLINE_VARIANT_MISMATCH", 3);
+            }
+            if attest {
+                if proof.is_none() || trusted_root.is_none() {
+                    return fail("OFFLINE_ATTESTATION_REQUIRED", 3);
+                }
+                Source::new(instance, true)?.verify_proof(
+                    archive,
+                    &pkg.version,
+                    proof.as_deref(),
+                    trusted_root.as_deref(),
+                )?;
+            }
+            let result = pkg
+                .verify(
+                    instance,
+                    stage.path(),
+                    trusted_root.as_deref(),
+                    attest,
+                    Proxy::Managed,
+                )?
+                .summary();
+            fs::rename(stage.path(), output)?;
+            sync_dir(parent)?;
+            Ok(result)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn archive_rejects_unsafe_members() {
+        for path in [
+            "a/../b",
+            "//a",
+            "/absolute",
+            "a/b/",
+            "a//b",
+            "a/./b",
+            "..",
+            "a\\b",
+        ] {
+            assert!(!safe_name(path));
+        }
+        for kind in [
+            tar::EntryType::Link,
+            tar::EntryType::Symlink,
+            tar::EntryType::Block,
+            tar::EntryType::Fifo,
+            tar::EntryType::Regular,
+        ] {
+            let mut data = tar::Builder::new(Vec::new());
+            for _ in 0..2 {
+                let mut h = tar::Header::new_ustar();
+                h.set_entry_type(kind);
+                h.set_size(1);
+                h.set_cksum();
+                data.append_data(&mut h, "test/offline-manifest.json", &b"x"[..])
+                    .unwrap();
+            }
+            let stage = tempfile::tempdir().unwrap();
+            assert_eq!(
+                extract(data.into_inner().unwrap().as_slice(), stage.path(), "test")
+                    .unwrap_err()
+                    .code,
+                "UNSAFE_OFFLINE_PATH"
+            );
+        }
+    }
+}
