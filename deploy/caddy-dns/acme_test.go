@@ -148,7 +148,20 @@ func ephemeralAddress(t *testing.T) string {
 	return listener.Addr().String()
 }
 
-func startPebble(t *testing.T, binary, resolver string) (string, *x509.CertPool) {
+func ephemeralPort(t *testing.T) int {
+	t.Helper()
+	_, raw, err := net.SplitHostPort(ephemeralAddress(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+func startPebble(t *testing.T, binary, resolver string, httpPort int) (string, *x509.CertPool) {
 	t.Helper()
 	cert := os.Getenv("PEBBLE_TEST_CERT")
 	key := os.Getenv("PEBBLE_TEST_KEY")
@@ -160,7 +173,7 @@ func startPebble(t *testing.T, binary, resolver string) (string, *x509.CertPool)
 	address := ephemeralAddress(t)
 	cfg, err := json.Marshal(map[string]any{"pebble": map[string]any{
 		"listenAddress": address, "managementListenAddress": "127.0.0.1:0",
-		"certificate": cert, "privateKey": key, "httpPort": 18080, "tlsPort": 18443,
+		"certificate": cert, "privateKey": key, "httpPort": httpPort, "tlsPort": 18443,
 		"profiles": map[string]any{"default": map[string]any{"description": "short integration test certificates", "validityPeriod": 30}},
 	}})
 	if err != nil {
@@ -207,7 +220,7 @@ func startPebble(t *testing.T, binary, resolver string) (string, *x509.CertPool)
 	return "", nil
 }
 
-func pebbleLab(t *testing.T) (*dnsLab, string, string, *x509.CertPool) {
+func pebbleLab(t *testing.T, httpPort int) (*dnsLab, string, string, *x509.CertPool) {
 	binary := os.Getenv("PEBBLE_TEST_BINARY")
 	if binary == "" {
 		t.Skip("Pebble fixture is supplied by the DNS ingress integration job")
@@ -229,18 +242,21 @@ func pebbleLab(t *testing.T) (*dnsLab, string, string, *x509.CertPool) {
 	go func() { _ = tcpServer.ActivateAndServe() }()
 	t.Cleanup(func() { _ = tcpServer.Shutdown() })
 
-	url, root := startPebble(t, binary, resolver)
+	url, root := startPebble(t, binary, resolver, httpPort)
 	return lab, resolver, url, root
 }
 
 func TestPebbleHTTPChallenge(t *testing.T) {
-	_, _, url, root := pebbleLab(t)
+	httpPort := ephemeralPort(t)
+	_, _, url, root := pebbleLab(t, httpPort)
 	for _, reachable := range []bool{false, true} {
 		config := certmagic.NewDefault()
 		config.Storage = &certmagic.FileStorage{Path: t.TempDir()}
-		port := 18080
+		port := httpPort
 		if !reachable {
-			port = 18081
+			for port == httpPort {
+				port = ephemeralPort(t)
+			}
 		}
 		config.Issuers = []certmagic.Issuer{certmagic.NewACMEIssuer(config, certmagic.ACMEIssuer{
 			CA: url, TestCA: url, Agreed: true, TrustedRoots: root, Email: "issuer@ingress.test",
@@ -266,7 +282,7 @@ func TestPebbleHTTPChallenge(t *testing.T) {
 }
 
 func TestPebbleDNSIssuanceAndRenewal(t *testing.T) {
-	lab, resolver, url, root := pebbleLab(t)
+	lab, resolver, url, root := pebbleLab(t, ephemeralPort(t))
 	original := http.DefaultClient.Transport
 	t.Cleanup(func() { http.DefaultClient.Transport = original })
 	http.DefaultClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {

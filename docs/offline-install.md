@@ -78,3 +78,17 @@ bash install.sh --upgrade --directory "$HOME/banira" --yes
 出现 INSTANCE_EXISTS 时停止新装，核对原目录和项目名。首次安装在写入实例记录后中断，可用 `bin/banira restart --yes` 启动已导入的服务。内网模式再运行 `bin/banira tls export-ca` 和 `bin/banira doctor`。若升级中断，先用原实例的 `bin/banira status` 检查事务，再用 `bin/banira resume` 恢复。需要回退时先执行 `bin/banira rollback --backup 编号` 试恢复，确认数据后再加 `--apply --yes`。PG18 每次恢复需额外传入 `--postgres-target 文件` 指向独立空库。不要删除原库、卷或锁文件。
 
 架构或数据库不符时换包。摘要、证明或镜像缺失时重新核验原始介质。磁盘不足检查实例目录与 Docker 存储。域名解析失败检查本机 hosts，端口冲突检查监听服务，证书错误核对时间、证书链和两个主机名。旧版与自定义运维仍可用 `bundle create`、`bundle verify` 和 `bundle import`。
+
+## v0.6.0 紧凑包
+
+原有四套完整 v1 包继续发行。使用 v0.6.0 的原生 CLI 时也可按 storage-index.json 选用同架构和数据库的 banira-cas 包。先通过可信渠道取得程序和外部 SHA-256。紧凑包是传输格式，必须由 CLI 校验并还原，不能直接运行 tar 里的文件。
+
+```sh
+pkg=banira-cas-v0.6.0-amd64.tar.gz
+./banira-linux-amd64 offline unpack "$pkg" --checksum "$pkg.sha256" --output ./verified
+bash ./verified/install.sh
+```
+
+强制证明时追加 `--require-attestation --trusted-root /media/trusted-root.jsonl --proof ./offline-provenance.jsonl`。仍须单独信任根文件。还原期间为解压的唯一内容池和完整目录预留空间，成功后临时池自动清理。重新打包可用 `offline compact ./verified --output /已有的空目录`。自行打包的文件不会自动取得官方签名。旧程序继续使用 v1，或使用新 CLI 还原出来的完整目录。
+
+v2 内含 storage.json（schemaVersion 为 2，manifestSha256 为原始清单的 SHA-256）、完整 offline-manifest.json 以及每个唯一摘要对应的一份 blobs 文件。严格限制成员、大小和类型，校验全部引用闭包，拒绝链接和额外对象。在私有目录重建独立普通文件，再复用三套原始 bundle 和 OCI 校验，成功后才原子交付。归档时间和遍历顺序固定，不把构建时长写进包。

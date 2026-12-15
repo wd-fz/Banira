@@ -162,8 +162,8 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   for transport in udp tcp; do
     sudo ip netns exec "$namespace" iptables -I OUTPUT -p "$transport" --dport 53 -j REJECT
   done
-  "${offline[@]}" "$native" offline unpack "$BANIRA_PREBUILT" --checksum "$BANIRA_PREBUILT.sha256" \
-    --output "$package" | jq -e '.verified'
+  "${offline[@]}" python3 "$repo/scripts/measure_offline.py" "$native" "$BANIRA_PREBUILT" "$package" "$repo/offline-measurements.json" \
+    --transport-dir "$repo/dist-transports"
   cmp "$native" "$package/managed/banira-linux-$arch"
   next_version=$(jq -er .version "$package/offline-manifest.json")
   candidate="$package/managed"
@@ -281,7 +281,13 @@ if "${cli[@]}" backup-copy --decrypt --input "$work/fixture.bkp" --output "$work
 fi
 if [[ -n $next_version ]]; then
   "${cli[@]}" bundle verify "$candidate" | jq -e --arg version "$next_version" '.verified and .version==$version'
+  import_start=$EPOCHREALTIME
   "${cli[@]}" bundle import "$candidate" | jq -e .verified
+  if [[ -n ${BANIRA_PREBUILT:-} ]]; then
+    jq --argjson start "$import_start" --argjson stop "$EPOCHREALTIME" '.importSeconds=($stop-$start)' \
+      "$repo/offline-measurements.json" > "$work/measured.json"
+    mv "$work/measured.json" "$repo/offline-measurements.json"
+  fi
   mv "$root/config/ca.pem" "$work/initial-ca.pem"
   if "${cli[@]}" update --offline --version "$next_version" --yes > "$work/rejected-tls.json"; then exit 1; fi
   mv "$work/initial-ca.pem" "$root/config/ca.pem"

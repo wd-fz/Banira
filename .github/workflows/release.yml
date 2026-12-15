@@ -946,6 +946,24 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y nginx
       - name: Test the final tarball without Internet on native Docker
         run: bash scripts/verify_prebuilt.sh "$PWD/release/banira-linux-$ARCH" "$ARCH" "$VARIANT"
+      - name: Record disconnected package and import measurements
+        run: |
+          jq -e '.v2.blobs < .v2.references and .uniqueLayers < .layerReferences and .importSeconds > 0' offline-measurements.json
+          jq -r '"### Offline transport\n" + (tojson)' offline-measurements.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: transport-${{ matrix.variant }}-${{ matrix.platform.arch }}
+          path: dist-transports/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: offline-metrics-${{ matrix.variant }}-${{ matrix.platform.arch }}
+          path: offline-measurements.json
+          if-no-files-found: error
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: prebuilt-${{ matrix.variant }}-${{ matrix.platform.arch }}
@@ -1009,6 +1027,11 @@ jobs:
           pattern: prebuilt-*
           merge-multiple: true
           path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: transport-*
+          merge-multiple: true
+          path: release
       - name: Match all four archives against the frozen manifests
         run: python3 scripts/offline_publish.py index
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -1016,13 +1039,15 @@ jobs:
         with:
           subject-path: |
             release/banira-offline-*.tar.gz
+            release/banira-cas-*.tar.gz
+            release/storage-index.json
             release/offline-index.json
       - name: Authenticate the exact tested bytes and promote only a complete draft
         env:
           PROOF: ${{ steps.outer.outputs.bundle-path }}
         run: |
           install -m 0644 "$PROOF" release/offline-provenance.jsonl
-          for subject in release/banira-offline-*.tar.gz release/offline-index.json; do
+          for subject in release/banira-offline-*.tar.gz release/banira-cas-*.tar.gz release/storage-index.json release/offline-index.json; do
             gh attestation verify "$subject" --bundle release/offline-provenance.jsonl \
               --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$VERSION"
           done
