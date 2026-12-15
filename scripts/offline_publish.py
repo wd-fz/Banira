@@ -32,6 +32,9 @@ def required(version):
         assets.add("compatibility.json")
     signed = [f"banira-{version}.tar.gz"]
     signed.extend(name + ".tar.gz" for _, _, name in packages(version))
+    if version_key(version)[:3] >= (0, 6, 0):
+        assets.add("storage-index.json")
+        signed.extend(name.replace("banira-offline-", "banira-cas-") + ".tar.gz" for _, _, name in packages(version))
     for arch in ARCHITECTURES:
         signed.append(f"banira-linux-{arch}")
         assets.add(f"banira-linux-{arch}.spdx.json")
@@ -58,6 +61,7 @@ def index(version, commit):
     if evidence["strict_blocks"] or evidence["revision"] != commit:
         raise ValueError("Missing security acceptance")
     result = []
+    storage = []
     for arch, variant, stem in packages(version):
         receipt = read(BASE / (stem + ".json"))
         name = stem + ".tar.gz"
@@ -81,6 +85,15 @@ def index(version, commit):
         }:
             raise ValueError(f"Unexpected standard Caddy for {name}")
         result.append(receipt)
+        if "storage-index.json" in required(version):
+            transport = name.replace("banira-offline-", "banira-cas-")
+            packed = file_identity(BASE / transport)
+            if not 0 < packed["size"] < identity["size"]:
+                raise ValueError(f"No measured v2 capacity benefit for {name}")
+            storage.append(dict(arch=arch, variant=variant, name=transport, **packed, images=receipt["images"]))
+    if storage:
+        (BASE / "storage-index.json").write_bytes(raw(dict(schemaVersion=2, version=version,
+                                                          sourceCommit=commit, packages=storage)) + b"\n")
     (BASE / "offline-index.json").write_bytes(raw(dict(schemaVersion=1, version=version,
                                                        sourceCommit=commit, packages=result)) + b"\n")
     for _, _, stem in packages(version):
@@ -169,6 +182,9 @@ def notes(version):
     lines.extend(["", "PG18 需另备数据库服务。公网证书、DNS-01 自动签发与续期需要联网。",
                   f"[离线安装与升级手册](https://github.com/{REPO}/blob/{version}/docs/offline-install.md) · "
                   f"[发行索引]({prefix}/offline-index.json) · [离线包来源证明]({prefix}/offline-provenance.jsonl)"])
+    if (BASE / "storage-index.json").is_file():
+        lines.extend(["", "## 紧凑传输", "", "使用本版原生 CLI 的 offline unpack 命令校验并还原完整包。",
+                      f"[v2 文件大小、摘要与入口镜像]({prefix}/storage-index.json)"])
     return "\n".join(lines) + "\n"
 
 

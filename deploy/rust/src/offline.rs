@@ -6,6 +6,7 @@ use crate::{
     manifest::{hex, sha256, tag},
     source::Source,
 };
+mod storage;
 use clap::Subcommand;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,6 +24,15 @@ const MAX_ARCHIVE: u64 = 2 * 1024 * 1024 * 1024 - 1;
 
 #[derive(Subcommand)]
 pub enum Action {
+    /// Pack an already verified v1 directory as deterministic, content-addressed v2.
+    Compact {
+        path: PathBuf,
+        /// Existing private destination directory, outside the input package.
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        trusted_root: Option<PathBuf>,
+    },
     /// Verify and import exactly one entry point. DNS issuance still needs connectivity.
     Import {
         path: PathBuf,
@@ -556,6 +566,11 @@ fn upgrade(
 pub fn execute(instance: &Instance, action: &Action, required: bool) -> Result<Value> {
     let attest = required || instance.settings().is_ok_and(|s| s.require_attestation);
     match action {
+        Action::Compact {
+            path,
+            output,
+            trusted_root,
+        } => storage::compact(instance, path, output, trusted_root.as_deref(), attest),
         Action::Deploy { path, options } => {
             install(instance, path, options.as_ref().clone(), attest)
         }
@@ -641,7 +656,14 @@ pub fn execute(instance: &Instance, action: &Action, required: bool) -> Result<V
                 prefix,
             )?;
             let pkg = Package::load(stage.path())?;
-            if prefix != pkg.name() {
+            let stage = if prefix.starts_with("banira-cas-") {
+                let tree = tempfile::tempdir_in(parent)?;
+                storage::restore(&pkg, stage.path(), tree.path(), prefix)?;
+                tree
+            } else {
+                stage
+            };
+            if !prefix.starts_with("banira-cas-") && prefix != pkg.name() {
                 return fail("OFFLINE_VARIANT_MISMATCH", 3);
             }
             if attest {
