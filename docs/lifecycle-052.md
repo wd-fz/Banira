@@ -41,3 +41,7 @@ bin/banira upgrade-cli --restore-previous --yes
 父进程持项目锁，版本探针不获取锁。切换前保存旧程序、单元、运行状态和摘要，替换后验证版本与原先活跃的服务心跳。若中断或报告 `CLI_RECOVERY_REQUIRED`，先释放空间并修复用户服务，再使用已验证的新版程序执行 `./banira-linux-amd64 --root "$HOME/banira" upgrade-cli --resume --yes`。保留 `bin/.cli-transaction` 供重试。恢复依然失败时应停止其他写操作，检查用户单元日志和记录摘要。此流程不切换业务版本、卷、数据库或备份。
 
 本地实测官方 v0.5.1 amd64 迁移、重复执行、并发锁、策略拒绝、回退和替换中 SIGKILL 恢复。在线 `--check` 在 v0.5.2 开发版上正确报告 v0.5.1 无需升级。CI 覆盖双架构、tmpfs 空间不足及历史 systemd 服务启停、心跳失败与恢复。
+
+### 自更新候选体积边界
+
+在 v0.5.1 迁移和 v0.3.0 systemd 兼容测试中，开发程序也必须满足正式 CLI 的 64 MiB 上限。测试构建去掉 DWARF，继续启用 Rust 开发断言。测试同时验证过大候选在执行前被拒绝、原程序保持不变。正式发行仍使用静态链接的 release 构建。

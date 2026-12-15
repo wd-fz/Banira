@@ -14,6 +14,11 @@ mkdir -p "$root/bin" "$root/config" "$root/state"
 native=$stage/candidate
 cp "$1" "$native"
 chmod 700 "$native"
+bytes=$(stat -c %s "$native")
+echo "Native candidate size: $bytes bytes"
+test "$bytes" -le $((64*1024*1024))
+# Reject oversized inputs before checksum comparison or candidate execution.
+
 sha256sum "$native" > "$stage/new.sha256"
 case $(uname -m) in
   x86_64) arch=amd64; expected=01d1c986403018076b6fbf3c7e9bd91f7bf274ebe5938e9eb682483962619bd0 ;;
@@ -36,6 +41,9 @@ check() {
 upgrade=("$native" --json --root "$root" upgrade-cli --network-policy offline)
 local_args=(--from "$native" --checksum "$stage/new.sha256")
 sha256sum "$old" > "$stage/bad.sha256"
+truncate -s $((64*1024*1024+1)) "$stage/oversized"
+check UNSAFE_FILE "${upgrade[@]}" --from "$stage/oversized" --checksum "$stage/bad.sha256" --yes
+cmp "$old" "$installed"
 check CLI_DIGEST_MISMATCH "${upgrade[@]}" --from "$native" --checksum "$stage/bad.sha256" --yes
 check CLI_ATTESTED_VERSION_REQUIRED "${upgrade[@]}" "${local_args[@]}" --require-attestation --yes
 cp "$native" "$stage/wrong"
