@@ -453,7 +453,14 @@ fn install(
     {
         crate::tls::Mode::Custom | crate::tls::Mode::Internal => Proxy::Managed,
         crate::tls::Mode::External => Proxy::External,
-        _ => return fail("OFFLINE_ACME_UNAVAILABLE", 3),
+        crate::tls::Mode::Public => {
+            instance.policy.allow_acme()?;
+            Proxy::Managed
+        }
+        crate::tls::Mode::Dns => {
+            instance.policy.allow_acme()?;
+            Proxy::Dns
+        }
     };
     if !opts.dry_run && !opts.yes {
         return fail("CONFIRMATION_REQUIRED", 3);
@@ -467,10 +474,10 @@ fn install(
     if opts.dry_run {
         return Ok(plan.summary);
     }
-    let folder = if mode == Proxy::Managed {
-        "managed"
-    } else {
-        "external"
+    let folder = match mode {
+        Proxy::Managed => "managed",
+        Proxy::Dns => "dns",
+        Proxy::External => "external",
     };
     bundle.import(instance, &dir.join(folder), root)?;
     let mut report = crate::operations::install(instance, &opts, plan, attest)?;
@@ -511,9 +518,7 @@ fn upgrade(
     if tag(&pkg.version)? < tag(&old.version)? {
         return fail("UNSUPPORTED_UPGRADE", 3);
     }
-    if mode == Proxy::Dns {
-        return fail("OFFLINE_ACME_UNAVAILABLE", 3);
-    }
+    crate::tls::check_existing_acme(instance, &settings.layout.origins)?;
     import(instance, dir, trusted, attest, mode)?;
     let mut update = Update {
         release: crate::source::ReleaseArgs {

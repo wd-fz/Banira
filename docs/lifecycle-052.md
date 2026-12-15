@@ -15,3 +15,9 @@
 `banira doctor --network --network-policy offline` 跳过远程发行探测。`NETWORK_POLICY_LOCAL_ONLY` 表示该命令需要联网取制品。`OFFLINE_BUNDLE_REQUIRED` 请先导入目标版本与对应入口的包，`OFFLINE_ACME_UNAVAILABLE` 请使用内网 CA、自有证书或由外部代理管理。保持 v1 清单、原 JSON 错误结构与退出码，不修改已发布附件。可退回旧二进制和旧参数，网络策略本身无需数据迁移。
 
 本地新增策略组合与原生命令拒绝测试，覆盖无缓存、参数冲突、禁止外部证书、错误码和拒绝时目录不落盘。CI 与未通过项记录在各阶段 PR。
+
+## P1　受限网络部署
+
+[安装与升级步骤](offline-install.md#v052-受限网络与自动证书)复用 v1 外包中的 dns、managed、external 三份制品。域名、凭据、端口和校验策略沿用原生契约。导入与应用升级均使用原实例目录。切换失败按原事务 resume 或先试恢复再 rollback。真实公网证书和生产 DNS 账号不作为测试输入。
+
+首次本地 TTY 回归仍期望严格断网时 DNS 预览成功，已在 P0 增加拒绝断言并切回校内 CA。CI 在断网命名空间校验拒绝、受限菜单和缺少配置的处理，独立 Pebble 任务验证两站 HTTP 挑战和 DNS 签发、续期与失败恢复。

@@ -43,6 +43,9 @@ reject WRONG_ARCHITECTURE "${check[@]}" verify "$package"
 mv "$work/original" "$package/offline-manifest.json"
 reject OFFLINE_VARIANT_MISMATCH "${check[@]}" install "$package" --dry-run --pg-major 17
 reject OFFLINE_ACME_UNAVAILABLE "${check[@]}" install "$package" "$@" --dry-run --tls-mode dns
+reject OFFLINE_ACME_UNAVAILABLE "${check[@]}" install "$package" "$@" --dry-run --tls-mode public
+reject NETWORK_POLICY_CONFLICT "${check[@]}" install "$package" "$@" --offline --network-policy restricted --dry-run
+reject DNS_PROVIDER_REQUIRED "${check[@]}" install "$package" "$@" --network-policy restricted --dry-run --tls-mode dns
 reject DISK_SPACE "$native" --root "$work/small/instance" --json offline import "$package"
 mkdir "$work/missing-docker"
 for utility in dirname uname; do ln -s "$(command -v "$utility")" "$work/missing-docker/"; done

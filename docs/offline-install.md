@@ -50,6 +50,21 @@ bash "$pkg/install.sh" --require-attestation --trusted-root /可信路径/truste
 - 自有证书使用 `--tls-mode custom --cert-file 证书链 --key-file 私钥 --ca-file 根证书`，证书需覆盖两个域名。外部 Nginx 或 Caddy 使用 `--tls-mode external`，提前准备证书并配置两组本机上游。用 `bin/banira ingress export --help` 导出配置，启用后再检查两个 HTTPS 入口。
 - 断网环境可以用 `bash install.sh --import-only --ingress-mode dns --directory "$HOME/banira"` 预置镜像，重复导入不会启动实例。公网 ACME、DNS-01 签发与续期需联网，离线向导不会申请证书。远程 AI 和其他外部服务仍有自己的网络要求。
 
+## v0.5.2 受限网络与自动证书
+
+在新包的解压目录执行 `bash install.sh --network-policy restricted --tls-mode dns`，按提示选择服务商并填入私有凭据文件路径。DNS-01 无需公网入站，域名须由学校管理且能完成公网权威 DNS 验证。服务商字段及委托见[接入契约](network-ingress-contract.md#dns-01-自动-https)。也可使用 `--tls-mode public`，两个域名均须能从公网访问标准 80 和 443 端口。受限网络仍需放行证书签发、续期和必要的 DNS 查询。
+
+```sh
+# 先预览，域名替换为有授权的真实域名
+bash install.sh app.school.example files.school.example --network-policy restricted \
+  --tls-mode dns --dns-provider cloudflare --dns-credentials /secure/dns.env \
+  --disable-http --https-port 8443 --dry-run
+```
+
+预览会通过 HTTPS 检查 ACME 目录和服务商可达性，不发送 DNS 密钥，不创建 TXT 或订单。检查通过不保证 API 权限或入站可达。确认后用 `--yes` 替换 `--dry-run`。`ACME_UNREACHABLE` 或 `DNS_API_UNREACHABLE` 先检查出口与 TLS 信任。`ACME_NOT_READY` 表示服务已经启动但双站检查仍未通过。保留原目录并检查 `bin/banira doctor --network-policy restricted`，修正域名、访问权限或网络后等待自动重试，验证登录和课件加载再交付。勿重装或删除 Caddy 数据卷。
+
+自动证书实例使用下面的升级命令时，预览和实际操作均追加 `--network-policy restricted`。保留现有密钥、凭据、域名、账户与证书卷，执行前检查现有双站 HTTPS。严格断网时无法排除代理重启触发续期，故拒绝此类变更。使用 `--import-only --ingress-mode dns` 仍可只预置镜像。
+
 ## 升级与排错
 
 保留原实例目录、密钥、卷和备份。取得同架构、同数据库的新版本包，校验、解压后，从新包执行下列命令。预检会导入镜像和缓存归档，保持运行版本。实际切换前安排维护窗口并检查备份空间。强制证明的实例继续传入上述证明参数。
