@@ -737,6 +737,7 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
                     args.yes,
                 )?;
             }
+            tls::check_existing_acme(instance, &settings.layout.origins)?;
             return transaction::update(
                 &docker,
                 &release,

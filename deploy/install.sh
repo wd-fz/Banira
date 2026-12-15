@@ -9,7 +9,7 @@ usage() {
     cat <<'HELP'
 bash install.sh [主站域名 资源站域名] [--directory 目录] [--dry-run | --yes]
   直接运行进入中文向导。默认使用校内 CA，PG18 另需私有 --env-file。
-  --tls-mode internal|custom|external    可指定监听地址、端口与证书路径
+  --tls-mode internal|custom|external    受限联网另支持 dns 和 public
   --network-policy online|restricted|offline  预制包默认严格断网
   --upgrade             按现有配置离线升级（--dry-run 暂存并预检，--yes 确认）
   --import-only         只导入镜像和归档，可加 --ingress-mode managed|dns|external
@@ -440,6 +440,8 @@ listen=0.0.0.0 http=80 https=443 up_app=15000 up_resource=15001
 database=SQLite
 if [[ $packaged == true ]]; then
   if [[ $pack_variant == pg18 ]]; then database='PostgreSQL 18'; fi
+fi
+if [[ $packaged == true && ( -z $policy || $policy == offline ) ]]; then
   modes=(internal custom external)
   names=('校园内网证书' '自有证书' '外部反向代理')
 fi
@@ -456,13 +458,13 @@ choose_mode() {
 }
 
 mode_page() {
-  if [[ $packaged == true ]]; then
+  if [[ $packaged == true && ( -z $policy || $policy == offline ) ]]; then
     menu '01 / 03    怎样访问 Banira？' "离线包 $pack_version · $database · 不发起公网证书申请" "$mode_id" \
       '校园内网证书    推荐，给设备分发根证书' \
       '自有证书        已备好证书链和私钥文件' \
       '外部反向代理    同机已有 Nginx 或 Caddy'
   else
-  menu '01 / 03    怎样访问 Banira？' '选择适合学校网络的 HTTPS 方式。稍后可以修改。' "$mode_id" \
+  menu '01 / 03    怎样访问 Banira？' "HTTPS · 网络策略 ${policy:-默认} · DNS-01 不需要公网入站，签发及续期需联网。" "$mode_id" \
     '公网自动证书      两个公网域名，开放 80 和 443' \
     '校园内网证书      由学校给设备分发根证书' \
     '自有证书          已备好证书链和私钥文件' \
@@ -596,6 +598,9 @@ explain() {
     INVALID_DOMAIN|INVALID_ORIGINS|SAME_ORIGIN) notice '请检查两个独立域名，不要填写 IP、协议、端口或路径。' ;;
     INGRESS_PORT_*|HTTPS_PORT_*|INGRESS_*ADDRESS*|INVALID_PORT) notice '请检查监听 IP 是否属于本机，各端口是否可用且互不相同。' ;;
     PUBLIC_DNS_UNAVAILABLE) notice '主站和资源站都需配置公网 DNS。仅在校内使用可选校园内网证书。' ;;
+    OFFLINE_ACME_UNAVAILABLE) notice '断网禁止自动签发及续期。使用内网 CA 或显式选择 --network-policy restricted。' ;;
+    ACME_UNREACHABLE|DNS_API_UNREACHABLE) notice '请检查 ACME 与 DNS 服务商的 HTTPS 出口和受信根。' ;;
+    ACME_NOT_READY) notice '服务已启动但两站 HTTPS 尚未就绪。请检查域名、端口、DNS 授权及 doctor，勿重复安装。' ;;
     DNS_*|INVALID_DNS_CREDENTIALS) notice '请核对 DNS 服务商与凭据文件，并将权限设为 0600。' ;;
     TLS_*|*CERT*) notice '请核对证书链、私钥、根证书与两个域名。' ;;
     INSTANCE_EXISTS|COMPOSE_PROJECT_EXISTS) notice '此目录或项目已有实例，请使用原实例的维护命令或另选目录和项目名。' ;;
@@ -657,6 +662,7 @@ while :; do
   if [[ $mode == external ]]; then network="HTTPS $https · 本机上游 $up_app / $up_resource"; fi
   source=在线
   if [[ $offline == true ]]; then source=离线; fi
+  if [[ $packaged == true && -n $policy ]]; then source="本地预制包 · ${policy}"; fi
   if [[ -n $manifest ]]; then source+=" · 指定归档与清单"; else source+=" · ${version:-最新稳定版}"; fi
   menu '03 / 03    核对安装配置' '选择任意一项修改。检查配置不会写入实例目录。' 1 \
     '检查配置并预览' \
@@ -725,5 +731,7 @@ case $mode in
     if [[ $packaged == true ]]; then "$cli" --root "$root" tls export-ca; fi
     printf '  核对校内根证书及指纹  %q tls export-ca\n' "$root/bin/banira" ;;
   external) printf '  导出代理配置  %q ingress export --help\n' "$root/bin/banira" ;;
-  dns) printf '  DNS 验证和证书签发可能还需几分钟，请用 doctor 确认两个入口就绪。\n' ;;
+  dns) if [[ $packaged == true ]]; then
+         printf '  已通过双站 HTTPS 检查。自动续期需要保持证书服务联网。\n'
+       else printf '  DNS 验证和证书签发可能还需几分钟，请用 doctor 确认两个入口就绪。\n'; fi ;;
 esac

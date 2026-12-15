@@ -192,6 +192,12 @@ def main():
         assert "DNS-01 自动证书" not in preview and "公网自动证书" not in preview
         assert all("https://" + name in preview for name in (app, resources))
         assert ("PostgreSQL 18" if variant == "pg18" else "SQLite") in preview
+        mixed = terminal(
+            ["bash", Path(package) / "install.sh", "--directory", root,
+             "--network-policy", "restricted", "--tls-mode", "dns", "--dry-run"],
+            [("怎样访问 Banira", ENTER), ("域名托管商", "q")], status=130,
+        )
+        assert "DNS-01 自动证书" in mixed and "公网自动证书" in mixed
         assert not Path(root).exists()
         return
     cli = Path(sys.argv[1]).resolve()

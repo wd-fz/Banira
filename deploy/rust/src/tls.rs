@@ -473,6 +473,50 @@ pub fn addresses(host: &str) -> Vec<String> {
     rx.recv_timeout(Duration::from_secs(4)).unwrap_or_default()
 }
 
+/// Connectivity only. Do not send credentials, POST an order or write a TXT record.
+pub(crate) fn check_acme(instance: &Instance, config: Option<&dns::Config>) -> Result<()> {
+    instance.policy.allow_acme()?;
+    let http = crate::source::checked_client(None, true)?;
+    let timeout = Duration::from_secs(8);
+    let uri = config.map_or(
+        "https://acme-v02.api.letsencrypt.org/directory",
+        dns::Config::directory_url,
+    );
+    if !http
+        .get(uri)
+        .timeout(timeout)
+        .send()
+        .is_ok_and(|r| r.status().is_success())
+    {
+        return fail("ACME_UNREACHABLE", 3);
+    }
+    if let Some(dns) = config
+        && !http
+            .head(dns.provider.api())
+            .timeout(timeout)
+            .send()
+            .is_ok_and(|r| !r.status().is_server_error() && r.status().as_u16() != 429)
+    {
+        return fail("DNS_API_UNREACHABLE", 3);
+    }
+    Ok(())
+}
+
+pub fn check_existing_acme(instance: &Instance, origins: &BTreeMap<String, String>) -> Result<()> {
+    if instance.policy.local() && matches!(describe(instance)?.as_str(), Some("dns" | "public")) {
+        // Caddy can start automatic renewal immediately on reload, even with a valid leaf.
+        instance.policy.allow_acme()?;
+        let ingress = Ingress::load(instance)?;
+        let config = ingress.as_ref().and_then(|i| i.dns.as_ref());
+        if let Some(cfg) = config {
+            dns::check_credentials(instance, cfg.provider)?;
+        }
+        crate::operations::tls_check(instance, origins)?;
+        check_acme(instance, config)?;
+    }
+    Ok(())
+}
+
 pub fn wait_for_origins(
     instance: &Instance,
     origins: &BTreeMap<String, String>,

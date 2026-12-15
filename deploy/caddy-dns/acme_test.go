@@ -97,6 +97,13 @@ func (lab *dnsLab) serve(writer dns.ResponseWriter, query *dns.Msg) {
 	reply.Authoritative = true
 	for _, question := range query.Question {
 		switch question.Qtype {
+		case dns.TypeA:
+			if strings.HasSuffix(question.Name, ".ingress.test.") {
+				reply.Answer = append(reply.Answer, &dns.A{
+					Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 1},
+					A: net.IPv4(127, 0, 0, 1),
+				})
+			}
 		case dns.TypeSOA:
 			if question.Name == "ingress.test." {
 				reply.Answer = append(reply.Answer, &dns.SOA{
@@ -199,7 +206,7 @@ func startPebble(t *testing.T, binary, resolver string) (string, *x509.CertPool)
 	return "", nil
 }
 
-func TestPebbleDNSIssuanceAndRenewal(t *testing.T) {
+func pebbleLab(t *testing.T) (*dnsLab, string, string, *x509.CertPool) {
 	binary := os.Getenv("PEBBLE_TEST_BINARY")
 	if binary == "" {
 		t.Skip("Pebble fixture is supplied by the DNS ingress integration job")
@@ -221,6 +228,44 @@ func TestPebbleDNSIssuanceAndRenewal(t *testing.T) {
 	go func() { _ = tcpServer.ActivateAndServe() }()
 	t.Cleanup(func() { _ = tcpServer.Shutdown() })
 
+	url, root := startPebble(t, binary, resolver)
+	return lab, resolver, url, root
+}
+
+func TestPebbleHTTPChallenge(t *testing.T) {
+	_, _, url, root := pebbleLab(t)
+	for _, reachable := range []bool{false, true} {
+		config := certmagic.NewDefault()
+		config.Storage = &certmagic.FileStorage{Path: t.TempDir()}
+		port := 18080
+		if !reachable {
+			port = 18081
+		}
+		config.Issuers = []certmagic.Issuer{certmagic.NewACMEIssuer(config, certmagic.ACMEIssuer{
+			CA: url, TestCA: url, Agreed: true, TrustedRoots: root, Email: "issuer@ingress.test",
+			AltHTTPPort: port, DisableTLSALPNChallenge: true,
+		})}
+		for _, site := range []string{"app.ingress.test", "files.ingress.test"} {
+			err := config.ObtainCertSync(t.Context(), site)
+			if !reachable {
+				if err == nil {
+					t.Fatal("HTTP validation succeeded without a reachable challenge listener")
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			leaf, err := config.CacheManagedCertificate(t.Context(), site)
+			if err != nil || leaf.Leaf.VerifyHostname(site) != nil {
+				t.Fatalf("HTTP-01 certificate missing for %s", site)
+			}
+		}
+	}
+}
+
+func TestPebbleDNSIssuanceAndRenewal(t *testing.T) {
+	lab, resolver, url, root := pebbleLab(t)
 	original := http.DefaultClient.Transport
 	t.Cleanup(func() { http.DefaultClient.Transport = original })
 	http.DefaultClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -229,7 +274,6 @@ func TestPebbleDNSIssuanceAndRenewal(t *testing.T) {
 		}
 		return lab.api(req)
 	})
-	url, root := startPebble(t, binary, resolver)
 	provider, err := dnsProvider(t.Context(), "cloudflare", fixtureCredentials("cloudflare"))
 	if err != nil {
 		t.Fatal(err)

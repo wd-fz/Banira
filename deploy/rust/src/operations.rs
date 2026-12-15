@@ -611,6 +611,9 @@ pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> 
         args.listen
             .apply(Ingress::managed(&app, &resource, mode, https.dns_config())?)?
     };
+    if args.release.offline && matches!(mode, CertificateMode::Public | CertificateMode::Dns) {
+        tls::check_acme(instance, ingress.dns.as_ref())?;
+    }
     let ports = ingress.ports(&[]);
     let mut summary = json!({
         "appOrigin":ingress.app_origin,"resourceOrigin":ingress.resource_origin,
@@ -768,7 +771,14 @@ pub fn install(
     } else {
         None
     };
-    if !https.site_override && !matches!(https.mode, Mode::External | Mode::Dns) {
+    if args.release.offline && matches!(https.mode, Mode::Dns | Mode::Public) {
+        let seconds = ingress
+            .dns
+            .as_ref()
+            .map_or(120, |cfg| u64::from(cfg.propagation_timeout) + 120);
+        tls::wait_for_origins(instance,&settings.layout.origins,seconds)
+            .map_err(|_|Error::with_message("ACME_NOT_READY",4,"Services started. Verify both hostnames, challenge access and DNS permissions with doctor before use."))?;
+    } else if !https.site_override && !matches!(https.mode, Mode::External | Mode::Dns) {
         tls::wait_for_origins(
             instance,
             &settings.layout.origins,
@@ -779,6 +789,9 @@ pub fn install(
         create_account(&docker, &release, "teacher", teacher)?;
     }
     let mut report = status(&docker, &release, &settings)?;
+    if args.release.offline && matches!(https.mode, Mode::Dns | Mode::Public) {
+        report["certificateReady"] = json!(true);
+    }
     if let Some(ca) = public_ca {
         report["tls"] = ca;
     }

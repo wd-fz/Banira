@@ -56,7 +56,7 @@ impl Provider {
         }
     }
 
-    fn api(self) -> &'static str {
+    pub(crate) fn api(self) -> &'static str {
         match self {
             Self::Cloudflare => "https://api.cloudflare.com/client/v4/",
             Self::Tencentcloud => "https://dnspod.tencentcloudapi.com/",
