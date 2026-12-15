@@ -156,6 +156,30 @@ if [[ $migrate == migrate ]]; then
   grep -q 'ExecStart=.*python' "$XDG_CONFIG_HOME/systemd/user/$unit"
   cmp "$stage/pending.json" "$ledger"
   systemctl --user stop "$unit"
+  "$native" --root "$root" upgrade-cli --yes
+  if systemctl --user is-active --quiet "$unit"; then exit 1; fi
+  "$native" --root "$root" upgrade-cli --restore-previous --yes
+  if systemctl --user is-active --quiet "$unit"; then exit 1; fi
+  cmp "$stage/pending.json" "$ledger"
+  if [[ $database == sqlite ]]; then
+    # A live unit that cannot emit a heartbeat must never commit a new CLI.
+    systemctl --user start "$unit"
+    override="$XDG_RUNTIME_DIR/systemd/user/$unit.d"
+    mkdir -p "$override"
+    printf '[Service]
+ExecStart=
+ExecStart=/usr/bin/sleep infinity
+' > "$override/lost-heartbeat.conf"
+    systemctl --user daemon-reload
+    if "$native" --root "$root" --json upgrade-cli --yes > "$stage/failure"; then exit 1; fi
+    jq -e '.errorCode=="CLI_RECOVERY_REQUIRED"' "$stage/failure"
+    rm "$override/lost-heartbeat.conf"
+    systemctl --user daemon-reload
+    "$native" --root "$root" upgrade-cli --resume --yes
+    systemctl --user is-active --quiet "$unit"
+    cmp "$stage/pending.json" "$ledger"
+    systemctl --user stop "$unit"
+  fi
 fi
 docker exec -i "$app_id" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$stage/readback.json"
 cmp "$stage/seed.json" "$stage/readback.json"

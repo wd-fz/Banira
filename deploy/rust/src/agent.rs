@@ -1,13 +1,13 @@
 //! Host service, durable approval ledger and coordinated CLI migration.
 
 use crate::host::{
-    Compose, Docker, Error, Instance, Release, Result, Run, Settings, atomic, atomic_file, fail,
-    lock, now, read_json, run, secure_file, sync_dir, write_json, write_json_mode,
+    Compose, Docker, Error, Instance, Release, Result, Run, Settings, atomic, fail, lock, now,
+    read_json, run, write_json, write_json_mode,
 };
-use crate::manifest::{hex, sha256, tag, utc};
+use crate::manifest::{hex, tag, utc};
 use crate::operations::{journal, status};
 use crate::protocol::{Action, PUBLIC_FIELDS, Request, STATUS_LIMIT, active, filename, pending};
-use crate::source::{Channel, ReleaseArgs, Source, copy_private};
+use crate::source::{Channel, ReleaseArgs, Source};
 use crate::transaction::{
     Approval, Update, assert_idle, phase, pre_cutover, resume, terminal, update,
 };
@@ -519,6 +519,9 @@ impl<'a> Agent<'a> {
     }
 
     pub fn tick(&mut self, guard: &File) -> Result<Value> {
+        if self.instance().bin.join(".cli-transaction").try_exists()? {
+            return fail("CLI_RECOVERY_REQUIRED", 5);
+        }
         self.validate_dirs()?;
         self.settings = self.instance().settings()?;
         let mut release = self.instance().release(None)?;
@@ -785,152 +788,5 @@ fn is_elf(path: &Path) -> Result<bool> {
         && machine != 0)
 }
 
-#[derive(Args)]
-pub struct UpgradeCli {
-    #[arg(long)]
-    pub yes: bool,
-    #[arg(
-        long,
-        help = "Compare this executable with the SHA-256 in the trusted release"
-    )]
-    pub checksum: Option<PathBuf>,
-    #[arg(
-        long,
-        help = "Restore the previous launcher and unit without changing business data"
-    )]
-    pub restore_previous: bool,
-}
-
-/// The same project lock is held by the caller before either agent can perform a cutover.
-pub fn upgrade_cli(instance: &Instance, settings: &Settings, args: &UpgradeCli) -> Result<Value> {
-    assert_idle(instance)?;
-    let unit = unit_path(settings)?;
-    let name = unit_name(settings);
-    let path = instance.bin.join("banira");
-    let saved = instance.bin.join("previous-cli");
-    let previous = saved.join("banira");
-    let previous_unit = saved.join("agent.service");
-    let current = std::env::current_exe()?;
-    if !args.restore_previous {
-        if !is_elf(&current)? {
-            return fail("CLI_PLATFORM", 3);
-        }
-        if let Some(checksum) = &args.checksum {
-            let raw = secure_file(checksum, 4096, None)?;
-            let wanted = String::from_utf8_lossy(&raw);
-            if wanted
-                .split_whitespace()
-                .next()
-                .filter(|value| hex(value, 64))
-                != Some(&sha256(File::open(&current)?)?)
-            {
-                return fail("CLI_DIGEST_MISMATCH", 3);
-            }
-        }
-    } else if !previous.is_file() {
-        return fail("NO_PREVIOUS_CLI", 3);
-    }
-    if args.restore_previous && crate::ingress::Ingress::load(instance)?.is_some() {
-        if !is_elf(&previous)? || previous.is_symlink() {
-            return fail("INGRESS_CLI_DOWNGRADE", 3);
-        }
-        let mut command = Command::new(&previous);
-        command.arg("--version");
-        let version = run(
-            &mut command,
-            Run::timeout(10),
-            "INGRESS_CLI_DOWNGRADE",
-            "INGRESS_CLI_DOWNGRADE",
-        )?;
-        let version = std::str::from_utf8(&version)
-            .unwrap_or_default()
-            .trim()
-            .strip_prefix("banira ")
-            .map(|value| format!("v{}", value.trim_start_matches('v')))
-            .ok_or_else(|| Error::new("INGRESS_CLI_DOWNGRADE", 3))?;
-        crate::external::compatible_version(&version)
-            .map_err(|_| Error::new("INGRESS_CLI_DOWNGRADE", 3))?;
-    }
-    let running = unit.is_file() && systemctl(&["is-active", "--quiet", &name]).is_ok();
-    if unit.is_file() {
-        // Do not migrate an installed user unit if the service manager is unreachable.
-        systemctl(&["show", "--property=LoadState", &name])?;
-        if running {
-            systemctl(&["stop", &name])?;
-        }
-    }
-    let rollback = tempfile::tempdir_in(&instance.bin)?;
-    let rollback_exec = rollback.path().join("executable");
-    let rollback_unit = rollback.path().join("agent.service");
-    let operation = (|| {
-        if path.is_file() {
-            copy_private(&path, &rollback_exec)?;
-        }
-        if unit.is_file() {
-            copy_private(&unit, &rollback_unit)?;
-        }
-        if args.restore_previous {
-            atomic_file(&path, &mut File::open(&previous)?, 0o700)?;
-            if previous_unit.is_file() {
-                copy_private(&previous_unit, &unit)?;
-            } else if unit.is_file() {
-                fs::remove_file(&unit)?;
-            }
-        } else {
-            instance.install_cli(true)?;
-            if unit.is_file() {
-                write_unit(instance, &unit)?;
-            }
-        }
-        if rollback_unit.is_file() || unit.is_file() {
-            systemctl(&["daemon-reload"])?;
-            if running && unit.is_file() {
-                let heartbeat = instance.root.join("bridge/status/heartbeat.json");
-                let before = fs::read(&heartbeat).ok();
-                systemctl(&["start", &name])?;
-                let mut verified = false;
-                for _ in 0..25 {
-                    if fs::read(&heartbeat)
-                        .ok()
-                        .is_some_and(|content| Some(content) != before)
-                    {
-                        verified = true;
-                        break;
-                    }
-                    thread::sleep(Duration::from_secs(1));
-                }
-                if !verified {
-                    return fail("AGENT_HEARTBEAT_TIMEOUT", 4);
-                }
-            }
-        }
-        Ok(())
-    })();
-    if let Err(error) = operation {
-        if running {
-            let _ = systemctl(&["stop", &name]);
-        }
-        if rollback_exec.is_file() {
-            atomic_file(&path, &mut File::open(&rollback_exec)?, 0o700)?;
-        }
-        if rollback_unit.is_file() {
-            copy_private(&rollback_unit, &unit)?;
-            systemctl(&["daemon-reload"])?;
-        }
-        if running {
-            systemctl(&["start", &name])?;
-        }
-        return Err(error);
-    }
-    if !args.restore_previous && rollback_exec.is_file() {
-        fs::create_dir_all(&saved)?;
-        copy_private(&rollback_exec, &previous)?;
-        if rollback_unit.is_file() {
-            copy_private(&rollback_unit, &previous_unit)?;
-        } else if previous_unit.is_file() {
-            fs::remove_file(&previous_unit)?;
-        }
-        sync_dir(&saved)?;
-    }
-    Ok(json!({"ok":true}))
-}
+mod upgrade;
+pub use upgrade::{UpgradeCli, upgrade_cli};

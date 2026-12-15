@@ -105,6 +105,8 @@ enum Operation {
     Restore(Restore),
     /// Rehearse or apply recovery from a backup made by a previous release.
     Rollback(Restore),
+    #[command(hide = true)]
+    CliContract,
     /// Independently replace the host executable and migrate its user service.
     UpgradeCli(UpgradeCli),
     /// Manage the opt-in host maintenance service.
@@ -460,6 +462,12 @@ fn configure(cli: &mut Cli, instance: &mut Instance) -> Result<()> {
 
 fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
     let operation = &cli.command;
+    if matches!(operation, Operation::CliContract) {
+        return Ok((
+            json!({"version":VERSION,"cliProtocol":1,"agentProtocol":1}),
+            0,
+        ));
+    }
     match operation {
         Operation::Install(args) => {
             let mut args = args.as_ref().clone();
@@ -575,6 +583,23 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
     } = operation
     {
         return Ok((json!(external::export(instance, args)?), 0));
+    }
+    if let Operation::UpgradeCli(args) = operation {
+        if !args.check && !args.dry_run {
+            confirmed(
+                "Independently replace the instance maintenance CLI?",
+                args.yes,
+            )?;
+        }
+        let _guard = lock(&settings.project)?;
+        let current = instance.settings()?;
+        if current.instance_id != settings.instance_id || current.project != settings.project {
+            return Err(Error::new("INSTANCE_CHANGED", 3));
+        }
+        return Ok((
+            agent::upgrade_cli(instance, &current, args, cli.require_attestation)?,
+            0,
+        ));
     }
     let docker = Docker::new(instance, &settings.project)?;
     let release = instance.release(None)?;
@@ -746,13 +771,6 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
                 cli.require_attestation,
                 Approval::default(),
             );
-        }
-        Operation::UpgradeCli(args) => {
-            confirmed(
-                "Independently replace the instance maintenance CLI?",
-                args.yes,
-            )?;
-            agent::upgrade_cli(instance, &settings, args)?
         }
         Operation::Tls { action } => match action {
             tls::Action::ExportCa => tls::export_ca(&docker, &release)?,
