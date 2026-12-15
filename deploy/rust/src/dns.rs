@@ -761,8 +761,13 @@ pub fn diagnostics(
     ingress: &Ingress,
     config: &Config,
 ) -> Value {
+    if docker.instance.policy.allow_acme().is_err() {
+        return json!({"provider":config.provider,"skipped":true,"reason":"networkPolicy"});
+    }
     let client = crate::source::checked_client(None, true).ok();
-    let public_dns = crate::source::checked_client(None, false).ok();
+    let public_dns = (!docker.instance.policy.local())
+        .then(|| crate::source::checked_client(None, false).ok())
+        .flatten();
     let acme = client.as_ref().is_some_and(|client| {
         client
             .get(config.directory_url())

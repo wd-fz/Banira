@@ -4,6 +4,8 @@
 
 ## 准备 Linux 主机
 
+使用 v0.5.2 候选包时参阅[网络策略与错误码](lifecycle-052.md)。不指定网络策略仍保持严格断网。
+
 - 预装 Docker Engine 26+、Compose 插件 2.40.3+、Bash、GNU coreutils、tar 和 gzip。运行 `docker version` 与 `docker compose version`，确认当前账户可以操作本机 Docker。安装器不会安装宿主软件、修改用户组、防火墙或信任库。
 - 核对系统时间。在解压盘留出发行索引中 expandedBytes 对应的空间，安装目录至少留 2 GiB，Docker 数据盘、后续作业和备份另计。只读介质可存放解压后的包，临时目录须可写、可执行。实例目录应放在持久、可写、私有位置。
 - 分别给主站和资源站配置不同的主机名，如 banira.school.test 和 files.school.test。让服务器及学生设备通过校内 DNS 或 hosts 解析到服务器。仅本机试用可把两者解析到 127.0.0.1，并指定 `--listen-address 127.0.0.1`。默认使用 80 和 443，可在向导中修改或仅开启 HTTPS。

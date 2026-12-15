@@ -23,6 +23,9 @@ const VERSION: &str = match option_env!("BANIRA_BUILD_VERSION") {
 #[derive(Parser)]
 #[command(name = "banira", version = VERSION, args_override_self = true)]
 struct Cli {
+    /// Artifact and certificate access for this invocation. Packages always use local artifacts.
+    #[arg(long, global = true, value_enum)]
+    network_policy: Option<banira_maintenance::policy::Policy>,
     #[arg(long, global = true)]
     root: Option<PathBuf>,
     #[arg(long, global = true, help = "Print a versioned JSON response")]
@@ -400,6 +403,61 @@ fn guide(args: &mut Install) -> Result<()> {
     Ok(())
 }
 
+fn configure(cli: &mut Cli, instance: &mut Instance) -> Result<()> {
+    use banira_maintenance::{
+        ingress::{CertificateMode, Ingress},
+        policy::Policy,
+    };
+    let packaged = matches!(cli.command, Operation::Offline { .. });
+    let release = match &mut cli.command {
+        Operation::Install(args) => Some(&mut args.release),
+        Operation::Prefetch { release, .. } => Some(release),
+        Operation::Update(args) => Some(&mut args.release),
+        Operation::Offline {
+            action: banira_maintenance::offline::Action::Deploy { options, .. },
+        } => Some(&mut options.release),
+        _ => None,
+    };
+    let policy = Policy::resolve(
+        cli.network_policy,
+        release.as_ref().is_some_and(|r| r.offline),
+        packaged,
+    )?;
+    instance.policy = policy;
+    if let Some(r) = release {
+        r.offline = policy.local();
+    }
+    match &cli.command {
+        Operation::Bundle {
+            action: bundle::Action::Create(_),
+        }
+        | Operation::CheckUpdate { .. }
+        | Operation::Agent {
+            action: AgentAction::Run | AgentAction::Once,
+        }
+        | Operation::Approve { .. } => policy.allow_download()?,
+        Operation::Tls {
+            action: tls::Action::DnsCredentials(_),
+        } => policy.allow_acme()?,
+        Operation::Update(_)
+        | Operation::Restart { .. }
+        | Operation::Resume
+        | Operation::Rollback(_)
+        | Operation::Restore(_)
+        | Operation::Ingress {
+            action: ingress::Action::Configure(_),
+        } if policy == Policy::Offline => {
+            if Ingress::load(instance)?.is_some_and(|i| {
+                matches!(i.tls_mode, CertificateMode::Dns | CertificateMode::Public)
+            }) {
+                policy.allow_acme()?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
     let operation = &cli.command;
     match operation {
@@ -413,6 +471,13 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
                 guide(&mut args)?;
             }
             let plan = operations::plan_install(instance, &args)?;
+            if args.release.offline && cli.network_policy.is_some() {
+                let mode = args.https.tls_mode.unwrap_or(Mode::Public);
+                let proxy = ingress::CertificateMode::from(mode).into();
+                let local = bundle::cached_args(instance, &args.release, args.pg_major, proxy)?;
+                Source::new(instance, cli.require_attestation)?
+                    .manifest(&local, Channel::Stable)?;
+            }
             if args.dry_run {
                 return Ok((plan.summary, 0));
             }
@@ -769,8 +834,11 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
 
 fn main() -> ExitCode {
     private_umask();
-    let cli = Cli::parse();
-    let (mut value, code) = match root(&cli).and_then(|instance| execute(&instance, &cli)) {
+    let mut cli = Cli::parse();
+    let (mut value, code) = match root(&cli).and_then(|mut instance| {
+        configure(&mut cli, &mut instance)?;
+        execute(&instance, &cli)
+    }) {
         Ok((value, code)) => (value, code),
         Err(error) => (error.dto(), error.exit),
     };

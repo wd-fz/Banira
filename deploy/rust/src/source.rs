@@ -109,6 +109,7 @@ pub fn checked_client(ca: Option<&Path>, direct: bool) -> Result<Client> {
 }
 
 pub struct Source {
+    policy: crate::policy::Policy,
     pub attest: bool,
     pub network: Network,
     host_trusted_root: Option<PathBuf>,
@@ -119,6 +120,7 @@ impl Source {
         Ok(Self {
             attest,
             network: Network::load(instance)?,
+            policy: instance.policy,
             host_trusted_root: Some(instance.config.join("trusted-root.jsonl"))
                 .filter(|path| path.is_file()),
         })
@@ -136,6 +138,7 @@ impl Source {
         etag: Option<&str>,
         mirror: bool,
     ) -> Result<Response> {
+        self.policy.allow_download()?;
         let client = self.network.client()?;
         let mut url = Url::parse(uri).map_err(|_| Error::new("UNTRUSTED_SOURCE", 3))?;
         for _ in 0..5 {
@@ -225,7 +228,13 @@ impl Source {
         if !self.attest {
             return Ok(());
         }
+        if self.policy.local()
+            && (proof.is_none() || trusted_root.or(self.host_trusted_root.as_deref()).is_none())
+        {
+            return fail("OFFLINE_ATTESTATION_REQUIRED", 3);
+        }
         let mut gh = Command::new("gh");
+        gh.env("GH_NO_UPDATE_NOTIFIER", "1");
         gh.args(["attestation", "verify"]).arg(manifest).args([
             "--repo",
             REPOSITORY,
