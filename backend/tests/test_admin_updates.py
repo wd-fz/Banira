@@ -107,3 +107,22 @@ def test_check_is_idempotent_and_rate_limited(app, tmp_path, monkeypatch):
     assert change(client, "POST", ROUTE + "/check", json={"requestId": "d" * 32}).status_code == 429
     with app.app_context():
         assert db.session.scalar(select(func.count()).select_from(UpdateOutbox)) == 1
+
+
+def test_host_versions_are_read_only_scoped_and_fresh(app, tmp_path, monkeypatch):
+    account(app, "host-viewer", "admin")
+    client = sign_in(app, "host-viewer")
+    _, status = provision(tmp_path, monkeypatch)
+    path = "/api/v1" + ROUTE + "/status"
+    assert client.get(path).json["components"] is None
+    sample = dict(schemaVersion=1, instanceId=IDENTITY, cli="v0.6.0", agent="v0.6.0", compatible=True,
+                  sampledAt=timestamp(), protocol=1, ignoredSecret="never expose this")
+    for overrides in [{}, {"protocol": 2}, {"instanceId": "f" * 32}, {"cli": "/bin/test"},
+                      {"sampledAt": timestamp(datetime.now(UTC) - timedelta(minutes=5))}]:
+        write_file(status, "components.json", sample | overrides, replace=True, limit=STATUS_BYTES)
+        result = client.get(path).json["components"]
+        if not overrides or "protocol" in overrides:
+            assert result == {"cli": "v0.6.0", "agent": "v0.6.0", "sampledAt": sample["sampledAt"],
+                              "compatible": not overrides}
+        else:
+            assert result is None

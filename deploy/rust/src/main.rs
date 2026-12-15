@@ -44,6 +44,9 @@ enum Operation {
     Adopt(Adopt),
     /// Check the published channel.
     CheckUpdate {
+        /// Show installed CLI, running agent and application compatibility in a v2 report.
+        #[arg(long)]
+        all: bool,
         #[arg(long, value_enum, default_value = "stable")]
         channel: Channel,
     },
@@ -616,7 +619,16 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
             let code = if report["ok"] == true { 0 } else { 3 };
             return Ok((report, code));
         }
-        Operation::CheckUpdate { channel } => {
+        Operation::CheckUpdate { channel, all } => {
+            if *all {
+                return agent::check_all(
+                    instance,
+                    &settings,
+                    &release,
+                    *channel,
+                    cli.require_attestation,
+                );
+            }
             return operations::check_update(
                 &Source::new(
                     instance,

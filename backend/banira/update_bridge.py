@@ -81,10 +81,26 @@ def record(identity, bridge=None):
         return None
 
 
+def component_versions(directory, identity, clock):
+    """Only expose fresh, instance-bound version fields from the read-only status mount."""
+    try:
+        value = read_file(directory / "components.json", STATUS_BYTES)
+        stamp = time_value(value["sampledAt"])
+        if (value["instanceId"] != identity or value["schemaVersion"] != PROTOCOL
+                or not -5 <= (clock - stamp).total_seconds() <= 90
+                or not all(match(VERSION, value[name]) for name in ("cli", "agent"))
+                or type(value["protocol"]) is not int or type(value["compatible"]) is not bool):
+            return None
+        return {"cli": value["cli"], "agent": value["agent"], "sampledAt": value["sampledAt"],
+                "compatible": value["protocol"] == PROTOCOL and value["compatible"] and value["cli"] == value["agent"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def public_status():
     bridge = configured()
     if bridge is None:
-        return {"agent": "disabled", "agentLastSeenAt": None, "candidate": None, "checkedAt": None,
+        return {"components": None, "agent": "disabled", "agentLastSeenAt": None, "candidate": None, "checkedAt": None,
                 "checkErrorCode": None, "phase": "IDLE", "backupAt": None, "requests": [], "canRequest": False}
     identity, directory, _ = bridge
     clock = datetime.now(UTC)
@@ -114,13 +130,14 @@ def public_status():
                 active.append(published)
         live = progress(bridge)
         return {"agent": "online" if online else "offline", "agentLastSeenAt": seen,
+                "components": component_versions(directory, identity, clock) if online else None,
                 "candidate": candidate, "checkedAt": optional_time(check.get("checkedAt")),
                 "checkErrorCode": code(check.get("errorCode")),
                 "phase": live.get("phase") or (value["phase"] if value["phase"] in PHASES else "IDLE"),
                 "backupAt": optional_time(live.get("backupAt")) or optional_time(value.get("backupAt")), "requests": active,
                 "canRequest": bool(online and value.get("canRequest") is True)}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return {"agent": "offline", "agentLastSeenAt": seen, "candidate": None, "checkedAt": None,
+        return {"components": None, "agent": "offline", "agentLastSeenAt": seen, "candidate": None, "checkedAt": None,
                 "checkErrorCode": None, "phase": "IDLE", "backupAt": None, "requests": [], "canRequest": False}
 
 

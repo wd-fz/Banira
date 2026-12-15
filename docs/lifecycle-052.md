@@ -1,4 +1,4 @@
-# v0.5.2 部署与生命周期变更记录
+# v0.6.0 部署与生命周期变更记录
 
 这是候选版本使用说明。已发布的 v0.5.1 包不识别新参数，旧安装方式见[离线手册](offline-install.md)。正式发行仍须通过[路线图](deployment-lifecycle-roadmap.md)的全部安全与兼容性门禁。
 
@@ -31,7 +31,7 @@
 cd "$HOME/banira"
 bin/banira upgrade-cli --check
 bin/banira upgrade-cli --dry-run
-bin/banira upgrade-cli --version v0.5.2 --yes
+bin/banira upgrade-cli --version v0.6.0 --yes
 bin/banira upgrade-cli --network-policy offline --from /media/usb/banira-linux-amd64 --checksum /media/usb/banira-linux-amd64.sha256 --yes
 bin/banira upgrade-cli --restore-previous --yes
 ```
@@ -64,3 +64,19 @@ bin/banira upgrade-cli --restore-previous --yes
 无配置时使用官方源。配置后依次处理超时、连接中断、429、临时 5xx 或缺件，只有显式开启回退时才追加官方源。每源尝试 1–6 次，默认 4 次。按指数退避并加抖动，支持两种 Retry-After，超过 30 秒不提前重试该请求。续传验证绑定来源、强 ETag、范围与总长。认证、证书、重定向或内容校验异常直接失败。受限与离线策略优先于所有回退设置。
 
 `banira doctor --network --details` 在原摘要外按配置顺序增加匿名探测结果。空列表为未配置，policySkipped 表示策略禁止。匿名 401/403 表示服务要求认证，不代表实际密钥错误。限流请在服务器允许后重试，证书错误请检查校时和学校 CA，重定向只报告首跳。DNS API 与 ACME 仅按已安装入口探测，不发送服务商密钥。未加 --details 的 JSON 兼容旧版。
+
+## P4 统一版本和组合更新
+
+直接从 v0.5.1 进入 v0.6.0。先用经核验的新版外部程序运行旧实例的 `upgrade-cli`，或者直接从它运行组合更新。宿主机执行以下命令，普通管理员只读查看最近一次可信采样。后台不提供宿主机程序替换操作。
+
+```sh
+bin/banira check-update --all --json
+bin/banira update --all --version v0.6.0 --dry-run
+bin/banira update --all --version v0.6.0 --yes
+```
+
+未带 --all 时保留原更新路径和检查 v1 JSON。统一检查用 v2，退出码 0 表示存在更新，2 表示无需更新。代理没有新鲜采样时报告未知。管理员接口仅展示实例一致、心跳在线且 90 秒内采样的 CLI 和代理版本、匹配状态及时间。历史代理不需要升级桥接协议。
+
+发行清单、CLI 索引和独立 [compatibility.json](../specifications/compatibility-v1.schema.json) 绑定同一版本、源码提交及证明。应用保留 v0.5.1 的 v1 部署路径，推荐与应用同版 CLI，代理协议 1。执行中的编排器不满足下限时先独立更新 CLI。旧版缺失声明时不推断新兼容性。指定本地 --manifest 时，把该清单、compatibility.json、cli-manifest.json、对应 banira-linux-架构 和证明放入同一可信目录，另传 --archive。断网再传 --offline，启用证明时传 --proof 和 --trusted-root。完整预制包的 install.sh 升级仍只更新应用。
+
+宿主机一直持有同一项目锁。预检与镜像准备完成后，独立验证和替换 CLI，再检查教学窗口、配置并进入应用维护。CLI 已是目标摘要时保留之前的恢复点。业务失败看 `status` 中的 phase、cliPhase 和 cli。cliPhase 为 VERIFYING 时检查 bin/.cli-transaction，未完成替换先执行 `upgrade-cli --resume --yes`，再按应用事务执行 `resume` 或带已核验备份的 `rollback`。CLI 已 VERIFIED 时，恢复应用不会撤销 CLI。若确需回退启动器，先核对运行版本的下限，再单独执行 `upgrade-cli --restore-previous --yes`。运行 v0.6.0 时拒绝回退到 v0.5.1 以下。

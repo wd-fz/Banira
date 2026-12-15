@@ -25,6 +25,9 @@ const EMPTY_PG: &str = include_str!("probes/empty_pg.py");
 
 #[derive(Clone, Default, Args)]
 pub struct Update {
+    /// Also verify and update the native CLI and its agent before the application cutover.
+    #[arg(long)]
+    pub all: bool,
     #[command(flatten)]
     pub release: ReleaseArgs,
     #[arg(long, value_enum, default_value = "stable")]
@@ -387,7 +390,45 @@ pub fn update(
                 })?;
         let new_version = tag(&manifest.version)?;
         let old_version = tag(&old.version)?;
+        if options.all && approval.id.is_some() {
+            return fail("HOST_UPDATE_ONLY", 3);
+        }
         if new_version == old_version {
+            if options.all {
+                if old.digest.as_ref().is_some_and(|d| {
+                    old.variant
+                        .as_deref()
+                        .and_then(|v| manifest.image(v))
+                        .is_none_or(|im| &im.digest != d)
+                }) || old
+                    .archive_digest
+                    .as_ref()
+                    .is_some_and(|d| d.trim_start_matches("sha256:") != manifest.archive.sha256)
+                {
+                    return fail("PUBLISHED_DIGEST_CHANGED", 3);
+                }
+                let arch = docker.preflight(Some(&manifest))?;
+                transaction.enter("STAGED",json!({"application":"CURRENT","cliPhase":"VERIFYING","targetVersion":manifest.version}))?;
+                let cli = crate::agent::coordinated(
+                    instance,
+                    settings,
+                    &source,
+                    &manifest,
+                    &args,
+                    &arch,
+                    options.dry_run,
+                )?;
+                let status = if cli["available"] == true { 0 } else { 2 };
+                transaction.enter(
+                    if options.dry_run {
+                        "PREFLIGHT"
+                    } else {
+                        "SUCCEEDED"
+                    },
+                    json!({"cli":cli,"cliPhase":if options.dry_run{"PREVIEW"}else{"VERIFIED"}}),
+                )?;
+                return Ok((transaction.record.clone(), status));
+            }
             transaction.enter("FAILED_SAFE", json!({"errorCode":"ALREADY_CURRENT"}))?;
             return Ok((
                 json!({"phase":"IDLE","current":old.version,"available":false}),
@@ -471,10 +512,13 @@ pub fn update(
             return fail("NEW_CONFIG_INCOMPATIBLE", 3);
         }
         if options.dry_run {
-            return Ok((
-                json!({"phase":"PREFLIGHT","dryRun":true,"current":old.version,"candidate":release.version,"digest":release.digest}),
-                0,
-            ));
+            let mut preview = json!({"phase":"PREFLIGHT","dryRun":true,"current":old.version,"candidate":release.version,"digest":release.digest});
+            if options.all {
+                preview["cli"] = crate::agent::coordinated(
+                    instance, settings, &source, &manifest, &args, &arch, true,
+                )?;
+            }
+            return Ok((preview, 0));
         }
         prepare_images(
             docker,
@@ -487,6 +531,17 @@ pub fn update(
             return fail("CONFIG_CHANGED", 3);
         }
         teaching_window(docker, old, false)?;
+        if options.all {
+            transaction.enter("STAGED", json!({"cliPhase":"VERIFYING"}))?;
+            let cli = crate::agent::coordinated(
+                instance, settings, &source, &manifest, &args, &arch, false,
+            )?;
+            transaction.enter("STAGED", json!({"cli":cli,"cliPhase":"VERIFIED"}))?;
+            teaching_window(docker, old, false)?;
+            if transaction.record["configSha256"] != config_digest(instance)? {
+                return fail("CONFIG_CHANGED", 3);
+            }
+        }
         if let Some(hook) = &mut approval.before_stop {
             hook()?;
         }

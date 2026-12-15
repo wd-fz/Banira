@@ -93,6 +93,15 @@ for attempt in 1 2 3 4; do
   fi
   sleep "$((attempt * 8))"
 done
+if [[ -n ${BANIRA_PREBUILT:-} ]]; then
+  case "$arch" in
+    amd64) prior_sha=01d1c986403018076b6fbf3c7e9bd91f7bf274ebe5938e9eb682483962619bd0 ;;
+    arm64) prior_sha=a7b16194e714642c197a4dcb4f99c67fee419db96e1d5e58c72e16aaeaf162c4 ;;
+    *) exit 1 ;;
+  esac
+  curl -fsSL --retry 3 --proto '=https' "https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-linux-$arch" -o "$work/prior"
+  echo "$prior_sha  $work/prior" | sha256sum -c -
+fi
 next_version=
 candidate="$work/candidate"
 package="$work/read only media"
@@ -283,10 +292,23 @@ if [[ -n $next_version ]]; then
     update=("${installer[@]}" --directory "$root" --upgrade "${credentials[@]}")
   fi
   "${update[@]}" --dry-run | jq -e '.phase=="PREFLIGHT"'
+  interrupted_update=("${cli[@]}" update --offline --version "$next_version")
+  if [[ -n ${BANIRA_PREBUILT:-} ]]; then
+    # Use a real older installed CLI with the frozen, native release sidecars.
+    install -m 0700 "$work/prior" "$root/bin/banira"
+    interrupted_update+=(--all --manifest "$repo/release/release-manifest.json" --archive "$candidate/banira-$next_version.tar.gz")
+    "${interrupted_update[@]}" --dry-run | jq -e '.phase=="PREFLIGHT" and .cli.current=="v0.5.1" and .cli.available and (.cli.updated|not)'
+    cmp "$work/prior" "$root/bin/banira"
+  fi
   for phase in maintenance migration; do
     printf '%s\n' "$phase" > "$work/tests/interrupt"
     interrupted=0
-    "${cli[@]}" update --offline --version "$next_version" --yes || interrupted=$?
+    "${interrupted_update[@]}" --yes || interrupted=$?
+    if [[ -n ${BANIRA_PREBUILT:-} ]]; then
+      cmp "$native" "$root/bin/banira"
+      cmp "$work/prior" "$root/bin/previous-cli/banira"
+      jq -e '.cliPhase=="VERIFIED" and .cli.candidate==.targetVersion' "$root/state/transaction.json"
+    fi
     mv "$work/tests/interrupt" "$work/interrupt-$phase"
     test "$interrupted" = 137
     test -f "$root/config/maintenance/enabled"

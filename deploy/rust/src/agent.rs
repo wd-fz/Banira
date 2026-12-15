@@ -163,6 +163,10 @@ impl<'a> Agent<'a> {
     }
 
     fn snapshot(&self, release: &Release, records: &[Value]) -> Result<Value> {
+        self.public(
+            "components.json",
+            &upgrade::components(self.instance(), &self.settings),
+        )?;
         let previous: Value = read_json(&self.statuses.join("status.json")).unwrap_or(Value::Null);
         let installed = status(&self.docker, release, &self.settings).unwrap_or(Value::Null);
         if let Err(error) =
@@ -789,4 +793,5 @@ fn is_elf(path: &Path) -> Result<bool> {
 }
 
 mod upgrade;
-pub use upgrade::{UpgradeCli, upgrade_cli};
+pub(crate) use upgrade::coordinated;
+pub use upgrade::{UpgradeCli, check_all, upgrade_cli};
