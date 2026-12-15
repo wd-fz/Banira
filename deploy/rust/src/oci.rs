@@ -597,3 +597,120 @@ impl Verified {
         Ok(self.receipt)
     }
 }
+
+#[cfg(test)]
+mod mirror_tests {
+    use super::*;
+    use crate::network::Mirror;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::process::Command;
+    use std::sync::Arc;
+
+    #[test]
+    fn authenticated_prefix_is_scoped_and_cross_origin_redirect_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        for args in [
+            vec![
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:P-256",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=mirror.example",
+                "-addext",
+                "subjectAltName=DNS:mirror.example",
+                "-addext",
+                "basicConstraints=CA:FALSE",
+                "-keyout",
+                "key.pem",
+                "-outform",
+                "DER",
+                "-out",
+                "cert.der",
+            ],
+            vec![
+                "pkcs8", "-topk8", "-nocrypt", "-in", "key.pem", "-outform", "DER", "-out",
+                "key.der",
+            ],
+        ] {
+            assert!(
+                Command::new("openssl")
+                    .args(args)
+                    .current_dir(dir.path())
+                    .output()
+                    .unwrap()
+                    .status
+                    .success()
+            );
+        }
+        let der = fs::read(dir.path().join("cert.der")).unwrap();
+        let key = rustls::pki_types::PrivatePkcs8KeyDer::from(
+            fs::read(dir.path().join("key.der")).unwrap(),
+        );
+        let config = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![der.clone().into()], key.into())
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let fixture = std::thread::spawn(move || {
+            let (socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut tls = rustls::StreamOwned::new(
+                rustls::ServerConnection::new(Arc::new(config)).unwrap(),
+                socket,
+            );
+            let lines = BufReader::new(&mut tls)
+                .lines()
+                .map(|line| line.unwrap())
+                .take_while(|line| !line.is_empty())
+                .collect::<Vec<_>>();
+            assert_eq!(
+                lines[0],
+                format!(
+                    "GET /v2/ghcr.io/wd-fz/banira/blobs/sha256:{} HTTP/1.1",
+                    "1".repeat(64)
+                )
+            );
+            assert!(
+                lines
+                    .iter()
+                    .any(|line| line.eq_ignore_ascii_case("authorization: Basic bGFiOnNhbXBsZQ=="))
+            );
+            tls.write_all(b"HTTP/1.1 302 Found\r\nLocation: https://ghcr.io/redirect\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            tls.flush().unwrap();
+        });
+        let network = Network {
+            image_mirrors: vec![Mirror {
+                url: Url::parse("https://mirror.example/").unwrap(),
+                prefix: "ghcr.io".into(),
+                user: Some("lab".into()),
+                password: Some("sample".into()),
+            }],
+            fallback_to_official: true,
+            ..Default::default()
+        };
+        let mut registry = Registry::application(&network).unwrap();
+        registry.http = Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .resolve("mirror.example", address)
+            .add_root_certificate(reqwest::Certificate::from_der(&der).unwrap())
+            .build()
+            .unwrap();
+        let failure = registry
+            .request("blobs", &format!("sha256:{}", "1".repeat(64)), 0, None)
+            .unwrap_err();
+        assert_eq!(failure.code, "UNTRUSTED_REGISTRY_REDIRECT");
+        assert!(!fallback(failure.code));
+        fixture.join().unwrap();
+    }
+}

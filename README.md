@@ -40,7 +40,7 @@ npm --prefix frontend run preview:pages
 
 ## 部署正式服务
 
-开发中的 v0.6.0 支持[网络策略、CLI 自更新和统一版本检查](docs/lifecycle-052.md)。下方已发布的 v0.5.1 包仍使用原有参数。
+v0.6.0 支持[网络策略、CLI 自更新和统一版本检查](docs/lifecycle-052.md)。请以[正式发行页](https://github.com/wd-fz/Banira/releases/latest)的已发布附件为准，旧版见 [v0.5.1](https://github.com/wd-fz/Banira/releases/tag/v0.5.1)。
 
 在 Linux amd64 或 arm64 上准备 Docker Engine 26+、Docker Compose 2.40.3+、Bash 和 `sha256sum`。将主站与资源站两个不同域名解析到服务器，分别承载师生登录和 HTML 作业。宿主机无需安装 Python、Node.js 或 Rust。
 
@@ -55,13 +55,13 @@ npm --prefix frontend run preview:pages
 
 | Linux 架构 | SQLite · 推荐 | PG18 |
 |---|---|---|
-| x86_64 | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-amd64.tar.gz.sha256) | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-pg18-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-pg18-amd64.tar.gz.sha256) |
-| aarch64 | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-arm64.tar.gz.sha256) | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-pg18-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-offline-v0.5.1-pg18-arm64.tar.gz.sha256) |
+| x86_64 | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-amd64.tar.gz.sha256) | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-pg18-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-pg18-amd64.tar.gz.sha256) |
+| aarch64 | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-arm64.tar.gz.sha256) | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-pg18-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-pg18-arm64.tar.gz.sha256) |
 
 以下以 x86_64 的 SQLite 包为例。在空目录中放好压缩包和来自可信发行页的校验文件后运行。其他规格只需替换第一行的文件名。
 
 ```sh
-pkg=banira-offline-v0.5.1-amd64
+pkg=banira-offline-v0.6.0-amd64
 sha256sum -c "$pkg.tar.gz.sha256" &&
   tar -xzf "$pkg.tar.gz" &&
   bash "$pkg/install.sh"

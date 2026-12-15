@@ -182,7 +182,7 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
     credentials=(--require-attestation --trusted-root "$work/trusted-root.jsonl")
   fi
   fresh="$work/fresh"
-  new=("$app" "$resource" --directory "$fresh" --project "$project-fresh" "${credentials[@]}")
+  new=("$app" "$resource" --directory "$fresh" --project "$project-fresh" --http-port 18074 --https-port 18475 "${credentials[@]}")
   if [[ $database == postgresql ]]; then
     docker exec "$project-postgres" createdb -U banira portable
     printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-offline-ci@%s/portable\n' "$address" > "$work/fresh.env"
@@ -198,11 +198,13 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   if ! "${installer[@]}" "${new[@]}" --yes | tee "$work/fresh.json" |
       jq -e --arg expected "$next_version" '.runningVersion==$expected and .digest==.runningDigest and (.tls.sha256|length==64)'; then
     cat "$work/fresh.json"
+    docker ps -aq --filter "label=com.docker.compose.project=$project-fresh" |
+      xargs -r docker inspect --format '{{.Name}} {{.State.Status}} {{.State.Error}}'
     exit 1
   fi
   "${offline[@]}" "$fresh/bin/banira" doctor | jq -e '.ok and .checks.tls.ok and .checks.worker.ok'
-  if "${offline[@]}" curl --max-time 3 -fsS "https://$app/api/v1/health" >/dev/null; then exit 1; fi
-  "${offline[@]}" curl --max-time 10 --cacert "$fresh/config/ca.pem" -fsS "https://$app/api/v1/health" -o /dev/null
+  if "${offline[@]}" curl --max-time 3 -fsS "https://$app:18475/api/v1/health" >/dev/null; then exit 1; fi
+  "${offline[@]}" curl --max-time 10 --cacert "$fresh/config/ca.pem" -fsS "https://$app:18475/api/v1/health" -o /dev/null
   docker exec -i "$(docker ps -q --filter "label=com.docker.compose.project=$project-fresh" --filter label=com.docker.compose.service=app)" \
     python - seed-program < "$repo/scripts/lifecycle_fixture.py" | jq -e '.fixture.submissions[0][3]==300'
   if "${installer[@]}" "${new[@]}" --yes > "$work/reinstall.json"; then exit 1; fi

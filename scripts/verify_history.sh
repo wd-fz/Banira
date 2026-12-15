@@ -10,14 +10,16 @@ version=v0.2.0
 archive="banira-$version.tar.gz"
 project="banira-history-${GITHUB_RUN_ID:-$$}-$database"
 export BANIRA_APP_HOST=banira.test BANIRA_RESOURCE_HOST=banira-res.test
-export BANIRA_SECRET_KEY="$(openssl rand -hex 32)" BANIRA_RESOURCE_KEY="$(openssl rand -hex 32)"
+BANIRA_SECRET_KEY="$(openssl rand -hex 32)"
+BANIRA_RESOURCE_KEY="$(openssl rand -hex 32)"
+export BANIRA_SECRET_KEY BANIRA_RESOURCE_KEY
 cd "$workspace"
 curl -fsSL --retry 2 --proto '=https' "https://github.com/wd-fz/Banira/releases/download/$version/$archive" -o "$archive"
 printf '%s  %s\n' 42525c2f942a626708180c203fef0b2ec922ac271f58051ad12f0dd91f5dd0e0 "$archive" | sha256sum -c -
 tar --no-same-owner --same-permissions -xzf "$archive"
 test "$(cat "banira-$version/release-version")" = "$version"
 cd "banira-$version/deploy"
-sed -i '/^{\$BANIRA_.*HOST} {/a\    tls internal' compose.Caddyfile
+sed -i '/^{[$]BANIRA_.*HOST} {/a\    tls internal' compose.Caddyfile
 if [[ -n $candidate ]]; then
   printf '127.0.0.1 %s %s\n' "$BANIRA_APP_HOST" "$BANIRA_RESOURCE_HOST" | sudo tee -a /etc/hosts >/dev/null
   compose=(docker compose -p "$project" -f compose.yaml)
@@ -51,7 +53,7 @@ if [[ $database == postgresql ]]; then
   gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
   docker run -d --user postgres --cap-drop=ALL --security-opt=no-new-privileges --name "$project-pg" -p "$gateway::5432" \
     -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-history-only -e POSTGRES_DB=banira_history postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
-  for attempt in {1..30}; do
+  for _ in {1..30}; do
     if docker exec "$project-pg" pg_isready -U banira -d banira_history; then break; fi
     sleep 1
   done
@@ -65,7 +67,7 @@ if ! "${compose[@]}" up -d --build --wait --wait-timeout 120 2>&1 | tee "$worksp
   if [[ -z $candidate ]] || ! grep -Eq 'failed to bind host port .*:443/tcp: address already in use' "$workspace/startup.log"; then
     exit 1
   fi
-  for attempt in {1..15}; do
+  for _ in {1..15}; do
     if [[ -z $(ss -H -ltn 'sport = :443') ]]; then break; fi
     sleep 1
   done
@@ -184,13 +186,13 @@ PY
       done
       "${cli[@]}" agent run > "$workspace/agent.log" 2>&1 &
       agent_pid=$!
-      for attempt in {1..20}; do
+      for _ in {1..20}; do
         if test -s "$old_root/bridge/status/status.json"; then break; fi
         sleep 1
       done
       "${compose[@]}" stop app
       before=$(jq -er .at "$old_root/bridge/status/heartbeat.json")
-      for attempt in {1..15}; do
+      for _ in {1..15}; do
         if [[ $(jq -er .at "$old_root/bridge/status/heartbeat.json") != "$before" ]]; then break; fi
         sleep 1
       done

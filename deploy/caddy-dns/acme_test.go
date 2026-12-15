@@ -105,6 +105,10 @@ func (lab *dnsLab) serve(writer dns.ResponseWriter, query *dns.Msg) {
 					A:   net.IPv4(127, 0, 0, 1),
 				})
 			}
+		case dns.TypeNS:
+			if question.Name == "ingress.test." {
+				reply.Answer = append(reply.Answer, &dns.NS{Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeNS, Class: dns.ClassINET, Ttl: 1}, Ns: "ns.ingress.test."})
+			}
 		case dns.TypeSOA:
 			if question.Name == "ingress.test." {
 				reply.Answer = append(reply.Answer, &dns.SOA{

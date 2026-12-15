@@ -4,7 +4,7 @@
 
 ## 准备 Linux 主机
 
-使用 v0.5.2 候选包时参阅[网络策略与错误码](lifecycle-052.md)。预制包不指定网络策略仍保持严格断网。若只更新维护程序，请用 [upgrade-cli 的本地文件模式](lifecycle-052.md#p2cli-自更新)，明确指定 `--network-policy offline`。
+使用 v0.6.0 包时参阅[网络策略与错误码](lifecycle-052.md)。预制包不指定网络策略仍保持严格断网。若只更新维护程序，请用 [upgrade-cli 的本地文件模式](lifecycle-052.md#p2cli-自更新)，明确指定 `--network-policy offline`。
 
 - 预装 Docker Engine 26+、Compose 插件 2.40.3+、Bash、GNU coreutils、tar 和 gzip。运行 `docker version` 与 `docker compose version`，确认当前账户可以操作本机 Docker。安装器不会安装宿主软件、修改用户组、防火墙或信任库。
 - 核对系统时间。在解压盘留出发行索引中 expandedBytes 对应的空间，安装目录至少留 2 GiB，Docker 数据盘、后续作业和备份另计。只读介质可存放解压后的包，临时目录须可写、可执行。实例目录应放在持久、可写、私有位置。
@@ -12,11 +12,11 @@
 
 ## 校验和安装
 
-从可信发行页独立获取并核对摘要。在只放对应文件的新目录中操作。下面以 v0.5.1 SQLite x86_64 为例，其他规格替换文件名。校验失败立即停止。
+从可信发行页独立获取并核对摘要。在只放对应文件的新目录中操作。下面以 v0.6.0 SQLite x86_64 为例，其他规格替换文件名。校验失败立即停止。
 
 ```bash
 set -e
-pkg=banira-offline-v0.5.1-amd64
+pkg=banira-offline-v0.6.0-amd64
 sha256sum -c "$pkg.tar.gz.sha256"
 tar -xzf "$pkg.tar.gz"
 cd "$pkg"
