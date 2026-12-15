@@ -6,7 +6,7 @@
 
 ## 一键离线部署
 
-v0.5.2 候选的 CLI 策略与历史命令兼容性见[版本说明](../docs/lifecycle-052.md)。
+v0.6.0 候选的 CLI 策略与历史命令兼容性见[版本说明](../docs/lifecycle-052.md)。
 
 从 v0.5.1 起，[下载对应架构的预制包和校验文件](../README.md#下载预制离线包)即可在已装好 Docker 和 Compose 的服务器上安装。优先选 SQLite。核验后解压，运行包内 `bash install.sh`。离线包自带已校验的原生程序与三套入口所需的镜像，默认内网 HTTPS，不查询最新版。新建可指定 `--directory`、`--teacher`、`--dry-run`。已有实例用 `--upgrade` 预览和升级。详见[离线安装与排错](../docs/offline-install.md)。
 
@@ -59,7 +59,9 @@ bash banira-install.sh --cli ./banira-linux-amd64 --cli-checksum ./banira-linux-
 
 ## 宿主机维护命令
 
-已安装 v0.5.2 或更高版本时，可用 `banira upgrade-cli --check` 查新版，`banira upgrade-cli --dry-run` 验证，`banira upgrade-cli --yes` 安装。此命令与应用更新独立。[离线更新和故障恢复](../docs/lifecycle-052.md#p2cli-自更新)
+已安装 v0.6.0 或更高版本时，可用 `banira upgrade-cli --check` 查新版，`banira upgrade-cli --dry-run` 验证，`banira upgrade-cli --yes` 安装。此命令与应用更新独立。[离线更新和故障恢复](../docs/lifecycle-052.md#p2cli-自更新)
+
+运行 `banira check-update --all` 查看应用、CLI 和维护代理的版本，运行 `banira update --all --dry-run` 预览组合变更。详见[更新顺序和恢复](../docs/lifecycle-052.md#p4-统一版本和组合更新)。
 
 从 v0.3.0 或 v0.5.1 迁移时，下载并校验发行版的独立二进制。运行 `./banira-linux-amd64 --root "$HOME/banira" upgrade-cli --checksum ./banira-linux-amd64.sha256 --yes`。arm64 使用对应产物。`--restore-previous` 可恢复同一实例以前的启动器和代理单元。业务数据的恢复由 `rollback` 实施。 [部署体验实施记录](../docs/deployment-experience-report.md)
 

@@ -52,6 +52,9 @@ class Promotion(unittest.TestCase):
     def test_required(self):
         names = required("v0.5.1")
         self.assertEqual(len(names), 41)
+        self.assertNotIn("compatibility.json", names)
+        self.assertIn("compatibility.json", required("v0.6.0"))
+        self.assertEqual(len(required("v0.6.0")), 42)
         self.assertEqual(sum(n.startswith("banira-offline-") and n.endswith(".tar.gz") for n in names), 4)
 
     def test_resume_after_interruption(self):

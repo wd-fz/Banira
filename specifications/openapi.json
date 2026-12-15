@@ -1730,6 +1730,37 @@
                         }
                       ]
                     },
+                    "components": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cli": {
+                              "type": "string"
+                            },
+                            "agent": {
+                              "type": "string"
+                            },
+                            "compatible": {
+                              "type": "boolean"
+                            },
+                            "sampledAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          },
+                          "required": [
+                            "cli",
+                            "agent",
+                            "compatible",
+                            "sampledAt"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "checkErrorCode": {
                       "anyOf": [
                         {
@@ -1900,6 +1931,7 @@
                     "agent",
                     "agentLastSeenAt",
                     "checkedAt",
+                    "components",
                     "checkErrorCode",
                     "phase",
                     "backupAt",

@@ -28,6 +28,8 @@ def required(version):
     assets = {"cli-manifest.json", "release-manifest.json", "ingress-manifest.json",
               "offline-index.json", "native-evidence.json", "verification.json",
               "release-provenance.jsonl", "ingress-provenance.jsonl", "offline-provenance.jsonl"}
+    if version_key(version)[:3] >= (0, 6, 0):
+        assets.add("compatibility.json")
     signed = [f"banira-{version}.tar.gz"]
     signed.extend(name + ".tar.gz" for _, _, name in packages(version))
     for arch in ARCHITECTURES:
@@ -47,6 +49,12 @@ def index(version, commit):
     for manifest in (release, ingress, read(BASE / "cli-manifest.json")):
         if (manifest["version"], manifest["sourceCommit"]) != (version, commit):
             raise ValueError("Mismatched release revision")
+    if "compatibility.json" in required(version):
+        compatibility = read(BASE / "compatibility.json")
+        if compatibility != {"schemaVersion": 1, "version": version, "sourceCommit": commit,
+                             "minimumCli": "v0.5.1", "recommendedCli": version,
+                             "agentProtocol": {"minimum": 1, "maximum": 1}}:
+            raise ValueError("Mismatched compatibility metadata")
     if evidence["strict_blocks"] or evidence["revision"] != commit:
         raise ValueError("Missing security acceptance")
     result = []

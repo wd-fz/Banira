@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "version", "sourceCommit", "minimumCli", "recommendedCli", "agentProtocol"],
+  "$defs": {"tag": {"type": "string", "maxLength": 80, "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+(-[a-zA-Z0-9.-]+)?$"}},
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "version": {"$ref": "#/$defs/tag"},
+    "sourceCommit": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
+    "minimumCli": {"$ref": "#/$defs/tag"},
+    "recommendedCli": {"$ref": "#/$defs/tag"},
+    "agentProtocol": {
+      "type": "object", "additionalProperties": false, "required": ["minimum", "maximum"],
+      "properties": {"minimum": {"type": "integer", "minimum": 1}, "maximum": {"type": "integer", "minimum": 1}}
+    }
+  }
+}

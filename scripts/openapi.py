@@ -262,6 +262,7 @@ def specification():
     add("GET", "/admin/updates/status", "查看运行版本与维护代理状态",
         obj(schemaVersion=I, currentVersion=nullable(S), currentDigest=nullable(S), mode=S, schoolTimeZone=S,
             schemaRevision=nullable(S), agent=S, agentLastSeenAt=nullable(D), checkedAt=nullable(D),
+            components=nullable(obj(cli=S, agent=S, compatible=B, sampledAt=D)),
             checkErrorCode=nullable(S), phase=S, backupAt=nullable(D), canRequest=B, activeRequest=nullable(update_request),
             candidate=nullable(obj(version=S, digest=nullable(S), schemaRevision=S, notes=S))), **admin)
     add("POST", "/admin/updates/check", "请求维护代理检查正式版本", obj(id=S, message=S),

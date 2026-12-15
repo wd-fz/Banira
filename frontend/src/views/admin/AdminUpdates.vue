@@ -139,6 +139,12 @@ async function submit() {
       <dt>数据库修订</dt><dd><code>{{ state.schemaRevision ?? '未知' }}</code></dd>
       <template v-if="state.currentDigest"><dt>镜像摘要</dt><dd><code :title="state.currentDigest">{{ state.currentDigest.slice(0, 19) }}</code></dd></template>
       <dt>维护代理</dt><dd>{{ agentNames[state.agent] }}<template v-if="state.agentLastSeenAt"> · {{ date(state.agentLastSeenAt) }}</template></dd>
+      <template v-if="state.components">
+        <dt>宿主机 CLI</dt><dd>{{ state.components.cli }}</dd>
+        <dt>代理版本</dt><dd>{{ state.components.agent }}</dd>
+        <dt>组件兼容性</dt><dd>{{ state.components.compatible ? '协议兼容，版本一致' : '请在宿主机核对版本' }} · {{ date(state.components.sampledAt) }}</dd>
+      </template>
+      <template v-else-if="state.agent !== 'disabled'"><dt>宿主机组件</dt><dd>暂无有效采样</dd></template>
       <dt>最后检查</dt><dd>{{ date(state.checkedAt) }}</dd>
       <dt>升级前备份</dt><dd>{{ date(state.backupAt) }}</dd>
       <dt>更新阶段</dt><dd>{{ states[state.phase] ?? state.phase }}</dd>

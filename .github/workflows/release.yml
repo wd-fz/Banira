@@ -50,7 +50,7 @@ jobs:
             PYTHONPATH=deploy python3 -c 'import sys; from lifecycle.manifest import version_key; version_key(sys.argv[1])' "$GITHUB_REF_NAME"
             version="$GITHUB_REF_NAME"
           else
-            version="v0.5.2-ci.$GITHUB_RUN_NUMBER"
+            version="v0.6.0-ci.$GITHUB_RUN_NUMBER"
           fi
           printf 'name=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -838,6 +838,7 @@ jobs:
             release/banira-linux-amd64
             release/banira-linux-arm64
             release/cli-manifest.json
+            release/compatibility.json
             release/release-manifest.json
             release/ingress-manifest.json
             release/verification.json
@@ -853,7 +854,7 @@ jobs:
           sha256sum -c "$bundle.sha256"
           install -m 0644 "$ATTESTATION_BUNDLE" release-provenance.jsonl
           install -m 0644 "$ATTESTATION_BUNDLE" ingress-provenance.jsonl
-          for subject in "$bundle" release-manifest.json ingress-manifest.json cli-manifest.json banira-linux-amd64 banira-linux-arm64 verification.json native-evidence.json ./*.spdx.json ./*.vulnerabilities.json; do
+          for subject in "$bundle" release-manifest.json ingress-manifest.json cli-manifest.json compatibility.json banira-linux-amd64 banira-linux-arm64 verification.json native-evidence.json ./*.spdx.json ./*.vulnerabilities.json; do
             gh attestation verify "$subject" --bundle release-provenance.jsonl \
               --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$VERSION"
           done
