@@ -34,7 +34,8 @@ type dnsLab struct {
 	records    map[string]txtRecord
 	appended   int
 	deleted    int
-	rejectNext bool
+	outage     bool
+	rejections int
 }
 
 const delegated = "validation.ingress.test."
@@ -64,8 +65,8 @@ func (lab *dnsLab) api(req *http.Request) (*http.Response, error) {
 		}
 		return success(matches)
 	case req.Method == "POST" && req.URL.Path == prefix:
-		if lab.rejectNext {
-			lab.rejectNext = false
+		if lab.outage {
+			lab.rejections++
 			return response(req, http.StatusServiceUnavailable, `{"success":false,"errors":[{"message":"simulated DNS API outage"}]}`), nil
 		}
 		var record txtRecord
@@ -101,7 +102,7 @@ func (lab *dnsLab) serve(writer dns.ResponseWriter, query *dns.Msg) {
 			if strings.HasSuffix(question.Name, ".ingress.test.") {
 				reply.Answer = append(reply.Answer, &dns.A{
 					Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 1},
-					A: net.IPv4(127, 0, 0, 1),
+					A:   net.IPv4(127, 0, 0, 1),
 				})
 			}
 		case dns.TypeSOA:
@@ -305,7 +306,10 @@ func TestPebbleDNSIssuanceAndRenewal(t *testing.T) {
 			t.Fatalf("initial certificate did not match %s", site)
 		}
 		lab.mu.Lock()
-		lab.rejectNext = true
+		// Keep the outage active until we have verified the old certificate. A concurrent
+		// scheduled renewal must not consume a one-shot failure intended for the sync path.
+		lab.outage = true
+		priorRejections := lab.rejections
 		lab.mu.Unlock()
 		if err := config.RenewCertSync(t.Context(), site, true); err == nil {
 			t.Fatal("a failed DNS request unexpectedly renewed the certificate")
@@ -313,6 +317,13 @@ func TestPebbleDNSIssuanceAndRenewal(t *testing.T) {
 		second, err := config.CacheManagedCertificate(t.Context(), site)
 		if err != nil || second.Leaf.SerialNumber.Cmp(first.Leaf.SerialNumber) != 0 {
 			t.Fatalf("DNS failure did not preserve the certificate for %s", site)
+		}
+		lab.mu.Lock()
+		lab.outage = false
+		rejected := lab.rejections > priorRejections
+		lab.mu.Unlock()
+		if !rejected {
+			t.Fatal("renewal did not exercise the DNS API outage")
 		}
 		for until := time.Now().Add(25 * time.Second); time.Now().Before(until); {
 			time.Sleep(200 * time.Millisecond)

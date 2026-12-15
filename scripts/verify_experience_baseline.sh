@@ -171,7 +171,6 @@ ExecStart=/usr/bin/sleep infinity
 ' > "$override/lost-heartbeat.conf"
     systemctl --user daemon-reload
     # Start the faulting unit directly. Launching the Python agent first races its project lock.
-    systemctl --user reset-failed "$unit"
     systemctl --user start "$unit"
     systemctl --user is-active --quiet "$unit"
     pid=$(systemctl --user show --property=MainPID --value "$unit")
