@@ -132,6 +132,8 @@ def verify(command, work):
             (MENU, "5\r2\r"),
             ("BANIRA_DATABASE_URL", f"{pg.name}\r"),
             (MENU, "6\r2\rv0.5.0\r\r"),
+            ("OFFLINE_ACME_UNAVAILABLE", ENTER),
+            (MENU, "3\r2\r\r"),
         ],
     )
     assert "PostgreSQL 18" in text and "离线 · v0.5.0" in text and "cloudflare" in text

@@ -10,6 +10,7 @@ usage() {
 bash install.sh [主站域名 资源站域名] [--directory 目录] [--dry-run | --yes]
   直接运行进入中文向导。默认使用校内 CA，PG18 另需私有 --env-file。
   --tls-mode internal|custom|external    可指定监听地址、端口与证书路径
+  --network-policy online|restricted|offline  预制包默认严格断网
   --upgrade             按现有配置离线升级（--dry-run 暂存并预检，--yes 确认）
   --import-only         只导入镜像和归档，可加 --ingress-mode managed|dns|external
   --require-attestation --trusted-root 文件    使用本地 gh 和独立可信根核验证明
@@ -22,6 +23,7 @@ bash install.sh [主站域名 资源站域名] [选项]
 
   不带参数时在终端打开中文向导，按 ↑/↓ 或数字选择，回车确认，q 退出。
   --tui              打开中文向导（可预填双域名）
+  --network-policy online|restricted|offline  本地策略需提供本地 CLI 与摘要
   --no-tui           直接使用原生 CLI 的参数或问答
   --dry-run          仅预览配置，不安装
   --yes / --json     使用原生 CLI，不打开菜单
@@ -45,6 +47,7 @@ fail() {
 
 release=https://github.com/wd-fz/Banira/releases
 version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+policy='' legacy_offline=false
 cli_version=
 local_cli=
 local_checksum=
@@ -68,6 +71,11 @@ while (( $# )); do
       trusted_root=$2
       if [[ $packaged == false ]]; then args+=("$1" "$2"); fi
       shift ;;
+    --network-policy|--network-policy=*)
+      [[ -z $policy ]] || fail '请只指定一次 --network-policy。'
+      if [[ $1 == --network-policy ]]; then shift; policy=${1:-}; else policy=${1#*=}; fi
+      case $policy in online|restricted|offline) ;; *) fail '未知网络策略。' ;; esac ;;
+    --offline) legacy_offline=true; args+=("$1") ;;
     --tui) ui=on ;;
     --no-tui) ui=off ;;
     --directory|--cli-version|--cli|--cli-checksum)
@@ -86,6 +94,11 @@ while (( $# )); do
   shift
 done
 
+if [[ $legacy_offline == true && -n $policy && $policy != offline ]]; then fail 'NETWORK_POLICY_CONFLICT'; fi
+if [[ $packaged == false && ( $legacy_offline == true || $policy == offline || $policy == restricted ) ]]; then
+  [[ -n $local_cli && -n $local_checksum ]] || fail '此网络策略需要预制包或本地 --cli 和 --cli-checksum。'
+  [[ $attestation == false ]] || fail '请使用含离线证明的预制包。'
+fi
 # Only edit options the menu can represent. Preserve the original argv for
 # automation, older CLI versions and advanced native options.
 root=${HOME:-}/banira
@@ -259,6 +272,9 @@ runner=("$cli" install)
 if [[ $packaged == true ]]; then
   runner=("$cli" offline "$subcommand" "$package")
   if [[ -n $trusted_root ]]; then runner+=("--trusted-root=$trusted_root"); fi
+  fi
+if [[ -n $policy ]]; then runner+=("--network-policy=$policy"); fi
+if [[ $packaged == true ]]; then
   if [[ $subcommand == upgrade && -t 0 && -t 1 && -t 2 ]]; then
     automatic=false
     for arg in "${args[@]}"; do
@@ -567,7 +583,7 @@ build_options() {
   if [[ -n $version ]]; then options+=("--version=$version"); fi
   if [[ -n $teacher ]]; then options+=("--teacher=$teacher"); fi
   if [[ $database != SQLite ]]; then options+=(--pg-major=18 "--env-file=$env_file"); fi
-  if [[ $offline == true ]]; then options+=(--offline); fi
+  if [[ $offline == true && $packaged == false ]]; then options+=(--offline); fi
   if [[ $attestation == true ]]; then options+=(--require-attestation); fi
 }
 

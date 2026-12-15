@@ -40,6 +40,8 @@ npm --prefix frontend run preview:pages
 
 ## 部署正式服务
 
+开发中的 v0.5.2 支持按命令指定 [网络策略](docs/lifecycle-052.md)。下方已发布的 v0.5.1 包仍使用原有参数。
+
 在 Linux amd64 或 arm64 上准备 Docker Engine 26+、Docker Compose 2.40.3+、Bash 和 `sha256sum`。将主站与资源站两个不同域名解析到服务器，分别承载师生登录和 HTML 作业。宿主机无需安装 Python、Node.js 或 Rust。
 
 | 使用场景 | 安装方式 |

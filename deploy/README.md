@@ -6,6 +6,8 @@
 
 ## 一键离线部署
 
+v0.5.2 候选的 CLI 策略与历史命令兼容性见[版本说明](../docs/lifecycle-052.md)。
+
 从 v0.5.1 起，[下载对应架构的预制包和校验文件](../README.md#下载预制离线包)即可在已装好 Docker 和 Compose 的服务器上安装。优先选 SQLite。核验后解压，运行包内 `bash install.sh`。离线包自带已校验的原生程序与三套入口所需的镜像，默认内网 HTTPS，不查询最新版。新建可指定 `--directory`、`--teacher`、`--dry-run`。已有实例用 `--upgrade` 预览和升级。详见[离线安装与排错](../docs/offline-install.md)。
 
 ## GHCR 镜像部署

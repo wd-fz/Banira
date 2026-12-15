@@ -576,6 +576,9 @@ pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> 
     } else {
         https.mode.into()
     };
+    if matches!(mode, CertificateMode::Dns | CertificateMode::Public) && args.release.offline {
+        instance.policy.allow_acme()?;
+    }
     let preserve_site = https.site_override || instance.config.join("compose.host.yaml").exists();
     if preserve_site && (args.listen.specified() || mode == CertificateMode::External) {
         return fail("INGRESS_ADMIN_OVERRIDE", 3);
@@ -1650,6 +1653,14 @@ pub fn network_doctor(instance: &Instance, attest: bool) -> Result<(Value, u8)> 
             .as_ref()
             .map_or("banira", |state| state.project.as_str()),
     )?;
+    if instance.policy.local() {
+        let skipped = json!({"skipped":true,"reason":"networkPolicy"});
+        let result = docker.preflight(None);
+        return Ok((
+            json!({"ok":result.is_ok(),"release":skipped,"ghcr":skipped,"docker":{"ok":result.is_ok()}}),
+            if result.is_ok() { 0 } else { 3 },
+        ));
+    }
     let dns = ["api.github.com", "ghcr.io"]
         .map(|host| (host, !tls::addresses(host).is_empty()))
         .into_iter()

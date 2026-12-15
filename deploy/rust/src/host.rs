@@ -243,6 +243,7 @@ pub struct Settings {
 
 #[derive(Clone, Debug)]
 pub struct Instance {
+    pub policy: crate::policy::Policy,
     pub root: PathBuf,
     pub config: PathBuf,
     pub releases: PathBuf,
@@ -266,6 +267,7 @@ impl Instance {
             }
         })?;
         Ok(Self {
+            policy: Default::default(),
             config: root.join("config"),
             releases: root.join("releases"),
             backups: root.join("backups"),
@@ -741,6 +743,7 @@ impl<'a> Docker<'a> {
     }
 
     pub fn pull(&self, image: &str) -> Result<()> {
+        self.instance.policy.allow_download()?;
         self.run(&["pull", image], Run::timeout(900))?;
         Ok(())
     }
