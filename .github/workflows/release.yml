@@ -50,7 +50,7 @@ jobs:
             PYTHONPATH=deploy python3 -c 'import sys; from lifecycle.manifest import version_key; version_key(sys.argv[1])' "$GITHUB_REF_NAME"
             version="$GITHUB_REF_NAME"
           else
-            version="v0.5.1-ci.$GITHUB_RUN_NUMBER"
+            version="v0.5.2-ci.$GITHUB_RUN_NUMBER"
           fi
           printf 'name=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7

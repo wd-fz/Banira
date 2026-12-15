@@ -21,3 +21,27 @@
 [安装与升级步骤](offline-install.md#v052-受限网络与自动证书)复用 v1 外包中的 dns、managed、external 三份制品。域名、凭据、端口和校验策略沿用原生契约。导入与应用升级均使用原实例目录。切换失败按原事务 resume 或先试恢复再 rollback。真实公网证书和生产 DNS 账号不作为测试输入。
 
 首次本地 TTY 回归仍期望严格断网时 DNS 预览成功，已在 P0 增加拒绝断言并切回校内 CA。CI 在断网命名空间校验拒绝、受限菜单和缺少配置的处理，独立 Pebble 任务验证两站 HTTP 挑战和 DNS 签发、续期与失败恢复。
+
+## P2　CLI 自更新
+
+第一次从 v0.5.1 或历史启动器迁移，请先独立验证新版原生二进制和摘要来源，再用新版程序指定 `--root`。以下示例以 amd64 为例。arm64 须替换两个文件名。未发布的候选不能从官方渠道下载。
+
+```sh
+./banira-linux-amd64 --root "$HOME/banira" upgrade-cli --checksum ./banira-linux-amd64.sha256 --yes
+cd "$HOME/banira"
+bin/banira upgrade-cli --check
+bin/banira upgrade-cli --dry-run
+bin/banira upgrade-cli --version v0.5.2 --yes
+bin/banira upgrade-cli --network-policy offline --from /media/usb/banira-linux-amd64 --checksum /media/usb/banira-linux-amd64.sha256 --yes
+bin/banira upgrade-cli --restore-previous --yes
+```
+
+`--yes` 不指定版本时选最新稳定版。在线检查和预览会暂存并验证目标，包括架构、版本、提交关联、大小、SHA-256 和新程序的 CLI/Agent 协议。启用证明时还会验证官方工作流。受限与断网模式只接受本地输入，强制证明需同时提供 `--version`、`--proof` 和独立分发的 `--trusted-root` 或实例信任根。JSON 字段 `current`、`candidate`、`available`、`source`、`sha256`、`updated` 描述结果。相同版本不同摘要报 `CLI_VERSION_COLLISION`。不允许普通降级，回退仅使用本版本记录并核验过的上一份启动器及单元。
+
+父进程持项目锁，版本探针不获取锁。切换前保存旧程序、单元、运行状态和摘要，替换后验证版本与原先活跃的服务心跳。若中断或报告 `CLI_RECOVERY_REQUIRED`，先释放空间并修复用户服务，再使用已验证的新版程序执行 `./banira-linux-amd64 --root "$HOME/banira" upgrade-cli --resume --yes`。保留 `bin/.cli-transaction` 供重试。恢复依然失败时应停止其他写操作，检查用户单元日志和记录摘要。此流程不切换业务版本、卷、数据库或备份。
+
+本地实测官方 v0.5.1 amd64 迁移、重复执行、并发锁、策略拒绝、回退和替换中 SIGKILL 恢复。在线 `--check` 在 v0.5.2 开发版上正确报告 v0.5.1 无需升级。CI 覆盖双架构、tmpfs 空间不足及历史 systemd 服务启停、心跳失败与恢复。
+
+### 自更新候选体积边界
+
+在 v0.5.1 迁移和 v0.3.0 systemd 兼容测试中，开发程序也必须满足正式 CLI 的 64 MiB 上限。测试构建去掉 DWARF，继续启用 Rust 开发断言。测试同时验证过大候选在执行前被拒绝、原程序保持不变。正式发行仍使用静态链接的 release 构建。

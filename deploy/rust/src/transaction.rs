@@ -72,6 +72,9 @@ pub fn phase(data: &Value) -> &str {
 }
 
 pub fn assert_idle(instance: &Instance) -> Result<()> {
+    if instance.bin.join(".cli-transaction").try_exists()? {
+        return fail("CLI_RECOVERY_REQUIRED", 5);
+    }
     crate::ingress::assert_idle(instance)?;
     if !terminal(phase(&journal(instance)?)) {
         return Err(Error::with_message(

@@ -24,6 +24,10 @@ jobs:
       - run: cargo +1.93.0 test --locked --manifest-path deploy/rust/Cargo.toml
 
   baseline:
+    # Keep development assertions, omit DWARF just like the shipped CLI.
+    # Local and executing candidates must both fit the 64 MiB security limit.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
@@ -39,6 +43,8 @@ jobs:
           persist-credentials: false
       - run: bash scripts/setup_test_compose.sh
       - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
+      - if: matrix.database == 'sqlite'
+        run: bash scripts/verify_cli_upgrade.sh "$PWD/deploy/rust/target/debug/banira"
       - run: bash scripts/verify_experience_baseline.sh "${{ matrix.database }}" "$PWD/deploy/rust/target/debug/banira" migrate
 
   ingress-baseline:

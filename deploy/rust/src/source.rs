@@ -347,6 +347,20 @@ impl Source {
             .collect())
     }
 
+    pub(crate) fn cli_artifact(
+        &self,
+        version: &str,
+        asset: &crate::manifest::Archive,
+        dir: &Path,
+    ) -> Result<PathBuf> {
+        let path = dir.join(&asset.name);
+        let uri = format!("{DOWNLOAD}/{version}/{}", asset.name);
+        download(&path, asset.size, &asset.sha256, |offset, etag| {
+            self.request(&uri, offset, etag, false)
+        })?;
+        Ok(path)
+    }
+
     pub fn archive(
         &self,
         manifest: &Manifest,

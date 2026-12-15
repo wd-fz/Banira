@@ -69,6 +69,9 @@ if ! "${compose[@]}" up -d --build --wait --wait-timeout 120 2>&1 | tee "$worksp
     if [[ -z $(ss -H -ltn 'sport = :443') ]]; then break; fi
     sleep 1
   done
+  # A partially bound proxy can retain a stale port mapping after a failed start.
+  # Recreate only this fixture's proxy, retaining the volumes and all original bindings.
+  "${compose[@]}" rm -fs caddy
   "${compose[@]}" up -d --no-build --wait --wait-timeout 120
 fi
 "${compose[@]}" exec -T app python - seed < "$repo/scripts/lifecycle_fixture.py" > "$workspace/fixture.json"
@@ -96,7 +99,7 @@ if [[ -f $repo/deploy/tests/fixtures/v0.3.0-launcher.py ]]; then
   cmp "$workspace/fixture.json" "$workspace/adopted.json"
   if [[ -n $candidate ]]; then
     "${compose[@]}" cp caddy:/data/caddy/pki/authorities/local/root.crt "$old_root/config/ca.pem"
-    "${cli[@]}" doctor | jq -e '.ok'
+    "${cli[@]}" doctor | tee >(jq '{checks}' >&2) | jq -e '.ok'
     bundle=("$candidate"/banira-*.tar.gz)
     release=(--manifest "$candidate/release-manifest.json" --archive "${bundle[0]}" --local-build)
     tag=$(jq -er .version "$candidate/release-manifest.json")

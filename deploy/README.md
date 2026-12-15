@@ -59,7 +59,9 @@ bash banira-install.sh --cli ./banira-linux-amd64 --cli-checksum ./banira-linux-
 
 ## 宿主机维护命令
 
-从 v0.3.0 迁移时，下载并校验发行版的独立二进制。运行 `./banira-linux-amd64 --root "$HOME/banira" upgrade-cli --checksum ./banira-linux-amd64.sha256 --yes`。arm64 使用对应产物。`--restore-previous` 可恢复同一实例以前的启动器和代理单元。业务数据的恢复由 `rollback` 实施。 [部署体验实施记录](../docs/deployment-experience-report.md)
+已安装 v0.5.2 或更高版本时，可用 `banira upgrade-cli --check` 查新版，`banira upgrade-cli --dry-run` 验证，`banira upgrade-cli --yes` 安装。此命令与应用更新独立。[离线更新和故障恢复](../docs/lifecycle-052.md#p2cli-自更新)
+
+从 v0.3.0 或 v0.5.1 迁移时，下载并校验发行版的独立二进制。运行 `./banira-linux-amd64 --root "$HOME/banira" upgrade-cli --checksum ./banira-linux-amd64.sha256 --yes`。arm64 使用对应产物。`--restore-previous` 可恢复同一实例以前的启动器和代理单元。业务数据的恢复由 `rollback` 实施。 [部署体验实施记录](../docs/deployment-experience-report.md)
 
 安装后的 Rust CLI 位于 `~/banira/bin/banira`，用 `--root` 可指定其他实例。`config/` 只对宿主机维护者开放，`state/`、`backups/` 和 `releases/` 存放事务记录、已验证备份和部署文件。
 
