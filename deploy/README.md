@@ -110,6 +110,7 @@ Rust CLI 从 `config/ingress.json` 派生公开 HTTPS Origin、监听和 Compose
 | `releaseCache` | HTTPS 静态归档目录，目录中按 `版本/归档名` 保存发行包 |
 | `imageMirror` | 可信 HTTPS OCI 镜像站，保留 `wd-fz/banira` 仓库路径 |
 | `mirrorUser`、`mirrorPassword` | 镜像站 Basic Auth，仅发送到配置的镜像站 |
+| `releaseCaches`、`imageMirrors`、`fallbackToOfficial`、`retry` | [按序缓存、镜像路径映射和限流退避](../docs/lifecycle-052.md#p3-下载源和诊断)，用 `doctor --network --details` 匿名诊断 |
 
 发行版与摘要由 GitHub 官方清单确定。`banira prefetch --version vX.Y.Z` 会核对归档并预置镜像。联网中转机使用 `banira bundle create --version vX.Y.Z --arch amd64 --output ./offline` 生成离线目录，arm64 使用 `--arch arm64`，PG18 另外指定 `--pg-major 18`。
 

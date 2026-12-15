@@ -733,7 +733,7 @@ pub fn attach_images(
     source: &Source,
     mode: Proxy,
 ) -> Result<()> {
-    if release.mode != "image" || (!args.offline && source.network.image_mirror.is_none()) {
+    if release.mode != "image" || (!args.offline && source.network.image_mirrors.is_empty()) {
         return Ok(());
     }
     release.local_images = stored_images(docker, release, arch, mode)?;

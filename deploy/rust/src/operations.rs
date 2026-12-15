@@ -1657,7 +1657,68 @@ pub fn prefetch(
     )
 }
 
-pub fn network_doctor(instance: &Instance, attest: bool) -> Result<(Value, u8)> {
+fn probes(instance: &Instance, source: &Source, installed: bool) -> Result<Value> {
+    let probe = |client: &reqwest::blocking::Client, url: &str, allowed: bool| {
+        if !allowed {
+            return json!({"status":"policySkipped"});
+        }
+        let response = client
+            .head(url)
+            .timeout(std::time::Duration::from_secs(6))
+            .send();
+        match response {
+            Err(err) => json!({"status":crate::network::transport(&err).code}),
+            Ok(reply) => {
+                json!({"http":reply.status().as_u16(),"status":match reply.status().as_u16(){
+                    401|403|407=>"authenticationRequired",429=>"rateLimited",500..=599=>"serviceError",
+                    300..=399=>"redirectNotFollowed",_=>"reachable"
+                }})
+            }
+        }
+    };
+    let net = &source.network;
+    let client = net.client()?;
+    let online = !instance.policy.local();
+    let caches = net
+        .release_caches
+        .iter()
+        .map(|c| probe(&client, c.as_str(), online))
+        .collect::<Vec<_>>();
+    let mirrors = net
+        .image_mirrors
+        .iter()
+        .map(|m| probe(&client, &format!("{}v2/", m.url), online))
+        .collect::<Vec<_>>();
+    let direct = crate::source::checked_client(None, true)?;
+    let certificates = instance.policy.allow_acme().is_ok();
+    let dns = Ingress::load(instance)?.and_then(|i| i.dns);
+    let mode = tls::describe(instance)?;
+    let absent = json!({"status":"notConfigured"});
+    let directory = dns.as_ref().map_or(
+        "https://acme-v02.api.letsencrypt.org/directory",
+        crate::dns::Config::directory_url,
+    );
+    Ok(json!({"api":probe(&client,crate::source::API,online),
+        "releaseDownload":probe(&client,"https://github.com/wd-fz/Banira/releases/latest/download/cli-manifest.json",online),
+        "ghcr":probe(&client,"https://ghcr.io/v2/",online),
+        "releaseCaches":caches,"imageMirrors":mirrors,
+        "acme":if installed && matches!(mode.as_str(),Some("dns"|"public")) {probe(&direct,directory,certificates)}else{absent.clone()},
+        "dnsApi":dns.map_or(absent,|cfg|probe(&direct,cfg.provider.api(),certificates))}))
+}
+
+pub fn network_doctor(instance: &Instance, attest: bool, details: bool) -> Result<(Value, u8)> {
+    let (mut value, status) = network_summary(instance, attest)?;
+    if details {
+        value["probes"] = probes(
+            instance,
+            &Source::new(instance, attest)?,
+            instance.settings().is_ok(),
+        )?;
+    }
+    Ok((value, status))
+}
+
+fn network_summary(instance: &Instance, attest: bool) -> Result<(Value, u8)> {
     let source = Source::new(instance, attest)?;
     let settings = instance.settings().ok();
     let docker = Docker::new(

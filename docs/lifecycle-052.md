@@ -45,3 +45,22 @@ bin/banira upgrade-cli --restore-previous --yes
 ### 自更新候选体积边界
 
 在 v0.5.1 迁移和 v0.3.0 systemd 兼容测试中，开发程序也必须满足正式 CLI 的 64 MiB 上限。测试构建去掉 DWARF，继续启用 Rust 开发断言。测试同时验证过大候选在执行前被拒绝、原程序保持不变。正式发行仍使用静态链接的 release 构建。
+
+## P3 下载源和诊断
+
+在宿主机以 0600 权限保存 `config/network.json`。以下域名仅用于说明格式。退回旧 CLI 前改回单源字段，勿将真实配置放入仓库或离线包。
+
+```json
+{
+  "releaseCaches": ["https://cache.school.example/releases", "https://backup.school.example"],
+  "imageMirrors": [{"url":"https://registry.school.example","prefix":"ghcr.io"},{"url":"https://mirror.school.example"}],
+  "fallbackToOfficial": false,
+  "retry": {"maxAttempts": 4, "respectRetryAfter": true}
+}
+```
+
+每组至多六个来源，单源与非空数组互斥。旧的 `imageMirror` 与 `mirrorUser`、`mirrorPassword` 仍成组使用。新数组每项可单独提供 `user` 和 `password`，只向其 HTTPS 原站发送。路径为 `/v2/[prefix/]wd-fz/banira/…`，DNS 镜像同理。缓存按版本和文件名存放原始 CLI 与部署归档。元数据始终由官方提供，OCI 索引、平台、配置和层依旧逐项校验。预制包继续使用发行索引与包内清单，安装器不联网选源。
+
+无配置时使用官方源。配置后依次处理超时、连接中断、429、临时 5xx 或缺件，只有显式开启回退时才追加官方源。每源尝试 1–6 次，默认 4 次。按指数退避并加抖动，支持两种 Retry-After，超过 30 秒不提前重试该请求。续传验证绑定来源、强 ETag、范围与总长。认证、证书、重定向或内容校验异常直接失败。受限与离线策略优先于所有回退设置。
+
+`banira doctor --network --details` 在原摘要外按配置顺序增加匿名探测结果。空列表为未配置，policySkipped 表示策略禁止。匿名 401/403 表示服务要求认证，不代表实际密钥错误。限流请在服务器允许后重试，证书错误请检查校时和学校 CA，重定向只报告首跳。DNS API 与 ACME 仅按已安装入口探测，不发送服务商密钥。未加 --details 的 JSON 兼容旧版。
