@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # CI guest only. Never run these trust or network changes on a deployment host.
 set -euo pipefail
+trap 'echo "Debian guest failed at line $LINENO, status $?" >&2' ERR
 test "$(cat /var/lib/cloud/data/instance-id)" = banira-debian
 case "$(systemd-detect-virt)" in kvm|qemu) ;; *) exit 2 ;; esac
 test "$(cat /etc/debian_version | cut -d. -f1)" = 13
 dev=$(ip -4 route show default | awk 'NR==1{print $5}')
 test "$(cat "/sys/class/net/$dev/address")" = 52:54:00:ba:52:01
 export DEBIAN_FRONTEND=noninteractive
+echo 'Installing trusted guest packages'
 apt-get -o Acquire::Retries=3 update -qq
 apt-get -o Acquire::Retries=3 install -y -qq ca-certificates curl jq openssl gnupg
 install -m 0755 -d /etc/apt/keyrings
@@ -20,6 +22,7 @@ systemctl start docker
 docker version
 docker compose version
 test -z "$(docker images -q)"
+echo 'Disconnecting the guest'
 device=$(readlink -f "/sys/class/net/$dev/device")
 test "$(basename "$(readlink -f "$device/driver")")" = virtio_net
 basename "$device" > "$device/driver/unbind"
@@ -33,6 +36,7 @@ export HOME=/root
 umask 077
 mkdir /root/lab
 cd /root/lab
+echo 'Checking both offline media'
 for version in old new; do
   (cd "/mnt/$version" && sha256sum -c ./*.sha256)
   mkdir "$version"
@@ -60,6 +64,7 @@ cat > pebble.json <<'EOF'
 {"pebble":{"listenAddress":"127.0.0.1:14000","managementListenAddress":"127.0.0.1:15000",
 "certificate":"/root/lab/server.pem","privateKey":"/root/lab/server.key","httpPort":80,"tlsPort":443}}
 EOF
+echo 'Starting isolated DNS and ACME'
 BANIRA_DISCONNECTED_GUEST=1 /mnt/lab.test -test.run '^TestRestrictedGuest$' -test.timeout 20m >fixture.log 2>&1 &
 server=$!
 PEBBLE_VA_NOSLEEP=1 PEBBLE_WFE_NONCEREJECT=0 PEBBLE_AUTHZREUSE=0 /mnt/pebble -config pebble.json -dnsserver 10.203.0.1:53 >pebble.log 2>&1 &
@@ -110,6 +115,7 @@ args=(offline install "$PWD/old" --app-host app.ingress.test --resource-host fil
   --tls-mode dns --dns-provider cloudflare --dns-credentials "$PWD/private.env" --dns-staging --ca-file "$PWD/root.pem" \
   --dns-resolver 10.203.0.1 --dns-app-challenge-domain validation.ingress.test --dns-resource-challenge-domain validation.ingress.test \
   --disable-http --listen-address 127.0.0.1 --https-port 19443)
+echo 'Testing restricted v0.5.1 installation'
 # Explicit authorization for the isolated validation only.
 "${run[@]}" "${args[@]}" --dry-run | jq -e '.tlsMode=="dns"'
 test ! -e "$root/config/instance.json"
@@ -130,6 +136,7 @@ identity() {
 identity > before
 if "$cli" --root "$root" --network-policy offline offline upgrade "$PWD/new" --dry-run > rejected; then exit 1; fi
 jq -e '.errorCode=="OFFLINE_ACME_UNAVAILABLE"' rejected
+echo 'Testing restricted upgrade and continuity'
 bash new/install.sh --directory "$root" --network-policy restricted --upgrade --dry-run | jq -e '.phase=="PREFLIGHT"'
 bash new/install.sh --directory "$root" --network-policy restricted --upgrade --yes | jq -e '.phase=="SUCCEEDED"'
 "${run[@]}" doctor > health.json
@@ -142,6 +149,7 @@ disconnected
 # Exercise the public ACME path in the same disconnected lab after the DNS migration.
 # A distinct project and empty volume require new ACME accounts and certificates.
 docker ps -aq --filter label=com.docker.compose.project=banira-mixed | xargs -r docker rm -f
+echo 'Testing default public ACME ports'
 bash new/install.sh app.ingress.test files.ingress.test --directory "$PWD/public" --project banira-http \
   --listen-address 127.0.0.1 --network-policy restricted --tls-mode public --yes > public.json
 jq -e '.certificateReady' public.json

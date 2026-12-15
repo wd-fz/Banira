@@ -27,14 +27,22 @@ printf 'instance-id: banira-debian\nlocal-hostname: banira-debian\n' > meta
 cat > user <<'GUEST'
 #!/usr/bin/env bash
 set -euo pipefail
-exec >/dev/ttyS0 2>&1
-trap 'echo "Debian acceptance exited with $?" ; systemctl poweroff --no-block' EXIT
+# Keep package installation outside cloud-final and off the serial getty's tty.
+cat >/root/verify-guest <<'VERIFY'
+#!/usr/bin/env bash
+set -euo pipefail
+exec </dev/null >/dev/ttyS1 2>&1
+echo 'Starting isolated Debian acceptance'
 mount -o ro LABEL=BANIRA /mnt
-bash /mnt/guest.sh
+exec bash /mnt/guest.sh
+VERIFY
+systemd-run --unit=banira-acceptance --no-block --property=After=cloud-final.service \
+  --property=SuccessAction=poweroff --property=FailureAction=poweroff \
+  --property=RuntimeMaxSec=20min /bin/bash /root/verify-guest
 GUEST
 cloud-localds seed.img user meta
 timeout 24m qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 2 -m 4096 \
-  -display none -no-reboot -monitor none -serial stdio \
+  -display none -no-reboot -monitor none -serial file:boot.log -serial stdio \
   -drive if=virtio,file=disk.qcow2,format=qcow2 \
   -drive if=virtio,file=seed.img,format=raw,readonly=on \
   -drive if=virtio,file=media.iso,format=raw,readonly=on \
