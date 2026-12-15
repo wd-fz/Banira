@@ -4,7 +4,7 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['scripts/security/**', '.github/workflows/security.yml', 'deploy/Dockerfile', 'deploy/compose.yaml', 'deploy/rust/**', 'deploy/install.sh', 'deploy/caddy-dns/**', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*offline*', 'scripts/*prebuilt*', 'docs/offline-install.md', 'scripts/*candidate*', 'scripts/verify_install_tui.py', 'scripts/verify_experience_offline.sh', 'scripts/verify_ops_deployment.py', '.github/workflows/dns-ingress.yml', '.github/workflows/release.yml']
+    paths: ['scripts/security/**', '.github/workflows/security.yml', 'deploy/Dockerfile', 'deploy/compose.yaml', 'deploy/rust/**', 'deploy/install.sh', 'deploy/caddy-dns/**', 'backend/banira/ingress*', 'scripts/*ingress*', 'scripts/*release*', 'scripts/*offline*', 'scripts/*prebuilt*', 'scripts/verify_restricted_guest.sh', 'docs/offline-install.md', 'scripts/*candidate*', 'scripts/verify_install_tui.py', 'scripts/verify_experience_offline.sh', 'scripts/verify_ops_deployment.py', '.github/workflows/dns-ingress.yml', '.github/workflows/release.yml']
   workflow_dispatch:
 
 permissions:
@@ -873,7 +873,7 @@ jobs:
       !cancelled() && needs.freeze.result == 'success' &&
       (needs.sign-inputs.result == 'success' || (github.event_name != 'push' && needs.sign-inputs.result == 'skipped'))
     runs-on: ${{ matrix.platform.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -973,6 +973,31 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  debian-restricted:
+    needs: offline-package
+    if: "!cancelled() && needs.offline-package.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: deploy/caddy-dns/go.sum
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: prebuilt-base-amd64
+          path: dist-offline
+      - name: Verify restricted DNS-01 issuance and upgrade inside an isolated Debian 13 VM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils genisoimage acl
+          bash scripts/verify_prebuilt_debian.sh
+
   arch-vm:
     needs: offline-package
     if: "!cancelled() && needs.offline-package.result == 'success'"
@@ -996,7 +1021,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'wd-fz/Banira'
-    needs: [build, registry, freeze, sign-inputs, offline-package, arch-vm]
+    needs: [build, registry, freeze, sign-inputs, offline-package, arch-vm, debian-restricted]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     concurrency: banira-release-publication
@@ -1040,6 +1065,7 @@ jobs:
           subject-path: |
             release/banira-offline-*.tar.gz
             release/banira-cas-*.tar.gz
+            release/banira-delta-*.tar.gz
             release/storage-index.json
             release/offline-index.json
       - name: Authenticate the exact tested bytes and promote only a complete draft
@@ -1047,7 +1073,7 @@ jobs:
           PROOF: ${{ steps.outer.outputs.bundle-path }}
         run: |
           install -m 0644 "$PROOF" release/offline-provenance.jsonl
-          for subject in release/banira-offline-*.tar.gz release/banira-cas-*.tar.gz release/storage-index.json release/offline-index.json; do
+          for subject in release/banira-offline-*.tar.gz release/banira-cas-*.tar.gz release/banira-delta-*.tar.gz release/storage-index.json release/offline-index.json; do
             gh attestation verify "$subject" --bundle release/offline-provenance.jsonl \
               --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$VERSION"
           done

@@ -22,7 +22,7 @@ remove_stack() {
       ids=$(docker "$kind" ls -q --filter "label=com.docker.compose.project=$project")
     fi
     if [[ -n $ids ]]; then
-      if [[ $kind == container ]]; then docker rm -f $ids >/dev/null; else docker "$kind" rm $ids >/dev/null; fi
+      if [[ $kind == container ]]; then xargs -r docker rm -f <<< "$ids" >/dev/null; else xargs -r docker "$kind" rm <<< "$ids" >/dev/null; fi
     fi
   done
 }
@@ -49,6 +49,7 @@ curl -fsSL --proto '=https' --retry 2 \
   https://github.com/wd-fz/Banira/releases/download/v0.3.0/banira-v0.3.0.tar.gz -o "$archive"
 jq -er --arg archive "$archive" '.archive.sha256 + "  " + $archive' "$manifest" | sha256sum -c -
 
+bash "$repo/scripts/wait_legacy_ports.sh"
 "$cli" --root "$root" install "${args[@]}" --dry-run | jq -e '.tlsMode=="public" and (.dns.app|index("127.0.0.1")!=null)'
 test ! -e "$root"
 "$cli" --root "$root" install "${args[@]}" --tls-mode internal | jq -e '.tls.sha256|length==64'
@@ -133,7 +134,7 @@ jq -n --arg cert "$work/pebble.pem" --arg key "$work/pebble.key" \
 GOBIN="$work" go install github.com/letsencrypt/pebble/v2/cmd/pebble@v2.8.0
 PEBBLE_VA_NOSLEEP=1 PEBBLE_WFE_NONCEREJECT=0 "$work/pebble" -config "$work/pebble.json" > "$work/pebble.log" 2>&1 &
 pebble_pid=$!
-for attempt in {1..20}; do
+for _ in {1..20}; do
   if curl -fsS --max-time 2 --cacert "$work/pebble.pem" --noproxy '*' https://127.0.0.1:15000/roots/0 -o "$root/config/ca.pem"; then break; fi
   sleep 1
 done
@@ -143,7 +144,7 @@ sed "1a\\    acme_ca https://$gateway:14000/dir\n    acme_ca_root /run/pebble.pe
 jq -n --arg pem "$work/pebble.pem" '{services:{caddy:{volumes:[{type:"bind",source:$pem,target:"/run/pebble.pem",read_only:true}]}}}' \
   > "$root/config/compose.storage.yaml"
 "$cli" --root "$root" install "${args[@]}" | jq -e '.runningVersion=="v0.3.0"'
-for attempt in {1..30}; do
+for _ in {1..30}; do
   if curl -fsS --max-time 4 --cacert "$root/config/ca.pem" --noproxy '*' "https://$app/api/v1/health" &&
      curl -fsS --max-time 4 --cacert "$root/config/ca.pem" --noproxy '*' "https://$resource/sdk/banira.js" -o "$work/acme-sdk.js"; then break; fi
   sleep 2

@@ -6,7 +6,7 @@ mkdir -p "$dest"
 cd "$dest"
 fetch_tool() {
   local url=$1 checksum=$2 filename=$3
-  curl --proto '=https' --proto-redir '=https' --retry 4 -fsSL "$url" -o tool.tgz
+  curl --proto '=https' --proto-redir '=https' --retry 4 --retry-all-errors --max-time 180 -fsSL "$url" -o tool.tgz
   echo "$checksum  tool.tgz" | sha256sum --check
   tar -xzf tool.tgz --no-same-owner --no-same-permissions "$filename"
   if [[ "$filename" == */* ]]; then mv "$filename" .; fi

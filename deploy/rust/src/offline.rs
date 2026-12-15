@@ -27,6 +27,9 @@ pub enum Action {
     /// Pack an already verified v1 directory as deterministic, content-addressed v2.
     Compact {
         path: PathBuf,
+        /// Only include changes from this verified v0.5.1 tree.
+        #[arg(long)]
+        base: Option<PathBuf>,
         /// Existing private destination directory, outside the input package.
         #[arg(long)]
         output: PathBuf,
@@ -64,9 +67,27 @@ pub enum Action {
         #[arg(long)]
         trusted_root: Option<PathBuf>,
     },
-    /// Check a trusted external checksum and extract atomically to a new directory.
+    /// Verify the entire delta and installed base before entering the ordinary update transaction.
+    ApplyDelta {
+        archive: PathBuf,
+        #[arg(long)]
+        base: PathBuf,
+        #[arg(long)]
+        checksum: PathBuf,
+        #[arg(long)]
+        proof: Option<PathBuf>,
+        #[arg(long)]
+        trusted_root: Option<PathBuf>,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Restore v1, v2 or a delta bound to an explicitly supplied base.
     Unpack {
         archive: PathBuf,
+        #[arg(long)]
+        base: Option<PathBuf>,
         #[arg(long)]
         checksum: PathBuf,
         #[arg(long)]
@@ -501,6 +522,7 @@ fn install(
 
 fn upgrade(
     instance: &Instance,
+    base: Option<&storage::Base>,
     dir: &Path,
     trusted: Option<&Path>,
     attest: bool,
@@ -516,6 +538,13 @@ fn upgrade(
     let settings = instance.settings()?;
     transaction::assert_idle(instance)?;
     let old = instance.release(None)?;
+    if let Some(base) = base
+        && (base.version != old.version
+            || old.digest.is_none()
+            || old.digest.as_deref() != base.images["application"]["indexDigest"].as_str())
+    {
+        return fail("DELTA_INSTANCE_MISMATCH", 3);
+    }
     let mode = bundle::instance_proxy(instance)?;
     let pkg = Package::load(dir)?;
     if settings.postgres_major != (pkg.variant == "pg18").then_some(18) {
@@ -568,9 +597,17 @@ pub fn execute(instance: &Instance, action: &Action, required: bool) -> Result<V
     match action {
         Action::Compact {
             path,
+            base,
             output,
             trusted_root,
-        } => storage::compact(instance, path, output, trusted_root.as_deref(), attest),
+        } => storage::compact(
+            instance,
+            path,
+            output,
+            base.as_deref(),
+            trusted_root.as_deref(),
+            attest,
+        ),
         Action::Deploy { path, options } => {
             install(instance, path, options.as_ref().clone(), attest)
         }
@@ -592,6 +629,7 @@ pub fn execute(instance: &Instance, action: &Action, required: bool) -> Result<V
             yes,
         } => upgrade(
             instance,
+            None,
             path,
             trusted_root.as_deref(),
             attest,
@@ -610,8 +648,46 @@ pub fn execute(instance: &Instance, action: &Action, required: bool) -> Result<V
                 )?
                 .summary())
         }
+        Action::ApplyDelta {
+            archive,
+            base,
+            checksum,
+            proof,
+            trusted_root,
+            dry_run,
+            yes,
+        } => {
+            if !dry_run && !yes {
+                return fail("CONFIRMATION_REQUIRED", 3);
+            }
+            let stage = tempfile::tempdir_in(&instance.cache)?;
+            let output = stage.path().join("verified");
+            let report = execute(
+                instance,
+                &Action::Unpack {
+                    archive: archive.clone(),
+                    base: Some(base.clone()),
+                    checksum: checksum.clone(),
+                    output: output.clone(),
+                    proof: proof.clone(),
+                    trusted_root: trusted_root.clone(),
+                },
+                attest,
+            )?;
+            let id: storage::Base = serde_json::from_value(report["base"].clone())?;
+            upgrade(
+                instance,
+                Some(&id),
+                &output,
+                trusted_root.as_deref(),
+                attest,
+                *dry_run,
+                *yes,
+            )
+        }
         Action::Unpack {
             archive,
+            base,
             checksum,
             output,
             proof,
@@ -656,14 +732,25 @@ pub fn execute(instance: &Instance, action: &Action, required: bool) -> Result<V
                 prefix,
             )?;
             let pkg = Package::load(stage.path())?;
-            let stage = if prefix.starts_with("banira-cas-") {
+            let is_delta = prefix.starts_with("banira-delta-");
+            if is_delta != base.is_some() {
+                return fail("DELTA_BASE_REQUIRED", 3);
+            }
+            let basis = base
+                .as_ref()
+                .map(|path| {
+                    storage::Basis::load(instance, path, &pkg, trusted_root.as_deref(), attest)
+                })
+                .transpose()?;
+            let compact = is_delta || prefix.starts_with("banira-cas-");
+            let stage = if compact {
                 let tree = tempfile::tempdir_in(parent)?;
-                storage::restore(&pkg, stage.path(), tree.path(), prefix)?;
+                storage::restore(&pkg, stage.path(), tree.path(), prefix, basis.as_ref())?;
                 tree
             } else {
                 stage
             };
-            if !prefix.starts_with("banira-cas-") && prefix != pkg.name() {
+            if !compact && prefix != pkg.name() {
                 return fail("OFFLINE_VARIANT_MISMATCH", 3);
             }
             if attest {
@@ -677,7 +764,7 @@ pub fn execute(instance: &Instance, action: &Action, required: bool) -> Result<V
                     trusted_root.as_deref(),
                 )?;
             }
-            let result = pkg
+            let mut result = pkg
                 .verify(
                     instance,
                     stage.path(),
@@ -686,6 +773,9 @@ pub fn execute(instance: &Instance, action: &Action, required: bool) -> Result<V
                     Proxy::Managed,
                 )?
                 .summary();
+            if let Some(basis) = basis {
+                result["base"] = json!(basis.id);
+            }
             fs::rename(stage.path(), output)?;
             sync_dir(parent)?;
             Ok(result)

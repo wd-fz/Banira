@@ -28,6 +28,9 @@ cleanup() {
   fi
   if [[ -n ${BANIRA_PREBUILT:-} ]]; then
     chmod -R u+w "$work/read only media" 2>/dev/null
+    docker ps -aq --filter "label=com.docker.compose.project=$project-delta" | xargs -r docker rm -f
+    docker volume ls -q --filter "label=com.docker.compose.project=$project-delta" | xargs -r docker volume rm
+    docker network ls -q --filter "label=com.docker.compose.project=$project-delta" | xargs -r docker network rm
     docker ps -aq --filter "label=com.docker.compose.project=$project-fresh" | xargs -r docker rm -f
     docker volume ls -q --filter "label=com.docker.compose.project=$project-fresh" | xargs -r docker volume rm
     docker network ls -q --filter "label=com.docker.compose.project=$project-fresh" | xargs -r docker network rm
@@ -101,6 +104,12 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   esac
   curl -fsSL --retry 3 --proto '=https' "https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-linux-$arch" -o "$work/prior"
   echo "$prior_sha  $work/prior" | sha256sum -c -
+  suffix=
+  if [[ $variant == pg18 ]]; then suffix=-pg18; fi
+  prior_pkg="banira-offline-v0.5.1$suffix-$arch.tar.gz"
+  awk -v name="$prior_pkg" '$2==name' "$repo/deploy/rust/tests/fixtures/v0.5.1-offline.sha256" > "$work/$prior_pkg.sha256"
+  curl --retry 3 -fsSL --proto '=https' "https://github.com/wd-fz/Banira/releases/download/v0.5.1/$prior_pkg" -o "$work/$prior_pkg"
+  (cd "$work" && sha256sum -c "$prior_pkg.sha256")
 fi
 next_version=
 candidate="$work/candidate"
@@ -173,7 +182,7 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
     credentials=(--require-attestation --trusted-root "$work/trusted-root.jsonl")
   fi
   fresh="$work/fresh"
-  new=("$app" "$resource" --directory "$fresh" --project "$project-fresh" "${credentials[@]}")
+  new=("$app" "$resource" --directory "$fresh" --project "$project-fresh" --http-port 18074 --https-port 18475 "${credentials[@]}")
   if [[ $database == postgresql ]]; then
     docker exec "$project-postgres" createdb -U banira portable
     printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-offline-ci@%s/portable\n' "$address" > "$work/fresh.env"
@@ -189,11 +198,13 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   if ! "${installer[@]}" "${new[@]}" --yes | tee "$work/fresh.json" |
       jq -e --arg expected "$next_version" '.runningVersion==$expected and .digest==.runningDigest and (.tls.sha256|length==64)'; then
     cat "$work/fresh.json"
+    docker ps -aq --filter "label=com.docker.compose.project=$project-fresh" |
+      xargs -r docker inspect --format '{{.Name}} {{.State.Status}} {{.State.Error}}'
     exit 1
   fi
   "${offline[@]}" "$fresh/bin/banira" doctor | jq -e '.ok and .checks.tls.ok and .checks.worker.ok'
-  if "${offline[@]}" curl --max-time 3 -fsS "https://$app/api/v1/health" >/dev/null; then exit 1; fi
-  "${offline[@]}" curl --max-time 10 --cacert "$fresh/config/ca.pem" -fsS "https://$app/api/v1/health" -o /dev/null
+  if "${offline[@]}" curl --max-time 3 -fsS "https://$app:18475/api/v1/health" >/dev/null; then exit 1; fi
+  "${offline[@]}" curl --max-time 10 --cacert "$fresh/config/ca.pem" -fsS "https://$app:18475/api/v1/health" -o /dev/null
   docker exec -i "$(docker ps -q --filter "label=com.docker.compose.project=$project-fresh" --filter label=com.docker.compose.service=app)" \
     python - seed-program < "$repo/scripts/lifecycle_fixture.py" | jq -e '.fixture.submissions[0][3]==300'
   if "${installer[@]}" "${new[@]}" --yes > "$work/reinstall.json"; then exit 1; fi
@@ -205,6 +216,52 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   test -z "$(sudo ip netns exec "$namespace" ip route show default)"
   docker cp "$(docker ps -q --filter "label=com.docker.compose.project=$project-fresh" --filter label=com.docker.compose.service=caddy)":/usr/bin/caddy "$work/caddy"
   docker ps -aq --filter "label=com.docker.compose.project=$project-fresh" | xargs -r docker rm -f
+  # Independent v0.5.1 business instance; do not replace the v0.5.0 history lane below.
+  delta_root="$work/delta-instance"
+  delta_cli=("${offline[@]}" "$native" --root "$delta_root")
+  base_dir="$work/verified-base"
+  "${delta_cli[@]}" offline unpack "$work/$prior_pkg" --checksum "$work/$prior_pkg.sha256" --output "$base_dir" | jq -e '.verified'
+  "${delta_cli[@]}" offline compact "$package" --base "$base_dir" --output "$repo/dist-transports" > "$work/delta.json"
+  jq -e --slurpfile full "$repo/offline-measurements.json" '.reusedBlobs>0 and .base.version=="v0.5.1" and .size<$full[0].v2.size' "$work/delta.json"
+  delta="$repo/dist-transports/$(jq -er .name "$work/delta.json")"
+  delta_args=(offline apply-delta "$delta" --base "$base_dir" --checksum "$delta.sha256")
+  delta_pg=()
+  delta_recovery=()
+  if [[ $database == postgresql ]]; then
+    docker exec "$project-postgres" createdb -U banira delta
+    docker exec "$project-postgres" createdb -U banira delta_restore
+    printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-offline-ci@%s/delta\n' "$address" > "$work/delta.env"
+    printf 'postgresql://banira:banira-offline-ci@%s/delta_restore\n' "$address" > "$work/delta.url"
+    delta_pg=(--env-file "$work/delta.env")
+    delta_recovery=(--postgres-target "$work/delta.url")
+  fi
+  "${delta_cli[@]}" offline install "$base_dir" --app-host "$app" --resource-host "$resource" --project "$project-delta" \
+    --tls-mode internal --https-port 18479 --disable-http "${delta_pg[@]}" --yes | jq -e '.runningVersion=="v0.5.1"'
+  delta_app() { docker ps -q --filter "label=com.docker.compose.project=$project-delta" --filter label=com.docker.compose.service=app; }
+  docker exec -i "$(delta_app)" python - seed-program < "$repo/scripts/lifecycle_fixture.py" | jq -e '.fixture.submissions[0][3]==300'
+  docker exec -i "$(delta_app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$work/delta-data"
+  # Remove an actual base layer and prove no cutover, stop or replacement occurs.
+  layer="$base_dir/managed/application/blobs/sha256/$(jq -er '.layers[0].digest|sub("^sha256:";"")' "$base_dir/managed/application/platform.json")"
+  prior_app=$(delta_app)
+  mv "$layer" "$work/absent"
+  if "${delta_cli[@]}" "${delta_args[@]}" --yes > "$work/incomplete.json"; then exit 1; fi
+  jq -e '.errorCode=="OFFLINE_FILE_MISSING"' "$work/incomplete.json"
+  test "$prior_app" = "$(delta_app)"
+  test ! -e "$delta_root/config/maintenance/enabled"
+  mv "$work/absent" "$layer"
+  "${delta_cli[@]}" "${delta_args[@]}" --dry-run | jq -e '.phase=="PREFLIGHT"'
+  "${delta_cli[@]}" "${delta_args[@]}" --yes > "$work/delta-update.json"
+  jq -e '.phase=="SUCCEEDED" and .writesOpened' "$work/delta-update.json"
+  "${delta_cli[@]}" doctor --network-policy offline | jq -e .ok
+  docker exec -i "$(delta_app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/delta-data" -
+  "${delta_cli[@]}" rollback --backup "$(jq -er .backupId "$work/delta-update.json")" "${delta_recovery[@]}" --apply --yes | jq -e '.applied'
+  "${delta_cli[@]}" status | jq -e '.runningVersion=="v0.5.1"'
+  docker exec -i "$(delta_app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/delta-data" -
+  docker ps -aq --filter "label=com.docker.compose.project=$project-delta" | xargs -r docker rm -f
+  jq --slurpfile delta "$work/delta.json" '.delta=$delta[0]' "$repo/offline-measurements.json" > "$work/full-report"
+  mv "$work/full-report" "$repo/offline-measurements.json"
+  sudo ip netns exec "$namespace" iptables -nvxL OUTPUT | \
+    awk '/dpt:53/ {n++; packets+=$1} END {exit n!=2 || packets!=0}'
   BANIRA_INGRESS_TEST_OFFLINE=1 BANIRA_INGRESS_TEST_DATABASE="$database" CADDY_EXECUTABLE="$work/caddy" \
     BANIRA_INGRESS_EXTERNAL_PUBLIC_PORT=18478 BANIRA_INGRESS_EXTERNAL_APP_PORT=18540 BANIRA_INGRESS_EXTERNAL_RESOURCE_PORT=18541 \
     bash "$repo/scripts/verify_ingress_external.sh" "$native" "$package/external"

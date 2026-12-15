@@ -71,9 +71,12 @@ func (lab *dnsLab) api(req *http.Request) (*http.Response, error) {
 		}
 		var record txtRecord
 		if err := json.NewDecoder(req.Body).Decode(&record); err != nil || record.Type != "TXT" ||
-			dns.Fqdn(record.Name) != delegated {
+			(record.Name != "validation" && dns.Fqdn(record.Name) != delegated) {
 			return nil, errors.New("attempted to modify a record outside the delegated test target")
 		}
+		// libdns submits names relative to the selected zone. Like Cloudflare,
+		// return the canonical name on both create and list for exact cleanup.
+		record.Name = strings.TrimSuffix(delegated, ".")
 		lab.appended++
 		record.ID = fmt.Sprintf("challenge-%d", lab.appended)
 		lab.records[record.ID] = record
@@ -104,6 +107,10 @@ func (lab *dnsLab) serve(writer dns.ResponseWriter, query *dns.Msg) {
 					Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 1},
 					A:   net.IPv4(127, 0, 0, 1),
 				})
+			}
+		case dns.TypeNS:
+			if question.Name == "ingress.test." {
+				reply.Answer = append(reply.Answer, &dns.NS{Hdr: dns.RR_Header{Name: question.Name, Rrtype: dns.TypeNS, Class: dns.ClassINET, Ttl: 1}, Ns: "ns.ingress.test."})
 			}
 		case dns.TypeSOA:
 			if question.Name == "ingress.test." {
@@ -308,7 +315,7 @@ func TestPebbleDNSIssuanceAndRenewal(t *testing.T) {
 		CA: url, TestCA: url, Agreed: true, TrustedRoots: root, Email: "issuer@ingress.test",
 		DisableHTTPChallenge: true, DisableTLSALPNChallenge: true,
 		DNS01Solver: &certmagic.DNS01Solver{DNSManager: certmagic.DNSManager{
-			DNSProvider: provider.(certmagic.DNSProvider), OverrideDomain: delegated, Resolvers: []string{resolver},
+			DNSProvider: provider.(certmagic.DNSProvider), OverrideDomain: strings.TrimSuffix(delegated, "."), Resolvers: []string{resolver},
 			PropagationTimeout: -1, TTL: time.Minute,
 		}},
 	})

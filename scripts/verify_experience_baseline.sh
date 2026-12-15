@@ -13,7 +13,7 @@ bundle="$stage/banira-v0.3.0.tar.gz"
 manifest="$repo/deploy/rust/tests/fixtures/v0.3.0-manifest.json"
 golden="$repo/deploy/rust/tests/fixtures/v0.3.0-contract.json"
 app=banira-baseline.test
-resource=resource-baseline.test
+resource='resource-baseline.test'
 export NO_PROXY="$app,$resource,localhost,127.0.0.1,${NO_PROXY:-}"
 cleanup() {
   local result=$?
@@ -24,11 +24,11 @@ cleanup() {
   fi
   if (( result )); then docker ps -a --filter "label=com.docker.compose.project=$project"; fi
   ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
-  if [[ -n $ids ]]; then docker rm -f $ids >/dev/null; fi
+  if [[ -n $ids ]]; then xargs -r docker rm -f <<< "$ids" >/dev/null; fi
   volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project")
-  if [[ -n $volumes ]]; then docker volume rm $volumes >/dev/null; fi
+  if [[ -n $volumes ]]; then xargs -r docker volume rm <<< "$volumes" >/dev/null; fi
   networks=$(docker network ls -q --filter "label=com.docker.compose.project=$project")
-  if [[ -n $networks ]]; then docker network rm $networks >/dev/null; fi
+  if [[ -n $networks ]]; then xargs -r docker network rm <<< "$networks" >/dev/null; fi
   if [[ $database == postgresql ]]; then docker rm -fv "$project-pg" >/dev/null; fi
   rm -rf "$stage"
   exit "$result"
@@ -36,10 +36,11 @@ cleanup() {
 trap cleanup EXIT
 if [[ $migrate == migrate ]]; then
   sudo loginctl enable-linger "$(id -un)"
-  export XDG_RUNTIME_DIR=/run/user/$(id -u)
+  XDG_RUNTIME_DIR=/run/user/$(id -u)
+  export XDG_RUNTIME_DIR
   export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
   export XDG_CONFIG_HOME="$stage/xdg"
-  for attempt in {1..20}; do
+  for _ in {1..20}; do
     if systemctl --user is-system-running >/dev/null 2>&1; then break; fi
     sleep 1
   done
@@ -51,15 +52,15 @@ jq -er '.archive.sha256' "$manifest" | xargs -I '{}' printf '%s  %s\n' '{}' "$bu
 tar --no-same-owner -xzf "$bundle" -C "$stage"
 old=(python3 "$stage/banira-v0.3.0/deploy/banira" --root "$root")
 "${old[@]}" --help > "$stage/help"
-jq -r '.commands[]' "$golden" | while IFS= read -r command; do grep -Eq "^[[:space:]]+$command[[:space:]]" "$stage/help"; done
-sed '/^{\$BANIRA_.*HOST} {/a\    tls internal' "$stage/banira-v0.3.0/deploy/compose.Caddyfile" > "$root/config/compose.Caddyfile"
+jq -r '.commands[]' "$golden" | while IFS= read -r command; do grep -Eq "^[[:space:]]+${command}[[:space:]]" "$stage/help"; done
+sed '/^{[$]BANIRA_.*HOST} {/a\    tls internal' "$stage/banira-v0.3.0/deploy/compose.Caddyfile" > "$root/config/compose.Caddyfile"
 printf '127.0.0.1 %s %s\n' "$app" "$resource" | sudo tee -a /etc/hosts >/dev/null
 pg_args=()
 if [[ $database == postgresql ]]; then
   address=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
   docker run -d --user postgres --cap-drop=ALL --security-opt=no-new-privileges --name "$project-pg" -p "$address::5432" \
     -e POSTGRES_DB=banira -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-baseline-only postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
-  for attempt in {1..30}; do
+  for _ in {1..30}; do
     if docker exec "$project-pg" pg_isready -U banira -d banira; then break; fi
     sleep 1
   done
@@ -68,10 +69,11 @@ if [[ $database == postgresql ]]; then
   pg_args=(--pg-major 18 --env-file "$stage/postgres.env")
 fi
 install=(install --app-host "$app" --resource-host "$resource" --project "$project" --manifest "$manifest" --archive "$bundle" "${pg_args[@]}")
+bash "$repo/scripts/wait_legacy_ports.sh"
 "${old[@]}" "${install[@]}" > "$stage/installed.json"
 app_id=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=app)
 caddy=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=caddy)
-for attempt in {1..20}; do
+for _ in {1..20}; do
   if docker cp "$caddy:/data/caddy/pki/authorities/local/root.crt" "$root/config/ca.pem" 2>/dev/null; then break; fi
   sleep 1
 done
@@ -174,7 +176,7 @@ ExecStart=/usr/bin/sleep infinity
     systemctl --user start "$unit"
     systemctl --user is-active --quiet "$unit"
     pid=$(systemctl --user show --property=MainPID --value "$unit")
-    for attempt in {1..20}; do
+    for _ in {1..20}; do
       if grep -qx sleep "/proc/$pid/comm"; then break; fi
       sleep 0.1
     done

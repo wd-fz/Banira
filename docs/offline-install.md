@@ -4,7 +4,7 @@
 
 ## 准备 Linux 主机
 
-使用 v0.5.2 候选包时参阅[网络策略与错误码](lifecycle-052.md)。预制包不指定网络策略仍保持严格断网。若只更新维护程序，请用 [upgrade-cli 的本地文件模式](lifecycle-052.md#p2cli-自更新)，明确指定 `--network-policy offline`。
+使用 v0.6.0 包时参阅[网络策略与错误码](lifecycle-052.md)。预制包不指定网络策略仍保持严格断网。若只更新维护程序，请用 [upgrade-cli 的本地文件模式](lifecycle-052.md#p2cli-自更新)，明确指定 `--network-policy offline`。
 
 - 预装 Docker Engine 26+、Compose 插件 2.40.3+、Bash、GNU coreutils、tar 和 gzip。运行 `docker version` 与 `docker compose version`，确认当前账户可以操作本机 Docker。安装器不会安装宿主软件、修改用户组、防火墙或信任库。
 - 核对系统时间。在解压盘留出发行索引中 expandedBytes 对应的空间，安装目录至少留 2 GiB，Docker 数据盘、后续作业和备份另计。只读介质可存放解压后的包，临时目录须可写、可执行。实例目录应放在持久、可写、私有位置。
@@ -12,11 +12,11 @@
 
 ## 校验和安装
 
-从可信发行页独立获取并核对摘要。在只放对应文件的新目录中操作。下面以 v0.5.1 SQLite x86_64 为例，其他规格替换文件名。校验失败立即停止。
+从可信发行页独立获取并核对摘要。在只放对应文件的新目录中操作。下面以 v0.6.0 SQLite x86_64 为例，其他规格替换文件名。校验失败立即停止。
 
 ```bash
 set -e
-pkg=banira-offline-v0.5.1-amd64
+pkg=banira-offline-v0.6.0-amd64
 sha256sum -c "$pkg.tar.gz.sha256"
 tar -xzf "$pkg.tar.gz"
 cd "$pkg"
@@ -92,3 +92,20 @@ bash ./verified/install.sh
 强制证明时追加 `--require-attestation --trusted-root /media/trusted-root.jsonl --proof ./offline-provenance.jsonl`。仍须单独信任根文件。还原期间为解压的唯一内容池和完整目录预留空间，成功后临时池自动清理。重新打包可用 `offline compact ./verified --output /已有的空目录`。自行打包的文件不会自动取得官方签名。旧程序继续使用 v1，或使用新 CLI 还原出来的完整目录。
 
 v2 内含 storage.json（schemaVersion 为 2，manifestSha256 为原始清单的 SHA-256）、完整 offline-manifest.json 以及每个唯一摘要对应的一份 blobs 文件。严格限制成员、大小和类型，校验全部引用闭包，拒绝链接和额外对象。在私有目录重建独立普通文件，再复用三套原始 bundle 和 OCI 校验，成功后才原子交付。归档时间和遍历顺序固定，不把构建时长写进包。
+
+## 从 v0.5.1 增量升级
+
+仅当保留了原始 v0.5.1 完整离线包，且运行实例与该包的版本、镜像、数据库类型和架构一致时使用。运行前核对官方摘要和 storage-index.json。缺少基础文件或实例版本不匹配时改用目标完整包。不要从运行容器或可变 tag 推测缺层。
+
+```sh
+cli=./banira-linux-amd64
+base=banira-offline-v0.5.1-amd64.tar.gz
+delta=banira-delta-v0.5.1-to-v0.6.0-amd64.tar.gz
+"$cli" offline unpack "$base" --checksum "$base.sha256" --output ./original
+"$cli" --root "$HOME/banira" offline apply-delta "$delta" --checksum "$delta.sha256" --base ./original --dry-run
+"$cli" --root "$HOME/banira" offline apply-delta "$delta" --checksum "$delta.sha256" --base ./original --yes
+```
+
+启用强制证明时，解包和应用增量分别传入对应版本的 --proof、--trusted-root 与 --require-attestation。DNS-01 实例另加 --network-policy restricted。应用仍经备份、迁移和健康检查，保留原恢复点与 `resume`、`rollback`。普通应用升级不会替换宿主机 CLI。指定 `offline unpack 增量包 --base 原始目录` 可独立校验和还原完整树，仍需 checksum 与 output。中转机可用 `offline compact 新版目录 --base 原始目录 --output 现有目录` 生成本地增量，不能冒充官方制品。
+
+storage.json 的 base 声明固定原始清单摘要、版本、架构、数据库与所有入口的 OCI 索引、平台和运行配置摘要。先验证基础包的全部内容和证明，随后逐一核对新增对象和复用对象，再按完整包的标准验收。DELTA_BASE_REQUIRED 表示必须提供基础目录，DELTA_BASE_MISMATCH 表示原包不同，DELTA_INSTANCE_MISMATCH 表示运行实例不匹配。缺件与损坏沿用 OFFLINE_FILE_MISSING 和 OFFLINE_DIGEST_MISMATCH。
