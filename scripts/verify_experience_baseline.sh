@@ -163,7 +163,6 @@ if [[ $migrate == migrate ]]; then
   cmp "$stage/pending.json" "$ledger"
   if [[ $database == sqlite ]]; then
     # A live unit that cannot emit a heartbeat must never commit a new CLI.
-    systemctl --user start "$unit"
     override="$XDG_RUNTIME_DIR/systemd/user/$unit.d"
     mkdir -p "$override"
     printf '[Service]
@@ -171,7 +170,18 @@ ExecStart=
 ExecStart=/usr/bin/sleep infinity
 ' > "$override/lost-heartbeat.conf"
     systemctl --user daemon-reload
+    # Start the faulting unit directly. Launching the Python agent first races its project lock.
+    systemctl --user reset-failed "$unit"
+    systemctl --user start "$unit"
+    systemctl --user is-active --quiet "$unit"
+    pid=$(systemctl --user show --property=MainPID --value "$unit")
+    for attempt in {1..20}; do
+      if grep -qx sleep "/proc/$pid/comm"; then break; fi
+      sleep 0.1
+    done
+    grep -qx sleep "/proc/$pid/comm"
     if "$native" --root "$root" --json upgrade-cli --yes > "$stage/failure"; then exit 1; fi
+    jq '{errorCode}' "$stage/failure"
     jq -e '.errorCode=="CLI_RECOVERY_REQUIRED"' "$stage/failure"
     rm "$override/lost-heartbeat.conf"
     systemctl --user daemon-reload
