@@ -873,7 +873,7 @@ jobs:
       !cancelled() && needs.freeze.result == 'success' &&
       (needs.sign-inputs.result == 'success' || (github.event_name != 'push' && needs.sign-inputs.result == 'skipped'))
     runs-on: ${{ matrix.platform.runner }}
-    timeout-minutes: 35
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -1040,6 +1040,7 @@ jobs:
           subject-path: |
             release/banira-offline-*.tar.gz
             release/banira-cas-*.tar.gz
+            release/banira-delta-*.tar.gz
             release/storage-index.json
             release/offline-index.json
       - name: Authenticate the exact tested bytes and promote only a complete draft
@@ -1047,7 +1048,7 @@ jobs:
           PROOF: ${{ steps.outer.outputs.bundle-path }}
         run: |
           install -m 0644 "$PROOF" release/offline-provenance.jsonl
-          for subject in release/banira-offline-*.tar.gz release/banira-cas-*.tar.gz release/storage-index.json release/offline-index.json; do
+          for subject in release/banira-offline-*.tar.gz release/banira-cas-*.tar.gz release/banira-delta-*.tar.gz release/storage-index.json release/offline-index.json; do
             gh attestation verify "$subject" --bundle release/offline-provenance.jsonl \
               --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$VERSION"
           done

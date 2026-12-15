@@ -147,3 +147,5 @@ npm --prefix frontend test
 - 分阶段验收见 [下一阶段开发计划](docs/next-stage-plan.md)。
 
 受限网络预取、可信缓存和镜像配置见[下载源和诊断](docs/lifecycle-052.md#p3-下载源和诊断)。
+
+使用 v0.6.0 原生 CLI 可选[紧凑传输与 v0.5.1 增量升级](docs/offline-install.md#从-v051-增量升级)，缺少原包时选择完整包。

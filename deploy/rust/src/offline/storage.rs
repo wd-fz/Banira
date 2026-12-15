@@ -13,6 +13,77 @@ const STORAGE: &str = "storage.json";
 struct Storage {
     schema_version: u8,
     manifest_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base: Option<Base>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Base {
+    pub version: String,
+    arch: String,
+    variant: String,
+    manifest_sha256: String,
+    pub images: Value,
+}
+
+pub(super) struct Basis {
+    pub id: Base,
+    entries: BTreeMap<String, PathBuf>,
+}
+
+fn mismatch() -> Error {
+    Error::with_message(
+        "DELTA_BASE_MISMATCH",
+        3,
+        "Use the verified original base or the full target package",
+    )
+}
+
+impl Basis {
+    pub(super) fn load(
+        instance: &Instance,
+        dir: &Path,
+        target: &Package,
+        root: Option<&Path>,
+        attest: bool,
+    ) -> Result<Self> {
+        let base = Package::load(dir).map_err(|_| mismatch())?;
+        if base.version != "v0.5.1"
+            || tag(&base.version)? >= tag(&target.version)?
+            || base.arch != target.arch
+            || base.variant != target.variant
+        {
+            return Err(mismatch());
+        }
+        base.verify(instance, dir, root, attest, Proxy::Managed)?;
+        let (objects, _) = inventory(&base)?;
+        let entries = objects
+            .into_iter()
+            .map(|(digest, file)| (digest.to_owned(), dir.join(file)))
+            .collect();
+        Ok(Self {
+            id: Base {
+                version: base.version,
+                arch: base.arch,
+                variant: base.variant,
+                manifest_sha256: sha256(File::open(dir.join(MANIFEST))?)?,
+                images: base.images,
+            },
+            entries,
+        })
+    }
+}
+
+fn transport_name(pkg: &Package, base: Option<&Basis>) -> String {
+    match base {
+        None => prefix(pkg),
+        Some(base) => pkg.name().replacen(
+            "banira-offline-",
+            &format!("banira-delta-{}-to-", base.id.version),
+            1,
+        ),
+    }
 }
 
 fn prefix(pkg: &Package) -> String {
@@ -77,6 +148,7 @@ pub(super) fn compact(
     instance: &Instance,
     dir: &Path,
     output: &Path,
+    base: Option<&Path>,
     trusted: Option<&Path>,
     attest: bool,
 ) -> Result<Value> {
@@ -84,19 +156,30 @@ pub(super) fn compact(
     let pkg = Package::load(dir)?;
     pkg.verify(instance, dir, trusted, attest, Proxy::Managed)?;
     let manifest = secure_file(&dir.join(MANIFEST), crate::manifest::MAX_MANIFEST, None)?;
+    let base = base
+        .map(|path| Basis::load(instance, path, &pkg, trusted, attest))
+        .transpose()?;
     let descriptor = Storage {
         schema_version: 2,
+        base: base.as_ref().map(|b| b.id.clone()),
         manifest_sha256: sha256(&manifest[..])?,
     };
     let raw = serde_json::to_vec(&descriptor)?;
-    let stem = prefix(&pkg);
+    let stem = transport_name(&pkg, base.as_ref());
     let name = format!("{stem}.tar.gz");
     let archive = output.join(&name);
     let receipt = output.join(format!("{name}.sha256"));
     if output.is_symlink() || !output.is_dir() || archive.try_exists()? || receipt.try_exists()? {
         return fail("OFFLINE_OUTPUT_EXISTS", 3);
     }
-    let (blobs, total) = inventory(&pkg)?;
+    let (mut blobs, total) = inventory(&pkg)?;
+    let all = blobs.len();
+    if let Some(basis) = &base {
+        blobs.retain(|digest, _| !basis.entries.contains_key(*digest));
+        if all == blobs.len() || blobs.is_empty() {
+            return fail("DELTA_NO_BENEFIT", 3);
+        }
+    }
     let bytes: u64 = blobs.values().map(|file| pkg.files[*file].size).sum();
     if free_space(output)? < bytes + 1024 * 1024 {
         return fail("DISK_SPACE", 3);
@@ -137,14 +220,23 @@ pub(super) fn compact(
     sync_dir(output)?;
     Ok(
         json!({"schemaVersion":2,"name":name,"sha256":checksum,"size":size,"references":pkg.files.len(),"blobs":blobs.len(),
-       "expandedBytes":total,"uniqueBytes":bytes,"buildMillis":start.elapsed().as_millis()}),
+       "expandedBytes":total,"uniqueBytes":bytes,"reusedBlobs":all-blobs.len(),"base":descriptor.base,"buildMillis":start.elapsed().as_millis()}),
     )
 }
 
-pub(super) fn restore(pkg: &Package, src: &Path, dst: &Path, stem: &str) -> Result<()> {
+pub(super) fn restore(
+    pkg: &Package,
+    src: &Path,
+    dst: &Path,
+    stem: &str,
+    base: Option<&Basis>,
+) -> Result<()> {
     let storage: Storage = read_json(&src.join(STORAGE))?;
+    if storage.base.as_ref() != base.map(|b| &b.id) {
+        return Err(mismatch());
+    }
     if storage.schema_version != 2
-        || stem != prefix(pkg)
+        || stem != transport_name(pkg, base)
         || storage.manifest_sha256 != sha256(File::open(src.join(MANIFEST))?)?
     {
         return fail("OFFLINE_STORAGE_MISMATCH", 3);
@@ -156,6 +248,17 @@ pub(super) fn restore(pkg: &Package, src: &Path, dst: &Path, stem: &str) -> Resu
         return fail("UNEXPECTED_OFFLINE_FILE", 3);
     }
     let mut missing = blobs.clone();
+    if let Some(base) = base {
+        for (digest, name) in &blobs {
+            if let Some(file) = base.entries.get(*digest) {
+                member(file, &pkg.files[*name])?;
+                missing.remove(digest);
+            }
+        }
+        if missing.is_empty() || missing.len() == blobs.len() {
+            return Err(mismatch());
+        }
+    }
     for item in fs::read_dir(&pool)? {
         let item = item?;
         let name = item.file_name();
@@ -186,7 +289,11 @@ pub(super) fn restore(pkg: &Package, src: &Path, dst: &Path, stem: &str) -> Resu
             .write(true)
             .mode(mode)
             .open(&target)?;
-        let mut input = File::open(pool.join(&id.sha256))?;
+        let mut input = if let Some(file) = base.and_then(|b| b.entries.get(&id.sha256)) {
+            member(file, id)?
+        } else {
+            File::open(pool.join(&id.sha256))?
+        };
         if io::copy(&mut input, &mut file)? != id.size {
             return fail("OFFLINE_TRUNCATED", 3);
         }
@@ -218,6 +325,52 @@ mod tests {
         assert!(inventory(&p).is_err());
     }
     #[test]
+    fn delta_references_are_pinned_before_materialization() {
+        let mut p = package();
+        let id = sha256(&b"new"[..]).unwrap();
+        p.files.get_mut("dns/a").unwrap().sha256 = id.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let base = tempfile::tempdir().unwrap();
+        let previous = base.path().join("prior");
+        fs::write(&previous, b"abc").unwrap();
+        let basis = Basis {
+            id: Base {
+                version: "v0.5.1".into(),
+                arch: p.arch.clone(),
+                variant: p.variant.clone(),
+                manifest_sha256: "a".repeat(64),
+                images: json!({"application":{"indexDigest":"old"}}),
+            },
+            entries: BTreeMap::from([(p.files["managed/a"].sha256.clone(), previous.clone())]),
+        };
+        let stem = transport_name(&p, Some(&basis));
+        let pool = dir.path().join("blobs");
+        fs::create_dir(&pool).unwrap();
+        fs::write(pool.join(id), b"new").unwrap();
+        fs::write(dir.path().join(MANIFEST), b"{}").unwrap();
+        let descriptor = Storage {
+            schema_version: 2,
+            manifest_sha256: sha256(&b"{}"[..]).unwrap(),
+            base: Some(basis.id.clone()),
+        };
+        crate::host::write_json(&dir.path().join(STORAGE), &descriptor).unwrap();
+        let apply = |b| restore(&p, dir.path(), out.path(), &stem, Some(b));
+        let mut wrong = Basis {
+            id: basis.id.clone(),
+            entries: basis.entries.clone(),
+        };
+        wrong.id.images["application"]["indexDigest"] = json!("forged");
+        assert!(apply(&wrong).is_err());
+        fs::write(&previous, b"bad").unwrap();
+        assert!(apply(&basis).is_err());
+        assert_eq!(fs::read_dir(out.path()).unwrap().count(), 0);
+        fs::write(previous, b"abc").unwrap();
+        apply(&basis).unwrap();
+        assert_eq!(fs::read(out.path().join("managed/a")).unwrap(), b"abc");
+        assert_eq!(fs::read(out.path().join("dns/a")).unwrap(), b"new");
+    }
+    #[test]
     fn complete_pool_only_and_no_hard_links() {
         let p = package();
         let dir = tempfile::tempdir().unwrap();
@@ -227,10 +380,11 @@ mod tests {
         fs::write(dir.path().join(MANIFEST), b"{}").unwrap();
         let descriptor = Storage {
             schema_version: 2,
+            base: None,
             manifest_sha256: sha256(&b"{}"[..]).unwrap(),
         };
         crate::host::write_json(&dir.path().join(STORAGE), &descriptor).unwrap();
-        let apply = || restore(&p, dir.path(), out.path(), &prefix(&p));
+        let apply = || restore(&p, dir.path(), out.path(), &prefix(&p), None);
         assert!(apply().is_err());
         let file = pool.join(&p.files["dns/a"].sha256);
         fs::write(&file, b"bad").unwrap();
