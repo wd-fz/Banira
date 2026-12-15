@@ -69,6 +69,7 @@ if [[ $database == postgresql ]]; then
   pg_args=(--pg-major 18 --env-file "$stage/postgres.env")
 fi
 install=(install --app-host "$app" --resource-host "$resource" --project "$project" --manifest "$manifest" --archive "$bundle" "${pg_args[@]}")
+bash "$repo/scripts/wait_legacy_ports.sh"
 "${old[@]}" "${install[@]}" > "$stage/installed.json"
 app_id=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=app)
 caddy=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=caddy)

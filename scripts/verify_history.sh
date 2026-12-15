@@ -60,20 +60,17 @@ if [[ $database == postgresql ]]; then
   address=$(docker port "$project-pg" 5432)
   export BANIRA_DATABASE_URL="postgresql://banira:banira-history-only@$address/banira_history" BANIRA_PG_MAJOR=18
 fi
-# A hosted runner may briefly have a listener on the legacy HTTPS port.
-# Retry just that startup race once. Never stop an unrelated process or
+if [[ -n $candidate ]]; then bash "$repo/scripts/wait_legacy_ports.sh"; fi
+# If a bind fails during the image build, retry only that race. Never stop an unrelated process or
 # change the ports, fixture, checks or timeout to get a passing migration.
 if ! "${compose[@]}" up -d --build --wait --wait-timeout 120 2>&1 | tee "$workspace/startup.log"; then
   if [[ -z $candidate ]] || ! grep -Eq 'failed to bind host port .*:443/tcp: address already in use' "$workspace/startup.log"; then
     exit 1
   fi
-  for _ in {1..15}; do
-    if [[ -z $(ss -H -ltn 'sport = :443') ]]; then break; fi
-    sleep 1
-  done
   # A partially bound proxy can retain a stale port mapping after a failed start.
   # Recreate only this fixture's proxy, retaining the volumes and all original bindings.
   "${compose[@]}" rm -fs caddy
+  bash "$repo/scripts/wait_legacy_ports.sh"
   "${compose[@]}" up -d --no-build --wait --wait-timeout 120
 fi
 "${compose[@]}" exec -T app python - seed < "$repo/scripts/lifecycle_fixture.py" > "$workspace/fixture.json"
