@@ -145,3 +145,5 @@ npm --prefix frontend test
 - HTTP 契约见 [OpenAPI](specifications/openapi.json)，验证结果见 [实现报告](docs/implementation-report.md)。
 - 多引擎接入点和后续开发候选见 [Claude 交接](docs/claude-handoff.md)。
 - 分阶段验收见 [下一阶段开发计划](docs/next-stage-plan.md)。
+
+受限网络预取、可信缓存和镜像配置见[下载源和诊断](docs/lifecycle-052.md#p3-下载源和诊断)。

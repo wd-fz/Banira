@@ -2,7 +2,7 @@
 
 use crate::host::{Docker, Error, Result, Run, atomic, fail, free_space, sync_dir};
 use crate::manifest::{digest, limited_file, limited_read, sha256, strict_json};
-use crate::network::{Network, download, response_status, safe_https, transport};
+use crate::network::{Network, Retry, download_with, fallback, safe_https, transport};
 use flate2::read::MultiGzDecoder;
 use reqwest::Url;
 use reqwest::blocking::{Client, Response};
@@ -31,6 +31,9 @@ pub struct Registry {
     token: Option<String>,
     credentials: Option<(String, String)>,
     mirror: bool,
+    prefix: String,
+    retry: Retry,
+    remaining: Option<Box<Network>>,
 }
 
 impl Registry {
@@ -54,15 +57,15 @@ impl Registry {
             )
         };
         let http = network.client()?;
-        let response = http
-            .get(query)
-            .query(&[
-                ("service", service),
-                ("scope", &format!("repository:{repository}:pull")),
-            ])
-            .send()
-            .map_err(|error| transport(&error))?;
-        response_status(response.status())?;
+        let response = network.retry.request(|| {
+            http.get(query)
+                .query(&[
+                    ("service", service),
+                    ("scope", &format!("repository:{repository}:pull")),
+                ])
+                .send()
+                .map_err(|error| transport(&error))
+        })?;
         let session = strict_json(&limited_read(response, 64 * 1024)?)?;
         let token = session["token"]
             .as_str()
@@ -75,6 +78,9 @@ impl Registry {
             token: Some(token.into()),
             credentials: None,
             mirror: false,
+            prefix: String::new(),
+            retry: network.retry,
+            remaining: None,
         })
     }
 
@@ -87,16 +93,26 @@ impl Registry {
     }
 
     fn project(network: &Network, repository: &'static str) -> Result<Self> {
-        if let Some(endpoint) = &network.image_mirror {
+        if let Some(mirror) = network.image_mirrors.first() {
+            let remaining =
+                (network.image_mirrors.len() > 1 || network.fallback_to_official).then(|| {
+                    let mut next = network.clone();
+                    next.image_mirrors.remove(0);
+                    Box::new(next)
+                });
             return Ok(Self {
                 http: network.client()?,
-                endpoint: endpoint.clone(),
+                endpoint: mirror.url.clone(),
                 repository,
                 token: None,
-                credentials: network
-                    .mirror_user
-                    .clone()
-                    .zip(network.mirror_password.clone()),
+                credentials: mirror.user.clone().zip(mirror.password.clone()),
+                prefix: if mirror.prefix.is_empty() {
+                    String::new()
+                } else {
+                    format!("{}/", mirror.prefix)
+                },
+                retry: network.retry,
+                remaining,
                 mirror: true,
             });
         }
@@ -115,7 +131,10 @@ impl Registry {
         }
         let mut uri = self
             .endpoint
-            .join(&format!("v2/{}/{area}/{identity}", self.repository))
+            .join(&format!(
+                "v2/{}{}/{area}/{identity}",
+                self.prefix, self.repository
+            ))
             .map_err(|_| Error::new("UNTRUSTED_MIRROR", 3))?;
         let object = uri.path().to_owned();
         for _ in 0..5 {
@@ -181,8 +200,9 @@ impl Registry {
     }
 
     fn index(&self, dir: &Path, name: &str) -> Result<Value> {
-        let reply = self.request("manifests", name, 0, None)?;
-        response_status(reply.status())?;
+        let reply = self
+            .retry
+            .request(|| self.request("manifests", name, 0, None))?;
         let buffer = limited_read(reply, DOC_BYTES)?;
         check_bytes(&buffer, name)?;
         atomic(&dir.join("index.json"), &buffer, 0o600)?;
@@ -196,11 +216,29 @@ impl Registry {
         platform: Option<&str>,
         architecture: &str,
     ) -> Result<Verified> {
+        match self.export_one(dir, index, platform, architecture) {
+            Err(err) if fallback(err.code) && self.remaining.is_some() => Self::project(
+                self.remaining.as_ref().unwrap(),
+                self.repository,
+            )?
+            .export(dir, index, platform, architecture),
+            other => other,
+        }
+    }
+
+    fn export_one(
+        &self,
+        dir: &Path,
+        index: &str,
+        platform: Option<&str>,
+        architecture: &str,
+    ) -> Result<Verified> {
         fs::create_dir_all(dir.join("blobs/sha256"))?;
         let indexed = self.index(dir, index)?;
         let selected = select(&indexed, architecture, platform)?;
-        let reply = self.request("manifests", &selected.digest, 0, None)?;
-        response_status(reply.status())?;
+        let reply = self
+            .retry
+            .request(|| self.request("manifests", &selected.digest, 0, None))?;
         let buffer = limited_read(reply, DOC_BYTES)?;
         check_bytes(&buffer, &selected.digest)?;
         if buffer.len() as u64 != selected.size {
@@ -210,10 +248,12 @@ impl Registry {
         let document = as_image(strict_json(&buffer)?)?;
         for object in std::iter::once(&document.config).chain(document.layers.iter()) {
             let path = blob(dir, &object.digest)?;
-            download(
+            download_with(
                 &path,
                 object.size,
                 &object.digest[7..],
+                self.retry,
+                &format!("{}{}{}", self.endpoint, self.prefix, self.repository),
                 |offset, validator| self.request("blobs", &object.digest, offset, validator),
             )?;
         }

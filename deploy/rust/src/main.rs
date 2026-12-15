@@ -56,6 +56,9 @@ enum Operation {
             help = "Report release connectivity and Docker registry access independently"
         )]
         network: bool,
+        /// Include per-source and certificate-service probes without sending provider credentials.
+        #[arg(long, requires = "network")]
+        details: bool,
     },
     /// Create and verify a database and attachment backup.
     Backup {
@@ -566,8 +569,11 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
                 0,
             ));
         }
-        Operation::Doctor { network: true } => {
-            return operations::network_doctor(instance, cli.require_attestation);
+        Operation::Doctor {
+            network: true,
+            details,
+        } => {
+            return operations::network_doctor(instance, cli.require_attestation, *details);
         }
         _ => {}
     }
@@ -605,7 +611,7 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
     let release = instance.release(None)?;
     match operation {
         Operation::Status => return Ok((operations::status(&docker, &release, &settings)?, 0)),
-        Operation::Doctor { network: false } => {
+        Operation::Doctor { network: false, .. } => {
             let report = operations::doctor(&docker, &release, &settings)?;
             let code = if report["ok"] == true { 0 } else { 3 };
             return Ok((report, code));

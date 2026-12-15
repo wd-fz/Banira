@@ -4,7 +4,7 @@ use crate::host::{Error, Instance, Result, Run, fail, run};
 use crate::manifest::{
     BASELINE, MAX_MANIFEST, Manifest, limited_file, limited_read, strict_json, tag,
 };
-use crate::network::{Network, download, response_status, safe_https, transport};
+use crate::network::{Network, download_with, fallback, safe_https, transport};
 use clap::{Args, ValueEnum};
 use reqwest::blocking::{Client, Response};
 use reqwest::{Certificate, Url, redirect};
@@ -126,9 +126,9 @@ impl Source {
         })
     }
     pub fn get(&self, uri: &str) -> Result<Response> {
-        let response = self.request(uri, 0, None, false)?;
-        response_status(response.status())?;
-        Ok(response)
+        self.network
+            .retry
+            .request(|| self.request(uri, 0, None, None))
     }
 
     fn request(
@@ -136,21 +136,20 @@ impl Source {
         uri: &str,
         offset: u64,
         etag: Option<&str>,
-        mirror: bool,
+        mirror: Option<&Url>,
     ) -> Result<Response> {
         self.policy.allow_download()?;
         let client = self.network.client()?;
         let mut url = Url::parse(uri).map_err(|_| Error::new("UNTRUSTED_SOURCE", 3))?;
         for _ in 0..5 {
-            let cache = mirror
-                && self.network.release_cache.as_ref().is_some_and(|cache| {
-                    url.origin() == cache.origin()
-                        && url
-                            .path()
-                            .starts_with(&format!("{}/", cache.path().trim_end_matches('/')))
-                });
+            let cache = mirror.is_some_and(|cache| {
+                url.origin() == cache.origin()
+                    && url
+                        .path()
+                        .starts_with(&format!("{}/", cache.path().trim_end_matches('/')))
+            });
             if !safe_https(&url)
-                || if mirror {
+                || if mirror.is_some() {
                     !cache
                 } else {
                     match url.host_str() {
@@ -178,6 +177,9 @@ impl Source {
             }
             let response = request.send().map_err(|error| transport(&error))?;
             if response.status().is_redirection() {
+                if mirror.is_some() {
+                    return fail("UNTRUSTED_SOURCE", 3);
+                }
                 url = response
                     .headers()
                     .get(reqwest::header::LOCATION)
@@ -354,11 +356,35 @@ impl Source {
         dir: &Path,
     ) -> Result<PathBuf> {
         let path = dir.join(&asset.name);
-        let uri = format!("{DOWNLOAD}/{version}/{}", asset.name);
-        download(&path, asset.size, &asset.sha256, |offset, etag| {
-            self.request(&uri, offset, etag, false)
-        })?;
+        self.asset(&path, version, asset)?;
         Ok(path)
+    }
+
+    fn asset(&self, path: &Path, version: &str, asset: &crate::manifest::Archive) -> Result<()> {
+        self.policy.allow_download()?;
+        let caches = &self.network.release_caches;
+        let official = caches.is_empty() || self.network.fallback_to_official;
+        let mut sources = caches
+            .iter()
+            .map(Some)
+            .chain(official.then_some(None))
+            .peekable();
+        while let Some(cache) = sources.next() {
+            let root = cache.map_or(DOWNLOAD, |u| u.as_str().trim_end_matches('/'));
+            let uri = format!("{root}/{version}/{}", asset.name);
+            match download_with(
+                path,
+                asset.size,
+                &asset.sha256,
+                self.network.retry,
+                &uri,
+                |offset, etag| self.request(&uri, offset, etag, cache),
+            ) {
+                Err(err) if fallback(err.code) && sources.peek().is_some() => continue,
+                outcome => return outcome,
+            }
+        }
+        fail("UPDATE_SOURCE_UNAVAILABLE", 3)
     }
 
     pub fn archive(
@@ -375,22 +401,7 @@ impl Source {
         if path.is_file() && manifest.verify_archive(&path).is_ok() {
             return Ok(path);
         }
-        let uri = if let Some(mirror) = &self.network.release_cache {
-            format!(
-                "{}/{}/{}",
-                mirror.as_str().trim_end_matches('/'),
-                manifest.version,
-                manifest.archive.name
-            )
-        } else {
-            format!("{DOWNLOAD}/{}/{}", manifest.version, manifest.archive.name)
-        };
-        download(
-            &path,
-            manifest.archive.size,
-            &manifest.archive.sha256,
-            |offset, etag| self.request(&uri, offset, etag, self.network.release_cache.is_some()),
-        )?;
+        self.asset(&path, &manifest.version, &manifest.archive)?;
         Ok(path)
     }
 
