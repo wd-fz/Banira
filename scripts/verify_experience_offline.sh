@@ -216,7 +216,11 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   "${delta_cli[@]}" "${delta_args[@]}" --yes > "$work/delta-update.json"
   jq -e '.phase=="SUCCEEDED" and .writesOpened' "$work/delta-update.json"
   "${delta_cli[@]}" doctor --network-policy offline | jq -e .ok
-  docker exec -i "$(delta_app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/delta-data" -
+  # Only the migration revision may change. Keep the original snapshot for rollback.
+  docker exec -i "$(delta_app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$work/delta-upgraded.json"
+  target_schema=$(jq -er '.schemaRevision | strings | select(length > 0)' "$candidate/release-manifest.json")
+  jq -e --arg schema "$target_schema" --slurpfile before "$work/delta-data" \
+    '. == ($before[0] | .schema = $schema)' "$work/delta-upgraded.json"
   "${delta_cli[@]}" rollback --backup "$(jq -er .backupId "$work/delta-update.json")" --apply --yes | jq -e '.applied'
   "${delta_cli[@]}" status | jq -e '.runningVersion=="v0.5.1"'
   docker exec -i "$(delta_app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/delta-data" -
