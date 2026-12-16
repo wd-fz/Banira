@@ -54,6 +54,10 @@ function publish(event: EventName, value: unknown) {
   for (const callback of listeners.get(event) ?? []) callback(value)
 }
 
+function validLocks(ids: unknown): ids is string[] {
+  return Array.isArray(ids) && ids.length <= maxQuestions && ids.every(id => typeof id === 'string' && id.length <= 128)
+}
+
 function receive(event: MessageEvent, port: MessagePort) {
   if (active ? active !== port : !pending.has(port)) return
   const data = messageHeader(event.data)
@@ -62,7 +66,7 @@ function receive(event: MessageEvent, port: MessagePort) {
     const value = data.payload
     if (!bounded(value, maxAnswerBytes * 2 + 64 * 1024) || !Array.isArray(value.questions)
       || value.questions.length > maxQuestions || !isRecord(value.answers) || !isRecord(value.theme)
-      || typeof value.deadlineAt !== 'string') return
+      || typeof value.deadlineAt !== 'string' || (value.lockedQuestionIds !== undefined && !validLocks(value.lockedQuestionIds))) return
     context = value as unknown as HomeworkContext
     answers = { ...context.answers }
     active = port
@@ -84,7 +88,8 @@ function receive(event: MessageEvent, port: MessagePort) {
         if (Object.hasOwn(restored, question.id) && validAnswer(question, answer)) values.push([question.id, answer])
       }
       answers = Object.fromEntries(values)
-      publish('DRAFT_STATUS', { status: data.payload.status, restored: true })
+      if (validLocks(data.payload.lockedQuestionIds)) context.lockedQuestionIds = data.payload.lockedQuestionIds
+      publish('DRAFT_STATUS', { status: data.payload.status, restored: true, lockedQuestionIds: context.lockedQuestionIds?.slice() })
     } else if (bounded(data.payload, 256)) {
       publish('DRAFT_STATUS', data.payload)
     }
@@ -123,7 +128,7 @@ window.HomeworkSDK = {
   getAnswer: id => Object.hasOwn(answers, id) ? structuredClone(answers[id]) : undefined,
   setAnswer(id, value) {
     const question = context?.questions.find(item => item.id === id)
-    if (!channelId || context?.readOnly || !question || !validAnswer(question, value) || !bounded(value, maxAnswerBytes)) {
+    if (!channelId || context?.readOnly || context?.lockedQuestionIds?.includes(id) || !question || !validAnswer(question, value) || !bounded(value, maxAnswerBytes)) {
       throw new TypeError('Unknown question or invalid answer')
     }
     answers = { ...answers, [id]: structuredClone(value) }

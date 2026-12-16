@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { formatDate, localDateTime, timeZoneLabel } from '../../app/format'
+import { formatDeadline, formatDate, localDateTime, timeZoneLabel } from '../../app/format'
 import type { Plan, ScheduleInput, SchedulePage } from '../../app/publications'
 import { useUiController } from '../../app/controller'
 import { useOperation } from '../../app/useOperation'
@@ -69,17 +69,18 @@ function change(item: Plan, command: 'schedule:publish' | 'schedule:cancel') {
         </p>
       </fieldset>
       <EditorField v-model="input.releaseAt" :lite="lite" label="发布时间" type="datetime-local" :disabled="pending" />
+      <p>截止时间可留空，默认无截止时间。</p>
       <EditorField v-model="input.deadlineAt" :lite="lite" label="截止时间" type="datetime-local" :disabled="pending" />
       <div class="button-row">
         <EditorButton :lite="lite" :disabled="pending" @click="input = undefined">返回</EditorButton>
-        <EditorButton :lite="lite" primary :disabled="pending || !input.versionId || !input.classIds.length || !input.releaseAt || !input.deadlineAt"
+        <EditorButton :lite="lite" primary :disabled="pending || !input.versionId || !input.classIds.length || !input.releaseAt"
           @click="save">保存计划</EditorButton>
       </div>
     </section>
     <p v-if="!model.plans.items.length">暂无发布计划。</p>
     <article v-for="item in model.plans.items" :key="item.id" class="surface-card stack">
       <h2>{{ item.title }}</h2>
-      <p>{{ state[item.state] }} · 计划 {{ formatDate(item.releaseAt) }} · 截止 {{ formatDate(item.deadlineAt) }}</p>
+      <p>{{ state[item.state] }} · 计划 {{ formatDate(item.releaseAt) }} · {{ formatDeadline(item.deadlineAt) }}</p>
       <p v-if="item.errorCode">{{ reasons[item.errorCode] ?? '任务暂时无法完成' }}</p>
       <p v-if="item.publishedAt">实际发布于 {{ formatDate(item.publishedAt) }}</p>
       <RouterLink v-if="item.assignmentId" :to="{ name: 'teacher-publication', params: { id: item.assignmentId } }">打开发布详情</RouterLink>

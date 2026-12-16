@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
-import { answerText, assignmentStates, formatDate, formatScore } from '../app/format'
+import { answerText, assignmentStates, formatDeadline, formatDate, formatScore } from '../app/format'
 import type { Assignment, StudentAssignments, StudentHistory, StudentResult } from '../app/models'
 import { useQuery } from '../app/useQuery'
 import { useResultPoll } from '../app/useResultPoll'
@@ -48,7 +48,7 @@ function assignmentLink(item: Assignment) {
     <ul v-if="model.assignments.items.length">
       <li v-for="item in model.assignments.items" :key="item.id">
         <RouterLink :to="assignmentLink(item)">{{ item.title }}</RouterLink>
-        — {{ assignmentStates[item.status].label }}，{{ formatDate(item.deadlineAt) }} 截止
+        — {{ assignmentStates[item.status].label }}，{{ formatDeadline(item.deadlineAt) }}
         <span v-if="item.answeredCount != null && item.status === 'IN_PROGRESS'">，已答 {{ item.answeredCount }}/{{ item.questionCount }} 题</span>
       </li>
     </ul>
@@ -79,7 +79,6 @@ function assignmentLink(item: Assignment) {
       <dt>总分</dt><dd>{{ formatScore(model.totalScoreUnits) }} / {{ formatScore(model.maxScoreUnits) }} 分</dd>
     </dl>
     <h2>我的答卷</h2>
-    <p v-if="Date.parse(model.assignment.deadlineAt) > Date.now() && model.answers.length">截止后可查看每题的标准答案和解析。</p>
     <ol>
       <li v-for="entry in model.answers" :key="entry.question.id">
         <p><strong><LiteText :value="entry.question.content" /></strong></p>

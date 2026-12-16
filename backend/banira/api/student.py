@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 
 from ..common import ApiError, Input, audit, iso, not_found, now, page_of, payload, role_required, write
 from ..hwf import SUBJECTIVE, canonical
+from ..jobs import Handler, enqueue
 from ..judging import KIND as FULL_PYTHON
 from ..judging import queue as queue_judge
 from ..models import (
@@ -121,12 +122,40 @@ def submitted(assignment_id):
 def ensure_open(assignment, existing=None, received_at=None):
     if existing:
         raise ApiError(409, "ALREADY_SUBMITTED", "这份作业已正式提交。", {"submissionId": existing.id})
-    if assignment.deadline_at <= (received_at or now()):
+    if assignment.deadline_at and assignment.deadline_at <= (received_at or now()):
         raise ApiError(409, "DEADLINE_PASSED", "作业已超过截止时间。")
+
+
+def review_item(question, value, rule):
+    item = {"question": public_question(question), "answer": value}
+    if (standard := solution(question, rule)) is not None:
+        item["solution"] = standard
+    if question.explanation:
+        item["explanation"] = question.explanation
+        item["explanationFormat"] = question.explanation_format or "plain"
+    return item
+
+
+def enforce_locks(draft, answers):
+    if draft and any(answers.get(key) != draft.answers[key] for key in draft.confirmed):
+        raise ApiError(409, "QUESTION_LOCKED", "已提交的题目不能修改或清空，请重新载入作业。")
+
+
+def confirmed_reviews(draft):
+    if not draft or not draft.confirmed:
+        return []
+    assignment = db.session.get(Assignment, draft.assignment_id)
+    rows = db.session.execute(
+        select(Question, AnswerKey.rule).outerjoin(AnswerKey, AnswerKey.question_id == Question.id)
+        .where(Question.version_id == assignment.version_id, Question.key.in_(draft.confirmed.keys()))
+        .order_by(Question.position)
+    )
+    return [review_item(question, draft.answers[question.key], rule) for question, rule in rows]
 
 
 def draft_data(draft):
     return {
+        "confirmed": confirmed_reviews(draft),
         "answers": draft.answers if draft else {},
         "revision": draft.revision if draft else 0,
         "updatedAt": iso(draft.updated_at) if draft else None,
@@ -144,7 +173,7 @@ def assignments():
     base, state = assignment_query()
     status = base.subquery()
     counts = dict(db.session.execute(select(status.c.status, func.count()).group_by(status.c.status)).all())
-    ordered = base.order_by(Assignment.deadline_at, Assignment.id)
+    ordered = base.order_by(Assignment.deadline_at.asc().nulls_last(), Assignment.id)
     candidate = db.session.execute(
         ordered.where(state.in_(("NOT_STARTED", "IN_PROGRESS"))).limit(1)
     ).first()
@@ -205,6 +234,7 @@ def save_draft(assignment_id):
     if draft and draft.answers == answers:
         return draft_data(draft)
     check_revision(draft, body.baseRevision)
+    enforce_locks(draft, answers)
     if not draft:
         draft = Draft(assignment_id=assignment_id, student_id=current_user.id, revision=0)
         db.session.add(draft)
@@ -231,13 +261,64 @@ def mark(question, rule, value):
     return grade_answer(question, rule if question.kind not in SUBJECTIVE else None, value), None
 
 
+def evaluate(questions, answers):
+    keys = dict(
+        db.session.execute(
+            select(AnswerKey.question_id, AnswerKey.rule).where(
+                AnswerKey.question_id.in_([question.id for question in questions]),
+            )
+        ).all()
+    )
+    return [
+        (None, None) if question.kind == FULL_PYTHON else mark(question, keys.get(question.id), answers.get(question.key))
+        for question in questions
+    ]
+
+
+def schedule_close(assignment_id, student_id, deadline):
+    if deadline:
+        enqueue("close_attempt", identifier(), {"assignmentId": assignment_id, "studentId": student_id},
+                available_at=deadline)
+
+
+def close_partial(payload):
+    """At the deadline collect only confirmed answers. Never hand in unsent drafts."""
+    pair = (payload["assignmentId"], payload["studentId"])
+    assignment = db.session.get(Assignment, pair[0])
+    draft = db.session.get(Draft, pair)
+    if not draft or not draft.confirmed or not assignment.deadline_at or assignment.deadline_at > now():
+        return None
+    questions = questions_for(assignment.version_id)
+    answers = {key: draft.answers[key] for key in draft.confirmed}
+    revision, deadline = draft.revision, assignment.deadline_at
+    db.session.expunge_all()
+    db.session.rollback()
+    marks = evaluate(questions, answers)
+
+    def apply():
+        current = db.session.get(Assignment, pair[0])
+        pending = db.session.get(Draft, pair)
+        if pending and pending.revision == revision and current.deadline_at == deadline:
+            finish_attempt(current, pair[1], pending, identifier(), sha256(canonical(answers)).hexdigest(),
+                           questions, answers, marks, deadline, automatic=True)
+
+    return apply
+
+
+close_handler = Handler(close_partial)
+
+
 @bp.post(PREFIX + "/<assignment_id>/submit")
+@bp.post(PREFIX + "/<assignment_id>/questions/<question_id>/submit")
 @role_required("student")
-def submit(assignment_id):
+def submit(assignment_id, question_id=None):
     received_at = now()
     assignment = eligible(assignment_id)
     body = validate_answer_body(SubmitInput)
-    hashed = sha256(canonical({"revision": body.baseRevision, "answers": body.answers})).hexdigest()
+    identity = {"revision": body.baseRevision, "answers": body.answers}
+    if question_id is not None:
+        identity["question"] = question_id
+    hashed = sha256(canonical(identity)).hexdigest()
     existing = submitted(assignment_id)
     questions = questions_for(assignment.version_id)
     if existing and existing.request_id == body.requestId:
@@ -246,22 +327,28 @@ def submit(assignment_id):
         return receipt(existing, questions)
     ensure_open(assignment, existing, received_at)
     answers = normalize_answers(questions, body.answers)
-    keys = dict(
-        db.session.execute(
-            select(AnswerKey.question_id, AnswerKey.rule).where(
-                AnswerKey.question_id.in_([question.id for question in questions]),
-            )
-        ).all()
-    )
-    marks = [
-        (None, None) if question.kind == FULL_PYTHON else mark(question, keys.get(question.id), answers.get(question.key))
-        for question in questions
-    ]
-    return store_submission(assignment_id, body, hashed, questions, answers, marks, received_at)
+    draft = db.session.get(Draft, (assignment_id, current_user.id))
+    confirmed = draft.confirmed if draft else {}
+    if question_id is not None:
+        question = next((q for q in questions if q.key == question_id), None)
+        if not question:
+            not_found()
+        if question_id in confirmed:
+            if confirmed[question_id] == {"requestId": body.requestId, "digest": hashed}:
+                return draft_data(draft)
+            raise ApiError(409, "QUESTION_LOCKED", "这道题已提交，不能再修改。")
+        if not answered(question, answers.get(question_id)):
+            raise ApiError(422, "ANSWER_REQUIRED", "请完成本题的所有作答后再提交。")
+    check_revision(draft, body.baseRevision)
+    enforce_locks(draft, answers)
+    # Keep Python execution outside the SQLite write transaction.
+    partial = question_id is not None and len(confirmed) + 1 < len(questions)
+    marks = None if partial else evaluate(questions, answers)
+    return store_submission(assignment_id, body, hashed, questions, answers, marks, received_at, question_id)
 
 
 @write
-def store_submission(assignment_id, body, hashed, questions, answers, marks, received_at):
+def store_submission(assignment_id, body, hashed, questions, answers, marks, received_at, question_id):
     assignment = eligible(assignment_id)
     existing = submitted(assignment_id)
     if existing and existing.request_id == body.requestId:
@@ -270,12 +357,38 @@ def store_submission(assignment_id, body, hashed, questions, answers, marks, rec
         return receipt(existing, questions)
     ensure_open(assignment, existing, received_at)
     draft = db.session.get(Draft, (assignment_id, current_user.id))
+    token = {"requestId": body.requestId, "digest": hashed}
+    if draft and draft.confirmed.get(question_id) == token:
+        return draft_data(draft)
     check_revision(draft, body.baseRevision)
+    enforce_locks(draft, answers)
+    if draft and any(v["requestId"] == body.requestId for v in draft.confirmed.values()):
+        raise ApiError(409, "SUBMISSION_REQUEST_CHANGED", "提交编号已用于其他题目。")
+    if marks is None:
+        if not draft:
+            draft = Draft(assignment_id=assignment_id, student_id=current_user.id, revision=0, confirmed={})
+        if not draft.confirmed:
+            schedule_close(assignment_id, current_user.id, assignment.deadline_at)
+        draft.confirmed = {**draft.confirmed, question_id: token}
+        draft.answers = answers
+        draft.answered_count = sum(answered(q, answers.get(q.key)) for q in questions)
+        draft.revision += 1
+        draft.updated_at = received_at
+        db.session.add(draft)
+        audit("submit_question", "assignment", assignment_id, detail={"questionId": question_id})
+        return draft_data(draft)
+    record = finish_attempt(assignment, current_user.id, draft, body.requestId, hashed, questions,
+                            answers, marks, received_at)
+    return receipt(record, questions), 202 if record.judge_pending else 201
+
+
+def finish_attempt(assignment, student_id, draft, request_id, hashed, questions, answers, marks,
+                   received_at, *, automatic=False):
     queued = any(question.kind == FULL_PYTHON for question in questions)
-    if queued:
+    if queued and not automatic:
         waiting = db.session.scalar(
             select(func.count()).select_from(Submission)
-            .where(Submission.student_id == current_user.id, Submission.judge_pending.is_(True))
+            .where(Submission.student_id == student_id, Submission.judge_pending.is_(True))
         )
         if waiting >= current_app.config["JUDGE_PENDING_PER_STUDENT"]:
             raise ApiError(429, "JUDGE_QUEUE_LIMIT", "请等待已提交的编程作业判分后再试。")
@@ -285,10 +398,10 @@ def store_submission(assignment_id, body, hashed, questions, answers, marks, rec
     record = Submission(
         id=identifier(),
         assignment_id=assignment.id,
-        student_id=current_user.id,
+        student_id=student_id,
         submitted_at=received_at,
         status=state,
-        request_id=body.requestId,
+        request_id=request_id,
         payload_hash=hashed,
         objective_units=total,
         total_units=total if state == "GRADED" else None,
@@ -314,8 +427,8 @@ def store_submission(assignment_id, body, hashed, questions, answers, marks, rec
         db.session.delete(draft)
     if queued:
         queue_judge(record)
-    audit("submit", "assignment", assignment_id)
-    return receipt(record, questions), 202 if record.judge_pending else 201
+    audit("submit", "assignment", assignment.id, actor=student_id, detail={"automatic": automatic})
+    return record
 
 
 @bp.get("/student/grades")
@@ -379,22 +492,13 @@ def result(assignment_id):
         )
         .order_by(Question.position)
     ).all()
-    closed = row[0].deadline_at <= now()
     review = []
     for question, answer, grade, rule in question_answers:
-        entry = {"question": public_question(question), "answer": answer.value}
-        # Until the deadline a classmate could still pass answers on: show only what was submitted.
-        if closed:
-            entry.update({"scoreUnits": grade.units, "feedback": grade.feedback})
-            if (standard := solution(question, rule)) is not None:
-                entry["solution"] = standard
-            if question.explanation:
-                entry["explanation"] = question.explanation
-                entry["explanationFormat"] = question.explanation_format or "plain"
-            if question.kind in {"programming", FULL_PYTHON}:
-                # The score and how many tests passed, never the hidden tests themselves.
-                tests = (grade.detail or {}).get("tests", [])
-                entry["tests"] = {"passed": sum(1 for test in tests if test.get("passed")), "total": len(tests)}
+        entry = review_item(question, answer.value, rule)
+        entry.update({"scoreUnits": grade.units, "feedback": grade.feedback})
+        if question.kind in {"programming", FULL_PYTHON} and grade.detail:
+            tests = grade.detail.get("tests", [])
+            entry["tests"] = {"passed": sum(1 for test in tests if test.get("passed")), "total": len(tests)}
         review.append(entry)
     return {
         "assignment": public_assignment(*row),

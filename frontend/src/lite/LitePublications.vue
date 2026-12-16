@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { UiAction } from '../app/controller'
 import { useUiController } from '../app/controller'
-import { formatDate, localDateTime, timeZoneLabel } from '../app/format'
+import { formatDeadline, formatDate, localDateTime, timeZoneLabel } from '../app/format'
 import type { Publication, Publications, TeacherDashboard } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import { useQuery } from '../app/useQuery'
@@ -64,7 +64,7 @@ function deadline(event: Event) {
           <option v-for="item in model.versions" :key="item.id" :value="item.id">{{ item.text }}</option>
         </select>
       </label></p>
-      <p><label>截止时间<br><input type="datetime-local" name="deadline" required></label><br>{{ timeZoneLabel() }}</p>
+      <p><label>截止时间<br><input type="datetime-local" name="deadline"></label><br>留空则无截止时间 · {{ timeZoneLabel() }}</p>
       <fieldset>
         <legend>目标班级</legend>
         <p v-for="item in model.classes" :key="item.id">
@@ -86,7 +86,7 @@ function deadline(event: Event) {
     <p>{{ model.classLabel }} · {{ formatDate(model.publishedAt) }} 发布</p>
     <p>已提交 {{ model.submittedCount }} / {{ model.audienceCount }} · 待批改 {{ model.reviewCount }}</p>
     <form @submit.prevent="deadline">
-      <p><label>延长截止时间<br><input type="datetime-local" name="deadline" :value="localDateTime(model.deadlineAt)" required></label><br>{{ timeZoneLabel() }}</p>
+      <p><label>设置截止时间<br><input type="datetime-local" name="deadline" :value="localDateTime(model.deadlineAt)"></label><br>留空则无截止时间 · {{ timeZoneLabel() }}</p>
       <button :disabled="pending">更新截止时间</button>
     </form>
     <p><RouterLink :to="{ name: 'teacher-submissions', query: { assignment: model.id } }">查看提交</RouterLink>
@@ -97,7 +97,7 @@ function deadline(event: Event) {
     <ul v-if="('recent' in model ? model.recent : model.assignments.items).length">
       <li v-for="item in ('recent' in model ? model.recent : model.assignments.items)" :key="item.id">
         <RouterLink :to="{ name: 'teacher-publication', params: { id: item.id } }">{{ item.title }}</RouterLink>
-        — {{ item.classLabel }}，已提交 {{ item.submittedCount }} / {{ item.audienceCount }}，{{ formatDate(item.deadlineAt) }} 截止
+        — {{ item.classLabel }}，已提交 {{ item.submittedCount }} / {{ item.audienceCount }}，{{ formatDeadline(item.deadlineAt) }}
       </li>
     </ul>
     <p v-else>暂无发布记录。</p>

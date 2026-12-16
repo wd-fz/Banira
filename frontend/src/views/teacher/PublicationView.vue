@@ -34,10 +34,10 @@ watch(() => props.model.deadlineAt, value => { deadlineLocal.value = localDateTi
       <StatCard label="待批改" :value="model.reviewCount" tone="gold" />
     </div>
     <section class="surface-card stack">
-      <h2>延长截止时间</h2>
-      <p class="muted">当前截止时间为 {{ formatDate(model.deadlineAt) }}，{{ timeZoneLabel() }}。</p>
+      <h2>设置截止时间</h2>
+      <p class="muted">{{ model.deadlineAt ? formatDate(model.deadlineAt) + " 截止" : "无截止时间" }} · {{ timeZoneLabel() }}。留空可取消截止时间。</p>
       <form class="controls" @submit.prevent="run({ type: 'publish:deadline', assignmentId: model.id, deadlineLocal })">
-        <AppTextField v-model="deadlineLocal" label="新截止时间" type="datetime-local" :min="localDateTime(model.deadlineAt)" required :disabled="pending" />
+        <AppTextField v-model="deadlineLocal" label="新截止时间" type="datetime-local" :min="localDateTime(model.deadlineAt)" :disabled="pending" />
         <AppButton type="submit" :loading="pending">保存截止时间</AppButton>
       </form>
       <AppNotice :error="error" :notice="notice" :issues="issues" />

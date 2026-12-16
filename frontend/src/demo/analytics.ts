@@ -1,3 +1,4 @@
+import { deadlineTime } from '../app/format'
 // Analytics rows for the Pages demo. The demo student's own submissions are real (whatever
 // was answered in this session); classmates get repeatable made-up results, so the
 // dashboard has a class's worth of data to show.
@@ -9,7 +10,7 @@ export interface DemoWork {
   id: string
   title: string
   publishedAt: string
-  deadlineAt: string
+  deadlineAt: string | null
   recipients: Record<string, Student[]>
   review?: Grade
 }
@@ -64,7 +65,7 @@ export function demoFacts(options: {
   const submissions: AnalyticsFacts['submissions'] = []
   const answers: AnalyticsFacts['answers'] = []
   const assignments = ordered.map((item, assignment) => {
-    const closed = Date.parse(item.deadlineAt) <= now
+    const closed = deadlineTime(item.deadlineAt) <= now
     const handed = new Set<number>()
     for (const [classId, list] of Object.entries(item.recipients)) {
       const classIndex = classes.findIndex(group => group.id === classId)
@@ -102,7 +103,7 @@ export function demoFacts(options: {
           return [index, units] as const
         })
         const unfinished = scored.some(([, units]) => units === null)
-        const submittedAt = new Date(Math.min(now, Date.parse(item.deadlineAt)) - roll() * 3 * 86_400_000).toISOString()
+        const submittedAt = new Date(Math.min(now, deadlineTime(item.deadlineAt)) - roll() * 3 * 86_400_000).toISOString()
         const row = submissions.push([assignment, student, submittedAt, unfinished ? 'PENDING_REVIEW' : 'GRADED', unfinished ? null : total]) - 1
         for (const [index, units] of scored) answers.push([row, index, units])
       }

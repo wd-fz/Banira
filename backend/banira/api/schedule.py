@@ -53,7 +53,7 @@ class ScheduleInput(Input):
     classIds: Annotated[list[Key], Field(min_length=1, max_length=100)]
     title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)] = ""
     releaseAt: Annotated[str, StringConstraints(max_length=64)]
-    deadlineAt: Annotated[str, StringConstraints(max_length=64)]
+    deadlineAt: Annotated[str, StringConstraints(max_length=64)] | None = None
 
 
 class ScheduleEdit(ScheduleInput):
@@ -128,8 +128,8 @@ def dispatch(plan):
 
 
 def update_plan(plan, body):
-    release, deadline = parse_time(body.releaseAt), parse_time(body.deadlineAt)
-    if release <= now() or release >= deadline:
+    release, deadline = parse_time(body.releaseAt), parse_time(body.deadlineAt) if body.deadlineAt else None
+    if release <= now() or (deadline and release >= deadline):
         raise ApiError(422, "INVALID_DATE", "未来的发布时间须早于截止时间。")
     version, classes, _ = publication_material(plan.owner_id, body.versionId, body.classIds)
     plan.version_id = version.id
@@ -141,7 +141,7 @@ def update_plan(plan, body):
 
 
 def publish_plan(plan, timestamp):
-    if plan.deadline_at <= timestamp:
+    if plan.deadline_at and plan.deadline_at <= timestamp:
         raise ApiError(422, "SCHEDULE_DEADLINE_PASSED", "计划截止时间已过，请设定新的时间。")
     owner = db.session.get(User, plan.owner_id)
     if owner is None or not owner.active or owner.role != "teacher":
@@ -292,7 +292,7 @@ def candidates(assignment):
 
 
 def require_supplement(assignment):
-    if assignment.solutions_released_at is not None or assignment.deadline_at <= now():
+    if assignment.solutions_released_at is not None or (assignment.deadline_at is not None and assignment.deadline_at <= now()):
         raise ApiError(409, "SUPPLEMENT_CLOSED", "答案已到公开时间，请创建新作业再发布。")
 
 
@@ -307,7 +307,7 @@ def supplement_summary(record):
 @role_required("teacher")
 def supplement_options(assignment_id):
     assignment = owned_assignment(assignment_id)
-    closed = assignment.deadline_at <= now() or assignment.solutions_released_at is not None
+    closed = (assignment.deadline_at is not None and assignment.deadline_at <= now()) or assignment.solutions_released_at is not None
     results = page_of(
         candidates(assignment).order_by(User.username, User.id),
         lambda row: {"id": row[0], "displayName": row[1], "username": row[2]},

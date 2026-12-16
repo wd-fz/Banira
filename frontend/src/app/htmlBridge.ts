@@ -109,6 +109,7 @@ export function createHtmlBridge(callbacks: BridgeCallbacks) {
         if (!isRecord(data.payload) || Object.keys(data.payload).length !== 2 || typeof data.payload.questionId !== 'string' || data.payload.questionId.length > 128) return
         const question = content.questions.find(item => item.id === (data.payload as Record<string, unknown>).questionId)
         const value = data.payload.value
+        if (question && content.lockedQuestionIds?.includes(question.id)) return send('ERROR', { status: 'QUESTION_LOCKED' })
         if (question && validAnswer(question, value) && bounded(value, maxAnswerBytes)
           && bounded({ ...content.answers, [question.id]: value }, maxAnswerBytes)) {
           callbacks.answer(question.id, value)

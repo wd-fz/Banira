@@ -17,7 +17,7 @@ sdk.submit()
 const unsubscribe = sdk.on('THEME_CHANGED', updateTheme)
 ```
 
-`ready()` 返回公开题目、当前作答、截止时间和主题。教师预览时 `readOnly` 为 `true`，作答区可以显示预览字段。通过 `getAnswer` 读取状态，`setAnswer` 校验题目 ID 与答案类型。 `submit()` 请求主页面打开交卷确认。需要更新部件时可订阅 `DRAFT_STATUS`、`THEME_CHANGED`、`SUBMIT_RESULT` 和 `ERROR`，调用返回的函数解除订阅。采用服务端草稿后，`DRAFT_STATUS` 的 `restored` 为 `true`，此时可重新读取答案并刷新控件。
+`ready()` 返回公开题目、当前作答、截止时间和主题。无截止时间时 `deadlineAt` 为空字符串。`lockedQuestionIds` 是已提交的题号列表，作业应禁用对应输入框。单题提交由主页面确认，`DRAFT_STATUS` 恢复事件会带回最新的锁定列表。SDK 和服务器都会拒绝修改已提交的题目。教师预览时 `readOnly` 为 `true`，作答区可以显示预览字段。通过 `getAnswer` 读取状态，`setAnswer` 校验题目 ID 与答案类型。 `submit()` 请求主页面打开交卷确认。需要更新部件时可订阅 `DRAFT_STATUS`、`THEME_CHANGED`、`SUBMIT_RESULT` 和 `ERROR`，调用返回的函数解除订阅。采用服务端草稿后，`DRAFT_STATUS` 的 `restored` 为 `true`，此时可重新读取答案并刷新控件。
 
 ## 消息协议
 

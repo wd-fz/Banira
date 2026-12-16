@@ -2,7 +2,7 @@ import { computed, reactive, ref } from 'vue'
 import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
 import type { UpdateRequest } from '../app/admin'
 import type { Pages, Resource, UiController } from '../app/controller'
-import { formatScore, hasAnswer } from '../app/format'
+import { deadlineTime, formatScore, hasAnswer } from '../app/format'
 import type { AuthorQuestion, BankQuestion, BankRevision, HomeworkDocument, TeacherDraft } from '../app/homeworkEditor'
 import type {
   Answers, Assignment, AssignmentStatus, DraftState, Grade, HomeworkVersion, ListPage,
@@ -21,9 +21,10 @@ interface DemoAssignment {
   classLabel: string
   recipients: Record<string, Student[]>
   publishedAt: string
-  deadlineAt: string
+  deadlineAt: string | null
   answers: Answers
   draft: DraftState
+  confirmed?: string[]
   review?: Grade
   supplements?: SupplementReceipt[]
 }
@@ -78,7 +79,7 @@ function audience(groups: Record<string, Student[]>) {
 
 function assignmentStatus(item: DemoAssignment): AssignmentStatus {
   if (item.review) return item.review.score.totalScoreUnits === null ? 'PENDING_REVIEW' : 'GRADED'
-  if (Date.parse(item.deadlineAt) <= Date.now()) return 'EXPIRED'
+  if (deadlineTime(item.deadlineAt) <= Date.now()) return 'EXPIRED'
   return Object.keys(item.answers).length ? 'IN_PROGRESS' : 'NOT_STARTED'
 }
 
@@ -172,7 +173,7 @@ export function createDemoController(router: Router) {
   }
   const visibleById = (id: unknown) => work.find(item => item.id === id && visibleWork(item))
   const reviewItems = (): ReviewItem[] => work.flatMap(item => {
-    if (!item.review || Date.parse(item.deadlineAt) > Date.now()) return []
+    if (!item.review || (item.deadlineAt && deadlineTime(item.deadlineAt) > Date.now())) return []
     return item.review.answers.filter(entry => entry.scoreUnits != null && entry.scoreUnits < entry.question.maxScoreUnits)
       .map(entry => {
         const id = item.id + ':' + entry.question.id
@@ -293,13 +294,15 @@ export function createDemoController(router: Router) {
       return item ? ready({
         assignment: assignment(item), questions, answers: item.answers,
         editable: unfinished(assignmentStatus(item)), draft: item.draft,
+        confirmed: item.confirmed?.length ? buildReview(item.id, item.title, item.answers, day(0)).answers
+          .filter(entry => item.confirmed!.includes(entry.question.id)).map(entry => studentView(entry, true)) : [],
       }) : missing
     },
     'student-grades': () => ready({ ...list(history()), metrics: metrics() }),
     'student-result': route => {
       const item = visibleById(route.params.id)
       return item?.review ? ready<StudentResult>({
-        assignment: assignment(item), submittedAt: item.review.submittedAt, ...item.review.score, answers: item.review.answers.map(entry => studentView(entry, Date.parse(item.deadlineAt) <= Date.now())),
+        assignment: assignment(item), submittedAt: item.review.submittedAt, ...item.review.score, answers: item.review.answers.map(entry => studentView(entry, true)),
       }) : missing
     },
     'teacher-home': () => ready({
@@ -345,7 +348,7 @@ export function createDemoController(router: Router) {
     'teacher-supplement': route => {
       const item = byId(route.params.id)
       return item ? ready({
-        available: Date.parse(item.deadlineAt) > Date.now(), students: list(availableStudents(item)),
+        available: deadlineTime(item.deadlineAt) > Date.now(), students: list(availableStudents(item)),
         history: item.supplements ?? [],
       }) : missing
     },
@@ -357,9 +360,10 @@ export function createDemoController(router: Router) {
           const demoStudent = student.id === studentId
           const review = demoStudent ? item.review : undefined
           return {
+            confirmedCount: review ? questions.length : demoStudent ? item.confirmed?.length ?? 0 : 0, questionCount: questions.length,
             id: review?.id ?? null, studentName: demoStudent ? users.student.displayName : student.displayName,
             assignmentTitle: item.title,
-            status: demoStudent ? assignmentStatus(item) : Date.parse(item.deadlineAt) <= Date.now() ? 'EXPIRED' as const : 'NOT_STARTED' as const,
+            status: demoStudent ? assignmentStatus(item) : deadlineTime(item.deadlineAt) <= Date.now() ? 'EXPIRED' as const : 'NOT_STARTED' as const,
             submittedAt: review?.submittedAt ?? null, totalScoreUnits: review?.score.totalScoreUnits ?? null,
             maxScoreUnits: questions.reduce((sum, question) => sum + question.maxScoreUnits, 0),
           }
@@ -394,7 +398,7 @@ export function createDemoController(router: Router) {
     },
     setAnswer(id, questionId, answer) {
       const item = visibleById(id)
-      if (!item || !unfinished(assignmentStatus(item)) || !questions.some(question => question.id === questionId)) return
+      if (!item || !unfinished(assignmentStatus(item)) || item.confirmed?.includes(questionId) || !questions.some(question => question.id === questionId)) return
       item.answers[questionId] = answer
       item.draft = { status: 'dirty' }
     },
@@ -507,6 +511,15 @@ export function createDemoController(router: Router) {
             item.draft = { status: 'saved', savedAt: day(0) }
             return { ok: true, message: '草稿已保存在本次演示。' }
           }
+          if (action.questionId) {
+            const q = questions.find(question => question.id === action.questionId)
+            if (!q || item.confirmed?.includes(q.id) || !hasAnswer(q, item.answers[q.id])) {
+              return { ok: false, message: '请先完成尚未提交的题目。' }
+            }
+            item.confirmed = [...(item.confirmed ?? []), q.id]
+            item.draft = { status: 'saved', savedAt: day(0) }
+            if (item.confirmed.length < questions.length) return { ok: true, partial: true }
+          }
           item.review = buildReview(item.id, item.title, item.answers, day(0))
           return { ok: true }
         }
@@ -535,7 +548,7 @@ export function createDemoController(router: Router) {
         case 'publish:confirm': {
           const recipients = Object.fromEntries(action.classIds.map(id => [id, [...(rosters[id] ?? [])]]))
           const count = audience(recipients).length
-          const deadline = schoolTime(action.deadlineLocal)
+          const deadline = action.deadlineLocal ? schoolTime(action.deadlineLocal) : Infinity
           if (action.versionId !== version.id || !count || !(deadline > Date.now())) {
             return { ok: false, message: '请选择样例作业、班级和未来的截止时间。' }
           }
@@ -544,15 +557,15 @@ export function createDemoController(router: Router) {
           work.unshift({
             id: crypto.randomUUID(), title: `${sampleTitle} · 新发布`, classIds: [...action.classIds], recipients,
             classLabel: classOptions.value.filter(item => action.classIds.includes(item.id)).map(item => item.text).join(' · '),
-            publishedAt: day(0), deadlineAt: new Date(deadline).toISOString(), answers: {}, draft: { status: 'idle' },
+            publishedAt: day(0), deadlineAt: deadline === Infinity ? null : new Date(deadline).toISOString(), answers: {}, draft: { status: 'idle' },
           })
           return { ok: true, message: '已发布演示作业。' }
         }
         case 'publish:deadline': {
           const item = byId(action.assignmentId)
-          const deadline = schoolTime(action.deadlineLocal)
-          if (!item || !(deadline > Date.parse(item.deadlineAt))) return { ok: false, message: '请选择更晚的截止时间。' }
-          item.deadlineAt = new Date(deadline).toISOString()
+          const deadline = action.deadlineLocal ? schoolTime(action.deadlineLocal) : Infinity
+          if (!item || !(deadline > Date.now()) || (item.deadlineAt && deadline < deadlineTime(item.deadlineAt))) return { ok: false, message: '请选择更晚的截止时间。' }
+          item.deadlineAt = deadline === Infinity ? null : new Date(deadline).toISOString()
           return { ok: true, message: '已更新演示作业的截止时间。' }
         }
         case 'schedule:create':
@@ -560,7 +573,7 @@ export function createDemoController(router: Router) {
         case 'schedule:retry': {
           const input = action.input
           const release = schoolTime(input.releaseAt)
-          const deadline = schoolTime(input.deadlineAt)
+          const deadline = input.deadlineAt ? schoolTime(input.deadlineAt) : Infinity
           if (!(release > Date.now() && deadline > release) || input.versionId !== version.id || !input.classIds.length) {
             return { ok: false, message: '请检查作业版本、班级与时间。' }
           }
@@ -568,7 +581,7 @@ export function createDemoController(router: Router) {
           if (action.type !== 'schedule:create' && !changed) return { ok: false, message: '发布计划已变化。' }
           const record: Plan = {
             ...input, title: input.title || sampleTitle, id: changed?.id ?? crypto.randomUUID(),
-            releaseAt: new Date(release).toISOString(), deadlineAt: new Date(deadline).toISOString(),
+            releaseAt: new Date(release).toISOString(), deadlineAt: deadline === Infinity ? null : new Date(deadline).toISOString(),
             revision: changed ? changed.revision + 1 : 0, state: 'SCHEDULED', assignmentId: null, errorCode: null, publishedAt: null,
           }
           if (changed) Object.assign(changed, record)
@@ -585,7 +598,7 @@ export function createDemoController(router: Router) {
             return { ok: true, message: '已取消计划。' }
           }
           const recipients = Object.fromEntries(record.classIds.map(id => [id, [...(rosters[id] ?? [])]]))
-          if (!audience(recipients).length || Date.parse(record.deadlineAt) <= Date.now()) {
+          if (!audience(recipients).length || deadlineTime(record.deadlineAt) <= Date.now()) {
             record.state = 'FAILED'
             record.errorCode = 'NO_RECIPIENTS'
             return { ok: true, message: '演示计划未能发布。' }
@@ -603,7 +616,7 @@ export function createDemoController(router: Router) {
         case 'supplement:preview':
         case 'supplement:confirm': {
           const item = byId(action.id)
-          if (!item || Date.parse(item.deadlineAt) <= Date.now()) return { ok: false, message: '作业已关闭。' }
+          if (!item || deadlineTime(item.deadlineAt) <= Date.now()) return { ok: false, message: '作业已关闭。' }
           const added = availableStudents(item).filter(student => action.studentIds.includes(student.id))
           if (action.type === 'supplement:preview') return { ok: true, addedCount: added.length }
           if (item.supplements?.some(entry => entry.id === action.requestId)) return { ok: true, addedCount: 0 }

@@ -68,7 +68,10 @@ def eligible_rows(student_id):
         .join(active_question, active_question.version_id == active_assignment.version_id)
         .join(AssignmentStudent, AssignmentStudent.assignment_id == active_assignment.id)
         .where(
-            AssignmentStudent.student_id == student_id, active_assignment.deadline_at > now(),
+            AssignmentStudent.student_id == student_id, (active_assignment.deadline_at.is_(None) | (active_assignment.deadline_at > now())),
+            ~select(Submission.id).where(
+                Submission.assignment_id == active_assignment.id, Submission.student_id == student_id,
+            ).correlate(active_assignment).exists(),
             active_question.kind == Question.kind,
             active_question.public["content"].as_string() == Question.public["content"].as_string(),
         ).exists()
@@ -83,7 +86,7 @@ def eligible_rows(student_id):
         .outerjoin(ReviewNote, and_(ReviewNote.answer_id == Answer.id, ReviewNote.student_id == student_id))
         .where(
             Submission.student_id == student_id, Submission.status == "GRADED", ~Submission.judge_pending,
-            Assignment.deadline_at <= now(), Grade.units.is_not(None), ~still_assigned,
+            (Assignment.deadline_at.is_(None) | (Assignment.deadline_at <= now())), Grade.units.is_not(None), ~still_assigned,
         )
     )
 

@@ -182,7 +182,7 @@ function trimKnowledge() {
         </template>
         <EditorField :lite="lite" :disabled="disabled" label="参考程序（可选）" :rows="8"
           :model-value="question.grading.referenceCode ?? ''" @update:model-value="question.grading.referenceCode = $event || undefined" />
-        <label><input type="checkbox" v-model="question.grading.releaseReference" :disabled="disabled"> 截止后公开参考程序</label>
+        <label><input type="checkbox" v-model="question.grading.releaseReference" :disabled="disabled"> 本题提交后公开参考程序</label>
       </template>
       <h3>公开样例</h3>
       <fieldset v-for="(sample, index) in question.samples ?? []" :key="index" :disabled="disabled">
@@ -206,7 +206,7 @@ function trimKnowledge() {
       @update:model-value="question.knowledgePoints = $event.split('\n')" @focusout="trimKnowledge" />
     <EditorField :lite="lite" :disabled="disabled" label="解析格式" :options="textFormats" :model-value="question.explanationFormat ?? 'plain'"
       @update:model-value="question.explanationFormat = $event as ContentFormat" />
-    <EditorField :lite="lite" :disabled="disabled" label="截止后公开的解析" :rows="4" :maxlength="20000"
+    <EditorField :lite="lite" :disabled="disabled" label="本题提交后公开的解析" :rows="4" :maxlength="20000"
       :model-value="question.explanation ?? ''" @update:model-value="question.explanation = $event" />
   </div>
 </template>

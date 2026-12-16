@@ -137,7 +137,7 @@ class Question(db.Model):
     position: Mapped[int]
     public: Mapped[dict[str, Any]] = mapped_column(db.JSON)
     max_units: Mapped[int]
-    # The teacher's explanation: shown to students only once the deadline has passed.
+    # The teacher's explanation: shown only after the student locks the answer.
     explanation: Mapped[str | None]
     explanation_format: Mapped[str | None] = mapped_column(db.String(8))
     # Knowledge points the teacher tagged: questions sharing one are compared in analytics.
@@ -169,7 +169,7 @@ class Assignment(db.Model):
     version_id: Mapped[str] = mapped_column(ForeignKey("homework_versions.id"), index=True)
     title: Mapped[str]
     published_at: Mapped[datetime] = mapped_column(index=True)
-    deadline_at: Mapped[datetime]
+    deadline_at: Mapped[datetime | None]
     solutions_released_at: Mapped[datetime | None]
 
 
@@ -224,7 +224,7 @@ class ScheduledPublication(db.Model):
     title: Mapped[str]
     class_ids: Mapped[list[str]] = mapped_column(db.JSON)
     release_at: Mapped[datetime]
-    deadline_at: Mapped[datetime]
+    deadline_at: Mapped[datetime | None]
     state: Mapped[str]
     assignment_id: Mapped[str | None] = mapped_column(ForeignKey("assignments.id"), unique=True)
     job_id: Mapped[str | None] = mapped_column(ForeignKey("background_jobs.id"))
@@ -244,6 +244,7 @@ class Draft(db.Model):
     student_id: Mapped[str] = mapped_column(primary_key=True)
     answers: Mapped[dict[str, Any]] = mapped_column(db.JSON)
     revision: Mapped[int]
+    confirmed: Mapped[dict] = mapped_column(db.JSON, default=dict, server_default="{}")
     answered_count: Mapped[int] = mapped_column(default=0)
     updated_at: Mapped[datetime]
     __table_args__ = (

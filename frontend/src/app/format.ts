@@ -38,12 +38,22 @@ const dateParts = computed(() => new Intl.DateTimeFormat('en-CA', {
 }))
 const points = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 
-export function formatDate(value: string) {
+export function deadlineTime(value: string | null) {
+  return value ? Date.parse(value) : Infinity
+}
+
+export function formatDeadline(value: string | null) {
+  return value ? formatDate(value) + ' 截止' : '无截止时间'
+}
+
+export function formatDate(value: string | null) {
+  if (value == null) return '无截止时间'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '—' : dateTime.value.format(date)
 }
 
-export function localDateTime(value: string) {
+export function localDateTime(value: string | null) {
+  if (!value) return ''
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
   const parts = Object.fromEntries(dateParts.value.formatToParts(date).map(({ type, value }) => [type, value]))

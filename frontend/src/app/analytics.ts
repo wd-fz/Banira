@@ -1,3 +1,4 @@
+import { deadlineTime } from './format'
 // Learning analytics computed in the browser from the compact rows /teacher/analytics returns.
 // Every view (overview, knowledge points, assignments, students) and the exported report
 // come from these functions, so switching views or filters needs no round trip, and the
@@ -10,7 +11,7 @@ export interface AnalyticsFacts {
   classes: { id: string; name: string; archived: boolean }[]
   students: { id: string; name: string; username: string; active: boolean }[]
   questions: { key: string; type: Question['type']; maxUnits: number; knowledge: string[]; content: string }[]
-  assignments: { id: string; title: string; publishedAt: string; deadlineAt: string; questions: number[] }[]
+  assignments: { id: string; title: string; publishedAt: string; deadlineAt: string | null; questions: number[] }[]
   /** [assignment, student, class] */
   recipients: [number, number, number][]
   /** [class, student] */
@@ -224,7 +225,7 @@ export interface AssignmentStat {
   index: number
   title: string
   publishedAt: string
-  deadlineAt: string
+  deadlineAt: string | null
   date: string
   expected: number
   submitted: number
@@ -348,7 +349,7 @@ function studentStat(prepared: Prepared, student: number, knowledgeByStudent: Ma
   const now = Date.now()
   const missing = prepared.assignments.filter(assignment =>
     prepared.audience.get(assignment)?.has(student)
-    && Date.parse(facts.assignments[assignment]!.deadlineAt) <= now
+    && deadlineTime(facts.assignments[assignment]!.deadlineAt) <= now
     && !rows.some(row => row.assignment === assignment)).length
   const ordered = rows.filter(row => row.rate != null)
     .sort((a, b) => facts.assignments[a.assignment]!.publishedAt.localeCompare(facts.assignments[b.assignment]!.publishedAt))
@@ -555,7 +556,7 @@ export function assignmentDetail(board: Dashboard, id: string): AssignmentDetail
   const questions = questionStats(prepared, item => item.assignment === assignment)
   const tallies = knowledgeTallies(prepared, answer => answer.submission.assignment === assignment)
   const audience = [...(prepared.audience.get(assignment) ?? [])]
-  const closed = Date.parse(stat.deadlineAt) <= Date.now()
+  const closed = deadlineTime(stat.deadlineAt) <= Date.now()
   const byClass = new Map<number, { expected: number; submitted: number; rates: number[] }>()
   const submitted = new Map(rows.map(row => [row.student, row]))
   for (const student of audience) for (const classId of prepared.assignedClasses(assignment, student)) {
@@ -617,7 +618,7 @@ export function studentDetail(board: Dashboard, id: string): StudentDetail | nul
     add(value, answer.units, facts.questions[answer.question]!.maxUnits)
     scored.set(`${answer.submission.assignment}:${answer.question}`, value)
   }
-  const closedFor = (assignment: number) => Date.parse(facts.assignments[assignment]!.deadlineAt) <= Date.now()
+  const closedFor = (assignment: number) => deadlineTime(facts.assignments[assignment]!.deadlineAt) <= Date.now()
   return {
     stat,
     rank: position >= 0 ? position + 1 : null,

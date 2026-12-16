@@ -215,9 +215,9 @@ def test_native_version_drafts_grades_and_analytics(app):
     }
     assert change(teacher, "PUT", review + "/grades", json=scores).json["status"] == "GRADED"
     assert change(teacher, "PUT", review + "/grades", json=scores).json["error"]["code"] == "GRADE_CONFLICT"
-    # Graded, but the deadline is still ahead: no standard answers or explanations yet.
+    # Locked answers are available immediately even before the deadline.
     early = student.get(f"/api/v1{work}/result").json["answers"]
-    assert not any({"solution", "explanation", "scoreUnits"} & set(item) for item in early)
+    assert early[0]["solution"] == "a" and early[0]["explanation"].startswith("print()")
     with app.app_context():
         assert db.session.scalar(select(func.count()).select_from(GradingLog)) == 1
         assert db.session.scalar(select(func.count()).select_from(Submission)) == 1

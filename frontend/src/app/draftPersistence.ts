@@ -2,7 +2,7 @@ import { openDB, type DBSchema } from 'idb'
 import { bounded, maxAnswerBytes } from '../../../sdk/src/protocol'
 import type { Answers } from './models'
 
-export interface SubmitSnapshot { requestId: string; baseRevision: number; answers: Answers }
+export interface SubmitSnapshot { questionId?: string; requestId: string; baseRevision: number; answers: Answers }
 export interface CachedDraft {
   answers: Answers
   revision: number
@@ -44,6 +44,7 @@ function valid(entry: CachedDraft | null | undefined): entry is CachedDraft {
   return Boolean(entry && entry.expiresAt > Date.now() && Number.isSafeInteger(entry.revision)
     && bounded(entry.answers, maxAnswerBytes) && (!entry.submission
       || (typeof entry.submission.requestId === 'string' && Number.isSafeInteger(entry.submission.baseRevision)
+        && (entry.submission.questionId === undefined || typeof entry.submission.questionId === 'string')
         && bounded(entry.submission.answers, maxAnswerBytes))))
 }
 

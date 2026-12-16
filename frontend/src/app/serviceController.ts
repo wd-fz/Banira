@@ -34,7 +34,8 @@ function query(route: RouteLocationNormalized, names: string[]) {
   for (const name of names) {
     if (typeof route.query[name] === 'string') fields.set(name, route.query[name])
   }
-  return fields.size ? `?${fields}` : ''
+  const encoded = fields.toString()
+  return encoded ? `?${encoded}` : ''
 }
 
 const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = {
@@ -132,12 +133,17 @@ export function createServiceController(router: Router, options: {
       ? { path: page.path, data: page.resource.data as TemplateDetail } : undefined
   }
 
+  function restoredAnswers() {
+    const item = attempt()
+    return { answers: item?.answers, lockedQuestionIds: item?.confirmed?.map(entry => entry.question.id) ?? [] }
+  }
+
   const bridge = createHtmlBridge({
     content() {
       const current = attempt()
       if (current?.editable && current.assignment.renderer === 'html') return {
         questions: current.questions.filter(question => question.type !== 'programming_full'),
-        answers: current.answers, deadlineAt: current.assignment.deadlineAt,
+        ...restoredAnswers(), answers: current.answers, deadlineAt: current.assignment.deadlineAt ?? '',
       }
       const version = previewId ? templateDetails()?.data.versions.find(item => item.id === previewId) : undefined
       if (version?.renderer === 'html') return {
@@ -312,9 +318,9 @@ export function createServiceController(router: Router, options: {
               if (!identity.personalDraftsAllowed) await setPersonalDrafts(account.id, false).catch(() => undefined)
               return true
             },
-          }, server, (answers, state, submissionRetry) => {
+          }, server, (answers, state, submissionRetry, confirmed, retryQuestion) => {
             if (attemptId !== id) return
-            patchAttempt({ answers, draft: state, submissionRetry })
+            patchAttempt({ answers, draft: state, submissionRetry, confirmed, retryQuestion })
             bridge.send('DRAFT_STATUS', { status: state.status === 'local-conflict' ? 'conflict' : state.status })
           })
           : undefined
@@ -322,7 +328,7 @@ export function createServiceController(router: Router, options: {
           nextDraft?.dispose()
           return
         }
-        storePage(name, path, { ...data, answers: server.answers, draft: { status: 'idle' } })
+        storePage(name, path, { ...data, confirmed: server.confirmed, answers: server.answers, draft: { status: 'idle' } })
         attemptId = id
         draft = nextDraft
         draft?.report()
@@ -403,19 +409,22 @@ export function createServiceController(router: Router, options: {
         return {}
       case 'draft:resolve':
         await currentDraft(action.assignmentId).resolve(action.choice)
-        if (action.choice === 'server') bridge.send('DRAFT_STATUS', { status: 'saved', answers: attempt()?.answers })
+        if (action.choice === 'server') bridge.send('DRAFT_STATUS', { status: 'saved', ...restoredAnswers() })
         return {}
       case 'draft:choose-cache': {
         currentDraft(action.assignmentId).chooseCopy(action.id)
         const item = attempt()
         if (item && item.draft.status !== 'local-conflict') {
-          bridge.send('DRAFT_STATUS', { status: item.draft.status, answers: item.answers })
+          bridge.send('DRAFT_STATUS', { status: item.draft.status, ...restoredAnswers() })
         }
         return {}
       }
       case 'submit': {
         try {
-          await currentDraft(action.assignmentId).submit()
+          if (await currentDraft(action.assignmentId).submit(action.questionId)) {
+            bridge.send('DRAFT_STATUS', { status: 'saved', ...restoredAnswers() })
+            return { partial: true }
+          }
           if (viewer.value) removeDraft(viewer.value.id, action.assignmentId)
           bridge.send('SUBMIT_RESULT', { status: 'success' })
           disposeAttempt()

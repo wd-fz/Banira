@@ -127,9 +127,9 @@ def specification():
                               code=S, samples=array(sample), language={"const": "python"}, starterCode=S),
         "StudentAssignment": obj(id=S, versionId=S, title=S, description=S, descriptionFormat=ref("ContentFormat"),
                                  classLabel=nullable(S), renderer=ref("Renderer"),
-                                 status=status, deadlineAt=D, questionCount=I, answeredCount=NULL_INT, maxScoreUnits=I),
+                                 status=status, deadlineAt=nullable(D), questionCount=I, answeredCount=NULL_INT, maxScoreUnits=I),
         "HtmlResource": obj(url=token, status={"enum": ["loading", "ready"]}),
-        "Draft": obj(answers=answers, revision=I, updatedAt=nullable(D)),
+        "Draft": obj(answers=answers, revision=I, updatedAt=nullable(D), confirmed=array(graded)),
         "Receipt": merge(score, id=S, submittedAt=D, status={"enum": ["PENDING_JUDGE", "PENDING_REVIEW", "GRADED"]}),
         "StudentResult": merge(score, assignment=ref("StudentAssignment"), submittedAt=D, answers=array(graded)),
         "History": merge(score, id=S, title=S, classLabel=nullable(S), submittedAt=D, status=status),
@@ -145,11 +145,11 @@ def specification():
                               questions=array(ref("PublicQuestion")), grading={"type": "object"}, explanations={"type": "object", "additionalProperties": S},
                               explanationFormats={"type": "object", "additionalProperties": ref("ContentFormat")},
                               knowledge={"type": "object", "additionalProperties": array(S)}, html=nullable(ref("HtmlResource"))),
-        "Publication": obj(id=S, title=S, publishedAt=D, deadlineAt=D, classLabel=S,
+        "Publication": obj(id=S, title=S, publishedAt=D, deadlineAt=nullable(D), classLabel=S,
                            audienceCount=I, submittedCount=I, reviewCount=I),
         "Submissions": obj(assignments=array(ref("Option")), rows=page(obj(
             id=nullable(S), studentName=S, assignmentTitle=S, status=status, submittedAt=nullable(D),
-            totalScoreUnits=NULL_INT, maxScoreUnits=I))),
+            totalScoreUnits=NULL_INT, maxScoreUnits=I, confirmedCount=I, questionCount=I))),
         "Review": obj(id=S, assignmentId=S, assignmentTitle=S, studentName=S, revision=I, submittedAt=D,
                       score=score, answers=array(obj(
                           ("scoreUnits", "feedback", "detail", "tests"), question=ref("PublicQuestion"),
@@ -164,7 +164,7 @@ def specification():
             classes=array(obj(id=S, name=S, archived=B)),
             students=array(obj(id=S, name=S, username=S, active=B)),
             questions=array(obj(key=S, type=S, maxUnits=I, knowledge=array(S), content=S)),
-            assignments=array(obj(id=S, title=S, publishedAt=D, deadlineAt=D, questions=array(I))),
+            assignments=array(obj(id=S, title=S, publishedAt=D, deadlineAt=nullable(D), questions=array(I))),
             recipients={"type": "array", "description": "[assignment, student, class] indexes",
                         "items": {"type": "array", "items": I, "minItems": 3, "maxItems": 3}},
             members={"type": "array", "description": "[class, student] indexes",
@@ -180,7 +180,7 @@ def specification():
                          overview=obj(
                              classes=array(obj(id=S, name=S, average={"type": ["number", "null"]}, students=array(obj(
                                  id=S, name=S, assigned=I, submitted=I, pending=I, average={"type": ["number", "null"]})))),
-                             assignments=array(obj(id=S, title=S, deadlineAt=D, audience=I, submitted=I, pending=I,
+                             assignments=array(obj(id=S, title=S, deadlineAt=nullable(D), audience=I, submitted=I, pending=I,
                                                    average={"type": ["number", "null"]}))),
                          facts=ref("AnalyticsFacts")),
     })
@@ -361,9 +361,9 @@ def specification():
     add("POST", assign, "发布版本并冻结学生", obj(id=S, audienceCount=I, message=S), body="PublishInput", status=201, **teacher)
     add("POST", assign + "/preview", "核对发布人数", obj(audienceCount=I), body="PublishInput", **teacher)
     add("GET", assign + "/{assignment_id}", "发布详情", ref("Publication"), **teacher)
-    add("PATCH", assign + "/{assignment_id}", "延长截止时间", obj(deadlineAt=D, message=S), body="Deadline", **teacher)
+    add("PATCH", assign + "/{assignment_id}", "设置、延长或取消截止时间", obj(deadlineAt=nullable(D), message=S), body="Deadline", **teacher)
     plans = "/teacher/scheduled-publications"
-    plan = obj(id=S, title=S, versionId=S, classIds=array(S), releaseAt=D, deadlineAt=D,
+    plan = obj(id=S, title=S, versionId=S, classIds=array(S), releaseAt=D, deadlineAt=nullable(D),
                state={"enum": ["SCHEDULED", "PUBLISHED", "CANCELLED", "FAILED"]},
                assignmentId=nullable(S), revision=I, errorCode=nullable(S), publishedAt=nullable(D))
     add("GET", plans, "发布计划与可用选项", obj(plans=page(plan), classes=array(ref("Option")), versions=array(ref("Option"))),
@@ -440,6 +440,13 @@ def specification():
         questions=array(ref("PublicQuestion")), editable=B, html=nullable(ref("HtmlResource"))), **student)
     add("GET", work + "/{assignment_id}/draft", "恢复草稿", ref("Draft"), **student)
     add("PUT", work + "/{assignment_id}/draft", "保存带版本草稿", ref("Draft"), body="DraftInput", **student)
+    single = work + "/{assignment_id}/questions/{question_id}/submit"
+    add("POST", single, "锁定本题并返回已提交题目的解析，最后一题自动交卷",
+        {"oneOf": [ref("Draft"), ref("Receipt")]}, body="SubmitInput", **student)
+    for code in ("201", "202"):
+        paths["/api/v1" + single]["post"]["responses"][code] = {
+            "description": "最后一题交卷成功", "content": content(ref("Receipt")),
+        }
     add("POST", work + "/{assignment_id}/submit", "正式交卷；相同请求重试返回原收据", ref("Receipt"), body="SubmitInput", status=201, **student)
     paths["/api/v1" + work + "/{assignment_id}/submit"]["post"]["responses"]["200"] = {
         "description": "幂等重试", "content": content(ref("Receipt")),

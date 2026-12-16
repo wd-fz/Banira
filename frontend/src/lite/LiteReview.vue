@@ -91,6 +91,7 @@ async function reload() {
     <ul v-if="model.rows.items.length">
       <li v-for="(item, index) in model.rows.items" :key="item.id ?? index">
         {{ item.assignmentTitle }} · {{ item.studentName }} · {{ assignmentStates[item.status].label }}
+        <span v-if="!item.id && item.confirmedCount">已提交 {{ item.confirmedCount }} / {{ item.questionCount }} 题</span>
         <template v-if="item.id">
           · {{ formatScore(item.totalScoreUnits) }} / {{ formatScore(item.maxScoreUnits) }} 分
           <RouterLink :to="{ name: 'teacher-grade', params: { id: item.id } }">查看答卷</RouterLink>
