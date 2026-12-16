@@ -177,6 +177,7 @@ def create_app(overrides=None):
         live,
         practice,
         schedule,
+        school,
         spreadsheet,
         student,
         teacher,
@@ -198,6 +199,7 @@ def create_app(overrides=None):
         "judge": judge_handler, "publication": schedule.handler, "backup": admin.backup_handler,
         "practice": practice.handler,
         "ai_request": ai.handler, "ai_expiry": ai.expiry_handler,
+        "school_import": school.handler,
         "spreadsheet_export": exports.handler, "spreadsheet_expiry": exports.expiry_handler,
     }
     install_cli(app)

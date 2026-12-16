@@ -15,6 +15,9 @@ from .settings import current_settings
 
 UI_ENGINES = ("md3e", "miuix", "konsta", "html")
 
+# Used only when provisioning a school roster or explicitly resetting a student.
+STUDENT_INITIAL_PASSWORD = "123456"
+
 login_manager = LoginManager()
 
 
@@ -27,8 +30,8 @@ def make_password():
 
 
 def hash_password(value):
-    if not 10 <= len(value) <= 256 or not value.strip():
-        raise ApiError(422, "INVALID_PASSWORD", "密码须包含 10 至 256 个字符。")
+    if not 4 <= len(value) <= 256 or not value.strip():
+        raise ApiError(422, "INVALID_PASSWORD", "密码须包含 4 至 256 个字符，不能全为空白。")
     return generate_password_hash(value)
 
 

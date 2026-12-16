@@ -26,9 +26,18 @@ from ..common import (
     write,
 )
 from ..jobs import Handler, JobError, enqueue
-from ..models import Assignment, BackgroundJob, ClassRoom, SpreadsheetExport, User, db, identifier
+from ..models import (
+    Assignment,
+    BackgroundJob,
+    ClassRoom,
+    SpreadsheetExport,
+    SpreadsheetImport,
+    User,
+    db,
+    identifier,
+)
 from ..ops_permit import owner_id as teaching_owner_id
-from ..spreadsheets import MEDIA, write_workbook
+from ..spreadsheets import MEDIA, schedule_expiry, write_workbook
 from .bank import Kinds, search_questions
 from .spreadsheet import class_sheets, grade_sheets
 from .teacher import assignment_options, class_options, owned_assignment, roster_rows, selected_class
@@ -65,6 +74,7 @@ class ExportAuthorization(Input):
 
 
 def expire():
+    db.session.execute(delete(SpreadsheetImport).where(SpreadsheetImport.expires_at <= now()))
     db.session.execute(delete(SpreadsheetExport).where(SpreadsheetExport.expires_at <= now()))
 
 
@@ -124,8 +134,7 @@ def create():
     timestamp = now()
     expires_at = timestamp + timedelta(hours=24)
     job_id = enqueue("spreadsheet_export", dedupe, {"exportId": export_id})
-    cleanup_at = expires_at.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-    enqueue("spreadsheet_expiry", cleanup_at.strftime("%Y-%m-%dT%H"), {}, available_at=cleanup_at)
+    schedule_expiry(expires_at)
     row = SpreadsheetExport(
         id=export_id, owner_id=teaching_owner_id(), job_id=job_id, filters=filters, created_at=timestamp, expires_at=expires_at,
     )

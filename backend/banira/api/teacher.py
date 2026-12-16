@@ -43,7 +43,14 @@ from ..models import (
 from ..ops_permit import ops_actor_id, ordinary_actor
 from ..ops_permit import owner_id as teaching_owner_id
 from ..publications import freeze_publication, publication_material
-from ..queries import assignment_labels, attempt_status, filter_status, receipt_status, version_stats
+from ..queries import (
+    assignment_labels,
+    attempt_status,
+    class_label,
+    filter_status,
+    receipt_status,
+    version_stats,
+)
 from ..scoring import public_question, score_summary
 
 # A teacher may score these: legacy subjective kinds, and programs, whose
@@ -110,7 +117,8 @@ def frozen_roster(assignment_id, class_id=None):
 
 
 def class_options(active_only=False):
-    query = select(ClassRoom.id, ClassRoom.name).where(ClassRoom.owner_id == teaching_owner_id())
+    owner = teaching_owner_id()
+    query = select(ClassRoom.id, class_label(owner)).where(ClassRoom.owner_id == owner)
     if active_only:
         query = query.where(ClassRoom.archived_at.is_(None))
     return [

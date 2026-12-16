@@ -6,14 +6,14 @@ from flask import Blueprint, request, send_file
 from pydantic import ValidationError
 from sqlalchemy import delete, select
 
-from ..auth import normalize_username
+from ..auth import normalize_username, require_teaching_writer
 from ..common import ApiError, Input, audit, begin_write, iso, not_found, now, payload, role_required
 from ..hwf import read_native, read_upload
 from ..models import Answer, Grade, Question, SpreadsheetImport, Submission, User, Version, db, identifier
 from ..ops_permit import owner_id as teaching_owner_id
 from ..queries import receipt_status
-from ..spreadsheets import HEADERS, MEDIA, UPLOAD_LIMIT, fail, make, read
-from . import bank, editor
+from ..spreadsheets import HEADERS, MEDIA, UPLOAD_LIMIT, fail, make, read, schedule_expiry
+from . import bank, editor, school
 from .classes import StudentInput, add_students, class_owned
 from .teacher import export_roster
 
@@ -33,6 +33,8 @@ def spreadsheet_response(sheets, filename, *, template=False):
 @bp.get("/teacher/import-templates/<kind>")
 @role_required("teacher")
 def template(kind):
+    if kind == school.KIND:
+        return spreadsheet_response({"全校学生": (school.COLUMNS, [])}, f"banira-{kind}-template.xlsx", template=True)
     selected = KINDS.get(kind)
     if selected is None:
         not_found()
@@ -173,28 +175,44 @@ def preview():
     kind = request.form.get("kind")
     class_id = request.form.get("classId") if kind == "students" else None
     selected = KINDS.get(kind)
-    if selected is None:
+    if selected is None and kind != school.KIND:
         fail("kind", "请选择名单、作业或题库。")
     if class_id is not None or kind == "students":
         class_owned(class_id or "", available=True)
     file = request.files.get("file")
-    if file is None or not file.filename or Path(file.filename).suffix.lower() != ".xlsx":
+    extension = Path(file.filename or "").suffix.lower() if file else ""
+    if kind == school.KIND:
+        if extension not in (".xlsx", ".csv"):
+            fail("file", "请选择 .xlsx 或 UTF-8 CSV 名单。")
+    elif extension != ".xlsx":
         fail("file", "请选择 .xlsx 文件。")
     data = read_upload(file.stream, UPLOAD_LIMIT, "file")
-    rows = read(data, selected)
-    records, issues = student_records(rows.get("students", [])) if kind == "students" else questions_records(rows)
-    if not records and not issues:
-        fail("file", "工作簿没有可导入的内容。")
+    if kind == school.KIND:
+        records, issues = school.prepare(data, extension)
+    else:
+        rows = read(data, selected)
+        records, issues = student_records(rows.get("students", [])) if kind == "students" else questions_records(rows)
+        if not records and not issues:
+            fail("file", "工作簿没有可导入的内容。")
     actor = teaching_owner_id()
     begin_write()
+    require_teaching_writer(actor)
     db.session.execute(delete(SpreadsheetImport).where(SpreadsheetImport.expires_at <= now()))
     item = SpreadsheetImport(
         id=identifier(), owner_id=actor, class_id=class_id, kind=kind, filename_hash=sha256(data).hexdigest(),
         records=records, issues=issues, expires_at=now() + timedelta(hours=1),
     )
     db.session.add(item)
+    if kind == school.KIND:
+        schedule_expiry(item.expires_at)
     db.session.commit()
-    return import_dto(item), 201
+    return (school.view(item) if kind == school.KIND else import_dto(item)), 201
+
+
+@bp.get(PREFIX + "/school")
+@role_required("teacher")
+def school_status():
+    return school.status(request.args.get("id"))
 
 
 def get_import(import_id):
@@ -220,6 +238,8 @@ def errors(import_id):
 def commit(import_id):
     item = get_import(import_id)
     body = payload(CommitImport)
+    if item.kind == school.KIND:
+        return school.submit(item, body.validRowsOnly)
     if item.committed_at:
         return {"message": "该工作簿已处理。", "draftId": item.result_id}
     if not item.records or (item.issues and not body.validRowsOnly):

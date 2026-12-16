@@ -73,6 +73,7 @@
     {"role": "teacher", "method": "POST", "path": "/api/v1/teacher/imports/<import_id>/commit", "endpoint": "spreadsheet.commit", "reauth": true},
     {"role": "teacher", "method": "GET", "path": "/api/v1/teacher/imports/<import_id>/errors", "endpoint": "spreadsheet.errors", "reauth": true},
     {"role": "teacher", "method": "POST", "path": "/api/v1/teacher/imports/preview", "endpoint": "spreadsheet.preview", "reauth": false},
+    {"role": "teacher", "method": "GET", "path": "/api/v1/teacher/imports/school", "endpoint": "spreadsheet.school_status", "reauth": false},
     {"role": "teacher", "method": "GET", "path": "/api/v1/teacher/live-quizzes", "endpoint": "live.teacher_list", "reauth": false},
     {"role": "teacher", "method": "POST", "path": "/api/v1/teacher/live-quizzes", "endpoint": "live.create_quiz", "reauth": false},
     {"role": "teacher", "method": "GET", "path": "/api/v1/teacher/live-quizzes/<quiz_id>", "endpoint": "live.teacher_state", "reauth": false},

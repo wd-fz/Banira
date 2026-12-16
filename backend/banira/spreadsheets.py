@@ -1,6 +1,7 @@
 """Read bounded .xlsx documents and write every string as an Excel text cell."""
 
 import stat
+from datetime import timedelta
 from io import BytesIO
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile
@@ -13,6 +14,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.utils.exceptions import InvalidFileException
 
 from .common import ApiError
+from .jobs import enqueue
 
 MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 UPLOAD_LIMIT = 4 * 1024 * 1024
@@ -30,8 +32,14 @@ HEADERS = {
 }
 
 
+def schedule_expiry(expires_at):
+    # Coalesce cleanup for all imports and exports expiring in the same hour.
+    cleanup = expires_at.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+    enqueue("spreadsheet_expiry", cleanup.strftime("%Y-%m-%dT%H"), {}, available_at=cleanup)
+
+
 def fail(path, message, status=422):
-    raise ApiError(status, "INVALID_SPREADSHEET", "Excel 文件未通过校验。", {
+    raise ApiError(status, "INVALID_SPREADSHEET", "表格文件未通过校验。", {
         "issues": [{"path": path, "message": message}]
     })
 
@@ -59,20 +67,23 @@ def verify_archive(data):
                     fail("file", "工作簿不得包含外部链接。")
 
 
-def read(data, allowed):
+def read(data, allowed, *, single_header=None, max_rows=1000):
     try:
         verify_archive(data)
         workbook = load_workbook(BytesIO(data), read_only=True, data_only=False, keep_links=False)
         try:
-            if not workbook.sheetnames or set(workbook.sheetnames) - allowed:
+            if single_header:
+                if len(workbook.sheetnames) != 1 or len(workbook.worksheets) != 1:
+                    fail("file", "全校名单只能包含一张工作表。")
+            elif not workbook.sheetnames or set(workbook.sheetnames) - allowed:
                 fail("file", "工作表名称与模板不符。")
             output = {}
             for sheet in workbook:
-                header = HEADERS[sheet.title]
+                header = single_header or HEADERS[sheet.title]
                 if sheet.sheet_state != "visible":
                     fail(sheet.title, "业务工作表应可见。")
-                if (sheet.max_row or 0) > 1001 or (sheet.max_column or 0) > len(header):
-                    fail(sheet.title, "工作表最多支持 1000 行，列数需符合模板。", status=413)
+                if (sheet.max_row or 0) > max_rows + 1 or (sheet.max_column or 0) > len(header):
+                    fail(sheet.title, f"工作表最多支持 {max_rows} 行，列数需符合模板。", status=413)
                 sheet.reset_dimensions()
                 rows = sheet.iter_rows()
                 first = next(rows, ())
@@ -80,8 +91,8 @@ def read(data, allowed):
                     fail(sheet.title + "[1]", "表头需与下载的模板一致。")
                 records = []
                 for number, cells in enumerate(rows, 2):
-                    if number > 1001:
-                        fail(sheet.title, "工作表最多支持 1000 行。", status=413)
+                    if number > max_rows + 1:
+                        fail(sheet.title, f"工作表最多支持 {max_rows} 行。", status=413)
                     if not any(cell.value is not None for cell in cells):
                         continue
                     if any(cell.value is not None for cell in cells[len(header):]):

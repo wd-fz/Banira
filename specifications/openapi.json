@@ -3034,7 +3034,7 @@
     },
     "/api/v1/teacher/students/{student_id}/reset-password": {
       "post": {
-        "summary": "重置临时密码",
+        "summary": "重置学生为初始密码，撤销旧会话且不强制改密",
         "tags": [
           "teacher"
         ],
@@ -7828,7 +7828,7 @@
     },
     "/api/v1/teacher/imports/preview": {
       "post": {
-        "summary": "校验并暂存 Excel",
+        "summary": "校验并暂存 Excel 或全校学生 CSV",
         "tags": [
           "teacher"
         ],
@@ -7848,55 +7848,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "kind": {
-                      "type": "string"
-                    },
-                    "validCount": {
-                      "type": "integer"
-                    },
-                    "errorCount": {
-                      "type": "integer"
-                    },
-                    "issues": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "path": {
-                            "type": "string"
-                          },
-                          "message": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "path",
-                          "message"
-                        ]
-                      }
-                    },
-                    "expiresAt": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "committed": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "kind",
-                    "validCount",
-                    "errorCount",
-                    "issues",
-                    "expiresAt",
-                    "committed"
-                  ]
+                  "$ref": "#/components/schemas/SpreadsheetPreview"
                 }
               }
             }
@@ -7925,7 +7877,12 @@
                     "format": "binary"
                   },
                   "kind": {
-                    "type": "string"
+                    "enum": [
+                      "students",
+                      "school-students",
+                      "homework",
+                      "question-bank"
+                    ]
                   },
                   "classId": {
                     "type": "string"
@@ -7941,9 +7898,73 @@
         }
       }
     },
+    "/api/v1/teacher/imports/school": {
+      "get": {
+        "summary": "查看全校导入进度，未指定 id 时返回最近的后台任务",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "spreadsheet": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/SpreadsheetPreview"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "spreadsheet"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/teacher/imports/{import_id}/commit": {
       "post": {
-        "summary": "确认导入已校验的 Excel",
+        "summary": "确认导入已校验的表格",
         "tags": [
           "teacher"
         ],
@@ -7988,6 +8009,17 @@
                         "message",
                         "draftId"
                       ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "spreadsheet": {
+                          "$ref": "#/components/schemas/SpreadsheetPreview"
+                        }
+                      },
+                      "required": [
+                        "spreadsheet"
+                      ]
                     }
                   ]
                 }
@@ -8000,6 +8032,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "已加入全校导入队列",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "spreadsheet": {
+                      "$ref": "#/components/schemas/SpreadsheetPreview"
+                    }
+                  },
+                  "required": [
+                    "spreadsheet"
+                  ]
                 }
               }
             }
@@ -14539,8 +14589,9 @@
             "type": "string"
           },
           "newPassword": {
+            "description": "学生、教师和普通管理员密码至少 4 位，不能全为空白。",
             "maxLength": 256,
-            "minLength": 1,
+            "minLength": 4,
             "title": "Newpassword",
             "type": "string"
           }
@@ -17891,6 +17942,101 @@
           "classes",
           "students",
           "metrics"
+        ]
+      },
+      "SpreadsheetPreview": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "students",
+              "school-students",
+              "homework",
+              "question-bank"
+            ]
+          },
+          "validCount": {
+            "type": "integer"
+          },
+          "errorCount": {
+            "type": "integer"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "message"
+              ]
+            }
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "committed": {
+            "type": "boolean"
+          },
+          "school": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "enum": [
+                  "PREVIEW",
+                  "RUNNING",
+                  "COMPLETED",
+                  "FAILED"
+                ]
+              },
+              "processed": {
+                "type": "integer"
+              },
+              "classCount": {
+                "type": "integer"
+              },
+              "newClassCount": {
+                "type": "integer"
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "state",
+              "processed",
+              "classCount",
+              "newClassCount",
+              "error"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "validCount",
+          "errorCount",
+          "issues",
+          "expiresAt",
+          "committed"
         ]
       }
     }

@@ -7,6 +7,7 @@ from pydantic import StringConstraints, ValidationError
 from sqlalchemy import func, select
 
 from ..auth import (
+    STUDENT_INITIAL_PASSWORD,
     hash_password,
     make_password,
     normalize_username,
@@ -281,7 +282,7 @@ def remove_student(class_id, student_id):
 def reset_student_password(student_id):
     student_owned(student_id)
     actor = teaching_owner_id()
-    password = make_password()
+    password = STUDENT_INITIAL_PASSWORD
     hashed = hash_password(password)
     begin_write()
     require_teaching_writer(actor)
@@ -289,7 +290,7 @@ def reset_student_password(student_id):
     if not student.active:
         not_found()
     student.password_hash = hashed
-    student.must_change_password = True
+    student.must_change_password = False
     revoke_sessions(student)
     audit("reset_password", "user", student.id)
     result = {"credentials": [{"username": student.username, "temporaryPassword": password}]}

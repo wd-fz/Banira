@@ -167,3 +167,47 @@ def test_owner_imports_and_publishes_for_a_teacher_and_administers_accounts(tmp_
         assert len(events) == 7
         assert any(item.teacher_id is None and item.status == 201 for item in events)
         assert sum(item.teacher_id == teacher and item.status == 201 for item in events) == 4
+
+
+def test_owner_school_import_records_real_identity_through_worker(tmp_path, monkeypatch):
+    from banira.api import school
+    from banira.jobs import claim, run_job
+    from tests.conftest import POSTGRES, fresh_postgres
+
+    app, key, _, audience = configured(tmp_path, fresh_postgres() if POSTGRES else {})
+    teacher = account(app, "ops-school-teacher", "teacher")
+    operator = token_hex(16)
+    client = app.test_client(use_cookies=False)
+    monkeypatch.setattr(school, "INLINE_LIMIT", 0)
+    builder = EnvironBuilder(method="POST", data={
+        "file": (BytesIO("年级,班级,姓名,学号\n高一,测试班,合成甲,00056".encode()), "roster.csv"),
+        "kind": school.KIND,
+    })
+    try:
+        upload = builder.get_environ()
+        raw = upload["wsgi.input"].read()
+        permit = incoming("POST", "/api/v1/teacher/imports/preview", audience, operator, teacher, "teacher", raw,
+                          contentType=upload["CONTENT_TYPE"])
+        shown = delegated(client, key, permit, raw)
+    finally:
+        builder.close()
+    assert shown.status_code == 201, shown.json
+    identity = shown.json["id"]
+    path = f"/api/v1/teacher/imports/{identity}/commit"
+    stale = incoming("POST", path, audience, operator, teacher, "teacher", b"{}", fresh=False)
+    assert delegated(client, key, stale, b"{}").status_code == 403
+    commit = incoming("POST", path, audience, operator, teacher, "teacher", b"{}")
+    assert delegated(client, key, commit, b"{}").status_code == 202
+    with app.app_context():
+        assert run_job(claim((school.JOB,)), school.handler)
+        assert db.session.query(User).filter_by(username_key="00056").one().created_by == teacher
+        assert db.session.query(ClassRoom).one().owner_id == teacher
+        assert db.session.get(OperationsBusinessAudit, commit["nonce"]).status == 202
+        events = db.session.query(AuditLog).filter_by(target_id=identity).all()
+        assert {event.action for event in events} == {"request_school_import", "finish_school_import"}
+        for event in events:
+            assert event.actor_id is None
+            assert event.detail["operations"] == {
+                "actorId": operator, "teacherId": teacher, "reason": commit["reason"], "requestId": commit["nonce"],
+            }
+            assert "00056" not in json.dumps(event.detail)
