@@ -174,6 +174,10 @@ def run_job(lease: Lease, handler: Handler, *, clock=now):
         db.session.remove()
     try:
         return finish(lease, handler, result, failure, clock=clock)
+    except JobError as error:
+        # Domain checks in the final write can detect conflicts after slow preparation.
+        # The failed write has rolled back. Recheck the lease before recording failure.
+        return finish(lease, handler, failure=error, clock=clock)
     except OperationalError:
         # The write can be recovered after the lease expires when the database is available.
         raise

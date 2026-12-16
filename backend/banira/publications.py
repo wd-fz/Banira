@@ -16,6 +16,7 @@ from .models import (
     db,
     identifier,
 )
+from .queries import class_label
 
 
 def publication_material(owner, version_id, class_ids):
@@ -37,8 +38,8 @@ def publication_material(owner, version_id, class_ids):
 def active_class_roster(owner, class_ids):
     ids = set(class_ids)
     classes = list(
-        db.session.scalars(
-            select(ClassRoom)
+        db.session.execute(
+            select(ClassRoom.id, class_label(owner))
             .where(
                 ClassRoom.id.in_(ids),
                 ClassRoom.owner_id == owner,

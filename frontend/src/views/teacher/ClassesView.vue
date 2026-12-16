@@ -10,6 +10,7 @@ import AppNotice from '../../ui/components/AppNotice.vue'
 import AppTable from '../../ui/components/AppTable.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import ClassDialog from './ClassDialog.vue'
+import SchoolImport from './SchoolImport.vue'
 
 defineProps<{ model: ListPage<ClassSummary> }>()
 const { page } = useQuery()
@@ -26,6 +27,7 @@ const headers = [
       <template #actions><AppButton @click="open = true; notice = ''"><Plus :size="19" aria-hidden="true" /> 新建班级</AppButton></template>
     </PageHeading>
     <AppNotice :notice="notice" />
+    <SchoolImport />
     <AppTable label="班级列表" :headers="headers" :rows="model" empty="尚未创建班级" @page="page">
       <template #default="{ row }">
         <td><RouterLink :to="{ name: 'teacher-class', params: { id: row.id } }">{{ row.name }}</RouterLink></td>

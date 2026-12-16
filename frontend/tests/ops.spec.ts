@@ -20,6 +20,8 @@ function currentCode(source: string) {
 }
 
 test('an independent Operations login survives reload and keeps truthful unavailable status', async ({ page }) => {
+  // The import requires a second MFA challenge. Allow a full TOTP period without reusing a code.
+  test.setTimeout(65_000)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
   await page.getByLabel('运维账号').fill('ops-browser')
@@ -27,7 +29,8 @@ test('an independent Operations login survives reload and keeps truthful unavail
   await page.getByRole('button', { name: '继续' }).click()
   await page.getByRole('button', { name: '设置身份验证器' }).click()
   const secret = await page.getByLabel('身份验证器密钥').inputValue()
-  await page.getByLabel('六位验证码').fill(currentCode(secret))
+  const enrolled = currentCode(secret)
+  await page.getByLabel('六位验证码').fill(enrolled)
   await page.getByRole('button', { name: '验证', exact: true }).click()
   await expect(page.getByRole('heading', { name: '运行概况', exact: true })).toBeVisible()
   await expect(page.getByText('等待宿主代理采样')).toBeVisible()
@@ -46,6 +49,21 @@ test('an independent Operations login survives reload and keeps truthful unavail
   await page.getByRole('link', { name: '教学管理' }).click()
   await page.getByRole('combobox', { name: '业务归属教师', exact: true }).selectOption({ label: '合成教师（teacher-browser）' })
   await page.getByRole('link', { name: '班级与学生' }).click()
+  await page.getByLabel('代管理由').fill('学校授权导入合成测试名单')
+  await page.locator('details.school-import summary').click()
+  await page.getByLabel('全校学生名单').setInputFiles({
+    name: 'school.csv', mimeType: 'text/csv', buffer: Buffer.from('年级,班级,姓名,学号\n测试年级,代管测试班,合成学生,00501'),
+  })
+  await page.getByRole('button', { name: '预览全校名单' }).click()
+  await page.getByRole('button', { name: '确认导入全校学生' }).click()
+  const reauth = page.getByRole('region', { name: '再次认证' })
+  await expect(reauth).toBeVisible()
+  await reauth.getByLabel('运维密码').fill('browser-fixture-ops-only')
+  await reauth.getByRole('button', { name: '继续' }).click()
+  await expect.poll(() => currentCode(secret), { timeout: 35_000 }).not.toBe(enrolled)
+  await reauth.getByLabel('六位验证码').fill(currentCode(secret))
+  await reauth.getByRole('button', { name: '验证', exact: true }).click()
+  await expect(page.getByRole('link', { name: '代管测试班', exact: true })).toBeVisible()
   await page.getByRole('link', { name: '运维验收班', exact: true }).click()
   await expect(page.getByRole('heading', { name: '运维验收班', exact: true })).toBeVisible()
   await page.reload()

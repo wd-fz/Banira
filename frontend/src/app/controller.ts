@@ -105,6 +105,7 @@ export type UiAction =
   | { type: 'supplement:preview'; id: string; studentIds: string[] }
   | { type: 'supplement:confirm'; id: string; studentIds: string[]; requestId: string }
   | { type: 'excel:preview'; kind: ImportKind; classId?: string; file: File }
+  | { type: 'excel:school-status'; id?: string }
   | { type: 'excel:commit'; id: string; validRowsOnly: boolean }
   | { type: 'excel:export'; input: SpreadsheetExportInput }
   | { type: 'excel:download'; id: string; password: string }

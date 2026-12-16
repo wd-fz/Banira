@@ -28,7 +28,7 @@ from .models import (
     db,
 )
 from .ops_permit import owner_id as teaching_owner_id
-from .queries import submission_status, version_stats
+from .queries import class_label, submission_status, version_stats
 
 bp = Blueprint("analytics", __name__)
 
@@ -110,7 +110,7 @@ def overview():
     members = db.session.execute(
         select(
             ClassRoom.id,
-            ClassRoom.name,
+            class_label(teacher),
             User.id,
             User.display_name,
             func.coalesce(given.c.assigned, 0),
@@ -246,7 +246,7 @@ def facts(teacher_id=None, *, class_id=None, start=None, end=None, max_rows=None
         })
 
     classes_query = (
-        select(ClassRoom.id, ClassRoom.name, ClassRoom.archived_at)
+        select(ClassRoom.id, class_label(teacher), ClassRoom.archived_at)
         .where(ClassRoom.owner_id == teacher).order_by(ClassRoom.name, ClassRoom.id)
     )
     classes = rows(classes_query.where(ClassRoom.id == class_id) if class_id else classes_query)

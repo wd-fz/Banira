@@ -225,6 +225,11 @@
     box-shadow: var(--app-shadow);
   }
   .surface-card h2 { font-size: 1.2rem; }
+  .school-import summary { cursor: pointer; font-weight: 600; }
+  .school-import > .stack { margin-top: 1rem; }
+  .school-import input[type=file] { max-width: 100%; }
+  .school-import ul { max-height: 14rem; overflow: auto; }
+  .school-import progress { width: 100%; }
   .button-row { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
   .controls { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; }
   .controls > .app-field { min-width: min(100%, 165px); flex: 1 1 165px; max-width: 300px; }

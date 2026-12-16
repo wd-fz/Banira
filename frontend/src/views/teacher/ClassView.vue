@@ -28,6 +28,7 @@ const username = ref('')
 const displayName = ref('')
 const csv = ref<File | null>(null)
 const credentials = ref<TemporaryCredential[]>([])
+const resetting = computed(() => confirmation.value?.action.type === 'student:reset-password')
 const classInfo = computed(() => props.model.classInfo)
 const presentation = computed(() => {
   if (dialog.value === 'create' || dialog.value === 'batch') return 'sheet'
@@ -44,7 +45,7 @@ const dialogTitle = computed(() => {
     case 'archive': return '归档班级？'
     case 'manage': return selected.value?.displayName ?? '管理学生'
     case 'confirm': return confirmation.value?.title ?? '确认操作'
-    case 'credentials': return '临时密码'
+    case 'credentials': return resetting.value ? '已恢复初始密码' : '临时密码'
     default: return ''
   }
 })
@@ -81,7 +82,7 @@ function ask(kind: 'remove' | 'reset' | 'deactivate') {
       break
     case 'reset':
       confirmation.value = {
-        title: '重置密码？', description: `为 ${student.displayName} 生成新的临时密码。该账号需要重新登录。`,
+        title: '重置密码？', description: `将 ${student.displayName} 的密码重置为 123456。现有登录会失效，重新登录后无需强制改密。`,
         action: { type: 'student:reset-password', studentId: student.id },
       }
       break
@@ -178,8 +179,9 @@ function batch() {
         </div>
       </template>
       <template v-else-if="dialog === 'credentials'">
-        <p>临时密码仅显示一次，请分别交给对应学生。</p>
-        <dl class="credentials" tabindex="0" aria-label="学生临时密码">
+        <p v-if="resetting">学生可直接使用初始密码登录。为保护个人信息，建议尽快自行改密。</p>
+        <p v-else>临时密码仅显示一次，请分别交给对应学生。</p>
+        <dl class="credentials" tabindex="0" :aria-label="resetting ? '学生初始密码' : '学生临时密码'">
           <template v-for="credential in credentials" :key="credential.username">
             <dt>{{ credential.username }}</dt><dd><code>{{ credential.temporaryPassword }}</code></dd>
           </template>

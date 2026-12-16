@@ -7,11 +7,13 @@ import { useOperation } from '../app/useOperation'
 import { fields, file, text } from './form'
 import LiteNotice from './LiteNotice.vue'
 import LitePagination from './LitePagination.vue'
+import SchoolImport from '../views/teacher/SchoolImport.vue'
 import SpreadsheetImport from '../views/teacher/SpreadsheetImport.vue'
 
 defineProps<{ model: ClassDetail | ListPage<ClassSummary> }>()
 const { run, pending, error, issues, notice } = useOperation()
 const credentials = ref<TemporaryCredential[]>([])
+const resetting = ref(false)
 
 async function saveGroup(event: Event, classId?: string) {
   const data = fields(event)
@@ -24,7 +26,10 @@ async function saveGroup(event: Event, classId?: string) {
 async function students(action: UiAction) {
   const result = await run(action)
   if (!result) return false
-  if (result.credentials?.length) credentials.value = result.credentials
+  if (result.credentials?.length) {
+    resetting.value = action.type === 'student:reset-password'
+    credentials.value = result.credentials
+  }
   return true
 }
 
@@ -50,8 +55,9 @@ function confirm(action: UiAction, message: string) {
 <template>
   <LiteNotice :notice="notice" :error="error" :issues="issues" />
   <section v-if="credentials.length" aria-labelledby="credentials-title">
-    <h2 id="credentials-title">临时密码</h2>
-    <p>请分别将临时密码交给对应学生。</p>
+    <h2 id="credentials-title">{{ resetting ? '已恢复初始密码' : '临时密码' }}</h2>
+    <p v-if="resetting">学生可直接使用初始密码登录。为保护个人信息，建议尽快自行改密。</p>
+    <p v-else>请分别将临时密码交给对应学生。</p>
     <dl>
       <template v-for="entry in credentials" :key="entry.username">
         <dt>{{ entry.username }}</dt><dd><code>{{ entry.temporaryPassword }}</code></dd>
@@ -100,7 +106,7 @@ function confirm(action: UiAction, message: string) {
             @click="confirm({ type: 'student:remove', classId: model.classInfo.id, studentId: student.id }, '将该学生移出本班？历史答卷会保留。')">移出班级</button>
           <template v-if="student.managed && student.active">
             <button type="button" :disabled="pending"
-              @click="confirm({ type: 'student:reset-password', studentId: student.id }, '重置该学生的密码？')">重置密码</button>
+              @click="confirm({ type: 'student:reset-password', studentId: student.id }, '将该学生的密码重置为 123456？现有登录会失效，重新登录后无需强制改密。')">重置密码</button>
             <button type="button" :disabled="pending"
               @click="confirm({ type: 'student:deactivate', studentId: student.id }, '停用该学生账号？历史答卷会保留。')">停用账号</button>
           </template>
@@ -120,10 +126,11 @@ function confirm(action: UiAction, message: string) {
         <button :disabled="pending">保存班级</button>
       </form>
     </details>
+    <SchoolImport lite />
     <ul v-if="model.items.length">
       <li v-for="item in model.items" :key="item.id">
         <RouterLink :to="{ name: 'teacher-class', params: { id: item.id } }">{{ item.name }}</RouterLink>
-        — {{ item.memberCount }} 人<span v-if="item.archivedAt"> · 已归档</span>
+        <span v-if="item.grade"> · {{ item.grade }}</span> — {{ item.memberCount }} 人<span v-if="item.archivedAt"> · 已归档</span>
       </li>
     </ul>
     <p v-else>尚未创建班级。</p>

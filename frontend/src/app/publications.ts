@@ -37,7 +37,7 @@ export interface SupplementPage {
   history: SupplementReceipt[]
 }
 
-export type ImportKind = 'students' | 'homework' | 'question-bank'
+export type ImportKind = 'students' | 'school-students' | 'homework' | 'question-bank'
 export interface SpreadsheetPreview {
   id: string
   kind: ImportKind
@@ -45,6 +45,13 @@ export interface SpreadsheetPreview {
   errorCount: number
   issues: FieldIssue[]
   expiresAt: string
+  school?: {
+    state: 'PREVIEW' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+    processed: number
+    classCount: number
+    newClassCount: number
+    error: string | null
+  }
 }
 export type ExportKind = 'class' | 'grades' | 'knowledge' | 'analytics' | 'bank'
 export interface SpreadsheetExportInput {

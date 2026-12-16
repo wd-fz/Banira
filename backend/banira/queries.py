@@ -2,7 +2,7 @@ from sqlalchemy import case, func, select
 
 from .common import iso, now
 from .hwf import SUBJECTIVE
-from .models import Assignment, AssignmentTarget, Draft, Question, Submission, db
+from .models import Assignment, AssignmentTarget, ClassRoom, Draft, Question, Submission, db
 
 
 def version_stats():
@@ -25,6 +25,21 @@ def joined(column, separator):
     if db.engine.dialect.name == "postgresql":
         return func.string_agg(column, separator)
     return func.group_concat(column, separator)
+
+
+def class_label(owner):
+    """Disambiguate same-name classes across grades without renaming classes or past targets."""
+    repeated = (
+        select(ClassRoom.name)
+        .where(ClassRoom.owner_id == owner)
+        .group_by(ClassRoom.name)
+        .having(func.count(func.distinct(func.coalesce(ClassRoom.grade, ""))) > 1)
+        .correlate(None)
+    )
+    return case(
+        ((ClassRoom.grade != "") & ClassRoom.name.in_(repeated), ClassRoom.grade + " · " + ClassRoom.name),
+        else_=ClassRoom.name,
+    ).label("name")
 
 
 def assignment_labels():

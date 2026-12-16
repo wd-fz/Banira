@@ -104,7 +104,8 @@ async function avatar(event: Event) {
       <p><label>{{ route.name === 'change-password' ? '初始密码' : '当前密码' }}<br>
         <input name="current" type="password" autocomplete="current-password" maxlength="256" required>
       </label></p>
-      <p><label>新密码<br><input name="new" type="password" autocomplete="new-password" minlength="10" maxlength="256" required></label></p>
+      <p>新密码请输入 4 至 256 个字符，不能全为空白。建议使用较长的独立密码。</p>
+      <p><label>新密码<br><input name="new" type="password" autocomplete="new-password" minlength="4" maxlength="256" required></label></p>
       <p><label>确认新密码<br><input name="repeat" type="password" autocomplete="new-password" maxlength="256" required @input="mismatch = ''"></label></p>
       <button :disabled="pending">保存新密码</button>
     </form>

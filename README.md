@@ -16,7 +16,7 @@
 
 ## 课堂功能
 
-- **教师端**可在可视化编辑器和私人题库中组卷，导入 JSON、HTML 和 Excel，定时发布或为新增学生补发作业。学情分析可导出报告与工作簿，实时课堂提供匿名投影。
+- **教师端**可在班级管理[批量导入全校学生](docs/usage.md#全校学生导入)，按年级和班级分组。支持在可视化编辑器和私人题库中组卷，导入 JSON、HTML 和 Excel，定时发布或为新增学生补发作业。学情分析可导出报告与工作簿，实时课堂提供匿名投影。
 - **学生端**可用 CodeMirror 编辑完整 Python 程序，交卷后由后台判分。错题本和专项练习独立记录，已打开的原生作业支持断网编辑。
 - **学校管理**可在 Web 后台管理账号、会话、任务与备份。教师出题和学生学习助手默认关闭，使用需由学校配置。 [师生使用指南](docs/usage.md) · [部署配置](docs/deployment.md#可选-ai-服务)
 - **界面**提供 Material 3 Expressive（默认）、Miuix 和 Konsta UI · iOS 三套组件库主题。极简 HTML 可从独立入口打开，使用浏览器原生控件和零 CSS，适合低性能设备。 [组件覆盖与交接](docs/claude-handoff.md#组件覆盖) · [Miuix Vue](https://github.com/YuKongA/miuix-vue) · [Konsta UI](https://konstaui.com/vue)

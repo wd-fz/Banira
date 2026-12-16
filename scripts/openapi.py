@@ -93,6 +93,8 @@ def specification():
         schemas.update(schema.pop("$defs", {}))
         schemas[model.__name__] = schema
 
+    # Password policy is checked in auth.hash_password after current-password verification.
+    schemas["PasswordChange"]["properties"]["newPassword"]["minLength"] = 4
     answers = {"type": "object", "additionalProperties": ref("AnswerValue")}
     for name in ("DraftInput", "SubmitInput"):
         schemas[name]["properties"]["answers"] = answers
@@ -285,7 +287,7 @@ def specification():
     add("POST", roster, "创建学生", ref("Credentials"), body="StudentInput", status=201, **teacher)
     add("POST", roster + "/batch", "上传学生 CSV", ref("Credentials"), upload=("file",), status=201, **teacher)
     add("DELETE", roster + "/{student_id}", "移出班级", ref("Message"), **teacher)
-    add("POST", "/teacher/students/{student_id}/reset-password", "重置临时密码", ref("Credentials"), **teacher)
+    add("POST", "/teacher/students/{student_id}/reset-password", "重置学生为初始密码，撤销旧会话且不强制改密", ref("Credentials"), **teacher)
     add("POST", "/teacher/students/{student_id}/deactivate", "停用学生账号", ref("Message"), **teacher)
 
     templates = "/teacher/homeworks"
@@ -386,14 +388,26 @@ def specification():
     xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     file_schema = {"type": "string", "format": "binary"}
     add("GET", "/teacher/import-templates/{kind}", "下载 Excel 模板", file_schema, mime=xlsx, **teacher)
-    add("POST", "/teacher/imports/preview", "校验并暂存 Excel", obj(
-        id=S, kind=S, validCount=I, errorCount=I, issues=array(obj(path=S, message=S)), expiresAt=D, committed=B,
-    ), upload=("file",), status=201, **teacher)
-    paths["/api/v1/teacher/imports/preview"]["post"]["requestBody"]["content"] = content(
-        obj(("classId",), file=file_schema, kind=S, classId=S), "multipart/form-data",
+    import_kind = {"enum": ["students", "school-students", "homework", "question-bank"]}
+    schemas["SpreadsheetPreview"] = obj(
+        ("school",), id=S, kind=import_kind, validCount=I, errorCount=I,
+        issues=array(obj(path=S, message=S)), expiresAt=D, committed=B,
+        school=obj(state={"enum": ["PREVIEW", "RUNNING", "COMPLETED", "FAILED"]},
+                   processed=I, classCount=I, newClassCount=I, error=nullable(S)),
     )
-    add("POST", "/teacher/imports/{import_id}/commit", "确认导入已校验的 Excel",
-        {"anyOf": [ref("Credentials"), obj(message=S, draftId=nullable(S))]}, body="CommitImport", **teacher)
+    school_result = obj(spreadsheet=ref("SpreadsheetPreview"))
+    add("POST", "/teacher/imports/preview", "校验并暂存 Excel 或全校学生 CSV", ref("SpreadsheetPreview"),
+        upload=("file",), status=201, **teacher)
+    paths["/api/v1/teacher/imports/preview"]["post"]["requestBody"]["content"] = content(
+        obj(("classId",), file=file_schema, kind=import_kind, classId=S), "multipart/form-data",
+    )
+    add("GET", "/teacher/imports/school", "查看全校导入进度，未指定 id 时返回最近的后台任务",
+        obj(spreadsheet=nullable(ref("SpreadsheetPreview"))), parameters=(("id", S, "query"),), **teacher)
+    add("POST", "/teacher/imports/{import_id}/commit", "确认导入已校验的表格",
+        {"anyOf": [ref("Credentials"), obj(message=S, draftId=nullable(S)), school_result]}, body="CommitImport", **teacher)
+    paths["/api/v1/teacher/imports/{import_id}/commit"]["post"]["responses"]["202"] = {
+        "description": "已加入全校导入队列", "content": content(school_result),
+    }
     paths["/api/v1/teacher/imports/{import_id}/commit"]["post"]["responses"]["201"] = {
         "description": "已创建学生账号", "content": content(ref("Credentials")),
     }

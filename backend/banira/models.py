@@ -454,7 +454,7 @@ class SpreadsheetImport(db.Model):
     class_id: Mapped[str | None] = mapped_column(ForeignKey("classes.id"))
     kind: Mapped[str]
     filename_hash: Mapped[str] = mapped_column(db.String(64))
-    records: Mapped[list[dict[str, Any]]] = mapped_column(db.JSON)
+    records: Mapped[list[dict[str, Any]] | dict[str, Any]] = mapped_column(db.JSON)
     issues: Mapped[list[dict[str, Any]]] = mapped_column(db.JSON)
     expires_at: Mapped[datetime] = mapped_column(index=True)
     committed_at: Mapped[datetime | None]

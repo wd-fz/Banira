@@ -28,7 +28,8 @@ async function submit() {
   <form class="stack" @submit.prevent="submit">
     <AppTextField v-model="current" :label="props.initial ? '初始密码' : '当前密码'" type="password"
       autocomplete="current-password" required :disabled="pending" />
-    <AppTextField v-model="next" label="新密码" type="password" autocomplete="new-password" required :disabled="pending" />
+    <AppTextField v-model="next" label="新密码" type="password" autocomplete="new-password" required
+      minlength="4" maxlength="256" hint="请输入 4 至 256 个字符，不能全为空白。建议使用较长的独立密码。" :disabled="pending" />
     <AppTextField v-model="repeat" label="确认新密码" type="password" autocomplete="new-password" required
       :error="mismatch" :disabled="pending" @input="mismatch = ''" />
     <AppNotice :error="error" :notice="notice" :issues="issues" />

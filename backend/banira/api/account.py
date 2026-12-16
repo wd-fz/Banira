@@ -39,7 +39,7 @@ class Profile(Input):
 
 class PasswordChange(Input):
     currentPassword: Password
-    newPassword: Password
+    newPassword: Password = Field(description="学生、教师和普通管理员密码至少 4 位，不能全为空白。")
 
 
 class Appearance(Input):

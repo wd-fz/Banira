@@ -550,6 +550,12 @@ export function createServiceController(router: Router, options: {
         if (action.classId) form.set('classId', action.classId)
         return { spreadsheet: await api.change<SpreadsheetPreview>('/teacher/imports/preview', 'POST', form) }
       }
+      case 'excel:school-status': {
+        const query = action.id ? `?id=${encodeURIComponent(action.id)}` : ''
+        const { spreadsheet } = await api.get<{ spreadsheet: SpreadsheetPreview | null }>(`/teacher/imports/school${query}`)
+        if (action.id && spreadsheet?.school?.state === 'COMPLETED' && router.currentRoute.value.name === 'teacher-classes') await refresh()
+        return { spreadsheet: spreadsheet ?? undefined }
+      }
       case 'excel:commit':
         return mutate(`/teacher/imports/${action.id}/commit`, 'POST', { validRowsOnly: action.validRowsOnly })
       case 'admin:create':

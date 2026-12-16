@@ -74,6 +74,12 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
                 must_change_password=False,
             ))
         for engine in ("md3e", "miuix", "konsta", "html"):
+            username = "roster-teacher-" + engine
+            owner = User(username=username, username_key=username, role="teacher", display_name="名单测试教师",
+                         password_hash=hash_password("classroom-initial-2026"), must_change_password=False)
+            db.session.add(owner)
+            db.session.flush()
+            db.session.add(Preference(user_id=owner.id, ui_engine=engine, animations=False))
             username = "update-admin-" + engine
             user = User(username=username, username_key=username, role="admin", display_name="更新测试管理员",
                         password_hash=hash_password("classroom-initial-2026"), must_change_password=False)
@@ -91,7 +97,7 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
         handlers = app.extensions["banira_job_handlers"]
         while not stopping.wait(0.25):
             with app.app_context():
-                lease = claim(("judge", "ai_request", "spreadsheet_export"))
+                lease = claim(("judge", "ai_request", "spreadsheet_export", "school_import"))
                 if lease:
                     run_job(lease, handlers[lease.kind])
 
