@@ -50,20 +50,20 @@ bash banira-install.sh banira.school.test files.school.test --tui --tls-mode int
 
 # 离线主机先将对应版本的包导入同一实例目录。arm64 请替换两个文件名。
 bash banira-install.sh --cli ./banira-linux-amd64 --cli-checksum ./banira-linux-amd64.sha256 \
-  --offline --version v0.5.0 --directory "$HOME/banira"
+  --offline --version v0.7.0 --directory "$HOME/banira"
 ```
 
 传入完整双域名、`--yes`、`--json`、`--no-tui`、高级 CLI 参数或重定向输入输出时，脚本默认沿用原生 CLI 行为。需要 JSON 预览时显式提供双域名和 `--dry-run --json`。强制打开 `--tui` 需要交互终端，且只接受向导可展示的选项。已指定的离线模式和发布证明要求会保留。直接调用 `banira install` 仍可使用原生问答。
 
-向导可搭配 v0.5.0 发布的 CLI 使用。固定 v0.4.0 等缺少端口参数的旧 CLI 时，脚本自动沿用旧版问答。显式指定 `--tui` 会提示升级 CLI 或改用 `--no-tui`。
+请使用与离线包或目标发行版相同的 CLI。固定 v0.4.0 等缺少端口参数的旧 CLI 时，脚本自动沿用旧版问答。显式指定 `--tui` 会提示升级 CLI 或改用 `--no-tui`。
 
 ## 宿主机维护命令
 
-已安装 v0.6.0 或更高版本时，可用 `banira upgrade-cli --check` 查新版，`banira upgrade-cli --dry-run` 验证，`banira upgrade-cli --yes` 安装。此命令与应用更新独立。[离线更新和故障恢复](../docs/lifecycle-052.md#p2cli-自更新)
+已安装 v0.7.0 或更高版本时，可用 `banira upgrade-cli --check` 查新版，`banira upgrade-cli --dry-run` 验证，`banira upgrade-cli --yes` 安装。此命令与应用更新独立。[离线更新和故障恢复](../docs/lifecycle-052.md#p2cli-自更新)
 
 运行 `banira check-update --all` 查看应用、CLI 和维护代理的版本，运行 `banira update --all --dry-run` 预览组合变更。详见[更新顺序和恢复](../docs/lifecycle-052.md#p4-统一版本和组合更新)。
 
-从 v0.3.0 或 v0.5.1 迁移时，下载并校验发行版的独立二进制。运行 `./banira-linux-amd64 --root "$HOME/banira" upgrade-cli --checksum ./banira-linux-amd64.sha256 --yes`。arm64 使用对应产物。`--restore-previous` 可恢复同一实例以前的启动器和代理单元。业务数据的恢复由 `rollback` 实施。 [部署体验实施记录](../docs/deployment-experience-report.md)
+升级 v0.3.0 到 v0.6.x 期间发布的 SQLite 实例时，下载并校验发行版的独立二进制。运行 `./banira-linux-amd64 --root "$HOME/banira" upgrade-cli --checksum ./banira-linux-amd64.sha256 --yes`。arm64 使用对应产物。`--restore-previous` 可恢复同一实例以前的启动器和代理单元。业务数据的恢复由 `rollback` 实施。 [部署体验实施记录](../docs/deployment-experience-report.md)
 
 安装后的 Rust CLI 位于 `~/banira/bin/banira`，用 `--root` 可指定其他实例。`config/` 只对宿主机维护者开放，`state/`、`backups/` 和 `releases/` 存放事务记录、已验证备份和部署文件。
 

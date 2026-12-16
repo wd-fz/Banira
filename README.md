@@ -40,7 +40,7 @@ npm --prefix frontend run preview:pages
 
 ## 部署正式服务
 
-**本分支仅支持 SQLite。** 现有 SQLite 实例请先更新原生 CLI。使用外部数据库的旧实例请保留旧版、配置和备份，不要直接升级。请先阅读 [SQLite 升级说明](docs/sqlite-only.md)和[网络策略与统一版本检查](docs/lifecycle-052.md)。下载时以[正式发行页](https://github.com/wd-fz/Banira/releases/latest)的公开附件为准。
+**v0.7.0 起仅支持 SQLite。** 现有 SQLite 实例请先更新原生 CLI。使用外部数据库的旧实例请保留旧版、配置和备份，不要直接升级。请先阅读 [SQLite 升级说明](docs/sqlite-only.md)和[网络策略与统一版本检查](docs/lifecycle-052.md)。下载时以[正式发行页](https://github.com/wd-fz/Banira/releases/latest)的公开附件为准。
 
 在 Linux amd64 或 arm64 上准备 Docker Engine 26+、Docker Compose 2.40.3+、Bash 和 `sha256sum`。将主站与资源站两个不同域名解析到服务器，分别承载师生登录和 HTML 作业。宿主机无需安装 Python、Node.js 或 Rust。
 
@@ -55,13 +55,13 @@ npm --prefix frontend run preview:pages
 
 | Linux 架构 | SQLite 完整包 |
 |---|---|
-| x86_64 | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-amd64.tar.gz.sha256) |
-| aarch64 | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-arm64.tar.gz.sha256) |
+| x86_64 | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.7.0/banira-offline-v0.7.0-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.7.0/banira-offline-v0.7.0-amd64.tar.gz.sha256) |
+| aarch64 | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.7.0/banira-offline-v0.7.0-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.7.0/banira-offline-v0.7.0-arm64.tar.gz.sha256) |
 
 以下以 x86_64 的 SQLite 包为例。在空目录中放好压缩包和来自可信发行页的校验文件后运行。其他规格只需替换第一行的文件名。
 
 ```sh
-pkg=banira-offline-v0.6.0-amd64
+pkg=banira-offline-v0.7.0-amd64
 sha256sum -c "$pkg.tar.gz.sha256" &&
   tar -xzf "$pkg.tar.gz" &&
   bash "$pkg/install.sh"

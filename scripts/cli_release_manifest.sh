@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Record CLI assets in a companion manifest so historical v1 release readers keep working.
+# Bind CLI assets and the minimum compatible version to this release.
 set -euo pipefail
 version=${1:?release tag}
 commit=${2:?source commit}

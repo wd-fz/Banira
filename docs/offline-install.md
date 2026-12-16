@@ -4,7 +4,7 @@
 
 ## 准备 Linux 主机
 
-使用 v0.6.0 包时参阅[网络策略与错误码](lifecycle-052.md)。预制包不指定网络策略仍保持严格断网。若只更新维护程序，请用 [upgrade-cli 的本地文件模式](lifecycle-052.md#p2cli-自更新)，明确指定 `--network-policy offline`。
+使用 v0.7.0 包时参阅[网络策略与错误码](lifecycle-052.md)。预制包不指定网络策略仍保持严格断网。若只更新维护程序，请用 [upgrade-cli 的本地文件模式](lifecycle-052.md#p2cli-自更新)，明确指定 `--network-policy offline`。
 
 - 预装 Docker Engine 26+、Compose 插件 2.40.3+、Bash、GNU coreutils、tar 和 gzip。运行 `docker version` 与 `docker compose version`，确认当前账户可以操作本机 Docker。安装器不会安装宿主软件、修改用户组、防火墙或信任库。
 - 核对系统时间。在解压盘留出发行索引中 expandedBytes 对应的空间，安装目录至少留 2 GiB，Docker 数据盘、后续作业和备份另计。只读介质可存放解压后的包，临时目录须可写、可执行。实例目录应放在持久、可写、私有位置。
@@ -12,11 +12,11 @@
 
 ## 校验和安装
 
-从可信发行页独立获取并核对摘要。在只放对应文件的新目录中操作。下面以 v0.6.0 SQLite x86_64 为例，其他规格替换文件名。校验失败立即停止。
+从可信发行页独立获取并核对摘要。在只放对应文件的新目录中操作。下面以 v0.7.0 SQLite x86_64 为例，其他规格替换文件名。校验失败立即停止。
 
 ```bash
 set -e
-pkg=banira-offline-v0.6.0-amd64
+pkg=banira-offline-v0.7.0-amd64
 sha256sum -c "$pkg.tar.gz.sha256"
 tar -xzf "$pkg.tar.gz"
 cd "$pkg"
@@ -79,17 +79,17 @@ bash install.sh --upgrade --directory "$HOME/banira" --yes
 
 架构不符时换包，数据库不符时停止升级并保留原实例。摘要、证明或镜像缺失时重新核验原始介质。磁盘不足检查实例目录与 Docker 存储。域名解析失败检查本机 hosts，端口冲突检查监听服务，证书错误核对时间、证书链和两个主机名。旧版与自定义运维仍可用 `bundle create`、`bundle verify` 和 `bundle import`。
 
-## v0.6.0 紧凑包
+## v0.7.0 紧凑包
 
 每个架构提供一份完整 v1 包。使用同版原生 CLI 时也可按 storage-index.json 选用同架构的 banira-cas 包。先通过可信渠道取得程序和外部 SHA-256。紧凑包是传输格式，必须由 CLI 校验并还原，不能直接运行 tar 里的文件。
 
 ```sh
-pkg=banira-cas-v0.6.0-amd64.tar.gz
+pkg=banira-cas-v0.7.0-amd64.tar.gz
 ./banira-linux-amd64 offline unpack "$pkg" --checksum "$pkg.sha256" --output ./verified
 bash ./verified/install.sh
 ```
 
-强制证明时追加 `--require-attestation --trusted-root /media/trusted-root.jsonl --proof ./offline-provenance.jsonl`。仍须单独信任根文件。还原期间为解压的唯一内容池和完整目录预留空间，成功后临时池自动清理。重新打包可用 `offline compact ./verified --output /已有的空目录`。自行打包的文件不会自动取得官方签名。旧程序继续使用 v1，或使用新 CLI 还原出来的完整目录。
+强制证明时追加 `--require-attestation --trusted-root /media/trusted-root.jsonl --proof ./offline-provenance.jsonl`。仍须单独信任根文件。还原期间为解压的唯一内容池和完整目录预留空间，成功后临时池自动清理。重新打包可用 `offline compact ./verified --output /已有的空目录`。自行打包的文件不会自动取得官方签名。请使用本版 CLI 校验和导入，旧 CLI 无法读取新清单。
 
 v2 内含 storage.json（schemaVersion 为 2，manifestSha256 为原始清单的 SHA-256）、完整 offline-manifest.json 以及每个唯一摘要对应的一份 blobs 文件。严格限制成员、大小和类型，校验全部引用闭包，拒绝链接和额外对象。在私有目录重建独立普通文件，再复用三套原始 bundle 和 OCI 校验，成功后才原子交付。归档时间和遍历顺序固定，不把构建时长写进包。
 
@@ -100,7 +100,7 @@ v2 内含 storage.json（schemaVersion 为 2，manifestSha256 为原始清单的
 ```sh
 cli=./banira-linux-amd64
 base=banira-offline-v0.5.1-amd64.tar.gz
-delta=banira-delta-v0.5.1-to-v0.6.0-amd64.tar.gz
+delta=banira-delta-v0.5.1-to-v0.7.0-amd64.tar.gz
 "$cli" offline unpack "$base" --checksum "$base.sha256" --output ./original
 "$cli" --root "$HOME/banira" offline apply-delta "$delta" --checksum "$delta.sha256" --base ./original --dry-run
 "$cli" --root "$HOME/banira" offline apply-delta "$delta" --checksum "$delta.sha256" --base ./original --yes

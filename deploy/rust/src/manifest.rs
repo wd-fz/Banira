@@ -1,4 +1,4 @@
-//! The on-disk release contract also consumed by the v0.3.0 client.
+//! SQLite release contract, including historical signed v1 manifests.
 
 use jiff::Timestamp;
 use semver::Version;
