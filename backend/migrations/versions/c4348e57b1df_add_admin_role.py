@@ -20,9 +20,6 @@ def change_roles(roles):
             table.create_check_constraint("ck_user_role", f"role in ({roles})")
 
     connection = op.get_bind()
-    if connection.dialect.name != "sqlite":
-        rebuild()
-        return
     # SQLite cannot replace a table with live foreign keys during batch mode.
     # The exclusive migration transaction verifies all references before committing.
     with op.get_context().autocommit_block():

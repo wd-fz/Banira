@@ -121,12 +121,7 @@ struct Package {
 
 impl Package {
     fn name(&self) -> String {
-        format!(
-            "banira-offline-{}{}-{}",
-            self.version,
-            if self.variant == "pg18" { "-pg18" } else { "" },
-            self.arch
-        )
+        format!("banira-offline-{}-{}", self.version, self.arch)
     }
 
     fn load(dir: &Path) -> Result<Self> {
@@ -144,7 +139,7 @@ impl Package {
             return fail("WRONG_ARCHITECTURE", 3);
         }
         if pkg.schema_version != 1
-            || !matches!(pkg.variant.as_str(), "base" | "pg18")
+            || pkg.variant != "base"
             || pkg.modes != MODES
             || tag(&pkg.version).is_err()
             || pkg.files.len() >= MAX_FILES
@@ -286,13 +281,7 @@ impl Package {
             let checked =
                 bundle::verify_bundle(instance, &dir.join(name), root, attest, &self.arch)?;
             let report = checked.summary();
-            let pg = if self.variant == "base" {
-                Value::Null
-            } else {
-                json!(18)
-            };
             if report["version"] != self.version
-                || report["pgMajor"] != pg
                 || report["ingressMode"].as_str().unwrap_or("managed") != name
             {
                 return fail("OFFLINE_VARIANT_MISMATCH", 3);
@@ -416,10 +405,7 @@ fn import(
 ) -> Result<Value> {
     let pkg = Package::load(dir)?;
     if instance.config.join("instance.json").exists() {
-        let settings = instance.settings()?;
-        if settings.postgres_major != (pkg.variant == "pg18").then_some(18) {
-            return fail("OFFLINE_VARIANT_MISMATCH", 3);
-        }
+        instance.settings()?;
         crate::transaction::assert_idle(instance)?;
     }
     preflight(instance, dir, &pkg)?;
@@ -443,26 +429,6 @@ fn install(
         || instance.root.join("deploy/compose.yaml").exists()
     {
         return fail("INSTANCE_EXISTS", 3);
-    }
-    let pg = (pkg.variant == "pg18").then_some(18);
-    if opts.pg_major.is_some() && opts.pg_major != pg || pg.is_none() && opts.env_file.is_some() {
-        return fail("OFFLINE_VARIANT_MISMATCH", 3);
-    }
-    opts.pg_major = pg;
-    if pg.is_some() {
-        let path = opts
-            .env_file
-            .as_ref()
-            .ok_or_else(|| Error::new("POSTGRES_ENV_FILE_REQUIRED", 3))?;
-        let contents = crate::host::secure_file(path, 65536, None)?;
-        if path.metadata()?.mode() & 0o077 != 0
-            || !std::str::from_utf8(&contents).is_ok_and(|text| {
-                text.lines()
-                    .any(|line| line.trim_start().starts_with("BANIRA_DATABASE_URL="))
-            })
-        {
-            return fail("PRIVATE_POSTGRES_ENV_REQUIRED", 3);
-        }
     }
     let src = &mut opts.release;
     if src.archive.is_some()
@@ -547,9 +513,6 @@ fn upgrade(
     }
     let mode = bundle::instance_proxy(instance)?;
     let pkg = Package::load(dir)?;
-    if settings.postgres_major != (pkg.variant == "pg18").then_some(18) {
-        return fail("OFFLINE_VARIANT_MISMATCH", 3);
-    }
     if old.version == pkg.version {
         pkg.verify(instance, dir, trusted, attest, mode)?;
         return Ok(json!({"phase":"IDLE","current":old.version,"available":false}));

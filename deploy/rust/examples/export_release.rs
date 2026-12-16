@@ -11,7 +11,6 @@ use std::path::Path;
 
 fn main() -> Result<()> {
     let arch = std::env::args().nth(1).expect("target architecture");
-    let variant = std::env::args().nth(2).expect("base or pg18");
     let release = Manifest::load(
         &limited_file(Path::new("release/release-manifest.json"), MAX_MANIFEST)?,
         true,
@@ -20,7 +19,7 @@ fn main() -> Result<()> {
         &limited_file(Path::new("release/ingress-manifest.json"), 16384)?,
         &release,
     )?;
-    let app = release.image(&variant).expect("application descriptor");
+    let app = release.image("base").expect("application descriptor");
     let network = Network::default();
     for (path, digest, platforms) in [
         ("application", &app.digest, &app.platforms),

@@ -40,8 +40,6 @@ def arguments():
     new.add_argument("--app-host", required=True)
     new.add_argument("--resource-host", required=True)
     new.add_argument("--project", default="banira")
-    new.add_argument("--pg-major", type=int)
-    new.add_argument("--env-file", type=Path, help="Optional host database settings in Compose dotenv format")
     new.add_argument("--teacher", help="Create a teacher interactively once healthy")
     old = command("adopt", "Adopt a legacy release without replacing its data")
     old.add_argument("--dry-run", action="store_true")
@@ -68,7 +66,6 @@ def arguments():
     for action in ("restore", "rollback"):
         restore = command(action, "Verify a backup independently, or explicitly switch to the restored snapshot")
         restore.add_argument("--backup", required=True)
-        restore.add_argument("--postgres-target", type=Path)
         restore.add_argument("--apply", action="store_true")
         restore.add_argument("--yes", action="store_true")
         restore.add_argument("--retain-unhealthy", action="store_true",
@@ -106,8 +103,7 @@ def check_update(instance, settings, release, options):
     is_new = version_key(candidate["version"]) > version_key(release["version"])
     variant = release["variant"]
     images = candidate["images"]
-    image = None if not images else (
-        images["base"] if variant == "base" else images["postgres"].get(variant[2:]))
+    image = images["base"] if images and variant == "base" else None
     if candidate["version"] == release["version"] and release["digest"] and (
             not image or image["digest"] != release["digest"]):
         raise OperationError("PUBLISHED_DIGEST_CHANGED", exit_code=3)

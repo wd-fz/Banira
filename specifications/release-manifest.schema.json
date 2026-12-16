@@ -81,8 +81,7 @@
           "additionalProperties": false,
           "required": [
             "repository",
-            "base",
-            "postgres"
+            "base"
           ],
           "properties": {
             "repository": {
@@ -90,18 +89,6 @@
             },
             "base": {
               "$ref": "#/$defs/image"
-            },
-            "postgres": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "18"
-              ],
-              "properties": {
-                "18": {
-                  "$ref": "#/$defs/image"
-                }
-              }
             }
           }
         }

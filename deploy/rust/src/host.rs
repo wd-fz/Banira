@@ -234,7 +234,6 @@ pub struct Settings {
     pub instance_id: String,
     pub project: String,
     pub require_attestation: bool,
-    pub postgres_major: Option<u32>,
     #[serde(flatten)]
     pub layout: Layout,
     #[serde(flatten)]
@@ -312,6 +311,9 @@ impl Instance {
         if !hex(&settings.instance_id, 32) || !project_name(&settings.project) {
             return fail("NOT_MANAGED", 3);
         }
+        if settings.layout.database != "sqlite" {
+            return fail("UNSUPPORTED_DATABASE", 3);
+        }
         Ok(settings)
     }
 
@@ -333,6 +335,7 @@ impl Instance {
         tag(version)?;
         let record: Release = read_json(&self.state.join(format!("{version}.json")))?;
         if record.version != version
+            || record.variant.as_deref().is_some_and(|v| v != "base")
             || !matches!(record.mode.as_str(), "legacy" | "image" | "archive")
         {
             return fail("INVALID_RELEASE_STATE", 3);

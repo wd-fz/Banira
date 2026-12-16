@@ -27,7 +27,7 @@
 
 v0.4.0 和 v0.3.0 没有接入配置文件。命令展示推导的 80/443、原证书模式及 `legacyInferred: true`。示例中的 `internal` 对应内置 CA，也可能保留旧版的 `public`、`custom` 或管理员维护的 `site`。管理员维护的 Compose 或 Caddy override 需要按原文件核对监听。读取过程保留原配置、卷名和 CA。此阶段的命令仅供读取。
 
-`scripts/verify_ingress_baseline.sh` 使用固定摘要的 v0.4.0 正式 CLI、应用清单和发行包。它启动真实 Docker Compose 实例，对比新旧状态 JSON 和备份字段，检查 doctor、双站 HTTPS、原 CA、卷名与配置。部署 CI 同时用 v0.3.0 发行包验收旧 JSON、SQLite/PostgreSQL 备份、历史任务及维护代理记录。
+`scripts/verify_ingress_baseline.sh` 使用固定摘要的 v0.4.0 正式 CLI、应用清单和发行包。它启动真实 Docker Compose 实例，对比新旧状态 JSON 和备份字段，检查 doctor、双站 HTTPS、原 CA、卷名与配置。部署 CI 同时用 v0.3.0 发行包验收旧 JSON、SQLite 备份、历史任务及维护代理记录。
 
 ## 管理式监听
 
@@ -109,13 +109,13 @@ DNS 镜像使用锁定 Go 模块构建，可核对 Caddy、四插件和 Huawei T
 
 ```sh
 banira bundle create --version v0.4.1 --arch amd64 --ingress-mode external --output /media/banira-external
-banira bundle create --version v0.4.1 --arch arm64 --pg-major 18 --ingress-mode dns --output /media/banira-dns
+banira bundle create --version v0.4.1 --arch arm64 --ingress-mode dns --output /media/banira-dns
 banira prefetch --version v0.4.1 --ingress-mode dns
 ```
 
 目标机用 `bundle verify`、`bundle import` 验证并加载，再按对应模式执行 `install --offline --version v0.4.1` 或复用现有配置执行 `update --offline --version v0.4.1`。历史管理式 v1 离线包仍使用原命令。外部模式的包只携带业务镜像。DNS 模式使用已验证的 DNS-capable 镜像，主动申请和续期仍需要 DNS API 和 ACME 网络。生产数据库、证书私钥和 DNS 凭据由学校分开管理。
 
-升级前核对当前监听、双站、证书及镜像，与代理审批绑定的 DNS 镜像须保持同一摘要。回退演练在独立卷或空 PostgreSQL 目标运行恢复。实际切换要求目标版本可继续当前接入模式。有新接入配置的实例须保留识别该配置的维护 CLI。旧版本的备份仍可试恢复以检查历史数据。
+升级前核对当前监听、双站、证书及镜像，与代理审批绑定的 DNS 镜像须保持同一摘要。回退演练在独立卷运行恢复。实际切换要求目标版本可继续当前接入模式。有新接入配置的实例须保留识别该配置的维护 CLI。旧版本的备份仍可试恢复以检查历史数据。
 
 ## 结构定义
 

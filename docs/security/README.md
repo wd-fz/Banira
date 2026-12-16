@@ -15,12 +15,12 @@
 
 - [Security](../../.github/workflows/security.yml) 在 PR、发行调用、手动触发及每周一和周四 UTC 03:22 执行。Git 全历史和当前树使用 Gitleaks。pip-audit 覆盖带哈希的 Python 锁，npm audit 覆盖 UI 和 SDK，RustSec 和 govulncheck 检查原生依赖。CodeQL 分析 Python、JS/TS、Go、Rust 与工作流。Bandit 和本地 Semgrep 规则提供补充证据。配置检查保留完整结果。
 - [发行流程](../../.github/workflows/release.yml) 与 [DNS 构建](../../.github/workflows/dns-ingress.yml) 生成 Syft SPDX SBOM，检查组装产物和最终镜像。动态验证仅在 Docker 内部网络向合成实例发出固定只读请求。ZAP 只公开告警类别和数量。发现疑似凭据即失败，原始命中只留在临时执行器，禁止上传。
-- [门禁脚本](../../scripts/security/gate.py) 校验报告格式、操作系统证据和公告字段。PR 对服务和 DNS 镜像中已列修复版本的严重、高危项失败。正式发布还阻断无修复版本的严重、高危项，发布前独立复核两架构三变体和标准代理镜像。无自动豁免路径。PR 通过不能决定发布。源码依赖使用严格策略，npm 从中危阻断。配置告警和中低危进入台账。
+- [门禁脚本](../../scripts/security/gate.py) 校验报告格式、操作系统证据和公告字段。PR 对服务和 DNS 镜像中已列修复版本的严重、高危项失败。正式发布还阻断无修复版本的严重、高危项，发布前独立复核两个架构的 SQLite 业务镜像、DNS 镜像和标准代理镜像。无自动豁免路径。PR 通过不能决定发布。源码依赖使用严格策略，npm 从中危阻断。配置告警和中低危进入台账。
 - 定时任务按已发布清单中的平台摘要重新扫描，不执行历史版本代码。缺清单的早期源代码发行须由维护者单独建档。检查报告保留 45 天，长期证据由维护者在到期前归档，按版本、提交、摘要、扫描库时间和处置人建立索引。
 - [Dependabot](../../.github/dependabot.yml) 定期提出依赖升级。镜像、工具校验值、Go 补丁提交和 WASM 的变化仍须复验。主分支保护应把 Security、CodeQL、依赖检查、镜像构建与现有功能矩阵设为必需检查，禁止绕过。规则集和私密披露设置由仓库管理员核验，分支提交无法替代这些设置。
 
 运行制品的证据链、实测口径和待独立审核的策略见[运行风险复核](RUNTIME_REVIEW.md)。
 
-构建阶段、双数据库变体及上游版本核查见[运行镜像清单](RUNTIME_IMAGE.md)。
+构建阶段、SQLite 依赖及上游版本核查见[运行镜像清单](RUNTIME_IMAGE.md)。
 
 [原生候选组合验收与正式发行边界](RUNTIME_ACCEPTANCE.md)包括配对基准、离线运行层与供应链证明。

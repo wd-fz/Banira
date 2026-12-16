@@ -1,5 +1,7 @@
 # Banira 部署与生命周期管理开发计划
 
+> 数据库范围已更新。后续实现和验收仅面向 [SQLite](sqlite-only.md)，旧版本的验收结果仅供追溯。
+
 > 实施规范，供 Codex Cloud / Claude Code 分阶段执行。建议仓库路径：`docs/deployment-lifecycle-plan.md`。基线：2026-12-08 核查的 `main` 部署文件，最新已核实正式发行版 v0.2.0。下列新增命令、API、目录、状态及镜像标签是设计提案，并非当前已经可用的功能。
 
 ## 0. 目标与边界
@@ -8,7 +10,7 @@
 
 完成三个相互依赖的模块：GHCR 预构建镜像、宿主机运维 CLI、Web 更新管理。目标是让学校维护者首次安装后，可在同一部署实例内检查版本、备份、升级、诊断和恢复，不需要再次编译前端或现场安装 Python 依赖。网页管理员可查看版本并申请计划更新，实际宿主机操作由隔离的维护代理执行。
 
-- 保留 Flask、Vue 3 + TypeScript、三套样式界面和极简 HTML、SQLite/PostgreSQL、双 Origin、现有权限和 HWF 兼容性。
+- 保留 Flask、Vue 3 + TypeScript、三套样式界面和极简 HTML、SQLite、双 Origin、现有权限和 HWF 兼容性。
 - 保留 GitHub Release 压缩包和本地构建路径；新增 GHCR 作为推荐部署方式，而非唯一方式。
 - 首期仅支持 Linux Docker Compose 单实例；systemd 原生部署继续维护原有文档，不宣称支持一键升级，后续独立实现适配器。
 - 默认稳定版、自动检查但不自动升级；网页执行更新默认关闭，需宿主机维护者显式授权。禁止在教学过程中无通知停机。
@@ -20,11 +22,11 @@
 | 文件 | 已核实状态 | 改造方向 |
 |---|---|---|
 | `.github/workflows/release.yml` | Node 24/uv 构建 SDK 和前端，打包、Compose smoke、正式 tag 发布 | 共用构建产物，新增镜像发布和版本清单 |
-| `deploy/Dockerfile` | Python 3.12，uv 锁定依赖，要求已有 dist 和 WASM，支持 `POSTGRES_CLIENT_MAJOR` | 统一镜像构建输入，安全标签，多架构和 PG 客户端变体 |
+| `deploy/Dockerfile` | Python 3.13，uv 锁定依赖，需要已有 dist 和 WASM | 统一镜像构建输入、安全标签和多架构 |
 | `deploy/compose.yaml` | app、worker、resources、caddy；本地镜像 `banira-server:local`，`pull_policy: never` | 共用基础 Compose，加本地构建 overlay / 镜像部署配置 |
 | `deploy/install.sh` | 首次安装，下载/校验 Release、生成密钥、创建教师，拒绝已有实例 | 复用 CLI 首次安装和导入现有部署 |
 | `backend/banira/api/admin.py` | 管理员概况、备份任务、审计、二次密码验证 | 增加版本状态、更新申请及管理界面接口 |
-| `docs/deployment.md`、`deploy/README.md` | 手工升级、备份恢复、证书、PG 同主版本工具 | 增加新路径及兼容/回退说明 |
+| `docs/deployment.md`、`deploy/README.md` | 手工升级、备份恢复、证书 | 增加新路径及兼容/回退说明 |
 
 现有 Compose 约束：app/worker 访问数据卷；resources 使用不同 UID，只读挂载公开目录子路径，不接收主站密钥；Caddy 保留两个主机名及证书卷；worker 有内存、CPU、PID 限制和健康检查。不能因更新机制而破坏这些约束。
 
@@ -55,7 +57,6 @@ CLI 是唯一实际升级实现，Web 只提出结构化请求、展示状态；
 - `version`、`sourceCommit`、`channel`（stable/prerelease）、`publishedAt`（UTC）、`schemaRevision`；
 - Release 包文件名、SHA-256、大小；部署配置包/校验值（可以复用现有归档，避免重复）；
 - 镜像仓库、OCI index digest、各平台 digest、支持的 architectures；
-- 支持的 PostgreSQL 客户端变体及 digest；
 - `minDockerEngine`、`minComposeVersion`（实际测试得出）、管理 CLI/代理协议版本、升级兼容范围、是否需人工迁移/回退说明。
 
 schema 文件纳入仓库；校验未知版本、字段类型、长度、允许的仓库和版本格式。禁止把远程任意 URL、命令、shell 片段或环境变量当成执行指令。清单仅是受控数据。稳定版本只接受正式 tag；比较 SemVer 而不是字符串字典序。
@@ -78,9 +79,7 @@ schema 文件纳入仓库；校验未知版本、字段类型、长度、允许�
 | `latest` | 最新已验收稳定版，不供生产自动跟踪 |
 | `vX.Y.Z-rc.N` | 预发行版，不更新 latest |
 | `main` / `sha-<commit>` | 可选开发通道，明确隔离，不默认部署 |
-| `vX.Y.Z-pg<major>` | 带指定 PostgreSQL 客户端主版本的镜像变体，受支持列表以清单为准 |
 
-当前 Dockerfile 默认不装 PostgreSQL 客户端；远程 PG 备份/恢复要求与服务端同主版本的客户端。不能只发布一个 SQLite 镜像便宣称所有 PG 部署可无损升级。首期至少选定并实测一个 PG 主版本，按维护成本增加变体；未支持的主版本继续本地构建，CLI 明确拒绝错误变体。避免无限矩阵。
 
 ### 4.2 CI / 发布流水线
 
@@ -100,7 +99,7 @@ schema 文件纳入仓库；校验未知版本、字段类型、长度、允许�
 ### 4.4 验收
 
 - 无 GitHub 登录的服务器能拉取公开版本镜像；amd64/arm64 运行 smoke、双 Origin、SDK、Python 沙箱、worker 和真实合成作答。
-- PG 变体完成连接、备份、恢复，版本不匹配时可读报错。
+- 两种架构分别验证 SQLite 迁移、备份和恢复，拒绝不兼容的实例与归档。
 - 未登录 PR、试打包不会发布 latest；RC 不覆盖 stable。
 - 保留现有四界面、资源端 UID/只读挂载、网络隔离、无主站密钥、资源限制等现有测试。
 - Release 方式安装与已有用户升级均不退化。
@@ -138,7 +137,7 @@ schema 文件纳入仓库；校验未知版本、字段类型、长度、允许�
 | `banira status [--json]` | 运行版本、期望版本、digest、迁移、各容器健康、Worker 心跳 |
 | `banira logs [app|worker|resources|caddy|updater]` | 固定服务列表，脱敏输出；不接受任意命令 |
 | `banira restart [service]` | 明确范围，避开正在升级的实例 |
-| `banira doctor [--json]` | DNS、TLS、磁盘、Docker、PG、数据卷、沙箱、worker 等检查 |
+| `banira doctor [--json]` | DNS、TLS、磁盘、Docker、数据卷、沙箱、worker 等检查 |
 | `banira resume` | 根据持久化事务日志恢复中断升级，不猜测状态 |
 
 命令应支持交互确认，脚本化模式显式 `--yes`；稳定退出码（成功、无需更新、预检失败、操作失败、需人工恢复）；JSON 输出版本化；敏感信息不显示到 stdout/stderr，临时文件权限 0600，日志脱敏。不使用 `eval`、不执行来源不明的 shell，不从 `.env` 直接 source 任意 shell 代码。CLI 升级自身与业务镜像升级分离，先检查代理协议兼容。
@@ -156,10 +155,10 @@ IDLE -> CHECKING -> PREFLIGHT -> STAGED -> MAINTENANCE
 
 更新步骤：
 
-1. 获取实例锁；校验目标版本、发行清单、下载来源/签名策略、架构和 PG 变体；检查磁盘是否能容纳新旧镜像、备份、临时数据；校验 DNS/TLS、Docker/Compose、卷、数据库连接和权限。读取当前版本/镜像/schema；拒绝默认降级和不支持的跳版本。预下载镜像与部署包，不中断课堂。
-2. 预检配置 schema 和新版 Compose 渲染；保留旧配置和密钥；自定义 Caddy、域名/CA、PG、AI/WebDAV、代理跳数、资源限制需要显式合并/迁移。若新字段缺失、配置冲突或版本不兼容，停在预检阶段。
+1. 获取实例锁；校验目标版本、发行清单、下载来源/签名策略、架构；检查磁盘是否能容纳新旧镜像、备份、临时数据；校验 DNS/TLS、Docker/Compose、卷、数据库连接和权限。读取当前版本/镜像/schema；拒绝默认降级和不支持的跳版本。预下载镜像与部署包，不中断课堂。
+2. 预检配置 schema 和新版 Compose 渲染；保留旧配置和密钥；自定义 Caddy、域名/CA、AI/WebDAV、代理跳数、资源限制需要显式合并/迁移。若新字段缺失、配置冲突或版本不兼容，停在预检阶段。
 3. 更新前检查有无进行中的课堂、临近截止作业、排队判分与正在执行的任务；建议等待维护时段，不强制中止学生提交。管理员确认维护窗口，进入停写/维护页。先阻止新写入，排空有界在途请求，按现有 stop_grace_period 停止 worker 和 app/resources，避免数据写入。Caddy 保持可用时提供维护页；无法维持则如实告知停机。
-4. 在旧版本运行现有 backup（SQLite/PG），备份写宿主机受限目录；验证退出码、ZIP 清单及 SHA-256，必要时试恢复到隔离项目；备份失败则恢复旧服务并退出。保留旧版部署文件、镜像 digest、原始配置及证书卷；不执行 `down -v`、不自动 prune。
+4. 在旧版本运行现有 backup（SQLite），备份写宿主机受限目录；验证退出码、ZIP 清单及 SHA-256，必要时试恢复到隔离项目；备份失败则恢复旧服务并退出。保留旧版部署文件、镜像 digest、原始配置及证书卷；不执行 `down -v`、不自动 prune。
 5. 使用固定 digest 切换全部业务容器，同一 schema 迁移只由一个进程执行。复用现有 app 启动迁移或明确拆出 migration job（二选一，不能同时执行）。新版 worker/resources 在 app 与迁移健康后启动；不得混合新旧业务进程写数据库。
 6. 校验主站 health、实际 release-version、schema revision、资源站 SDK/独立 Origin、worker 心跳、数据完整性 `check-data`，检查原有用户/答卷/附件等合成 fixture；证书验证不得关闭。无生产副作用的检查与独立测试环境中的真实交卷/判分区分开。
 7. 完成后提交 current 状态并恢复流量，保存更新记录、版本及备份。若失败，遵循回退策略。明确维护时段内新写入是否已开放；一旦开放，不能自动恢复旧备份覆盖之后的新答卷。
@@ -172,10 +171,10 @@ IDLE -> CHECKING -> PREFLIGHT -> STAGED -> MAINTENANCE
 | 停写后备份失败 | 保持旧镜像/schema，恢复旧服务 |
 | 已切镜像但未迁移且确认兼容 | 可重新启动旧镜像及配置 |
 | 迁移开始或 schema 未知 | 保持维护状态，标记 RECOVERY_REQUIRED；禁止单纯镜像降级 |
-| 迁移后健康检查失败 | 先独立数据卷/空 PG 库恢复旧备份，校验后在授权下切换；只在明确未开放写入且恢复规则验证时允许自动恢复 |
+| 迁移后健康检查失败 | 先独立数据卷恢复旧备份，校验后在授权下切换；只在明确未开放写入且恢复规则验证时允许自动恢复 |
 | 新版本已对用户开放 | 不自动用旧备份覆盖新数据；先额外备份并由维护者决定数据合并/恢复 |
 
-不把 Alembic downgrade 当通用无损回滚。PG 和 SQLite 的恢复目标独立，保留失败版本数据供排障。回退必须明确显示可能丢失的时间段；备份保留期限和磁盘告警可配置，默认不清理最后一份有效备份和当前/上一个版本。
+不把 Alembic downgrade 当通用无损回滚。SQLite 恢复使用独立目标，保留失败版本数据供排障。回退必须明确显示可能丢失的时间段；备份保留期限和磁盘告警可配置，默认不清理最后一份有效备份和当前/上一个版本。
 
 ## 6. P3：宿主机维护代理与 Web 更新桥接
 
@@ -229,13 +228,13 @@ IDLE -> CHECKING -> PREFLIGHT -> STAGED -> MAINTENANCE
 
 ## 8. P5：完整升级验收与发布
 
-使用独立 CI Compose project、临时数据卷和专用 PG 测试库，严禁使用生产卷或无条件删除卷。测试矩阵：
+使用独立 CI Compose project、临时数据卷，严禁使用生产卷或无条件删除卷。测试矩阵：
 
 | 场景 | 通过标准 |
 |---|---|
 | 全新 GHCR 安装 | 无 Node、无应用现场构建；四容器健康；双 Origin 受信证书 |
 | v0.2.0 本地构建迁移 | 原账号、作业版本哈希、提交、成绩、附件、冻结名单、配置、证书连续可用 |
-| SQLite + 支持的 PG 变体 | 数据库迁移、备份、试恢复、完整性验证均通过 |
+| SQLite | 数据库迁移、备份、试恢复、完整性验证均通过 |
 | 双架构 | amd64/arm64 真实镜像启动、worker 和 WASI 判分 |
 | 更新源不可达/下载损坏/磁盘不足 | 不影响运行实例，不进入停写阶段 |
 | 备份失败/迁移失败/健康失败 | 按状态机进入安全失败或人工恢复，无静默数据损失 |
@@ -246,19 +245,19 @@ IDLE -> CHECKING -> PREFLIGHT -> STAGED -> MAINTENANCE
 | 发布通道 | stable/RC/main 隔离，tag 重跑不会覆盖已发布不同 digest |
 | 回退演练 | 独立数据卷/空库恢复，校验后明确切换，无盲目覆盖新答卷 |
 
-补充现有 SQLite、PostgreSQL、Playwright、Release smoke 流水线；新增 CLI 单测（mock Docker 适配层）、真实 Compose 集成、迁移与备份恢复、代理安全测试。校园服务器真实硬件、证书信任、网络、镜像可达性及维护窗口须由学校现场验收，CI 不能替代。
+补充现有 SQLite、Playwright、Release smoke 流水线；新增 CLI 单测（mock Docker 适配层）、真实 Compose 集成、迁移与备份恢复、代理安全测试。校园服务器真实硬件、证书信任、网络、镜像可达性及维护窗口须由学校现场验收，CI 不能替代。
 
 ## 9. 建议 PR 顺序和交付物
 
 | 阶段 | PR 内容 | 完成条件 |
 |---|---|---|
 | P0 | release manifest/schema、基线 fixture、兼容协议 | 历史版本可被准确识别 |
-| P1 | GHCR 多架构发布、PG 变体、Compose 双模式 | 版本清单与镜像一致，旧安装方式不退化 |
+| P1 | GHCR 多架构发布、Compose 双模式 | 版本清单与镜像一致，旧安装方式不退化 |
 | P2 | CLI 核心、adopt、status/doctor/check/backup | 旧实例可安全接管；只读命令准确 |
 | P2b | update/resume/restore/rollback、维护停写与故障恢复 | 真实历史升级和故障注入通过 |
 | P3 | 可选宿主机代理、受限请求协议、审批及审计 | Web 无宿主机执行权限；代理跨停机工作 |
 | P4 | 管理后台 API/页面、lite、Demo、OpenAPI | 全模式权限和状态流通过 |
-| P5 | 全链路验收、发布、文档和运维手册 | 双数据库、架构、回退、离线路径完成 |
+| P5 | 全链路验收、发布、文档和运维手册 | SQLite、架构、回退、离线路径完成 |
 
 每阶段独立 PR 或有序堆叠 PR，按依赖顺序合并；每个 PR 给出测试命令、结果、迁移/兼容说明、未验收项。不要只写计划或空壳界面，必须实现并测试实际功能。
 
@@ -279,4 +278,4 @@ banira backup
 
 - 仓库：[release.yml](https://github.com/wd-fz/Banira/blob/main/.github/workflows/release.yml)、[Dockerfile](https://github.com/wd-fz/Banira/blob/main/deploy/Dockerfile)、[compose.yaml](https://github.com/wd-fz/Banira/blob/main/deploy/compose.yaml)、[install.sh](https://github.com/wd-fz/Banira/blob/main/deploy/install.sh)、[admin.py](https://github.com/wd-fz/Banira/blob/main/backend/banira/api/admin.py)、[部署指南](https://github.com/wd-fz/Banira/blob/main/deploy/README.md)、[v0.2.0](https://github.com/wd-fz/Banira/releases/tag/v0.2.0)。
 - [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)、[GitHub 发布 Docker 镜像](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images)、[Docker 多架构构建](https://docs.docker.com/build/ci/github-actions/multi-platform/)。
-- 本计划未修改仓库或执行部署；未核实组织 Packages 发布权限、实际 arm64 runner 可用性、校园网络和真实 PG 主版本。实施时先检查上述条件并将验收结果写回文档。镜像名、API、代理协议、CLI 目录及版本策略为设计决定，可在 PR 中依据实际约束调整，但必须维持安全边界和数据兼容。
+- 本计划未修改仓库或执行部署；未核实组织 Packages 发布权限、实际 arm64 runner 可用性、校园网络和 SQLite 存储空间。实施时先检查上述条件并将验收结果写回文档。镜像名、API、代理协议、CLI 目录及版本策略为设计决定，可在 PR 中依据实际约束调整，但必须维持安全边界和数据兼容。

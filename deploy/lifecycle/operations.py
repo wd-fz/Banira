@@ -16,7 +16,7 @@ from urllib.request import HTTPSHandler, ProxyHandler, Request, build_opener
 from zipfile import ZipFile
 
 from .host import (
-    DATABASE_FILES, SERVICES, Docker, OperationError, atomic_json, atomic_write, env_text, hostname, read_json,
+    SERVICES, Docker, OperationError, atomic_json, atomic_write, env_text, hostname, read_json,
     sync_directory, utc,
 )
 from .manifest import archive_name, matches, package_sha, unpack_archive, version_key
@@ -29,22 +29,13 @@ from pathlib import Path
 from flask import current_app
 from sqlalchemy import text
 from banira import create_app
-from banira.maintenance import pg_matching
 from banira.models import db
 with create_app().app_context():
     root = Path("/opt/banira/release-version")
     database = current_app.config["DATABASE_KIND"]
     schema = db.session.scalar(text("SELECT version_num FROM alembic_version"))
-    server = int(db.session.scalar(text("SHOW server_version_num"))) // 10000 if database == "postgresql" else None
-    try:
-        if server:
-            for utility in ("pg_dump", "pg_restore"):
-                pg_matching(utility)
-        compatible = True
-    except ValueError:
-        compatible = False
     print(json.dumps(dict(version=root.read_text().strip() if root.is_file() else None,
-                          schema=schema, database=database, postgresMajor=server, matchingClient=compatible,
+                          schema=schema, database=database,
                           sandbox=current_app.config["PYTHON_WASM"].is_file())))
 '''
 FIXED_VOLUME = ("data", "caddy-data", "caddy-config")
@@ -83,7 +74,10 @@ def inspect_contract(docker, release, *, directory=None, envfile=None, extra=Non
         raise OperationError("INVALID_ORIGINS")
     data = config["volumes"]
     volumes = {name: data[name]["name"] for name in FIXED_VOLUME}
-    database = "postgresql" if app["environment"].get("BANIRA_DATABASE_URL") else "sqlite"
+    if any(service["environment"].get(key) for service in (app, worker)
+           for key in ("BANIRA_DATABASE_URL", "BANIRA_UNSUPPORTED_DATABASE")):
+        raise OperationError("UNSUPPORTED_DATABASE", exit_code=3)
+    database = "sqlite"
     return {"origins": origins, "volumes": volumes, "database": database}
 
 
@@ -93,14 +87,16 @@ def start(docker, release, *, include_caddy=True, staged=False):
     docker.compose(release, "up", "-d", option, "--wait", "--wait-timeout", "180", *services, timeout=1200)
 
 
-def release_identity(manifest, arch, database, pg_major=None, local=False):
-    variant = "base" if database == "sqlite" else f"pg{pg_major}"
+def release_identity(manifest, arch, database, local=False):
+    if database != "sqlite":
+        raise OperationError("UNSUPPORTED_DATABASE", exit_code=3)
+    variant = "base"
     images = manifest["images"]
     if not local and not images:
         raise OperationError("NO_IMAGES", "This release requires the local archive build path", exit_code=3)
-    metadata = None if local else (images["base"] if variant == "base" else images["postgres"].get(str(pg_major)))
+    metadata = None if local else images["base"]
     if not local and (not metadata or arch not in metadata["platforms"]):
-        raise OperationError("VARIANT_UNSUPPORTED", "Use the local build with matching PostgreSQL client tools", exit_code=3)
+        raise OperationError("VARIANT_UNSUPPORTED", "Use the local build for this architecture", exit_code=3)
     return {"version": manifest["version"], "schema": manifest["schemaRevision"],
             "mode": "archive" if local else "image", "digest": metadata["digest"] if metadata else None,
             "archiveDigest": manifest["archive"]["sha256"], "variant": variant}
@@ -146,13 +142,12 @@ def stage(instance, docker, manifest, release, provider, *, offline=None, offlin
     return inspect_contract(docker, release)
 
 
-def prepare_archive(docker, release, pg_major, offline=False):
+def prepare_archive(docker, release, offline=False):
     if release["mode"] == "archive":
         if offline:
             docker.run("image", "inspect", docker.image(release))
         else:
-            args = ("--build-arg", f"POSTGRES_CLIENT_MAJOR={pg_major}") if pg_major else ()
-            docker.compose(release, "build", *args, "app", timeout=1500)
+            docker.compose(release, "build", "app", timeout=1500)
     caddy = json.loads(docker.compose(release, "config", "--format", "json"))["services"]["caddy"]["image"]
     if offline:
         docker.run("image", "inspect", caddy)
@@ -173,7 +168,7 @@ def backup_verify(path, database):
 
         for entry in data["files"]:
             name = entry["path"]
-            if (name in found or not re.fullmatch(r"db\.(?:sqlite3|pgdump)|avatars/[a-f0-9]{32}\.webp|"
+            if (name in found or not re.fullmatch(r"db\.sqlite3|avatars/[a-f0-9]{32}\.webp|"
                     r"homeworks/public/[a-f0-9]{32}/[^\\:]+", name)
                     or any(part in {"", ".", ".."} for part in name.split("/"))):
                 raise OperationError("BACKUP_PATH")
@@ -184,7 +179,7 @@ def backup_verify(path, database):
             with archive.open(info) as handle:
                 if hashlib.file_digest(handle, "sha256").hexdigest() != entry["sha256"]:
                     raise OperationError("BACKUP_HASH")
-        if DATABASE_FILES[database] not in found or len(archive.namelist()) != len(found) + 1 or set(archive.namelist()) != found | {"manifest.json"}:
+        if database != "sqlite" or "db.sqlite3" not in found or len(archive.namelist()) != len(found) + 1 or set(archive.namelist()) != found | {"manifest.json"}:
             raise OperationError("BACKUP_CONTENTS")
 
 
@@ -270,7 +265,7 @@ def doctor(instance, docker, release, settings):
         "data": lambda: docker.compose(release, "exec", "-T", "app", *MANAGE, "check-data"),
         "python": lambda: bool(result["runtime"] and result["runtime"]["sandbox"]),
         "worker": lambda: bool(result["worker"] and result["worker"].get("lastHeartbeatAt")),
-        "postgres": lambda: bool(result["runtime"] and result["runtime"]["matchingClient"]),
+        "database": lambda: bool(result["runtime"] and result["runtime"]["database"] == "sqlite"),
         "backup": lambda: backup_health(instance, settings),
     }.items():
         try:
@@ -352,9 +347,9 @@ def adopt(instance, options):
         if Path(labels.get("com.docker.compose.project.working_dir", "/")).resolve() != old:
             raise OperationError("OTHER_INSTANCE", "These containers belong to another deployment directory", exit_code=3)
         info = docker.app(release, PROBE, directory=old, envfile=old / ".env")
-        if info["version"] not in (None, version) or not info["matchingClient"] or not info["schema"]:
+        if info["version"] not in (None, version) or info["database"] != "sqlite" or not info["schema"]:
             raise OperationError("LEGACY_VERSION_OR_CLIENT", exit_code=3)
-        release.update(schema=info["schema"], variant="base" if not info["postgresMajor"] else f"pg{info['postgresMajor']}")
+        release.update(schema=info["schema"], variant="base")
         summary = {"schemaVersion": 1, "version": version, "schema": info["schema"], **expected}
         if options.dry_run:
             return summary
@@ -388,7 +383,7 @@ def adopt(instance, options):
         instance.install_cli()
         atomic_json(instance.settings, {"instanceId": secrets.token_hex(16), "project": options.project,
                     "requireAttestation": options.require_attestation, "legacyDirectory": str(old),
-                    "postgresMajor": info["postgresMajor"], **expected})
+                    **expected})
         return summary
 
 
@@ -416,34 +411,25 @@ def install(instance, options):
         if not instance.envfile.exists():
             configuration = env_text(BANIRA_APP_HOST=first, BANIRA_RESOURCE_HOST=second,
                                      BANIRA_SECRET_KEY=secrets.token_hex(32), BANIRA_RESOURCE_KEY=secrets.token_hex(32))
-            if options.env_file:
-                extra = options.env_file.read_bytes()
-                if len(extra) > 65536 or any(re.match(rb"\s*(?:export\s+)?BANIRA_(?:APP_HOST|RESOURCE_HOST|SECRET_KEY|RESOURCE_KEY)\s*=", line)
-                                              for line in extra.splitlines()):
-                    raise OperationError("INVALID_ENV")
-                configuration += extra + b"\n"
             atomic_write(instance.envfile, configuration)
-        pg = options.pg_major
-        release = release_identity(manifest, arch, "postgresql" if pg else "sqlite", pg,
+        release = release_identity(manifest, arch, "sqlite",
                                    local=options.local_build or manifest["images"] is None)
         expected = stage(instance, docker, manifest, release, provider, offline=options.archive,
                          offline_images=options.offline)
-        if bool(pg) != (expected["database"] == "postgresql"):
-            raise OperationError("DATABASE_VARIANT", "Use --pg-major for the configured PostgreSQL server")
         instance.record(release)
         instance.switch(release["version"])
         instance.install_cli()
         settings = {"instanceId": secrets.token_hex(16), "project": options.project,
-                    "requireAttestation": options.require_attestation, "postgresMajor": pg, **expected}
+                    "requireAttestation": options.require_attestation, **expected}
         atomic_json(instance.settings, settings)
         from .transaction import prepare_gate
 
         prepare_gate(instance)
-        prepare_archive(docker, release, pg, options.offline)
+        prepare_archive(docker, release, options.offline)
         start(docker, release, staged=True)
         actual = read_probe(docker, release)
-        if not actual["matchingClient"] or (pg is not None and actual["postgresMajor"] != pg):
-            raise OperationError("DATABASE_VARIANT", "The PostgreSQL client and configured server major must match")
+        if actual["database"] != "sqlite":
+            raise OperationError("UNSUPPORTED_DATABASE", exit_code=3)
         if options.teacher:
             if not sys.stdin.isatty():
                 raise OperationError("INTERACTIVE_TEACHER_REQUIRED")

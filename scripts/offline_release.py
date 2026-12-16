@@ -41,8 +41,7 @@ def candidate_inputs():
     release = read(Path("release/release-manifest.json"))
     if "-ci." not in release["version"]:
         raise ValueError("Unsigned packages are restricted to CI")
-    images = {"repository": "ghcr.io/wd-fz/banira", "base": candidate_index(Path("indexes"), "base")[1],
-              "postgres": {"18": candidate_index(Path("indexes"), "pg18")[1]}}
+    images = {"repository": "ghcr.io/wd-fz/banira", "base": candidate_index(Path("indexes"), "base")[1]}
     sources = read(ROOT / "deploy/caddy-dns/sources.json")
     dns = {"schemaVersion": 1, "version": release["version"], "sourceCommit": release["sourceCommit"],
            "repository": images["repository"], **candidate_index(Path("indexes"), "dns")[1],
@@ -117,7 +116,7 @@ def build_tree(folder, args):
             copy_files(release, target, ["ingress-manifest.json"] + ([] if candidate else ["ingress-provenance.jsonl"]))
         (target / "README.txt").write_text(f"Banira {version} / {arch} / {variant} / {mode}\n请从上级目录运行 bash install.sh。\n")
         stock = {"schemaVersion": 1 if mode == "managed" else 2, "version": version, "arch": arch,
-                 "pgMajor": None if variant == "base" else 18, "files": inventory(target)}
+                 "files": inventory(target)}
         if mode != "managed":
             stock["ingressMode"] = mode
         (target / "files.json").write_bytes(raw(stock))
@@ -131,7 +130,7 @@ def build_tree(folder, args):
     if script.count(marker) != 1:
         raise ValueError("Installer metadata slot missing")
     (folder / "install.sh").write_text(script.replace(marker,
-        f"packaged=true pack_arch={arch} pack_variant={variant} pack_version={version} pack_sha256={digest}"))
+        f"packaged=true pack_arch={arch} pack_version={version} pack_sha256={digest}"))
     shutil.copyfile(args.readme, folder / "README.md")
     outer = {"schemaVersion": 1, "version": version, "arch": arch, "variant": variant,
              "sourceCommit": manifest["sourceCommit"], "modes": MODES, "images": images, "files": inventory(folder)}
@@ -168,8 +167,7 @@ def assemble(args):
         folder.mkdir()
         outer = build_tree(folder, args)
         subprocess.run([args.cli.resolve(), "--json", "offline", "verify", folder], check=True)
-        suffix = "-pg18" if args.variant == "pg18" else ""
-        name = f"banira-offline-{outer['version']}{suffix}-{args.arch}"
+        name = f"banira-offline-{outer['version']}-{args.arch}"
         out = Path(work) / "completed"
         out.mkdir()
         archive = out / f"{name}.tar.gz"

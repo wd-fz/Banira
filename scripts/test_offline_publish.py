@@ -50,14 +50,15 @@ class Promotion(unittest.TestCase):
                        for i, (name, (size, digest)) in enumerate(self.assets.items())]
 
     def test_required(self):
-        names = required("v0.5.1")
-        self.assertEqual(len(names), 41)
-        self.assertNotIn("compatibility.json", names)
-        self.assertIn("compatibility.json", required("v0.6.0"))
-        self.assertEqual(len(required("v0.6.0")), 59)
-        self.assertIn("banira-delta-v0.5.1-to-v0.6.0-pg18-arm64.tar.gz", required("v0.6.0"))
-        self.assertIn("storage-index.json", required("v0.6.0"))
-        self.assertEqual(sum(n.startswith("banira-offline-") and n.endswith(".tar.gz") for n in names), 4)
+        tag = "v0.7.0"
+        names = required(tag)
+        self.assertEqual(len(names), 43)
+        self.assertTrue({"compatibility.json", "storage-index.json"} <= names)
+        for arch in ("amd64", "arm64"):
+            for kind in ("offline", "cas", "delta-v0.5.1-to"):
+                package = f"banira-{kind}-{tag}-{arch}.tar.gz"
+                self.assertTrue({package, package + ".sha256"} <= names)
+        self.assertEqual(sum(n.startswith("banira-offline-") and n.endswith(".tar.gz") for n in names), 2)
 
     def test_resume_after_interruption(self):
         self.assertEqual(plan(self.assets, self.remote[:1], True), ([], ["index"]))

@@ -96,7 +96,7 @@ def validate_database(info, now):
 
 
 def record(folder, variant, arch, revision, identity, database):
-    if arch not in ("amd64", "arm64") or variant not in ("base", "pg18", "dns"):
+    if arch not in ("amd64", "arm64") or variant not in ("base", "dns"):
         raise ValueError("Unexpected platform")
     if not re.fullmatch("[a-f0-9]{40}|[a-f0-9]{64}", revision):
         raise ValueError("Invalid source revision")
@@ -125,9 +125,9 @@ def record(folder, variant, arch, revision, identity, database):
         raise ValueError("Missing SPDX inventory")
     packages = {p["name"] for p in bill["packages"]}
     if not dns:
-        names = {"alpine": ("sqlite-libs", "postgresql18-client"),
-                 "debian": ("libsqlite3-0", "postgresql-client-18")}.get(metadata["OS"]["Family"])
-        if not names or names[0] not in packages or (names[1] in packages) != (variant == "pg18"):
+        sqlite = {"alpine": "sqlite-libs", "debian": "libsqlite3-0"}.get(metadata["OS"]["Family"])
+        if (not sqlite or sqlite not in packages
+                or any(pkg.lower().startswith(("libpq", "postgresql", "psycopg", "asyncpg")) for pkg in packages)):
             raise ValueError("Incorrect database inventory")
     if dns and metadata["OS"]["Family"] != "alpine":
         raise ValueError("Incorrect DNS runtime")

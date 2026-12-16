@@ -1,5 +1,7 @@
 # P0 · 运行制品和风险复核
 
+> 以下记录保留当时的测试范围、制品与结果。当前版本和后续开发仅支持 [SQLite](../sqlite-only.md)，旧版矩阵不再作为开发或部署要求。
+
 2026-12-12。开发起点为 main 的 a6c2c08，含 #51 的 7ff5c3b。#50 的 77ecd94 已同步该主线，保留教学事务、成绩归属、离线草稿和四套界面的回归。原分支与主线没有文本冲突。P0 依赖这棵组合树，不代替维护者合并决定。
 
 [本次 CodeQL](https://github.com/wd-fz/Banira/actions/runs/48934359673/job/150503972766) 上传成功，JavaScript SARIF 中 sw.ts 的 js/missing-origin-check 为 0。Chromium 生产 Worker 两次安装、10 种拒绝及合法激活、离线私密缓存和双标签冲突共 3 项本地通过。实际组合运行见 [应用](https://github.com/wd-fz/Banira/actions/runs/48934359692)、[Ops](https://github.com/wd-fz/Banira/actions/runs/48934359647)、[部署](https://github.com/wd-fz/Banira/actions/runs/48934359656) 和 [原生候选](https://github.com/wd-fz/Banira/actions/runs/48934359699)。保留 ARM64 历史安装首次因 443 占用失败的记录，不放宽默认端口断言。

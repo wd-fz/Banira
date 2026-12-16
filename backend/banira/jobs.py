@@ -88,7 +88,7 @@ def enqueue(kind: str, dedupe_key: str, payload: JobPayload, *, available_at=Non
 
 @write
 def claim(kinds: tuple[str, ...], *, clock=now):
-    """A short transaction shared by SQLite and PostgreSQL workers."""
+    """Claim a job with a short SQLite write transaction."""
     if not kinds:
         return None
     timestamp = clock()

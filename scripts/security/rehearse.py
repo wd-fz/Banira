@@ -31,8 +31,6 @@ def rehearse():
         original = snapshot(os.environ)
         target = os.environ.copy()
         target.update(BANIRA_DATA_DIR=scratch, BANIRA_DATABASE=str(root / "restore.sqlite3"))
-        if target.get("BANIRA_DATABASE_URL"):
-            target["BANIRA_DATABASE_URL"] = target["BANIRA_DATABASE_URL"].rsplit("/", 1)[0] + "/banira_encrypted"
         backup, restore = [], []
         for i in range(3):
             archive = root / f"backup-{i}.enc"

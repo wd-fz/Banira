@@ -11,7 +11,7 @@ from werkzeug.datastructures import MultiDict
 from banira import sandbox
 from banira.backup_crypto import CHUNK, MAGIC, convert
 from banira.common import ApiError
-from banira.maintenance import pg_tool, unpack
+from banira.maintenance import unpack
 from banira.resources import create_resource_app
 from banira.spreadsheets import verify_archive
 from banira_ops import SCHEMA, factor_cipher
@@ -173,21 +173,29 @@ def test_backup_manifest_and_workbook_members(tmp_path):
         verify_archive(book.getvalue())
 
 
-def test_database_subprocess_never_inherits_service_credentials(app, monkeypatch):
-    token = token_hex(16)
-    app.config["SQLALCHEMY_DATABASE_URI"] = f"postgresql://sample:{token}@localhost/db"
-    monkeypatch.setenv("BANIRA_SECRET_KEY", token_hex(32))
-    observed = {}
+def test_external_database_configuration_fails_before_creating_files(tmp_path, monkeypatch):
+    from banira.config import config
 
-    def capture(args, **kwargs):
-        observed.update(args=args, env=kwargs["env"])
-
-    monkeypatch.setattr("banira.maintenance.subprocess.run", capture)
-    with app.app_context():
-        pg_tool("pg_dump")
-    assert observed["env"]["PGPASSWORD"] == token
-    assert token not in str(observed["args"])
-    assert not any(key.startswith("BANIRA_") for key in observed["env"])
+    secret = token_hex(24)
+    url = f"external://sample:{secret}@localhost/db"
+    root = tmp_path / "unused"
+    settings = {"DATA_DIR": root, "DATABASE": root / "db.sqlite3", "SECRET_KEY": token_hex(32)}
+    for key in ("DATABASE", "SQLALCHEMY_DATABASE_URI", "DATABASE_URL"):
+        with pytest.raises(RuntimeError, match="Only SQLite") as error:
+            config({**settings, key: url})
+        assert secret not in str(error.value)
+    monkeypatch.setenv("BANIRA_DATABASE", url)
+    with pytest.raises(RuntimeError, match="Only SQLite"):
+        config({"DATA_DIR": root, "SECRET_KEY": token_hex(32)})
+    monkeypatch.setenv("BANIRA_UNSUPPORTED_DATABASE", "1")
+    with pytest.raises(RuntimeError, match="Only SQLite"):
+        config(settings)
+    monkeypatch.delenv("BANIRA_UNSUPPORTED_DATABASE")
+    monkeypatch.setenv("BANIRA_DATABASE_URL", url)
+    with pytest.raises(RuntimeError, match="Only SQLite") as error:
+        config(settings)
+    assert secret not in str(error.value)
+    assert not root.exists()
 
 
 def test_unhandled_error_log_redacts_student_path_and_exception(app, caplog):
@@ -234,3 +242,23 @@ def test_https_cookie_and_configured_limits(app, tmp_path, monkeypatch):
     assert all(flag in cookie for flag in ("Path=/", "HttpOnly", "Secure", "SameSite=Lax"))
     assert "Domain=" not in cookie
     assert any(value.startswith("banira_session=") and "Max-Age=0" in value for value in cookies)
+
+
+def test_reject_non_sqlite_backup_preserves_existing_database(app, tmp_path):
+    from hashlib import sha256
+
+    account(app, "backup-owner", "teacher")
+    data = b"not a SQLite backup"
+    archive = tmp_path / "external.zip"
+    name = "db.dump"
+    with ZipFile(archive, "w") as source:
+        source.writestr(name, data)
+        source.writestr("manifest.json", json.dumps({
+            "format": 1, "files": [{"path": name, "size": len(data), "sha256": sha256(data).hexdigest()}],
+        }))
+    database = app.config["DATABASE"]
+    previous = database.read_bytes()
+    result = app.test_cli_runner().invoke(args=["restore", "--yes", str(archive)])
+    assert result.exit_code != 0
+    assert database.read_bytes() == previous
+    assert sign_in(app, "backup-owner", TEST_PASSWORD).get("/api/v1/auth/me").json["role"] == "teacher"

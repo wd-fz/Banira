@@ -1,5 +1,7 @@
 # 2026-12-12 安全审计与同口径复扫
 
+> 以下记录保留当时的测试范围、制品与结果。当前版本和后续开发仅支持 [SQLite](../sqlite-only.md)，旧版矩阵不再作为开发或部署要求。
+
 基线为 main 的 a62c74a，六份原生制品来自源码树完全相同的[合并前构建](https://github.com/wd-fz/Banira/actions/runs/48842124155)。整改镜像来自 [a0f4bad](https://github.com/wd-fz/Banira/actions/runs/48921222440)。与上一轮 [1ab544e](https://github.com/wd-fz/Banira/actions/runs/48919010556) 分开下载复扫，公告、包版本与处置结果一致。后续修复和 CI 状态见[测试报告](TEST_REPORT.md)及 [PR 50](https://github.com/wd-fz/Banira/pull/50)。未对线上服务进行探测，未使用学生数据。
 
 ## 六个镜像

@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 from flask import Blueprint, current_app, request
 from flask_login import current_user
 from pydantic import Field, StringConstraints
-from sqlalchemy import JSON, and_, case, cast, exists, func, select
+from sqlalchemy import and_, exists, func, select
 from sqlalchemy.orm import aliased
 
 from ..common import ApiError, Input, iso, not_found, now, page_of, payload, role_required, write
@@ -101,11 +101,7 @@ def review_data(row):
 
 
 def with_topic(query, topic):
-    if db.engine.dialect.name == "sqlite":
-        labels = func.json_each(Question.knowledge).table_valued("value")
-    else:
-        points = case((func.json_typeof(Question.knowledge) == "array", Question.knowledge), else_=cast("[]", JSON))
-        labels = func.json_array_elements_text(points).table_valued("value")
+    labels = func.json_each(Question.knowledge).table_valued("value")
     return query.where(exists(select(labels.c.value).where(labels.c.value == topic)))
 
 

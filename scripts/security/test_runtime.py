@@ -9,10 +9,8 @@ from runtime_probe import inventory
 class Runtime(unittest.TestCase):
     def test_variants(self):
         inventory("base", {"flask"}, set())
-        inventory("pg18", {"flask", "psycopg", "psycopg-c"}, {"pg_dump", "pg_restore"})
-        for args in [("pg18", {"psycopg"}, {"pg_dump", "pg_restore"}),
-                     ("pg18", {"psycopg", "psycopg-c"}, {"pg_dump"}), ("base", {"psycopg"}, set()),
-                     ("pg18", {"psycopg", "psycopg-binary"}, {"pg_dump", "pg_restore"}),
+        for args in [("unsupported", {"flask"}, set()), ("base", {"psycopg"}, set()),
+                     ("base", {"psycopg-binary"}, set()), ("base", set(), {"pg_dump"}),
                      ("base", {"waitress"}, set()), ("base", set(), {"pg_restore"}),
                      ("base", set(), {"postgres"}), ("base", set(), {"uv"})]:
             with self.subTest(args), self.assertRaises(ValueError):

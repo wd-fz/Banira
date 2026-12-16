@@ -26,6 +26,7 @@ class ImageInventory(unittest.TestCase):
             result = compare(before, after)
             self.assertEqual(result["before"]["unique"]["HIGH"], 1)
             self.assertEqual(result["before"]["unique"]["MEDIUM"], 0)
-            self.assertEqual(len(result["advisories"]["synthetic"]["before"]), 12)
+            self.assertEqual(set(IMAGES), {"image-base-amd64", "image-base-arm64", "dns-image-amd64", "dns-image-arm64"})
+            self.assertEqual(len(result["advisories"]["synthetic"]["before"]), 2 * len(IMAGES))
             self.assertEqual(result["advisories"]["synthetic"]["state"], "gone")
             self.assertEqual(result["after"]["unique"]["HIGH"], 0)

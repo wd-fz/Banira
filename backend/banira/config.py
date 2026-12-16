@@ -36,14 +36,6 @@ def origin(value: str, name: str) -> str:
     return f"{parsed.scheme}://{authority}"
 
 
-def postgres_url(value):
-    """Accepts the URL forms people copy from PostgreSQL docs and hosts, and selects the psycopg driver."""
-    scheme, separator, rest = value.partition("://")
-    if not separator or scheme not in ("postgres", "postgresql", "postgresql+psycopg"):
-        raise RuntimeError("BANIRA_DATABASE_URL must be a PostgreSQL URL such as postgresql://user@host/banira")
-    return "postgresql+psycopg://" + rest
-
-
 def resource_key(settings):
     value = settings.get("RESOURCE_KEY") or os.getenv("BANIRA_RESOURCE_KEY")
     if not value and not settings["PRODUCTION"]:
@@ -84,12 +76,8 @@ def config(overrides=None):
         "APP_ORIGIN": os.getenv("BANIRA_APP_ORIGIN", "http://localhost:3000"),
         "RESOURCE_ORIGIN": os.getenv("BANIRA_RESOURCE_ORIGIN", "http://127.0.0.1:5001"),
         "DATA_DIR": data,
-        "DATABASE": Path(os.getenv("BANIRA_DATABASE", str(data / "db.sqlite3"))),
-        # Set to use PostgreSQL instead of the SQLite file, e.g. postgresql://banira@localhost/banira
-        "DATABASE_URL": os.getenv("BANIRA_DATABASE_URL") or None,
-        # Where pg_dump and pg_restore of the server's version are, when not the first on PATH.
+        "DATABASE": os.getenv("BANIRA_DATABASE", str(data / "db.sqlite3")),
         "MANAGED_BACKUP_KEY_FILE": os.getenv("BANIRA_MANAGED_BACKUP_KEY_FILE"),
-        "PG_BIN": os.getenv("BANIRA_PG_BIN") or None,
         "UI_DIR": ROOT / "frontend" / "dist",
         "SDK_FILE": ROOT / "sdk" / "dist" / "banira.js",
         "PRODUCTION": os.getenv("BANIRA_ENV") == "production",
@@ -142,6 +130,16 @@ def config(overrides=None):
         "WEBDAV_CA": os.getenv("BANIRA_WEBDAV_CA"),
     }
     settings.update(overrides or {})
+    # Never provision an empty SQLite database for an instance using an external store.
+    if (
+        os.getenv("BANIRA_DATABASE_URL")
+        or os.getenv("BANIRA_UNSUPPORTED_DATABASE")
+        or settings.get("DATABASE_URL")
+        or settings.get("SQLALCHEMY_DATABASE_URI")
+        or "://" in str(settings["DATABASE"])
+        or settings.get("DATABASE_KIND", "sqlite") != "sqlite"
+    ):
+        raise RuntimeError("Only SQLite files are supported. Check BANIRA_DATABASE before starting Banira.")
     if not isinstance(settings["SECRET_KEY"], str) or len(settings["SECRET_KEY"]) < 32:
         raise RuntimeError("Set BANIRA_SECRET_KEY to at least 32 random characters")
     settings["APP_ORIGIN"] = origin(settings["APP_ORIGIN"], "BANIRA_APP_ORIGIN")
@@ -160,15 +158,10 @@ def config(overrides=None):
     ).resolve()
     settings["DATABASE"] = Path(settings["DATABASE"]).resolve()
     settings["DATA_DIR"].mkdir(parents=True, exist_ok=True)
-    if url := settings["DATABASE_URL"]:
-        settings["SQLALCHEMY_DATABASE_URI"] = postgres_url(url)
-        settings["DATABASE_KIND"] = "postgresql"
-        settings["SQLALCHEMY_ENGINE_OPTIONS"] = {"hide_parameters": True, "pool_pre_ping": True}
-    else:
-        settings["DATABASE"].parent.mkdir(parents=True, exist_ok=True)
-        settings.setdefault("SQLALCHEMY_DATABASE_URI", "sqlite:///" + settings["DATABASE"].as_posix())
-        settings["DATABASE_KIND"] = "sqlite"
-        settings["SQLALCHEMY_ENGINE_OPTIONS"] = {"hide_parameters": True}
+    settings["DATABASE"].parent.mkdir(parents=True, exist_ok=True)
+    settings["SQLALCHEMY_DATABASE_URI"] = "sqlite:///" + settings["DATABASE"].as_posix()
+    settings["DATABASE_KIND"] = "sqlite"
+    settings["SQLALCHEMY_ENGINE_OPTIONS"] = {"hide_parameters": True}
     settings["MAX_CONTENT_LENGTH"] = settings["MAX_ZIP_BYTES"] + settings["MAX_JSON_BYTES"] + 64 * 1024
     settings["MAX_FORM_MEMORY_SIZE"] = 256 * 1024
     settings["MAX_FORM_PARTS"] = 10

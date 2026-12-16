@@ -3,6 +3,7 @@ set -euo pipefail
 umask 077
 native=$(realpath "${1:?native CLI}")
 database=${2:-sqlite}
+[[ $database == sqlite ]] || exit 2
 arch=${3:-amd64}
 repo=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
@@ -48,7 +49,6 @@ cleanup() {
     docker network ls -q --filter "label=com.docker.compose.project=$ops_project" | xargs -r docker network rm
     docker network rm "$ops_project-business" 2>/dev/null
   fi
-  docker rm -fv "$project-postgres" 2>/dev/null
   if mountpoint -q "$work/small"; then sudo umount "$work/small"; fi
   sudo ip netns del "$namespace" 2>/dev/null
   sudo ip link del banira-host 2>/dev/null
@@ -56,29 +56,7 @@ cleanup() {
   exit "$result"
 }
 trap cleanup EXIT
-pg=()
-install_pg=()
 variant=base
-if [[ $database == postgresql ]]; then
-  variant=pg18
-  pg=(--pg-major 18)
-  gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
-  docker run -d --user postgres --cap-drop=ALL --security-opt=no-new-privileges --name "$project-postgres" -p "$gateway::5432" -e POSTGRES_DB=banira \
-    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-offline-ci postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
-  # The image's initialization server only listens on the Unix socket.
-  for attempt in {1..30}; do
-    if docker exec "$project-postgres" pg_isready -h 127.0.0.1 -U banira -d banira; then break; fi
-    sleep 1
-  done
-  docker exec "$project-postgres" pg_isready -h 127.0.0.1 -U banira -d banira
-  address=$(docker port "$project-postgres" 5432)
-  printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-offline-ci@%s/banira\n' "$address" > "$work/pg.env"
-  install_pg=(--pg-major 18 --env-file "$work/pg.env")
-  docker exec "$project-postgres" createdb -U banira rehearsal
-  docker exec "$project-postgres" createdb -U banira crash_recovery
-  printf 'postgresql://banira:banira-offline-ci@%s/rehearsal\n' "$address" > "$work/target.url"
-  printf 'postgresql://banira:banira-offline-ci@%s/crash_recovery\n' "$address" > "$work/crash.url"
-fi
 compatibility=()
 if [[ $baseline == v0.3.0 ]]; then
   # This historical release predates the authenticated native CLI assets.
@@ -86,7 +64,7 @@ if [[ $baseline == v0.3.0 ]]; then
 fi
 for attempt in 1 2 3 4; do
   if "$native" --root "$root" bundle create --version "$baseline" --arch "$arch" \
-    "${compatibility[@]}" "${pg[@]}" --output "$work/offline" > "$work/bundle-preparation.json"; then
+    "${compatibility[@]}" --output "$work/offline" > "$work/bundle-preparation.json"; then
     cat "$work/bundle-preparation.json"
     break
   fi
@@ -104,9 +82,7 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   esac
   curl -fsSL --retry 3 --proto '=https' "https://github.com/wd-fz/Banira/releases/download/v0.5.1/banira-linux-$arch" -o "$work/prior"
   echo "$prior_sha  $work/prior" | sha256sum -c -
-  suffix=
-  if [[ $variant == pg18 ]]; then suffix=-pg18; fi
-  prior_pkg="banira-offline-v0.5.1$suffix-$arch.tar.gz"
+  prior_pkg="banira-offline-v0.5.1-$arch.tar.gz"
   awk -v name="$prior_pkg" '$2==name' "$repo/deploy/rust/tests/fixtures/v0.5.1-offline.sha256" > "$work/$prior_pkg.sha256"
   curl --retry 3 -fsSL --proto '=https' "https://github.com/wd-fz/Banira/releases/download/v0.5.1/$prior_pkg" -o "$work/$prior_pkg"
   (cd "$work" && sha256sum -c "$prior_pkg.sha256")
@@ -183,16 +159,11 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   fi
   fresh="$work/fresh"
   new=("$app" "$resource" --directory "$fresh" --project "$project-fresh" --http-port 18074 --https-port 18475 "${credentials[@]}")
-  if [[ $database == postgresql ]]; then
-    docker exec "$project-postgres" createdb -U banira portable
-    printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-offline-ci@%s/portable\n' "$address" > "$work/fresh.env"
-    new+=(--env-file "$work/fresh.env")
-  fi
   test -z "$(sudo ip netns exec "$namespace" ip route show default)"
   "${offline[@]}" bash "$repo/scripts/verify_prebuilt_inputs.sh" "$native" "$package" "$work" \
-    --app-host "$app" --resource-host "$resource" "${install_pg[@]}"
+    --app-host "$app" --resource-host "$resource"
   chmod -R a-w "$package"
-  "${offline[@]}" python3 "$repo/scripts/verify_install_tui.py" --prebuilt "$package" "$fresh" "$app" "$resource" "$variant"
+  "${offline[@]}" python3 "$repo/scripts/verify_install_tui.py" --prebuilt "$package" "$fresh" "$app" "$resource"
   "${installer[@]}" "${new[@]}" --dry-run | jq -e '.tlsMode=="internal" and .imageMode=="offline"'
   test ! -e "$fresh"
   if ! "${installer[@]}" "${new[@]}" --yes | tee "$work/fresh.json" |
@@ -212,7 +183,9 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   "${installer[@]}" --directory "$fresh" --import-only --ingress-mode dns "${credentials[@]}" | jq -e '.verified and .ingressMode=="dns"'
   "${installer[@]}" --directory "$fresh" --import-only "${credentials[@]}" | jq -e '.verified'
   sudo ip netns exec "$namespace" iptables -nvxL OUTPUT | \
-    awk '/dpt:53/ {n++; packets+=$1} END {exit n!=2 || packets!=0}'
+    awk '/dpt:53/ {n++; packets+=$1} END {if (n!=2 || packets!=0) {
+      printf "Offline DNS check failed, rules=%d packets=%d\n", n, packets > "/dev/stderr"; exit 1
+    }}'
   test -z "$(sudo ip netns exec "$namespace" ip route show default)"
   docker cp "$(docker ps -q --filter "label=com.docker.compose.project=$project-fresh" --filter label=com.docker.compose.service=caddy)":/usr/bin/caddy "$work/caddy"
   docker ps -aq --filter "label=com.docker.compose.project=$project-fresh" | xargs -r docker rm -f
@@ -225,18 +198,8 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   jq -e --slurpfile full "$repo/offline-measurements.json" '.reusedBlobs>0 and .base.version=="v0.5.1" and .size<$full[0].v2.size' "$work/delta.json"
   delta="$repo/dist-transports/$(jq -er .name "$work/delta.json")"
   delta_args=(offline apply-delta "$delta" --base "$base_dir" --checksum "$delta.sha256")
-  delta_pg=()
-  delta_recovery=()
-  if [[ $database == postgresql ]]; then
-    docker exec "$project-postgres" createdb -U banira delta
-    docker exec "$project-postgres" createdb -U banira delta_restore
-    printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-offline-ci@%s/delta\n' "$address" > "$work/delta.env"
-    printf 'postgresql://banira:banira-offline-ci@%s/delta_restore\n' "$address" > "$work/delta.url"
-    delta_pg=(--env-file "$work/delta.env")
-    delta_recovery=(--postgres-target "$work/delta.url")
-  fi
   "${delta_cli[@]}" offline install "$base_dir" --app-host "$app" --resource-host "$resource" --project "$project-delta" \
-    --tls-mode internal --https-port 18479 --disable-http "${delta_pg[@]}" --yes | jq -e '.runningVersion=="v0.5.1"'
+    --tls-mode internal --https-port 18479 --disable-http --yes | jq -e '.runningVersion=="v0.5.1"'
   delta_app() { docker ps -q --filter "label=com.docker.compose.project=$project-delta" --filter label=com.docker.compose.service=app; }
   docker exec -i "$(delta_app)" python - seed-program < "$repo/scripts/lifecycle_fixture.py" | jq -e '.fixture.submissions[0][3]==300'
   docker exec -i "$(delta_app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$work/delta-data"
@@ -254,15 +217,17 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   jq -e '.phase=="SUCCEEDED" and .writesOpened' "$work/delta-update.json"
   "${delta_cli[@]}" doctor --network-policy offline | jq -e .ok
   docker exec -i "$(delta_app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/delta-data" -
-  "${delta_cli[@]}" rollback --backup "$(jq -er .backupId "$work/delta-update.json")" "${delta_recovery[@]}" --apply --yes | jq -e '.applied'
+  "${delta_cli[@]}" rollback --backup "$(jq -er .backupId "$work/delta-update.json")" --apply --yes | jq -e '.applied'
   "${delta_cli[@]}" status | jq -e '.runningVersion=="v0.5.1"'
   docker exec -i "$(delta_app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/delta-data" -
   docker ps -aq --filter "label=com.docker.compose.project=$project-delta" | xargs -r docker rm -f
   jq --slurpfile delta "$work/delta.json" '.delta=$delta[0]' "$repo/offline-measurements.json" > "$work/full-report"
   mv "$work/full-report" "$repo/offline-measurements.json"
   sudo ip netns exec "$namespace" iptables -nvxL OUTPUT | \
-    awk '/dpt:53/ {n++; packets+=$1} END {exit n!=2 || packets!=0}'
-  BANIRA_INGRESS_TEST_OFFLINE=1 BANIRA_INGRESS_TEST_DATABASE="$database" CADDY_EXECUTABLE="$work/caddy" \
+    awk '/dpt:53/ {n++; packets+=$1} END {if (n!=2 || packets!=0) {
+      printf "Offline DNS check failed, rules=%d packets=%d\n", n, packets > "/dev/stderr"; exit 1
+    }}'
+  BANIRA_INGRESS_TEST_OFFLINE=1 CADDY_EXECUTABLE="$work/caddy" \
     BANIRA_INGRESS_EXTERNAL_PUBLIC_PORT=18478 BANIRA_INGRESS_EXTERNAL_APP_PORT=18540 BANIRA_INGRESS_EXTERNAL_RESOURCE_PORT=18541 \
     bash "$repo/scripts/verify_ingress_external.sh" "$native" "$package/external"
 fi
@@ -270,7 +235,7 @@ if "${cli[@]}" bundle create --version "$baseline" --arch "$arch" --output "$wor
 jq -e '.errorCode=="DISK_SPACE"' "$work/small-result.json"
 sudo umount "$work/small"
 if "${cli[@]}" install --version "$baseline" --offline --app-host "$app" --resource-host "$resource" \
-  --project "$project" --tls-mode internal "${install_pg[@]}"; then exit 1; fi
+  --project "$project" --tls-mode internal; then exit 1; fi
 test ! -f "$root/config/instance.json"
 "${cli[@]}" bundle verify "$work/offline" | jq -e .verified
 cp "$work/offline/files.json" "$work/files.json"
@@ -293,7 +258,7 @@ if [[ -n $next_version ]]; then
     "${proof_cli[@]}" bundle verify "$work/offline" --trusted-root "$work/trusted-root.jsonl" | jq -e .verified
   fi
   proof=(--offline --archive "$work/offline/banira-$baseline.tar.gz" --proof "$work/offline/release-provenance.jsonl"
-    --trusted-root "$work/trusted-root.jsonl" "${pg[@]}")
+    --trusted-root "$work/trusted-root.jsonl")
   "${proof_cli[@]}" prefetch --manifest "$work/offline/release-manifest.json" "${proof[@]}" | jq -e .prefetched
   cp "$work/offline/release-manifest.json" "$work/changed-manifest.json"
   printf '\n' >> "$work/changed-manifest.json"
@@ -301,7 +266,7 @@ if [[ -n $next_version ]]; then
   jq -e '.errorCode=="ATTESTATION_INVALID"' "$work/rejected-proof.json"
 fi
 install=(install --version "$baseline" --offline --app-host "$app" --resource-host "$resource"
-  --project "$project" --tls-mode internal --https-port 18474 --disable-http "${install_pg[@]}")
+  --project "$project" --tls-mode internal --https-port 18474 --disable-http)
 image=$(jq -er '.application.imageId|sub("^sha256:";"banira-offline:")' "$work/import.json")
 docker image rm "$image"
 if "${cli[@]}" "${install[@]}" > "$work/missing-image.json"; then exit 1; fi
@@ -381,9 +346,7 @@ if [[ -n $next_version ]]; then
     else
       if "${cli[@]}" resume > "$work/recovery.json"; then exit 1; fi
       jq -e '.phase=="RECOVERY_REQUIRED" and (.writesOpened | not)' "$work/recovery.json"
-      crash=()
-      if [[ $database == postgresql ]]; then crash=(--postgres-target "$work/crash.url"); fi
-      "${cli[@]}" rollback --backup "$(jq -er .backupId "$work/recovery.json")" "${crash[@]}" --apply --yes |
+      "${cli[@]}" rollback --backup "$(jq -er .backupId "$work/recovery.json")" --apply --yes |
         jq -e '.phase=="SUCCEEDED" and .applied'
     fi
     "${cli[@]}" doctor | jq -e .ok
@@ -431,20 +394,10 @@ with tempfile.TemporaryFile() as verified:
     cmp "$work/reopened.zip" "$work/python.zip"
     ops_project="banira-ops-$(jq -er .instanceId "$root/config/instance.json")"
     ops_args=(--root "$root" --work "$work" --hostname "$ops_host" --bind 10.243.165.1 --app-origin "https://$app:18473")
-    if [[ $database == postgresql ]]; then
-      docker exec "$project-postgres" createdb -U banira ops_rehearsal
-      printf 'postgresql://banira:banira-offline-ci@%s/ops_rehearsal\n' "$address" > "$work/ops-target.url"
-      ops_args+=(--postgres-trial "$work/ops-target.url")
-    fi
     python3 "$repo/scripts/verify_ops_deployment.py" candidate "${ops_args[@]}" -- "${cli[@]}"
   fi
 fi
-if [[ $database == postgresql ]]; then
-  trial=(--postgres-target "$work/target.url")
-else
-  trial=()
-fi
-"${cli[@]}" rollback --backup "$saved" "${trial[@]}" --apply --yes | jq -e '.phase=="SUCCEEDED" and .applied'
+"${cli[@]}" rollback --backup "$saved" --apply --yes | jq -e '.phase=="SUCCEEDED" and .applied'
 "${cli[@]}" status | jq -e --arg expected "$baseline" '.runningVersion==$expected and .digest==.runningDigest'
 if [[ -n $ops_project ]]; then
   python3 "$repo/scripts/verify_ops_deployment.py" rollback "${ops_args[@]}" -- "${cli[@]}"

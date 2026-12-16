@@ -30,6 +30,6 @@
 **/*.map
 **/.env*
 **/*.sqlite3*
-**/*.pgdump
+**/*dump
 **/*.pem
 **/*.key

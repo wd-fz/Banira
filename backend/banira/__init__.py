@@ -50,21 +50,19 @@ def create_app(overrides=None):
     with app.app_context():
         timeout = app.config["BUSY_TIMEOUT_MS"]
 
-        if db.engine.dialect.name == "sqlite":
-
-            @event.listens_for(db.engine, "connect")
-            def sqlite_settings(connection, _record):
-                cursor = connection.cursor()
-                try:
-                    cursor.execute(f"PRAGMA busy_timeout={int(timeout)}")
-                    cursor.execute("PRAGMA trusted_schema=OFF")
-                    cursor.execute("PRAGMA foreign_keys=ON")
-                    cursor.execute("PRAGMA journal_mode")
-                    if cursor.fetchone()[0] != "wal":
-                        cursor.execute("PRAGMA journal_mode=WAL")
-                    cursor.execute("PRAGMA synchronous=FULL")
-                finally:
-                    cursor.close()
+        @event.listens_for(db.engine, "connect")
+        def sqlite_settings(connection, _record):
+            cursor = connection.cursor()
+            try:
+                cursor.execute(f"PRAGMA busy_timeout={int(timeout)}")
+                cursor.execute("PRAGMA trusted_schema=OFF")
+                cursor.execute("PRAGMA foreign_keys=ON")
+                cursor.execute("PRAGMA journal_mode")
+                if cursor.fetchone()[0] != "wal":
+                    cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=FULL")
+            finally:
+                cursor.close()
 
     @app.before_request
     def request_context():

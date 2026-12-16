@@ -2,7 +2,7 @@ from sqlalchemy import case, func, select
 
 from .common import iso, now
 from .hwf import SUBJECTIVE
-from .models import Assignment, AssignmentTarget, ClassRoom, Draft, Question, Submission, db
+from .models import Assignment, AssignmentTarget, ClassRoom, Draft, Question, Submission
 
 
 def version_stats():
@@ -21,9 +21,6 @@ def version_stats():
 
 
 def joined(column, separator):
-    """Joins a group's strings: SQLite calls it group_concat, PostgreSQL string_agg."""
-    if db.engine.dialect.name == "postgresql":
-        return func.string_agg(column, separator)
     return func.group_concat(column, separator)
 
 

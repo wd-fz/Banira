@@ -2,7 +2,7 @@
 
 use crate::host::{
     Compose, Docker, Error, Instance, MANAGE, Release, Result, Run, SERVICES, Settings, atomic,
-    conform, fail, now, random, read_json, secure_file, sync_dir, write_json,
+    conform, fail, now, random, read_json, sync_dir, write_json,
 };
 use crate::manifest::{digest_hex, hex, sha256, sha256_bytes, tag};
 use crate::operations::{
@@ -16,12 +16,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
 
 const GUARDS: &str = include_str!("probes/guards.py");
 const DATA_SIZE: &str = include_str!("probes/data_size.py");
-const EMPTY_PG: &str = include_str!("probes/empty_pg.py");
 
 #[derive(Clone, Default, Args)]
 pub struct Update {
@@ -42,8 +39,6 @@ pub struct Update {
 pub struct Restore {
     #[arg(long)]
     pub backup: String,
-    #[arg(long)]
-    pub postgres_target: Option<PathBuf>,
     #[arg(long)]
     pub apply: bool,
     #[arg(long)]
@@ -235,11 +230,7 @@ pub(crate) fn verify(
     {
         return fail("RUNTIME_IDENTITY_MISMATCH", 4);
     }
-    if actual["database"] != settings.layout.database
-        || actual["postgresMajor"] != json!(settings.postgres_major)
-        || actual["matchingClient"] != true
-        || actual["sandbox"] != true
-    {
+    if actual["database"] != settings.layout.database || actual["sandbox"] != true {
         return fail("RUNTIME_COMPATIBILITY", 4);
     }
     let entries: BTreeMap<_, _> = docker
@@ -372,8 +363,7 @@ pub fn update(
 ) -> Result<(Value, u8)> {
     let instance = docker.instance;
     let proxy = crate::bundle::instance_proxy(instance)?;
-    let args =
-        crate::bundle::cached_args(instance, &options.release, settings.postgres_major, proxy)?;
+    let args = crate::bundle::cached_args(instance, &options.release, proxy)?;
     args.verify()?;
     assert_idle(instance)?;
     let mut transaction = Transaction::new(instance, old, "update", approval.id, options.dry_run)?;
@@ -444,12 +434,7 @@ pub fn update(
         }
         transaction.enter("PREFLIGHT", Value::Null)?;
         let arch = docker.preflight(Some(&manifest))?;
-        let mut release = identity(
-            &manifest,
-            &arch,
-            settings.postgres_major,
-            options.release.local_build,
-        )?;
+        let mut release = identity(&manifest, &arch, options.release.local_build)?;
         if old.dns_image.is_some() {
             release.dns_image = Some(crate::dns::source_image(
                 instance, &manifest, &source, &args,
@@ -520,12 +505,7 @@ pub fn update(
             }
             return Ok((preview, 0));
         }
-        prepare_images(
-            docker,
-            &release,
-            settings.postgres_major,
-            options.release.offline,
-        )?;
+        prepare_images(docker, &release, options.release.offline)?;
         transaction.enter("STAGED", json!({"services":services}))?;
         if transaction.record["configSha256"] != config_digest(instance)? {
             return fail("CONFIG_CHANGED", 3);
@@ -651,43 +631,8 @@ pub fn resume(docker: &Docker<'_>, settings: &Settings) -> Result<(Value, u8)> {
     Ok((transaction.record, 0))
 }
 
-fn postgres_target(args: &Restore, database: &str) -> Result<Option<String>> {
-    if database != "postgresql" {
-        if args.postgres_target.is_some() {
-            return fail("DATABASE_VARIANT", 3);
-        }
-        return Ok(None);
-    }
-    let file = args
-        .postgres_target
-        .as_ref()
-        .ok_or_else(|| Error::new("POSTGRES_TARGET_REQUIRED", 3))?;
-    if fs::symlink_metadata(file)?.mode() & 0o077 != 0 {
-        return fail("POSTGRES_TARGET_REQUIRED", 3);
-    }
-    let value = String::from_utf8(secure_file(file, 8192, None)?)
-        .map_err(|_| Error::new("INVALID_POSTGRES_TARGET", 3))?;
-    let value = value.trim();
-    let url = reqwest::Url::parse(value).map_err(|_| Error::new("INVALID_POSTGRES_TARGET", 3))?;
-    if !matches!(
-        url.scheme(),
-        "postgresql" | "postgres" | "postgresql+psycopg"
-    ) || url.host_str().is_none()
-        || matches!(url.path(), "" | "/")
-        || value.chars().any(char::is_whitespace)
-    {
-        return fail("INVALID_POSTGRES_TARGET", 3);
-    }
-    Ok(Some(value.into()))
-}
-
-fn storage_layer(volume: &str, pg: Option<&str>) -> Value {
-    let mut layer = json!({"volumes":{"data":{"name":volume}}});
-    if let Some(pg) = pg {
-        let environment = json!({"environment":{"BANIRA_DATABASE_URL":pg.replace('$',"$$")}});
-        layer["services"] = json!({"app":environment,"worker":environment});
-    }
-    layer
+fn storage_layer(volume: &str) -> Value {
+    json!({"volumes":{"data":{"name":volume}}})
 }
 
 pub fn restore(
@@ -729,12 +674,11 @@ pub fn restore(
             _ => (),
         }
     }
-    let pg = postgres_target(args, &saved.database)?;
     docker.space((512 * 1024 * 1024).max(saved.size.saturating_mul(4)))?;
     let volume = format!("{}_recovery_{}", docker.project, random(8)?);
     let scratch = tempfile::tempdir_in(&instance.state)?;
     let layer = scratch.path().join("compose.restore.yaml");
-    let storage = storage_layer(&volume, pg.as_deref());
+    let storage = storage_layer(&volume);
     write_json(&layer, &storage)?;
     let files = Compose {
         extra: Some(&layer),
@@ -743,9 +687,6 @@ pub fn restore(
     };
     let mut preserved = false;
     let result = (|| {
-        if pg.is_some() && docker.app(&target, EMPTY_PG, true, files)?["empty"] != true {
-            return fail("POSTGRES_TARGET_NOT_EMPTY", 3);
-        }
         docker.compose(&target, files, &["run","--pull","never","--rm","--no-deps","-T","app","/bin/sh","-ec",
             "umask 077; cat > /tmp/banira-restore.zip; python /opt/banira/scripts/manage.py restore --yes /tmp/banira-restore.zip >&2; python /opt/banira/scripts/manage.py check-data >&2"],
             Run {input:Some(&File::open(&path)?),seconds:3900,..Run::default()})?;
@@ -758,7 +699,6 @@ pub fn restore(
         let mut result = json!({"backupId":saved.id,"version":target.version,"schema":target.schema,
             "dataAfter":saved.created_at,"trialPassed":true,"applied":false});
         if !args.apply {
-            result["postgresTrialRetained"] = json!(pg.is_some());
             return Ok((result, 0));
         }
         prepare_gate(instance)?;

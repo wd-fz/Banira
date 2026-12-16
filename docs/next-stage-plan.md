@@ -1,20 +1,22 @@
 # Banira 下一阶段完整开发计划
 
+> 数据库范围已更新。后续实现和验收仅面向 [SQLite](sqlite-only.md)，旧版本的验收结果仅供追溯。
+
 > 建议存放于仓库 `docs/next-stage-plan.md`，供 Codex Cloud / Claude Code 分阶段实施。本文是拟实施规范，不代表功能已实现。基线：2026-12-04 核查的 `main`，提交 `bc156c54b7a5b834065d9174e6f694b047bf4cc8b796bfde4de54dd8863983fd`。所有新增表名、路由、配置名、版本号与性能指标均为设计提案；实施前核对现有命名、依赖 API 和迁移头。
 
 ## 实施记录
 
-P0 的 SQLite、PostgreSQL、Playwright 和双 Origin Release 试部署已通过。迁移 `24b174a75db3` 增加任务表，降级会移除该表。worker 通过短事务认领任务，租约到期可接管。 [P0 PR](https://github.com/wd-fz/Banira/pull/13) · [Release 试部署](https://github.com/wd-fz/Banira/actions/runs/47259831453)
+P0 的 SQLite、Playwright 和双 Origin Release 试部署已通过。迁移 `24b174a75db3` 增加任务表，降级会移除该表。worker 通过短事务认领任务，租约到期可接管。 [P0 PR](https://github.com/wd-fz/Banira/pull/13) · [Release 试部署](https://github.com/wd-fz/Banira/actions/runs/47259831453)
 
-P1 增加 Markdown、MathML、可视化草稿、私人题库和组卷。SQLite、PostgreSQL 和浏览器 CI 通过。极简界面以纯文本显示富文本。 [P1 PR](https://github.com/wd-fz/Banira/pull/14)
+P1 增加 Markdown、MathML、可视化草稿、私人题库和组卷。SQLite 和浏览器 CI 通过。极简界面以纯文本显示富文本。 [P1 PR](https://github.com/wd-fz/Banira/pull/14)
 
 P2 增加按需加载的 CodeMirror、独立资源站试运行和后台判分。正式答卷和队列任务一起提交，成绩按判分代数保留历史。已验证部分得分、幂等收据、人工优先、运行时失败转复核和重判。迁移 `8a954b10c2f4`，校内设备与并发判分验收在 P7 记录。 [P2 PR](https://github.com/wd-fz/Banira/pull/15)
 
-P3 增加定时与补发、Excel 预览和班级/作业导出、管理员及备份。迁移从 `bb3917cb55ad` 到 `c4348e57b1df`。SQLite 与 PostgreSQL CI 验证了用户关联、班级、已有答卷、后台备份及新工作表。P7 补齐学情、知识点和私人题库的后台 Excel 导出、限额和密码确认。 [P3 PR](https://github.com/wd-fz/Banira/pull/16)
+P3 增加定时与补发、Excel 预览和班级/作业导出、管理员及备份。迁移从 `bb3917cb55ad` 到 `c4348e57b1df`。SQLite CI 验证了用户关联、班级、已有答卷、后台备份及新工作表。P7 补齐学情、知识点和私人题库的后台 Excel 导出、限额和密码确认。 [P3 PR](https://github.com/wd-fz/Banira/pull/16)
 
 P4 增加错题本和独立练习、匿名离线页和个人设备恢复。浏览器验证了断网期间保留作答、重连同步、关闭标签页后恢复、退出后跨账号清理和静态缓存范围。数据迁移 `ca3eb1459a0e`。 [P4 PR](https://github.com/wd-fz/Banira/pull/17)
 
-P5 使用 REST 写入与自适应短轮询。作答窗口由服务器计时，投影仅显示聚合，少于五份作答时隐藏分布。SQLite、PostgreSQL 和浏览器 CI 通过。迁移 `ad705e8edc78`。 [P5 PR](https://github.com/wd-fz/Banira/pull/18)
+P5 使用 REST 写入与自适应短轮询。作答窗口由服务器计时，投影仅显示聚合，少于五份作答时隐藏分布。SQLite 和浏览器 CI 通过。迁移 `ad705e8edc78`。 [P5 PR](https://github.com/wd-fz/Banira/pull/18)
 
 P6 增加默认关闭的出题和学习助手。教师逐题审核后存为草稿。学生可关闭助手、删除会话和使用普通解析。模型请求使用已有 worker，仅发送获准的有限字段。迁移 `e3f65bb4c62e`。Pages 始终关闭 AI。真实模型验收由学校审批后使用合成输入完成。 [P6 PR](https://github.com/wd-fz/Banira/pull/19) · [部署配置](deployment.md#可选-ai-服务)
 
@@ -30,7 +32,7 @@ P7 增加后台 Excel 导出与独立判分子进程，完成旧版合成数据�
 
 ### 0.1 不可破坏的约束
 
-- 保留 Vue 3 + TypeScript + Vite + Pinia、Flask + SQLAlchemy + Alembic、SQLite 与 PostgreSQL 双支持；不为新功能迁移框架。
+- 保留 Vue 3 + TypeScript + Vite + Pinia、Flask + SQLAlchemy + Alembic、SQLite 单库；不为新功能迁移框架。
 - 保留 MD3E（m3ui-vue）、Miuix（miuix-vue）、iOS（Konsta UI）和独立极简 HTML 入口。前三种共用页面、业务状态、控制器和适配组件；极简入口必须能完成核心师生流程，复杂编辑允许简化为原生表单/文本编辑，不引入重型 UI。AI 聊天等可用纯文本交互，不能因极简模式绕开限制。
 - 生产环境默认内网可运行；AI、在线依赖下载不是核心业务的必要条件。全部运行时字体、脚本、数学渲染、编辑器资源随发布包分发。保留 GitHub Pages 演示，纯虚构数据，禁止连接真实 AI 密钥或生产接口。
 - 保留已发布版本、题目 ID、评分历史、已冻结名单和唯一正式交卷约束；新增功能不得覆写旧成绩。旧 HWF v1 原样可导入、预览、判分、导出；已移除的简答/论述题不恢复为新导入题型，历史版本仍可用。
@@ -91,7 +93,7 @@ P1 与 P2 可并行开发界面部分，但新 HWF 契约应先冻结；P3 的�
 
 ### 3.1 任务与事务
 
-建议新增 `background_jobs`：id、kind、dedupe_key、payload（仅内部 ID）、state、available_at、attempts、max_attempts、lease_owner、lease_until、last_error_code、created_at、updated_at。唯一约束 `(kind,dedupe_key)`，索引 `(state,available_at)`；状态 QUEUED/RUNNING/SUCCEEDED/FAILED/CANCELLED。数据库为事实来源；任务参数不含密码、明文密钥或完整答卷。业务写入与任务入队同一事务，任务执行在事务之外，结果以租约 fencing token/版本 CAS 回写。重启扫描过期 lease；可安全重试、超限进入人工处理。SQLite 用短 `BEGIN IMMEDIATE`/原有写锁助手；PostgreSQL 可用 `FOR UPDATE SKIP LOCKED`。外部调用、程序运行、等待 SSE 不持有写事务。
+建议新增 `background_jobs`：id、kind、dedupe_key、payload（仅内部 ID）、state、available_at、attempts、max_attempts、lease_owner、lease_until、last_error_code、created_at、updated_at。唯一约束 `(kind,dedupe_key)`，索引 `(state,available_at)`；状态 QUEUED/RUNNING/SUCCEEDED/FAILED/CANCELLED。数据库为事实来源；任务参数不含密码、明文密钥或完整答卷。业务写入与任务入队同一事务，任务执行在事务之外，结果以租约 fencing token/版本 CAS 回写。重启扫描过期 lease；可安全重试、超限进入人工处理。SQLite 用短 `BEGIN IMMEDIATE`/原有写锁助手。外部调用、程序运行、等待 SSE 不持有写事务。
 
 独立进程 `scripts/manage.py worker run`（拟名），支持 SIGTERM、健康信息、可控并发和每类任务公平限额；Compose/systemd 启动它。定时任务以数据库 UTC 时间/服务端时钟判断，支持故障恢复；前端永远不充当调度器。测试采用可注入时钟，不依赖 sleep 跨分钟等待。
 
@@ -107,7 +109,7 @@ P1 与 P2 可并行开发界面部分，但新 HWF 契约应先冻结；P3 的�
 
 所有业务使用统一组件入口；按需加载大型路由、KaTeX、CodeMirror、AI 页。保留主题切换中的路由、表单、草稿和编辑器光标（尽可能恢复）。增加统一的加载、空状态、失败重试与 403 页面。新管理角色需后端迁移、会话失效和全部角色判断审计。P0 先完成当前交接文档未完成的三引擎全流程、打开弹窗时切换、离线资源及教师未保存表单测试。
 
-验收：原版数据库升级后完整师生 E2E；既有 v1 文件内容哈希不变；SQLite/PostgreSQL 迁移、备份恢复通过；多个 worker 不重复完成业务；worker 崩溃后租约恢复；前三主题和 lite 无绕权；CI 通过才开始功能开发。
+验收：原版数据库升级后完整师生 E2E；既有 v1 文件内容哈希不变；SQLite 迁移、备份恢复通过；多个 worker 不重复完成业务；worker 崩溃后租约恢复；前三主题和 lite 无绕权；CI 通过才开始功能开发。
 
 ## 4. 功能 01：Markdown / LaTeX 渲染（P1）
 
@@ -208,7 +210,7 @@ P1 与 P2 可并行开发界面部分，但新 HWF 契约应先冻结；P3 的�
 
 复用已有 WASM 沙箱，但重新验证对完整不可信程序的内存/CPU/输出/进程/网络/宿主目录隔离；后端不得使用 `exec`/`eval` 或直接启动无隔离宿主 Python 执行学生代码。worker 以非特权账户运行，与主站密钥、数据库、资源端的执行权限分离；判分子进程只得到代码、当前用例、限额；设置任务总预算、队列公平性和速率限制，不能让一个学生阻塞全班。沙箱不可用时明确待复核，不伪造通过结果。尽量沿用现有安装、校验和 Release 离线资源。
 
-验收：样例、边界、错误、超时、部分得分正确；空代码零分按规范处理；同一答卷并发请求只产生一次提交与一个有效判分任务；截止前成功接收、截止后完成判分不影响有效性；worker 重启恢复；人工复核不会被晚到任务覆盖；隐藏用例未出现在学生 API/HTML SDK/日志；旧补全题和历史简答兼容；SQLite 与 PostgreSQL 并发下无死锁或丢分。
+验收：样例、边界、错误、超时、部分得分正确；空代码零分按规范处理；同一答卷并发请求只产生一次提交与一个有效判分任务；截止前成功接收、截止后完成判分不影响有效性；worker 重启恢复；人工复核不会被晚到任务覆盖；隐藏用例未出现在学生 API/HTML SDK/日志；旧补全题和历史简答兼容；SQLite 并发下无死锁或丢分。
 
 ## 9. 功能 06：作业补发与定时发布（P3）
 
@@ -226,7 +228,7 @@ P1 与 P2 可并行开发界面部分，但新 HWF 契约应先冻结；P3 的�
 
 拟 API：`GET/POST /teacher/scheduled-publications`，`GET/PATCH /{id}`，`POST /{id}/cancel`、`POST /{id}/publish-now`、`POST /{id}/retry`。立即发布仍用现有接口或共用服务。
 
-验收：新生补发后只新增一份资格，旧成绩和旧答卷不变；重复/并发补发无重复；跨班越权拒绝；过期及已公布答案的作业不能补发；定时作业提前一秒不可见，到时正确发布；服务停机跨越计划时间可恢复；两个 worker 只生成一份作业；取消与执行竞争可解释；计划过截止后进入失败；SQLite/PostgreSQL 与时区测试通过。
+验收：新生补发后只新增一份资格，旧成绩和旧答卷不变；重复/并发补发无重复；跨班越权拒绝；过期及已公布答案的作业不能补发；定时作业提前一秒不可见，到时正确发布；服务停机跨越计划时间可恢复；两个 worker 只生成一份作业；取消与执行竞争可解释；计划过截止后进入失败；SQLite 与时区测试通过。
 
 ## 10. 功能 07：Excel 批量导入导出（P3）
 
@@ -248,7 +250,7 @@ P1 与 P2 可并行开发界面部分，但新 HWF 契约应先冻结；P3 的�
 
 ### 权限边界
 
-新增 `admin` 系统管理员角色（现有 User ck_user_role 仅 teacher/student，需要 Alembic 迁移；SQLite batch alter 与 PostgreSQL 都验证）。独立后台 `/admin`，新增显式权限判断，不令 admin 自动继承教师答题、出题、批改权限。默认管理员可管理账号、系统状态和配置，但不直接浏览学生答卷正文或任意教师私有标准答案；紧急数据访问若确有业务需要，后续独立授权、理由和审计，不在本阶段开放。所有管理动作在服务器校验，隐藏导航不是权限机制。
+新增 `admin` 系统管理员角色（现有 User ck_user_role 仅 teacher/student，需要 Alembic 迁移；验证 SQLite batch alter）。独立后台 `/admin`，新增显式权限判断，不令 admin 自动继承教师答题、出题、批改权限。默认管理员可管理账号、系统状态和配置，但不直接浏览学生答卷正文或任意教师私有标准答案；紧急数据访问若确有业务需要，后续独立授权、理由和审计，不在本阶段开放。所有管理动作在服务器校验，隐藏导航不是权限机制。
 
 首次管理员通过 CLI 创建，例如 `scripts/manage.py admin create`；不提供公开注册或默认密码。现有教师账号不自动提升。管理员可创建/停用/重置教师账号、查看学生和班级概况、撤销会话、配置功能开关、查看审计日志、后台任务和系统健康。密码重置采用现有临时密码及强制修改流程；角色/停用变更撤销会话；禁止停用或降级最后一个有效管理员，避免自锁。敏感操作要求近期认证并再次确认，所有修改记录 actor、目标、时间、理由、变更摘要（不记录密钥/密码）。
 
@@ -429,7 +431,7 @@ specifications/
 | M02 | 编辑草稿、题库、组卷、来源关联 | 无需将历史所有题复制到题库；显式导入 |
 | M03 | v2 格式元数据、完整编程题、判分任务/状态 | 旧 Version.schema_version 保持 1，原 Answer 形状不变；更新提交状态约束 |
 | M04 | 定时发布、补发审计、答案已公开状态 | 原 Assignment 与历史名单不重建；保守回填已截止作业的答案公开状态，延长期限历史不明时禁止计分补发 |
-| M05 | 导入/导出作业记录（如需要持久化）、admin role、系统设置 | 旧教师/学生角色不改变；管理员 CLI 创建；SQLite 与 PostgreSQL 都验证 |
+| M05 | 导入/导出作业记录（如需要持久化）、admin role、系统设置 | 旧教师/学生角色不改变；管理员 CLI 创建；验证 SQLite 迁移 |
 | M06 | 练习集、练习答卷、错题复习记录 | 从正式成绩派生，避免批量复制答案；正式统计不 join 练习表 |
 | M07 | 课堂测验、轮次、参与者、答题和事件 | 与正式作业独立 |
 | M08 | AI 任务、额度、会话及消息 | 默认关闭；保留期限与删除测试 |
@@ -468,7 +470,7 @@ specifications/
 | 层级 | 工具和验证 |
 |---|---|
 | 后端单元 | pytest：HWF schema、题型判分、抽题分配、时钟状态机、Excel 校验、任务重试、权限投影、AI 输出校验 |
-| 后端集成 | 真实 Flask + SQLite/PostgreSQL、迁移、并发请求、沙箱运行、持久任务及备份恢复；使用现有测试配置 |
+| 后端集成 | 真实 Flask + SQLite、迁移、并发请求、沙箱运行、持久任务及备份恢复；使用现有测试配置 |
 | 前端 | 现有 ESLint / vue-tsc / Vite；增加适合纯函数的单元测试（若引入 Vitest 则锁版本），编辑器和草稿状态测试 |
 | SDK | 保留现有类型检查、构建、协议测试；v1/v2 握手、恶意消息、答案长度、主题切换、隔离资源端 |
 | E2E | Playwright 真实服务：师生全流程 + 三样式引擎和 lite；网络故障、浏览器存储、键盘、320/390 px 与桌面、暗色、外网阻断 |
@@ -511,7 +513,7 @@ specifications/
 
 ### 20.4 CI、部署、文档
 
-沿用 README 的验证命令：后端 Ruff/pytest；SDK typecheck/build/test；前端 lint/typecheck/build/Playwright；生成示例 HTML ZIP；PostgreSQL 专用测试库。增加 HWF v2 fixtures、组卷和 Excel fixtures、worker 与课堂并发测试、PWA 隔离测试。CI 执行真实接口，禁止以 Mock API 代替集成测试；外部 AI 则用假 Provider。新增组件库或运行时依赖锁文件，发布包包含全部本地静态资源。Compose/systemd 增加 worker 服务及健康/停止流程，备份时协调 worker 暂停写入，恢复后安全重新调度。已有发布工作流测试两个 HTTPS Origin，继续保留并加入 worker、任务恢复检查。离线部署若要求完全无网安装，另提供镜像/依赖预打包并验证；现有 Compose 首次构建需要外网，不应宣称已支持全离线安装。
+沿用 README 的验证命令：后端 Ruff/pytest；SDK typecheck/build/test；前端 lint/typecheck/build/Playwright；生成示例 HTML ZIP；临时 SQLite 数据库。增加 HWF v2 fixtures、组卷和 Excel fixtures、worker 与课堂并发测试、PWA 隔离测试。CI 执行真实接口，禁止以 Mock API 代替集成测试；外部 AI 则用假 Provider。新增组件库或运行时依赖锁文件，发布包包含全部本地静态资源。Compose/systemd 增加 worker 服务及健康/停止流程，备份时协调 worker 暂停写入，恢复后安全重新调度。已有发布工作流测试两个 HTTPS Origin，继续保留并加入 worker、任务恢复检查。离线部署若要求完全无网安装，另提供镜像/依赖预打包并验证；现有 Compose 首次构建需要外网，不应宣称已支持全离线安装。
 
 更新 `README.md`、`docs/usage.md`、`docs/deployment.md`、`docs/implementation-report.md`、`docs/claude-handoff.md`、`deploy/README.md`、HWF 与 SDK、OpenAPI。每阶段记录实际运行的命令、通过/失败数量、性能条件、未解决问题及回滚方法。
 
@@ -533,7 +535,7 @@ specifications/
 - [x] P5：实时课堂状态机、短轮询、匿名投影和两场课堂的并发测试。
 - [x] P6a：AI Provider、限额、教学数据范围、教师出题审核。
 - [x] P6b：AI 学习上下文、正式考核限制、删除和普通解析回退。
-- [x] P7 工程验收。四模式、SQLite/PostgreSQL、恢复演练、性能报告、Pages 与 Release 候选。
+- [x] P7 工程验收。四模式、SQLite、恢复演练、性能报告、Pages 与 Release 候选。
 - [ ] P7 现场验收。用学校设备、内网与批准的模型验证，再安排正式发布。
 
 ### 21.2 每个 PR 的 Definition of Done
@@ -549,7 +551,7 @@ specifications/
 ### 21.3 建议直接给 Codex 的执行提示词
 
 ```text
-完整阅读 AGENTS.md、docs/next-stage-plan.md 和现有实现。以仓库当前 main 为准，逐项核对计划与实际源码差异，先建立回归基线，再从 P0 开始实施。禁止重建前后端或删除已有功能。保持 Vue 3 三 UI 引擎、极简 HTML、HWF v1、独立 HTML Origin、SQLite/PostgreSQL、正式交卷幂等以及历史成绩兼容。
+完整阅读 AGENTS.md、docs/next-stage-plan.md 和现有实现。以仓库当前 main 为准，逐项核对计划与实际源码差异，先建立回归基线，再从 P0 开始实施。禁止重建前后端或删除已有功能。保持 Vue 3 三 UI 引擎、极简 HTML、HWF v1、独立 HTML Origin、SQLite、正式交卷幂等以及历史成绩兼容。
 本次仅实施指定阶段及必要前置依赖。实现真实 API、数据迁移、页面、权限与测试；更新契约和文档，运行实际验证命令，报告真实结果及剩余风险。遇到第三方库限制，应先验证并保留安全回退，不编造 API。所有测试只使用虚构数据。不要将 AI、联网或外部服务设为基础教学的必要条件。
 完成后提供可审查的 PR、迁移/回滚说明、验收清单以及下一阶段依赖。不得以“以后再补”掩盖本阶段必需功能，不得虚构 CI 或测试结果。
 ```

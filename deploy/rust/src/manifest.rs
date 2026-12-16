@@ -1,4 +1,4 @@
-//! The on-disk release contract also consumed by the v0.3.0 client.
+//! SQLite release contract, including historical signed v1 manifests.
 
 use jiff::Timestamp;
 use semver::Version;
@@ -50,7 +50,6 @@ pub struct Archive {
 pub struct Images {
     pub repository: String,
     pub base: Image,
-    pub postgres: BTreeMap<String, Image>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -216,7 +215,14 @@ impl Manifest {
         if raw.len() > MAX_MANIFEST {
             return Err(invalid("Manifest too large"));
         }
-        let value = strict_json(raw)?;
+        let mut value = strict_json(raw)?;
+        // Discard the retired image group in signed v1 manifests, without
+        // changing the bytes used by provenance checks or accepting it in new releases.
+        if tag(value["version"].as_str().unwrap_or(""))? < tag("v0.7.0-0")?
+            && let Some(images) = value["images"].as_object_mut()
+        {
+            images.remove("postgres");
+        }
         if value.get("images").is_none() {
             return Err(invalid("Missing images field"));
         }
@@ -251,23 +257,19 @@ impl Manifest {
             return Err(invalid("Release manifest does not match its contract"));
         }
         if let Some(images) = &manifest.images {
-            if images.repository != IMAGE
-                || images.postgres.len() != 1
-                || !images.postgres.contains_key("18")
-            {
-                return Err(invalid("Untrusted repository or database variants"));
+            if images.repository != IMAGE {
+                return Err(invalid("Untrusted repository"));
             }
-            for image in std::iter::once(&images.base).chain(images.postgres.values()) {
-                if !digest(&image.digest)
-                    || !image
-                        .platforms
-                        .keys()
-                        .map(String::as_str)
-                        .eq(["amd64", "arm64"])
-                    || !image.platforms.values().all(|entry| digest(entry))
-                {
-                    return Err(invalid("Invalid image descriptor"));
-                }
+            let image = &images.base;
+            if !digest(&image.digest)
+                || !image
+                    .platforms
+                    .keys()
+                    .map(String::as_str)
+                    .eq(["amd64", "arm64"])
+                || !image.platforms.values().all(|entry| digest(entry))
+            {
+                return Err(invalid("Invalid image descriptor"));
             }
         } else if require_images {
             return Err(invalid("Release has no verified images"));
@@ -277,10 +279,7 @@ impl Manifest {
 
     pub fn image(&self, variant: &str) -> Option<&Image> {
         let images = self.images.as_ref()?;
-        if variant == "base" {
-            return Some(&images.base);
-        }
-        images.postgres.get(variant.strip_prefix("pg")?)
+        (variant == "base").then_some(&images.base)
     }
 
     pub fn verify_archive(&self, path: &Path) -> io::Result<()> {

@@ -20,8 +20,7 @@ BASE = Path("release")
 def packages(version):
     for arch in ARCHITECTURES:
         for variant in VARIANTS:
-            suffix = "-pg18" if variant == "pg18" else ""
-            yield arch, variant, f"banira-offline-{version}{suffix}-{arch}"
+            yield arch, variant, f"banira-offline-{version}-{arch}"
 
 
 def required(version):
@@ -56,7 +55,7 @@ def index(version, commit):
     if "compatibility.json" in required(version):
         compatibility = read(BASE / "compatibility.json")
         if compatibility != {"schemaVersion": 1, "version": version, "sourceCommit": commit,
-                             "minimumCli": "v0.5.1", "recommendedCli": version,
+                             "minimumCli": "v0.7.0-0", "recommendedCli": version,
                              "agentProtocol": {"minimum": 1, "maximum": 1}}:
             raise ValueError("Mismatched compatibility metadata")
     if evidence["strict_blocks"] or evidence["revision"] != commit:
@@ -73,7 +72,7 @@ def index(version, commit):
         if any(receipt[k] != v for k, v in expected.items()):
             raise ValueError(f"Archive differs from its accepted receipt for {name}")
         images = release["images"]
-        app = images["base"] if variant == "base" else images["postgres"]["18"]
+        app = images["base"]
         for role, image, key in (("application", app, variant), ("dns", ingress, "dns")):
             if receipt["images"][role] != {
                 "indexDigest": image["digest"], "platformDigest": image["platforms"][arch],
@@ -176,21 +175,24 @@ def ensure_release(version):
 
 def notes(version):
     prefix = f"https://github.com/{REPO}/releases/download/{version}"
-    lines = ["## 预制离线包", "", "首次部署推荐 SQLite。下载一个包和对应校验文件，在目标 Linux 主机上核对摘要、解压并运行 "
+    lines = ["## SQLite 单库版", "",
+             "本版仅支持 SQLite。已使用外部数据库的实例请继续保留原版本和备份，不要直接升级或移除原连接配置。",
+             "现有 SQLite 实例升级前请先更新本版原生 CLI，离线升级可使用本版完整包内的安装器。",
+             "教师可在班级管理中按年级、班级、姓名和学号导入全校学生。统一初始密码容易被猜中，请提醒学生尽快改密。",
+             "", "## 预制离线包", "", "按架构下载一个包和对应校验文件，在目标 Linux 主机上核对摘要、解压并运行 "
              "\x60bash install.sh\x60。需预装 Docker Engine 26+ 和 Compose 2.40.3+。内网 CA 模式无需访问镜像仓库。",
              "", "| 架构 | 数据库 | 下载 | 大小 | 校验 |", "|---|---|---|---:|---|"]
     for item in read(BASE / "offline-index.json")["packages"]:
-        database = "SQLite" if item["variant"] == "base" else "PostgreSQL 18 客户端"
         name = item["name"]
         url = f"{prefix}/{name}"
-        lines.append(f"| {item['arch']} | {database} | [{name}]({url}) | {item['size']/2**20:.1f} MiB "
+        lines.append(f"| {item['arch']} | SQLite | [{name}]({url}) | {item['size']/2**20:.1f} MiB "
                      f"| [SHA-256]({url}.sha256) |")
-    lines.extend(["", "PG18 需另备数据库服务。公网证书、DNS-01 自动签发与续期需要联网。",
+    lines.extend(["", "公网证书、DNS-01 自动签发与续期需要联网。",
                   f"[离线安装与升级手册](https://github.com/{REPO}/blob/{version}/docs/offline-install.md) · "
                   f"[发行索引]({prefix}/offline-index.json) · [离线包来源证明]({prefix}/offline-provenance.jsonl)"])
     if (BASE / "storage-index.json").is_file():
         lines.extend(["", "## 紧凑传输和增量升级", "", "使用本版原生 CLI 的 offline unpack 命令校验并还原完整包。",
-                      "仅持有原始 v0.5.1 完整包的同架构和数据库实例可选 offline apply-delta。",
+                      "仅持有原始 v0.5.1 完整包的同架构 SQLite 实例可选 offline apply-delta。",
                       f"[v2 文件大小、摘要与入口镜像]({prefix}/storage-index.json)"])
     return "\n".join(lines) + "\n"
 

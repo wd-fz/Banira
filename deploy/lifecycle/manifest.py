@@ -11,7 +11,6 @@ REPOSITORY = "wd-fz/Banira"
 IMAGE = "ghcr.io/wd-fz/banira"
 MANIFEST = "release-manifest.json"
 ARCHITECTURES = ("amd64", "arm64")
-POSTGRES_MAJORS = (18,)
 MIN_DOCKER = "26.0.0"
 MIN_COMPOSE = "2.40.3"
 BASELINE = "v0.2.0"
@@ -111,13 +110,13 @@ def validate(value, *, require_images=False):
     if images is None:
         require(not require_images, "Release has no verified images")
     else:
-        object_fields(images, "repository base postgres")
+        # Read the base image from historical signed v1 manifests only.
+        if isinstance(images, dict) and version_key(tag)[:3] < (0, 7, 0):
+            images = {key: item for key, item in images.items() if key != "postgres"}
+            value = {**value, "images": images}
+        object_fields(images, "repository base")
         require(images["repository"] == IMAGE, "Untrusted image repository")
         validate_image(images["base"])
-        postgres = images["postgres"]
-        require(isinstance(postgres, dict) and set(postgres) == set(map(str, POSTGRES_MAJORS)), "Invalid PostgreSQL variants")
-        for image in postgres.values():
-            validate_image(image)
     return value
 
 

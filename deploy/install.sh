@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-pack_arch='' pack_variant='' pack_version='' pack_sha256=''
+pack_arch='' pack_version='' pack_sha256=''
 packaged=false
 package='' trusted_root='' subcommand=install
 usage() {
   if [[ $packaged == true ]]; then
     cat <<'HELP'
 bash install.sh [主站域名 资源站域名] [--directory 目录] [--dry-run | --yes]
-  直接运行进入中文向导。默认使用校内 CA，PG18 另需私有 --env-file。
+  直接运行进入中文向导。默认使用校内 CA，数据保存在本机 SQLite 卷。
   --tls-mode internal|custom|external    受限联网另支持 dns 和 public
   --network-policy online|restricted|offline  预制包默认严格断网
   --upgrade             按现有配置离线升级（--dry-run 暂存并预检，--yes 确认）
@@ -415,7 +415,7 @@ ask() {
             continue
           fi
         fi ;;
-      root|cert|key_file|ca|credentials|env_file)
+      root|cert|key_file|ca|credentials)
         if [[ $value == \~/* ]]; then value=$HOME/${value:2}; fi
         if [[ $field != root && -n $value && ( ! -f $value || ! -r $value ) ]]; then
           notice '找不到可读文件，请核对路径和权限。'
@@ -435,12 +435,9 @@ ask() {
 modes=(public internal custom external dns)
 names=('公网自动证书' '校园内网证书' '自有证书' '外部反向代理' 'DNS-01 自动证书')
 providers=(cloudflare tencentcloud alidns huaweicloud)
-provider=1 cert='' key_file='' ca='' credentials='' env_file=''
+provider=1 cert='' key_file='' ca='' credentials=''
 listen=0.0.0.0 http=80 https=443 up_app=15000 up_resource=15001
 database=SQLite
-if [[ $packaged == true ]]; then
-  if [[ $pack_variant == pg18 ]]; then database='PostgreSQL 18'; fi
-fi
 if [[ $packaged == true && ( -z $policy || $policy == offline ) ]]; then
   modes=(internal custom external)
   names=('校园内网证书' '自有证书' '外部反向代理')
@@ -515,30 +512,6 @@ ports() {
   fi
 }
 
-storage() {
-  if [[ $packaged == true ]]; then
-    page '数据库由离线包固定' "当前包使用 $database，切换数据库需下载对应的离线包。"
-    if [[ $pack_variant == pg18 ]]; then
-      ask env_file '含 BANIRA_DATABASE_URL 的私有配置文件路径（权限 0600）'
-    else
-      printf '  回车返回 > ' >&2
-      IFS= read -r || cancel
-    fi
-    return
-  fi
-  local selected=1
-  if [[ $database != SQLite ]]; then selected=2; fi
-  menu '数据存放在哪里？' '已有 PostgreSQL 18 时才需准备连接配置。' "$selected" \
-    'SQLite          推荐，数据保存在本机 Docker 卷' \
-    'PostgreSQL 18   连接已有数据库'
-  if (( choice == 2 )); then
-    ask env_file '含 BANIRA_DATABASE_URL 的私有配置文件路径（:b 返回）' file || return 0
-    database='PostgreSQL 18'
-  else
-    database=SQLite
-  fi
-}
-
 source_locked=$offline
 release_source() {
   if [[ $packaged == true ]]; then
@@ -584,7 +557,6 @@ build_options() {
   if [[ -n $manifest ]]; then options+=("--archive=$archive" "--manifest=$manifest"); fi
   if [[ -n $version ]]; then options+=("--version=$version"); fi
   if [[ -n $teacher ]]; then options+=("--teacher=$teacher"); fi
-  if [[ $database != SQLite ]]; then options+=(--pg-major=18 "--env-file=$env_file"); fi
   if [[ $offline == true && $packaged == false ]]; then options+=(--offline); fi
   if [[ $attestation == true ]]; then options+=(--require-attestation); fi
 }
@@ -608,7 +580,6 @@ explain() {
     OFFLINE_DNS_UNAVAILABLE) notice '两个域名必须能在本机解析，请检查校园 DNS 或 hosts 文件。' ;;
     DISK_SPACE) notice '磁盘空间不足，请检查安装目录和 Docker 存储卷。' ;;
     OFFLINE_DIGEST_MISMATCH|BUNDLE_DIGEST_MISMATCH) notice '离线文件摘要不符，请重新验证原始压缩包。' ;;
-    OFFLINE_VARIANT_MISMATCH) notice '数据库规格不匹配，请换用对应的 SQLite 或 PG18 包。' ;;
     TRANSACTION_ACTIVE) notice '请用原实例的 banira status 检查事务，再按说明运行 resume。' ;;
     *OFFLINE*|*BUNDLE*) notice '请检查离线包导入目录、版本、数据库与代理模式。' ;;
     *) printf '%s\n' "$1" >&2 ;;
@@ -652,7 +623,6 @@ summary() {
 
 choose_mode
 domains
-if [[ $packaged == true && $pack_variant == pg18 ]]; then storage; fi
 if [[ $offline == true && -z $version && -z $manifest ]]; then release_source; fi
 while :; do
   access=${names[mode_id-1]}
@@ -667,14 +637,13 @@ while :; do
   menu '03 / 03    核对安装配置' '选择任意一项修改。检查配置不会写入实例目录。' 1 \
     '检查配置并预览' \
     "域名      $app / $resource" "接入      $access" "端口      $network" \
-    "数据库    $database" "来源      $source" "实例      $root · $project · ${teacher:-暂不建教师}"
+    "来源      $source" "实例      $root · $project · ${teacher:-暂不建教师}"
   case $choice in
     2) domains; continue ;;
     3) choose_mode; continue ;;
     4) ports; continue ;;
-    5) storage; continue ;;
-    6) release_source; continue ;;
-    7)
+    5) release_source; continue ;;
+    6)
       page '实例与教师' '新建实例请使用独立目录和项目名。教师密码只在服务启动后输入。'
       ask root '安装目录'
       ask project 'Compose 项目名'

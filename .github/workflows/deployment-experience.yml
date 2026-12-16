@@ -33,7 +33,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        database: [sqlite, postgresql]
         runner: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -43,9 +42,8 @@ jobs:
           persist-credentials: false
       - run: bash scripts/setup_test_compose.sh
       - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
-      - if: matrix.database == 'sqlite'
-        run: bash scripts/verify_cli_upgrade.sh "$PWD/deploy/rust/target/debug/banira"
-      - run: bash scripts/verify_experience_baseline.sh "${{ matrix.database }}" "$PWD/deploy/rust/target/debug/banira" migrate
+      - run: bash scripts/verify_cli_upgrade.sh "$PWD/deploy/rust/target/debug/banira"
+      - run: bash scripts/verify_experience_baseline.sh sqlite "$PWD/deploy/rust/target/debug/banira" migrate
 
   ingress-baseline:
     runs-on: ${{ matrix.runner }}
@@ -70,7 +68,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        database: [sqlite, postgresql]
         runner: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -79,23 +76,22 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        if: matrix.runner == 'ubuntu-latest' && matrix.database == 'sqlite'
+        if: matrix.runner == 'ubuntu-latest'
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: bash scripts/setup_test_compose.sh
       - run: npm ci --prefix frontend
-        if: matrix.runner == 'ubuntu-latest' && matrix.database == 'sqlite'
+        if: matrix.runner == 'ubuntu-latest'
       - run: npm --prefix frontend exec -- playwright install --with-deps chromium
-        if: matrix.runner == 'ubuntu-latest' && matrix.database == 'sqlite'
+        if: matrix.runner == 'ubuntu-latest'
       - run: sudo apt-get install -y libnss3-tools
-        if: matrix.runner == 'ubuntu-latest' && matrix.database == 'sqlite'
+        if: matrix.runner == 'ubuntu-latest'
       - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
       - run: bash scripts/verify_ingress_managed.sh "$PWD/deploy/rust/target/debug/banira"
         env:
-          BANIRA_INGRESS_BROWSER: ${{ matrix.runner == 'ubuntu-latest' && matrix.database == 'sqlite' && '1' || '0' }}
-          BANIRA_INGRESS_TEST_DATABASE: ${{ matrix.database }}
+          BANIRA_INGRESS_BROWSER: ${{ matrix.runner == 'ubuntu-latest' && '1' || '0' }}
 
   rust-history:
     runs-on: ${{ matrix.runner }}
@@ -103,7 +99,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        database: [sqlite, postgresql]
         runner: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -126,8 +121,6 @@ jobs:
       - run: bash scripts/setup_test_compose.sh
       - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
       - name: Build the Compose candidates
-        env:
-          DATABASE: ${{ matrix.database }}
         run: |
           npm --prefix sdk ci
           npm --prefix sdk run build
@@ -137,18 +130,12 @@ jobs:
           uv run --project backend --locked --no-dev --python 3.12 python examples/package_html.py
           uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.4.0-ci.1 "$RUNNER_TEMP/native"
           uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.4.0-ci.1 "$RUNNER_TEMP/native"
-          if [[ $DATABASE == sqlite ]]; then
-            uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.4.0 "$RUNNER_TEMP/native-web"
-            uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.4.0 "$RUNNER_TEMP/native-web"
-          fi
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.4.0 "$RUNNER_TEMP/native-web"
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.4.0 "$RUNNER_TEMP/native-web"
       - name: Verify adoption, upgrade, separate restore, and interrupted migrations
-        env:
-          DATABASE: ${{ matrix.database }}
         run: |
           export LIFECYCLE_NATIVE="$PWD/deploy/rust/target/debug/banira"
-          args=("$RUNNER_TEMP/native" "$DATABASE")
-          if [[ $DATABASE == sqlite ]]; then args+=("$RUNNER_TEMP/native-web"); fi
-          bash scripts/verify_history.sh "${args[@]}"
+          bash scripts/verify_history.sh "$RUNNER_TEMP/native" sqlite "$RUNNER_TEMP/native-web"
 
   tls:
     runs-on: ubuntu-latest
@@ -172,7 +159,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        database: [sqlite, postgresql]
         platform:
           - {runner: ubuntu-latest, arch: amd64}
           - {runner: ubuntu-24.04-arm, arch: arm64}
@@ -184,4 +170,4 @@ jobs:
           persist-credentials: false
       - run: bash scripts/setup_test_compose.sh
       - run: cargo +stable build --release --locked --manifest-path deploy/rust/Cargo.toml
-      - run: bash scripts/verify_experience_offline.sh "$PWD/deploy/rust/target/release/banira" "${{ matrix.database }}" "${{ matrix.platform.arch }}"
+      - run: bash scripts/verify_experience_offline.sh "$PWD/deploy/rust/target/release/banira" sqlite "${{ matrix.platform.arch }}"

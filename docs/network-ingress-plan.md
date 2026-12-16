@@ -1,10 +1,12 @@
 # Banira 灵活网络接入与 HTTPS 部署适配计划
 
+> 数据库范围已更新。后续实现和验收仅面向 [SQLite](sqlite-only.md)，旧版本的验收结果仅供追溯。
+
 > 建议仓库路径：`docs/network-ingress-plan.md`。面向 Codex Cloud 实施。建议版本 v0.4.1（最终版本号由维护者决定）。基线：v0.4.0 与 main `a9163e164c7ac08fd34cbb4464fd811145058f978febf132f1e5d96d8ae91b0c`。以下新增参数、文件与结构均为设计提案，不代表现有实现。
 
 ## 0. 目标与非目标
 
-解决校园内网、共享服务器、云服务器上的网络接入限制：自定义 HTTP/HTTPS 端口、关闭 HTTP、自定义监听地址、外部 Nginx/Caddy、DNS-01 自动证书申请及续期（Cloudflare、腾讯云 DNSPod、阿里云、华为云）。保留默认部署的易用性及 v0.4.0 已验收的 Rust CLI、双架构发行、双数据库、离线安装、备份、事务升级、独立回退及受限维护代理。
+解决校园内网、共享服务器、云服务器上的网络接入限制：自定义 HTTP/HTTPS 端口、关闭 HTTP、自定义监听地址、外部 Nginx/Caddy、DNS-01 自动证书申请及续期（Cloudflare、腾讯云 DNSPod、阿里云、华为云）。保留默认部署的易用性及 v0.4.0 已验收的 Rust CLI、双架构发行、SQLite、离线安装、备份、事务升级、独立回退及受限维护代理。
 
 非目标：更换 Flask/Vue；额外内置 Nginx；绕过浏览器证书验证；允许同一主机名仅靠端口隔离不可信 HTML；正式明文 HTTP；替学校配置 DNS/DHCP 或证书信任；自动修改外部代理配置、防火墙、路由或第三方 DNS A/AAAA 记录。没有受控公网域名时，继续支持学校内部 DNS/hosts 与内部 CA（由管理员批量分发信任根）。DNS-01 不是免费域名服务，也不能代替域名解析。
 
@@ -114,11 +116,11 @@ banira install --app-host banira.example.com --resource-host res.example.net \
 | custom / internal | SAN 按域名不含端口验证，证书更新、CA 保留 |
 | 业务隔离 | 两主机名，Secure Cookie、CSRF、CSP、资源隔离、SDK postMessage 四套 UI 回归 |
 | 升级与恢复 | v0.4.0、v0.3.0、原 v0.2.0 历史测试保留；配置/账号/作业/答案/成绩/附件/审批记录不丢 |
-| 断网 | 两架构、SQLite/PG18，内部 CA、自有证书和外部代理适用场景离线安装/升级/回退 |
+| 断网 | 两架构、SQLite，内部 CA、自有证书和外部代理适用场景离线安装/升级/回退 |
 | 故障 | 端口冲突、DNS 超时、证书过期/错 SAN、错误密钥、代理宕机、配置损坏、切换 SIGKILL 安全恢复 |
 | 供应链 | SHA-256、签名/证明、OCI 平台、插件版本、SBOM 及负面测试通过 |
 
-在四格（AMD64/ARM64 × SQLite/PG18）运行主要 managed 与 external 实际 Compose 路径。其余参数组合采用分层测试，至少两架构执行 DNS 模块 smoke，四套 UI 用真实浏览器覆盖非默认端口和外部代理。真实 ACME 凭据可选而模拟续期必测，不依赖公网 CI 稳定性。使用合成数据；不在学校生产实例做故障注入。现有测试全部保留。报告列出每一测试的命令、结果、CI 链接、未验证项，不以单元测试代替真实部署验收。
+在两个架构（AMD64/ARM64 × SQLite）运行主要 managed 与 external 实际 Compose 路径。其余参数组合采用分层测试，至少两架构执行 DNS 模块 smoke，四套 UI 用真实浏览器覆盖非默认端口和外部代理。真实 ACME 凭据可选而模拟续期必测，不依赖公网 CI 稳定性。使用合成数据；不在学校生产实例做故障注入。现有测试全部保留。报告列出每一测试的命令、结果、CI 链接、未验证项，不以单元测试代替真实部署验收。
 
 更新 README、`deploy/README.md`、`docs/deployment.md`、CLI help、网络配置 schema、release 验收报告；新增五份场景指南：无公网域名的内网 CA、自定义端口且 80/443 被占用、已有 Nginx、已有 Caddy、公网域名 + DNS-01 内网 IP。说明学校 DNS 与业务服务器可分离、证书信任分发、云端备案与学校授权/数据管理需要由部署者核实；不自动改变学校网络基础设施。
 
@@ -130,7 +132,7 @@ banira install --app-host banira.example.com --resource-host res.example.net \
 | P1 | 自定义端口/监听、HTTPS-only | 真实 Compose、端口冲突与四 UI 验收 |
 | P2 | 外部代理及运维模式感知 | Nginx/Caddy 真实端到端及生命周期 |
 | P3 | DNS-01、四模块、凭据保护 | 可复现构建、模拟签发/续期与错误路径 |
-| P4 | GHCR/清单/离线/升级/回退 | 双架构双数据库与故障恢复 |
+| P4 | GHCR/清单/离线/升级/回退 | 双架构 SQLite与故障恢复 |
 | P5 | 全量回归、文档与发布 | 正式 Release 可用、未验收项如实标注 |
 
 按依赖顺序开发、每阶段独立 PR。不要删旧兼容测试，不用空壳或假状态替代实现。所有变更通过审查后才推送正式版本 Tag，确认 Release、GHCR、原生 CLI、镜像和证明均可下载/验证。正式版本发布前仍需现场验证校园 DNS、端口、代理规则、终端证书信任、跨网段访问及数据备份恢复。

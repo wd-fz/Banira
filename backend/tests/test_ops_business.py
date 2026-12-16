@@ -17,14 +17,14 @@ APP = "https://banira.school.test"
 RESOURCE = "https://files.school.test"
 
 
-def configured(tmp_path, postgres):
+def configured(tmp_path):
     key = tmp_path / "key"
     key.write_text(token_hex(32))
     identity = token_hex(16)
     gate = tmp_path / "gate"
     gate.write_text(identity + "\nenabled\n")
     application = create_app({
-        **postgres, "TESTING": True, "SECRET_KEY": token_hex(32), "DATA_DIR": tmp_path,
+        "TESTING": True, "SECRET_KEY": token_hex(32), "DATA_DIR": tmp_path,
         "DATABASE": tmp_path / "business.sqlite3", "APP_ORIGIN": APP, "RESOURCE_ORIGIN": RESOURCE,
         "OPS_BUSINESS_KEY": key, "OPS_BUSINESS_GATE": gate,
     })
@@ -51,9 +51,7 @@ def delegated(client, key, envelope, body=b""):
 
 
 def test_distinct_operations_actor_and_teacher_scope(tmp_path):
-    from tests.conftest import POSTGRES, fresh_postgres
-
-    app, key, gate, audience = configured(tmp_path, fresh_postgres() if POSTGRES else {})
+    app, key, gate, audience = configured(tmp_path)
     teacher = account(app, "teacher-one", "teacher")
     second_teacher = account(app, "teacher-two", "teacher")
     operator = token_hex(16)
@@ -91,9 +89,7 @@ def test_distinct_operations_actor_and_teacher_scope(tmp_path):
 
 
 def test_every_registered_capability_is_routed_with_original_validations(tmp_path):
-    from tests.conftest import POSTGRES, fresh_postgres
-
-    app, key, _, audience = configured(tmp_path, fresh_postgres() if POSTGRES else {})
+    app, key, _, audience = configured(tmp_path)
     teacher = account(app, "class-teacher", "teacher")
     operator = token_hex(16)
     client = app.test_client(use_cookies=False)
@@ -112,9 +108,7 @@ def test_every_registered_capability_is_routed_with_original_validations(tmp_pat
 
 
 def test_owner_imports_and_publishes_for_a_teacher_and_administers_accounts(tmp_path):
-    from tests.conftest import POSTGRES, fresh_postgres
-
-    app, key, _, audience = configured(tmp_path, fresh_postgres() if POSTGRES else {})
+    app, key, _, audience = configured(tmp_path)
     teacher = account(app, "operations-workflow-teacher", "teacher")
     operator = token_hex(16)
     client = app.test_client(use_cookies=False)
@@ -172,9 +166,7 @@ def test_owner_imports_and_publishes_for_a_teacher_and_administers_accounts(tmp_
 def test_owner_school_import_records_real_identity_through_worker(tmp_path, monkeypatch):
     from banira.api import school
     from banira.jobs import claim, run_job
-    from tests.conftest import POSTGRES, fresh_postgres
-
-    app, key, _, audience = configured(tmp_path, fresh_postgres() if POSTGRES else {})
+    app, key, _, audience = configured(tmp_path)
     teacher = account(app, "ops-school-teacher", "teacher")
     operator = token_hex(16)
     client = app.test_client(use_cookies=False)

@@ -50,7 +50,7 @@ jobs:
             PYTHONPATH=deploy python3 -c 'import sys; from lifecycle.manifest import version_key; version_key(sys.argv[1])' "$GITHUB_REF_NAME"
             version="$GITHUB_REF_NAME"
           else
-            version="v0.6.0-ci.$GITHUB_RUN_NUMBER"
+            version="v0.7.0-ci.$GITHUB_RUN_NUMBER"
           fi
           printf 'name=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -365,7 +365,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [base, pg18]
         runner:
           - {os: ubuntu-latest, arch: amd64}
           - {os: ubuntu-24.04-arm, arch: arm64}
@@ -373,7 +372,7 @@ jobs:
     timeout-minutes: 25
     env:
       VERSION: ${{ needs.build.outputs.version }}
-      VARIANT: ${{ matrix.variant }}
+      VARIANT: base
       ARCH: ${{ matrix.runner.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -403,7 +402,7 @@ jobs:
       - name: Scan the exact native image
         run: bash scripts/security/image.sh banira-candidate:local release/vulnerabilities.json
       - name: Passive OWASP ZAP checks on a disposable synthetic application
-        if: matrix.runner.arch == 'amd64' && matrix.variant == 'base'
+        if: matrix.runner.arch == 'amd64'
         run: bash scripts/security/zap.sh
       - name: Export the tested image and evidence
         run: |
@@ -414,7 +413,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
-          name: review-${{ matrix.variant }}-${{ matrix.runner.arch }}
+          name: review-base-${{ matrix.runner.arch }}
           path: |
             release/vulnerabilities.json
             release/sbom.spdx.json
@@ -426,7 +425,7 @@ jobs:
           retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: image-${{ matrix.variant }}-${{ matrix.runner.arch }}
+          name: image-base-${{ matrix.runner.arch }}
           path: |
             release/image.tar.gz
             release/sbom.spdx.json
@@ -438,15 +437,15 @@ jobs:
           overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: oci-${{ matrix.variant }}-${{ matrix.runner.arch }}
+          name: oci-base-${{ matrix.runner.arch }}
           path: release/oci.tar
           if-no-files-found: error
           compression-level: 0
           overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: oci-index-${{ matrix.variant }}-${{ matrix.runner.arch }}
-          path: release/${{ matrix.variant }}-${{ matrix.runner.arch }}.json
+          name: oci-index-base-${{ matrix.runner.arch }}
+          path: release/base-${{ matrix.runner.arch }}.json
           if-no-files-found: error
           overwrite: true
 
@@ -469,7 +468,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always() && needs.build.outputs.paired == 'true'
         with:
-          name: reference-${{ matrix.variant }}-${{ matrix.runner.arch }}
+          name: reference-base-${{ matrix.runner.arch }}
           path: |
             reference/vulnerabilities.json
             reference/sbom.spdx.json
@@ -505,7 +504,7 @@ jobs:
         with:
           pattern: reference-*
           path: audit
-      - name: Reconcile all six candidates and report the strict release decision
+      - name: Reconcile all four candidates and report the strict release decision
         env:
           PAIRED: ${{ needs.build.outputs.paired }}
         run: |
@@ -528,7 +527,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        database: [sqlite, postgresql]
         platform:
           - {runner: ubuntu-latest, arch: amd64}
           - {runner: ubuntu-24.04-arm, arch: arm64}
@@ -536,8 +534,7 @@ jobs:
     timeout-minutes: 32
     env:
       ARCH: ${{ matrix.platform.arch }}
-      DATABASE: ${{ matrix.database }}
-      VARIANT: ${{ matrix.database == 'postgresql' && 'pg18' || 'base' }}
+      VARIANT: base
       BANIRA_OFFLINE_BASELINE: v0.4.0
       BANIRA_CI_OPERATIONS: '1'
     steps:
@@ -579,7 +576,7 @@ jobs:
         run: |
           (cd native && sha256sum --check "banira-linux-$ARCH.sha256" && chmod 755 "banira-linux-$ARCH")
           BANIRA_CI_RELEASE="$PWD/release" BANIRA_CI_INDEXES="$PWD/indexes" BANIRA_CI_OCI="$PWD/candidate/oci.tar" \
-            bash scripts/verify_experience_offline.sh "$PWD/native/banira-linux-$ARCH" "$DATABASE" "$ARCH"
+            bash scripts/verify_experience_offline.sh "$PWD/native/banira-linux-$ARCH" sqlite "$ARCH"
 
   dns-candidate:
     uses: ./.github/workflows/dns-ingress.yml
@@ -594,7 +591,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [base, pg18]
         platform:
           - runner: ubuntu-latest
             arch: amd64
@@ -602,7 +598,7 @@ jobs:
             arch: arm64
     env:
       ARCH: ${{ matrix.platform.arch }}
-      VARIANT: ${{ matrix.variant }}
+      VARIANT: base
       BANIRA_CI_OPERATIONS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -625,7 +621,7 @@ jobs:
           path: indexes
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: oci-${{ matrix.variant }}-${{ matrix.platform.arch }}
+          name: oci-base-${{ matrix.platform.arch }}
           path: candidate
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -677,13 +673,11 @@ jobs:
         with:
           pattern: dns-image-*
           path: candidates
-      - name: Require six complete reports before signing in to GHCR
+      - name: Require four complete reports before signing in to GHCR
         run: |
           for arch in amd64 arm64; do
-            for variant in base pg18; do
-              python3 scripts/security/evidence.py "candidates/image-$variant-$arch" "$variant" "$arch"
-              python3 scripts/security/gate.py --release --image "candidates/image-$variant-$arch/vulnerabilities.json"
-            done
+            python3 scripts/security/evidence.py "candidates/image-base-$arch" base "$arch"
+            python3 scripts/security/gate.py --release --image "candidates/image-base-$arch/vulnerabilities.json"
             python3 scripts/security/evidence.py "candidates/dns-image-$arch" dns "$arch"
             python3 scripts/security/gate.py --release --image "candidates/dns-image-$arch/dns.vulnerabilities.json"
           done
@@ -768,7 +762,7 @@ jobs:
         run: |
           while IFS= read -r digest; do
             docker buildx imagetools inspect "ghcr.io/wd-fz/banira@$digest" >/dev/null
-          done < <(jq -r '[.base.digest, .postgres["18"].digest][]' images.json)
+          done < <(jq -r '.base.digest' images.json)
           dns_image=$(jq -er '.repository + "@" + .digest' ingress-manifest.json)
           docker buildx imagetools inspect "$dns_image" >/dev/null
       - name: Freeze the manifests and native evidence
@@ -778,13 +772,13 @@ jobs:
           uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py "$VERSION" release --images images.json
           bash scripts/cli_release_manifest.sh "$VERSION" "$GITHUB_SHA" release
           cp ingress-manifest.json release/
-          jq -e --arg sha "$GITHUB_SHA" '.revision == $sha and .strict_blocks == 0 and (.images | length == 6)' release/native-evidence.json
+          jq -e --arg sha "$GITHUB_SHA" '.revision == $sha and .strict_blocks == 0 and (.images | length == 4)' release/native-evidence.json
           for evidence_dir in evidence/review-dns-*; do
             arch=${evidence_dir##*/review-dns-}
             cp "$evidence_dir/dns.spdx.json" "release/banira-caddy-dns-$arch.spdx.json"
             cp "$evidence_dir/dns.vulnerabilities.json" "release/banira-caddy-dns-$arch.vulnerabilities.json"
           done
-          for evidence_dir in evidence/review-base-* evidence/review-pg18-*; do
+          for evidence_dir in evidence/review-base-*; do
             name=${evidence_dir##*/review-}
             cp "$evidence_dir/sbom.spdx.json" "release/banira-$name.spdx.json"
             cp "$evidence_dir/vulnerabilities.json" "release/banira-$name.vulnerabilities.json"
@@ -796,7 +790,7 @@ jobs:
             '{
               schemaVersion:1, workflowRun:$run, images:$images[0], ingress:$ingress[0],
               standardProxy:{amd64:$amd64[0],arm64:$arm64[0]},
-              checks:["static-native-amd64","static-native-arm64","sqlite","postgresql-18","historical-upgrade","offline-upgrade-rollback","tls","wasi-grading","rust-advisories-licenses","managed-custom-listeners","external-nginx-caddy","browser-four-ui-engines-pwa","dns01-four-provider-contracts","dns01-pebble-issuance-renewal","ingress-offline-amd64-arm64-sqlite-pg18","operations-owner-auth-approval-and-rollback"],
+              checks:["static-native-amd64","static-native-arm64","sqlite","historical-upgrade","offline-upgrade-rollback","tls","wasi-grading","rust-advisories-licenses","managed-custom-listeners","external-nginx-caddy","browser-four-ui-engines-pwa","dns01-four-provider-contracts","dns01-pebble-issuance-renewal","ingress-offline-amd64-arm64-sqlite","operations-owner-auth-approval-and-rollback"],
               scans:[inputs | {artifact:.ArtifactName, severities:([.Results[]?.Vulnerabilities[]?.Severity] |
                 group_by(.) | map({severity:.[0], count:length}))}]
             }' release/*.vulnerabilities.json > release/verification.json
@@ -877,13 +871,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [base, pg18]
         platform:
           - {runner: ubuntu-latest, arch: amd64}
           - {runner: ubuntu-24.04-arm, arch: arm64}
     env:
       ARCH: ${{ matrix.platform.arch }}
-      VARIANT: ${{ matrix.variant }}
+      VARIANT: base
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         env:
@@ -923,7 +916,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: github.event_name != 'push'
         with:
-          name: oci-${{ matrix.variant }}-${{ matrix.platform.arch }}
+          name: oci-base-${{ matrix.platform.arch }}
           path: candidate
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: github.event_name != 'push'
@@ -934,7 +927,7 @@ jobs:
         if: github.event_name == 'push'
         run: |
           chmod 755 exporter/export_release
-          exporter/export_release "$ARCH" "$VARIANT"
+          exporter/export_release "$ARCH"
       - name: Assemble and validate the three offline bundle modes
         run: |
           (cd release && sha256sum -c "banira-linux-$ARCH.sha256" && chmod 755 "banira-linux-$ARCH")
@@ -952,7 +945,7 @@ jobs:
           jq -r '"### Offline transport\n" + (tojson)' offline-measurements.json >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: transport-${{ matrix.variant }}-${{ matrix.platform.arch }}
+          name: transport-base-${{ matrix.platform.arch }}
           path: dist-transports/
           if-no-files-found: error
           compression-level: 0
@@ -960,13 +953,13 @@ jobs:
           overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: offline-metrics-${{ matrix.variant }}-${{ matrix.platform.arch }}
+          name: offline-metrics-base-${{ matrix.platform.arch }}
           path: offline-measurements.json
           if-no-files-found: error
           overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: prebuilt-${{ matrix.variant }}-${{ matrix.platform.arch }}
+          name: prebuilt-base-${{ matrix.platform.arch }}
           path: dist-offline/
           if-no-files-found: error
           overwrite: true
@@ -1057,7 +1050,7 @@ jobs:
           pattern: transport-*
           merge-multiple: true
           path: release
-      - name: Match all four archives against the frozen manifests
+      - name: Match both archives against the frozen manifests
         run: python3 scripts/offline_publish.py index
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         id: outer
