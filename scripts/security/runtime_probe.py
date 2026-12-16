@@ -19,16 +19,12 @@ from zoneinfo import ZoneInfo
 
 
 def inventory(variant, packages, commands):
-    if variant not in {"base", "pg18"}:
+    if variant != "base":
         raise ValueError("Unknown server variant")
-    if packages & {"waitress", "pytest", "ruff", "pip", "psycopg-binary"}:
+    if packages & {"waitress", "pytest", "ruff", "pip", "psycopg-binary", "psycopg-c", "psycopg"}:
         raise ValueError("Development or duplicate package installed")
-    if commands & {"gcc", "g++", "make", "uv", "curl", "postgres", "initdb", "sqlite3", "pip", "node"}:
+    if commands & {"pg_dump", "pg_restore", "gcc", "g++", "make", "uv", "curl", "postgres", "initdb", "sqlite3", "pip", "node"}:
         raise ValueError("Unexpected runtime utility")
-    pg = variant == "pg18"
-    if (any((name in packages) != pg for name in ("psycopg", "psycopg-c"))
-            or any((tool in commands) != pg for tool in ("pg_dump", "pg_restore"))):
-        raise ValueError("Database client does not match the image variant")
 
 
 def contract(variant, python):
@@ -47,13 +43,8 @@ def contract(variant, python):
                                              "__pycache__", ".git", ".env", ".venv"}
                 or path.suffix in {".pem", ".key", ".pyc", ".map", ".sqlite3", ".pgdump"}):
             raise ValueError("Unexpected build or private asset")
-    if variant == "pg18":
-        from psycopg import pq
-        assert pq.__impl__ == "c" and pq.version() >= 180000
     binaries = [Path(sys.executable), *Path("/opt/venv").rglob("*.so"),
                 *Path(sysconfig.get_config_var("DESTSHARED")).glob("*.so")]
-    if variant == "pg18":
-        binaries += [Path(shutil.which(tool)).resolve(strict=True) for tool in ("pg_dump", "pg_restore")]
     dependencies = set()
     for binary in binaries:
         env = os.environ.copy()
@@ -68,8 +59,8 @@ def contract(variant, python):
                 dependencies.add(line.strip().split(" => ")[0])
     if not {"libsqlite3.so.0", "libssl.so.3", "libz.so.1"} <= dependencies:
         raise ValueError("Incomplete ABI inventory")
-    if ("libpq.so.5" in dependencies) != (variant == "pg18"):
-        raise ValueError("Unexpected PostgreSQL library linkage")
+    if "libpq.so.5" in dependencies:
+        raise ValueError("Unexpected external database library linkage")
     return sorted(dependencies)
 
 
@@ -114,9 +105,8 @@ def probe():
     assert rss and all(system.values()) and python and sqlite[0] == sqlite3.sqlite_version
     variant, recipe = sys.argv[2:]
     if recipe == "reference":
-        assert {"psycopg-binary", "waitress"} <= {name.lower() for name, _ in python}
+        assert {"waitress"} <= {name.lower() for name, _ in python}
         assert Path("/opt/banira/backend/uv.lock").is_file()
-        assert bool(shutil.which("pg_restore")) == (variant == "pg18")
         libraries = []
     else:
         assert recipe == "release"

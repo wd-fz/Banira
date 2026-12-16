@@ -44,9 +44,17 @@ class Binding(unittest.TestCase):
             args = root, "base", "amd64", rev, identity, db
             result = record(*args)
             self.assertEqual(result["strict_blocks"], 1)
-            for i, value in [(1, "pg18"), (2, "arm64"), (3, "2" * 64), (4, dict(identity, diff_ids=[]))]:
+            for i, value in [(1, "unsupported"), (2, "arm64"), (3, "2" * 64), (4, dict(identity, diff_ids=[]))]:
                 with self.assertRaises(ValueError):
                     record(*args[:i], value, *args[i+1:])
+            original = bill.read_text()
+            for name in ("libpq5", "postgresql-client-18", "psycopg"):
+                invalid = json.loads(original)
+                invalid["packages"].append({"name": name})
+                bill.write_text(json.dumps(invalid))
+                with self.assertRaisesRegex(ValueError, "database inventory"):
+                    record(*args)
+            bill.write_text(original)
             report["Metadata"]["OS"]["Family"] = "alpine"
             (root / "vulnerabilities.json").write_text(json.dumps(report))
             with self.assertRaises(ValueError):
@@ -54,7 +62,7 @@ class Binding(unittest.TestCase):
             bill.write_text(bill.read_text().replace("libsqlite3-0", "sqlite-libs"))
             self.assertEqual(record(*args)["strict_blocks"], 1)
             with self.assertRaises(ValueError):
-                record(root, "pg18", *args[2:])
+                record(root, "unsupported", *args[2:])
             export(b"modified")
             with self.assertRaises(ValueError):
                 record(*args)

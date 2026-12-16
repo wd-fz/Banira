@@ -30,7 +30,7 @@ graph TD
 | 端口 | HTTP 80，HTTPS 443；冲突时使用批准的非标准端口 |
 | DNS | Cloudflare DNS only 或校内 split DNS |
 | TLS | Caddy DNS-01 自动签发和续期 |
-| 数据库 | SQLite；已有专用 PostgreSQL 18 时可另行配置 |
+| 数据库 | SQLite 本地持久卷 |
 
 所有 `example.org`、`192.168.50.20`、`192.168.50.0/24`、`enp1s0` 都是示例。不要直接照抄 IP、网段或网卡名称。先获得学校对域名管理、服务器接入、数据处理和网络边界的授权。不要在公开 Wiki 中记录真实内网拓扑、密钥、学生信息或生产账号。
 
@@ -315,7 +315,7 @@ bash banira-install.sh \
 
 ## 14. 网络受限时的离线包与混合部署
 
-如果服务器无法访问 GitHub/GHCR，但能访问 DNS API 和 ACME，可在联网准备机下载完整预制包，校验后搬运。`uname -m` 输出 x86_64 选择 amd64，aarch64 选择 arm64。默认 SQLite，不选择 pg18 后缀。
+如果服务器无法访问 GitHub/GHCR，但能访问 DNS API 和 ACME，可在联网准备机下载完整预制包，校验后搬运。`uname -m` 输出 x86_64 选择 amd64，aarch64 选择 arm64。
 
 [下载 v0.5.1](https://github.com/wd-fz/Banira/releases/tag/v0.5.1)，同时取得对应 `.sha256`。以 amd64 为例：
 
@@ -441,7 +441,7 @@ BANIRA="$HOME/banira/bin/banira"
 
 无新版时 `check-update` 返回 2 属正常。实际升级前确保备份可读且已演练、同步草稿、安排维护窗口，再按发行说明执行 `update --yes`。业务更新与 CLI 更新不同，不能假定 CLI 会自我更新；按 [部署指南](https://github.com/wd-fz/Banira/blob/v0.5.1/deploy/README.md) 使用可信同架构二进制和 `upgrade-cli`。
 
-中断时先 `status` 再 `resume`；若需要回退，按状态中核对的备份编号，在独立卷先执行 `rollback --backup 编号` 试恢复。只有管理员确认恢复后的班级、成绩、附件、版本和数据损失范围后，才按官方说明使用 `--apply --yes` 切换。不要删除原实例和卷。备份同一数据库类型恢复；PG18 要另备空目标库。
+中断时先 `status` 再 `resume`；若需要回退，按状态中核对的备份编号，在独立卷先执行 `rollback --backup 编号` 试恢复。只有管理员确认恢复后的班级、成绩、附件、版本和数据损失范围后，才按官方说明使用 `--apply --yes` 切换。不要删除原实例和卷。仅恢复含 SQLite 快照的备份。
 
 ## 18. 开机恢复与日常维护
 

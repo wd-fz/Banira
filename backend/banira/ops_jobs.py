@@ -29,20 +29,9 @@ def register(app):
             attachments = check_data()
             click.echo(json.dumps({"ok": True, "engine": engine, "attachmentsChecked": attachments}))
             return
-        if engine == "sqlite":
-            pages = db.session.execute(text("PRAGMA page_count")).scalar()
-            size = db.session.execute(text("PRAGMA page_size")).scalar()
-            result = {"sizeBytes": pages * size, "connections": None, "lockWaits": None}
-        else:
-            result = {
-                "sizeBytes": db.session.execute(text("SELECT pg_database_size(current_database())")).scalar(),
-                "connections": db.session.execute(text(
-                    "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()"
-                )).scalar(),
-                "lockWaits": db.session.execute(text(
-                    "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'"
-                )).scalar(),
-            }
+        pages = db.session.execute(text("PRAGMA page_count")).scalar()
+        size = db.session.execute(text("PRAGMA page_size")).scalar()
+        result = {"sizeBytes": pages * size}
         click.echo(json.dumps({"engine": engine, **result}))
 
     @app.cli.command("ops-jobs")

@@ -124,8 +124,7 @@ def main():
         raise ValueError("Invalid workflow identity")
     staging = f"candidate-{run}-{attempt}"
     images = {"repository": IMAGE,
-              "base": publish(version, staging, Path(source), "base"),
-              "postgres": {"18": publish(version, staging, Path(source), "pg18")}}
+              "base": publish(version, staging, Path(source), "base")}
     Path(destination).write_text(json.dumps(images, indent=2) + "\n")
 
 

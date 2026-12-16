@@ -7,7 +7,7 @@ from acceptance import MATRIX, comparison, metrics, reconcile, unique
 
 class Acceptance(unittest.TestCase):
     def test_full_matrix_and_deduplication(self):
-        self.assertEqual(len(set(MATRIX)), 6)
+        self.assertEqual(len(set(MATRIX)), 4)
         with tempfile.TemporaryDirectory() as folder, self.assertRaises(FileNotFoundError):
             reconcile(Path(folder), "revision", True)
         result = unique([("one", "MEDIUM"), ("one", "HIGH"), ("two", "UNKNOWN")])
@@ -15,21 +15,21 @@ class Acceptance(unittest.TestCase):
 
     def test_metrics_reject_an_unverified_restore_or_unpaired_timing(self):
         report = {"oci": {"compressed_bytes": 500}, "expanded_bytes": 1000}
-        data = dict(variant="pg18", recipe="release", fingerprint_verified=True, cases_per_batch=3,
+        data = dict(variant="base", recipe="release", fingerprint_verified=True, cases_per_batch=3,
                     deb=["x"], python=["y"], elf=["z"], build_ns=1, startup_ns=2, rss_kib=3,
                     wasi_batch_seconds=[1, 3, 2], backup_seconds=[2, 1, 9], restore_seconds=[4, 3, 6])
-        measured = metrics(data, report, "release", "pg18")
+        measured = metrics(data, report, "release", "base")
         self.assertEqual(measured["wasi_cases_per_second"], 1.5)
         self.assertEqual(measured["restore_seconds"], 4)
-        for changes in (dict(recipe="reference"), dict(fingerprint_verified=False), dict(variant="base"),
+        for changes in (dict(recipe="reference"), dict(fingerprint_verified=False), dict(variant="unsupported"),
                         dict(backup_seconds=[2]), dict(restore_seconds=[1, float("nan"), 2]), dict(elf=[])):
             with self.assertRaises(ValueError):
-                metrics(dict(data, **changes), report, "release", "pg18")
+                metrics(dict(data, **changes), report, "release", "base")
         data.pop("deb")
         with self.assertRaises(ValueError):
-            metrics(data, report, "release", "pg18")
-        data["apk"] = ["sqlite-libs", "postgresql18-client"]
-        self.assertEqual(metrics(data, report, "release", "pg18")["os_packages"], 2)
+            metrics(data, report, "release", "base")
+        data["apk"] = ["sqlite-libs", "tzdata"]
+        self.assertEqual(metrics(data, report, "release", "base")["os_packages"], 2)
         first = dict(database="one", metrics=measured)
         second = dict(database="one", metrics=dict(measured, expanded_bytes=800))
         self.assertEqual(comparison(first, second)["expanded_bytes"], -20)

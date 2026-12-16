@@ -5,7 +5,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 database=${1:-sqlite}
 native=${2:-}
 migrate=${3:-}
-case "$database" in sqlite|postgresql) ;; *) exit 2 ;; esac
+[[ $database == sqlite ]] || exit 2
 stage=$(mktemp -d)
 project="banira-rust-baseline-${GITHUB_RUN_ID:-$$}-$database"
 root="$stage/instance"
@@ -29,7 +29,6 @@ cleanup() {
   if [[ -n $volumes ]]; then xargs -r docker volume rm <<< "$volumes" >/dev/null; fi
   networks=$(docker network ls -q --filter "label=com.docker.compose.project=$project")
   if [[ -n $networks ]]; then xargs -r docker network rm <<< "$networks" >/dev/null; fi
-  if [[ $database == postgresql ]]; then docker rm -fv "$project-pg" >/dev/null; fi
   rm -rf "$stage"
   exit "$result"
 }
@@ -55,20 +54,7 @@ old=(python3 "$stage/banira-v0.3.0/deploy/banira" --root "$root")
 jq -r '.commands[]' "$golden" | while IFS= read -r command; do grep -Eq "^[[:space:]]+${command}[[:space:]]" "$stage/help"; done
 sed '/^{[$]BANIRA_.*HOST} {/a\    tls internal' "$stage/banira-v0.3.0/deploy/compose.Caddyfile" > "$root/config/compose.Caddyfile"
 printf '127.0.0.1 %s %s\n' "$app" "$resource" | sudo tee -a /etc/hosts >/dev/null
-pg_args=()
-if [[ $database == postgresql ]]; then
-  address=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
-  docker run -d --user postgres --cap-drop=ALL --security-opt=no-new-privileges --name "$project-pg" -p "$address::5432" \
-    -e POSTGRES_DB=banira -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-baseline-only postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
-  for _ in {1..30}; do
-    if docker exec "$project-pg" pg_isready -U banira -d banira; then break; fi
-    sleep 1
-  done
-  printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-baseline-only@%s/banira\n' \
-    "$(docker port "$project-pg" 5432)" > "$stage/postgres.env"
-  pg_args=(--pg-major 18 --env-file "$stage/postgres.env")
-fi
-install=(install --app-host "$app" --resource-host "$resource" --project "$project" --manifest "$manifest" --archive "$bundle" "${pg_args[@]}")
+install=(install --app-host "$app" --resource-host "$resource" --project "$project" --manifest "$manifest" --archive "$bundle")
 bash "$repo/scripts/wait_legacy_ports.sh"
 "${old[@]}" "${install[@]}" > "$stage/installed.json"
 app_id=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=app)
@@ -114,7 +100,10 @@ test "$(stat -c %a "$root/backups/$backup_id.zip")" = 600
 if [[ -n $native ]]; then
   "$native" --root "$root" status --json > "$stage/rust.json"
   projection='del(.worker.lastHeartbeatAt)'
-  diff -u <(jq -S "$projection" "$stage/python.json") <(jq -S "$projection" "$stage/rust.json")
+  # The old CLI also reported external client metadata. Keep all SQLite fields exact.
+  jq -e '.runtime.database=="sqlite" and (.runtime | length)==6' "$stage/python.json"
+  diff -u <(jq -S "$projection | .runtime |= {version, schema, database, sandbox}" "$stage/python.json") \
+    <(jq -S "$projection" "$stage/rust.json")
   "$native" --root "$root" doctor --json | jq -e .ok
   "$native" --root "$root" backup --json > "$stage/rust-backup.json"
   check_keys "$stage/rust-backup.json" backupKeys

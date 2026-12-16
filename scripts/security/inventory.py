@@ -1,4 +1,4 @@
-"""Reconcile two six-image Trivy snapshots. JSON output contains no secrets or exploit details."""
+"""Reconcile two four-image Trivy snapshots. JSON output contains no secrets or exploit details."""
 
 import argparse
 import hashlib
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from gate import LEVELS, evaluate
 
-IMAGES = tuple(prefix + arch for prefix in ("image-base-", "image-pg18-", "dns-image-")
+IMAGES = tuple(prefix + arch for prefix in ("image-base-", "dns-image-")
                for arch in ("amd64", "arm64"))
 
 

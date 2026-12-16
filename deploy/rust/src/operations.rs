@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, IsTerminal, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub const VOLUMES: [&str; 3] = ["data", "caddy-data", "caddy-config"];
 pub const BACKUP_ID: &str = r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$";
@@ -29,22 +29,13 @@ from pathlib import Path
 from flask import current_app
 from sqlalchemy import text
 from banira import create_app
-from banira.maintenance import pg_matching
 from banira.models import db
 with create_app().app_context():
     root = Path("/opt/banira/release-version")
     database = current_app.config["DATABASE_KIND"]
     schema = db.session.scalar(text("SELECT version_num FROM alembic_version"))
-    server = int(db.session.scalar(text("SHOW server_version_num"))) // 10000 if database == "postgresql" else None
-    try:
-        if server:
-            for utility in ("pg_dump", "pg_restore"):
-                pg_matching(utility)
-        compatible = True
-    except ValueError:
-        compatible = False
     print(json.dumps(dict(version=root.read_text().strip() if root.is_file() else None,
-                          schema=schema, database=database, postgresMajor=server, matchingClient=compatible,
+                          schema=schema, database=database,
                           sandbox=current_app.config["PYTHON_WASM"].is_file())))
 "#;
 
@@ -58,13 +49,6 @@ pub struct Install {
     pub resource_host: Option<String>,
     #[arg(long, default_value = "banira")]
     pub project: String,
-    #[arg(long)]
-    pub pg_major: Option<u32>,
-    #[arg(
-        long,
-        help = "Optional host database settings in Compose dotenv format"
-    )]
-    pub env_file: Option<PathBuf>,
     #[arg(long, help = "Create a teacher interactively once healthy")]
     pub teacher: Option<String>,
     #[command(flatten)]
@@ -306,23 +290,26 @@ pub fn inspect(docker: &Docker<'_>, release: &Release, files: Compose<'_>) -> Re
             Ok((name.to_string(), value.to_string()))
         })
         .collect::<Result<_>>()?;
-    let database = if app["environment"]["BANIRA_DATABASE_URL"]
-        .as_str()
-        .is_some_and(|url| !url.is_empty())
-    {
-        "postgresql"
-    } else {
-        "sqlite"
-    };
+    if [app, worker].iter().any(|service| {
+        ["BANIRA_DATABASE_URL", "BANIRA_UNSUPPORTED_DATABASE"]
+            .iter()
+            .any(|key| {
+                service["environment"][*key]
+                    .as_str()
+                    .is_some_and(|value| !value.is_empty())
+            })
+    }) {
+        return fail("UNSUPPORTED_DATABASE", 3);
+    }
     Ok(Layout {
         origins,
         volumes,
-        database: database.to_string(),
+        database: "sqlite".into(),
     })
 }
 
-pub fn identity(manifest: &Manifest, arch: &str, pg: Option<u32>, local: bool) -> Result<Release> {
-    let variant = pg.map_or_else(|| "base".to_string(), |major| format!("pg{major}"));
+pub fn identity(manifest: &Manifest, arch: &str, local: bool) -> Result<Release> {
+    let variant = String::from("base");
     let image = manifest.image(&variant);
     if !local && manifest.images.is_none() {
         return fail("NO_IMAGES", 3);
@@ -412,12 +399,7 @@ pub fn stage(
     inspect(docker, release, Compose::default())
 }
 
-pub fn prepare_images(
-    docker: &Docker<'_>,
-    release: &Release,
-    pg: Option<u32>,
-    offline: bool,
-) -> Result<()> {
+pub fn prepare_images(docker: &Docker<'_>, release: &Release, offline: bool) -> Result<()> {
     if release.mode == "archive" {
         if offline {
             docker
@@ -427,13 +409,7 @@ pub fn prepare_images(
                 )
                 .map_err(|_| Error::new("OFFLINE_IMAGE_MISSING", 3))?;
         } else {
-            let mut args = vec!["build"];
-            let major = pg.map(|major| format!("POSTGRES_CLIENT_MAJOR={major}"));
-            if let Some(argument) = &major {
-                args.extend(["--build-arg", argument]);
-            }
-            args.push("app");
-            docker.call(release, &args, 1500)?;
+            docker.call(release, &["build", "app"], 1500)?;
         }
     }
     if external::active(docker.instance)? {
@@ -567,9 +543,6 @@ pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> 
     if let Some(version) = &args.release.version {
         tag(version)?;
     }
-    if args.pg_major.is_some() && args.env_file.is_none() && !instance.envfile.is_file() {
-        return fail("POSTGRES_ENV_FILE_REQUIRED", 3);
-    }
     let https = tls::Plan::new(instance, &args.https, [&app, &resource])?;
     let mode = if https.site_override {
         CertificateMode::Site
@@ -620,7 +593,7 @@ pub fn plan_install(instance: &Instance, args: &Install) -> Result<InstallPlan> 
         "dns":{"app":tls::addresses(&app),"resource":tls::addresses(&resource)},
         "listenPorts":ingress.listeners().iter().map(|(_,port,_)| *port).collect::<Vec<_>>(),
         "localPorts":ports,"tlsMode":mode,"ingress":ingress,
-        "database":if args.pg_major.is_some(){"postgresql"}else{"sqlite"},"postgresMajor":args.pg_major,
+        "database":"sqlite",
         "imageMode":if args.release.offline{"offline"}else if args.release.local_build{"local-build"}else{"pinned-images"},
         "version":args.release.version,"channel":"stable","root":instance.root,"project":args.project,
         "backupPolicy":{"minimumFreeBytes":2147483648u64,"warnAfterDays":30,"retainDays":90}
@@ -645,7 +618,7 @@ pub fn install(
     attestation: bool,
 ) -> Result<Value> {
     let proxy = plan.ingress.tls_mode.into();
-    let resolved = crate::bundle::cached_args(instance, &args.release, args.pg_major, proxy)?;
+    let resolved = crate::bundle::cached_args(instance, &args.release, proxy)?;
     resolved.verify()?;
     let _guard = lock(&args.project)?;
     if instance.config.join("instance.json").exists()
@@ -701,26 +674,16 @@ pub fn install(
     let arch = docker.preflight(Some(&manifest))?;
     instance.initialize()?;
     if !instance.envfile.is_file() {
-        let mut content = format!(
+        let content = format!(
             "BANIRA_APP_HOST='{app}'\nBANIRA_RESOURCE_HOST='{resource}'\nBANIRA_SECRET_KEY='{}'\nBANIRA_RESOURCE_KEY='{}'\n",
             random(32)?,
             random(32)?,
         );
-        if let Some(file) = &args.env_file {
-            let extra = read_text(file, 65_536)?;
-            let protected = Regex::new(r"(?m)^\s*(?:export\s+)?BANIRA_(?:APP_HOST|RESOURCE_HOST|SECRET_KEY|RESOURCE_KEY)\s*[:=]").unwrap();
-            if protected.is_match(&extra) || extra.as_bytes().contains(&0) {
-                return fail("INVALID_ENV", 3);
-            }
-            content.push_str(&extra);
-            content.push('\n');
-        }
         atomic(&instance.envfile, content.as_bytes(), 0o600)?;
     }
     let mut release = identity(
         &manifest,
         &arch,
-        args.pg_major,
         args.release.local_build || manifest.images.is_none(),
     )?;
     if https.mode == Mode::External {
@@ -743,27 +706,24 @@ pub fn install(
         proxy,
     )?;
     let layout = stage(&docker, &manifest, &release, &source, &resolved)?;
-    if args.pg_major.is_some() != (layout.database == "postgresql")
-        || layout.origins != ingress.origins()
-    {
-        return fail("DATABASE_VARIANT_OR_ORIGINS", 3);
+    if layout.origins != ingress.origins() {
+        return fail("INVALID_ORIGINS", 3);
     }
     let settings = Settings {
         instance_id: random(16)?,
         project: args.project.clone(),
         require_attestation: attestation,
-        postgres_major: args.pg_major,
         layout,
         extra: BTreeMap::new(),
     };
     prepare_gate(instance)?;
-    prepare_images(&docker, &release, args.pg_major, args.release.offline)?;
+    prepare_images(&docker, &release, args.release.offline)?;
     instance.switch(&release.version)?;
     instance.install_cli(false)?;
     write_json(&instance.config.join("instance.json"), &settings)?;
     start(&docker, &release)?;
     let actual = probe(&docker, &release)?;
-    if actual["matchingClient"] != true || actual["postgresMajor"] != json!(args.pg_major) {
+    if actual["database"] != "sqlite" {
         return fail("DATABASE_VARIANT", 4);
     }
     let public_ca = if https.mode == Mode::Internal {
@@ -879,14 +839,13 @@ pub fn adopt(instance: &Instance, args: &Adopt, attestation: bool) -> Result<Val
     }
     let info = docker.app(&release, PROBE, false, files)?;
     if (!info["version"].is_null() && info["version"] != release.version)
-        || info["matchingClient"] != true
+        || info["database"] != "sqlite"
         || info["schema"].as_str().is_none_or(str::is_empty)
     {
-        return fail("LEGACY_VERSION_OR_CLIENT", 3);
+        return fail("LEGACY_VERSION_OR_DATABASE", 3);
     }
-    let pg: Option<u32> = serde_json::from_value(info["postgresMajor"].clone())?;
     release.schema = info["schema"].as_str().map(str::to_string);
-    release.variant = Some(pg.map_or_else(|| "base".to_string(), |major| format!("pg{major}")));
+    release.variant = Some("base".into());
     let summary = json!({"schemaVersion":1,"version":release.version,"schema":release.schema,
         "origins":expected.origins,"volumes":expected.volumes,"database":expected.database});
     if args.dry_run {
@@ -929,7 +888,6 @@ pub fn adopt(instance: &Instance, args: &Adopt, attestation: bool) -> Result<Val
         instance_id: random(16)?,
         project: args.project.clone(),
         require_attestation: attestation,
-        postgres_major: pg,
         layout: expected,
         extra: BTreeMap::from([("legacyDirectory".to_string(), json!(legacy))]),
     };
@@ -977,23 +935,19 @@ pub(crate) fn verify_backup_file(file: File, database: &str) -> Result<()> {
     }
     let entries: Vec<BackupEntry> = serde_json::from_value(value["files"].clone())?;
     let mut names = BTreeSet::new();
-    let expected = if database == "postgresql" {
-        "db.pgdump"
-    } else {
-        "db.sqlite3"
-    };
-    let other = if database == "postgresql" {
-        "db.sqlite3"
-    } else {
-        "db.pgdump"
-    };
-    let pattern = Regex::new(r"^(?:db\.(?:sqlite3|pgdump)|avatars/[a-f0-9]{32}\.webp|homeworks/public/[a-f0-9]{32}/[^\\:]+)$").unwrap();
+    if database != "sqlite" {
+        return fail("UNSUPPORTED_DATABASE", 4);
+    }
+    let expected = "db.sqlite3";
+    let pattern = Regex::new(
+        r"^(?:db\.sqlite3|avatars/[a-f0-9]{32}\.webp|homeworks/public/[a-f0-9]{32}/[^\\:]+)$",
+    )
+    .unwrap();
     for entry in entries {
         let name = entry.path.as_str();
         if !names.insert(entry.path.clone())
             || !pattern.is_match(name)
             || name.split('/').any(|part| matches!(part, "" | "." | ".."))
-            || name == other
         {
             return fail("BACKUP_PATH", 4);
         }
@@ -1399,7 +1353,7 @@ pub fn doctor(docker: &Docker<'_>, release: &Release, settings: &Settings) -> Re
         ),
         ("python", result["runtime"]["sandbox"] == true),
         ("worker", result["worker"]["lastHeartbeatAt"].is_string()),
-        ("postgres", result["runtime"]["matchingClient"] == true),
+        ("database", result["runtime"]["database"] == "sqlite"),
         (
             "backup",
             backup_health(docker.instance, settings).unwrap_or(false),
@@ -1532,14 +1486,17 @@ pub fn check_update(source: &Source, release: &Release, channel: Channel) -> Res
 pub fn prefetch(
     instance: &Instance,
     args: &ReleaseArgs,
-    pg: Option<u32>,
     mode: Option<crate::bundle::Proxy>,
     attest: bool,
 ) -> Result<Value> {
     use crate::bundle::Proxy;
     let mode = mode.unwrap_or(crate::bundle::instance_proxy(instance)?);
-    let settings = instance.settings().ok();
-    let pg = pg.or(settings.as_ref().and_then(|state| state.postgres_major));
+    let settings = instance
+        .config
+        .join("instance.json")
+        .try_exists()?
+        .then(|| instance.settings())
+        .transpose()?;
     let project = settings
         .as_ref()
         .map_or("banira", |state| state.project.as_str());
@@ -1554,10 +1511,10 @@ pub fn prefetch(
                 .as_ref()
                 .is_some_and(|state| state.require_attestation),
     )?;
-    let args = crate::bundle::cached_args(instance, args, pg, mode)?;
+    let args = crate::bundle::cached_args(instance, args, mode)?;
     let manifest = provider.manifest(&args, Channel::Stable)?;
     let arch = docker.preflight(Some(&manifest))?;
-    let mut release = identity(&manifest, &arch, pg, args.local_build)?;
+    let mut release = identity(&manifest, &arch, args.local_build)?;
     let archive = provider.archive(&manifest, &instance.cache, args.archive.as_deref())?;
     let directory = crate::bundle::cache_path(
         instance,
@@ -1720,7 +1677,12 @@ pub fn network_doctor(instance: &Instance, attest: bool, details: bool) -> Resul
 
 fn network_summary(instance: &Instance, attest: bool) -> Result<(Value, u8)> {
     let source = Source::new(instance, attest)?;
-    let settings = instance.settings().ok();
+    let settings = instance
+        .config
+        .join("instance.json")
+        .try_exists()?
+        .then(|| instance.settings())
+        .transpose()?;
     let docker = Docker::new(
         instance,
         settings

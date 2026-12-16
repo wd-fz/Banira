@@ -12,10 +12,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .manifest import IMAGE, MIN_COMPOSE, MIN_DOCKER, matches, require, version_key
+from .manifest import IMAGE, MIN_COMPOSE, MIN_DOCKER, matches, version_key
 
 SERVICES = ("app", "worker", "resources", "caddy")
-DATABASE_FILES = {"sqlite": "db.sqlite3", "postgresql": "db.pgdump"}
 
 
 class OperationError(RuntimeError):
@@ -101,6 +100,8 @@ class Instance:
             data = read_json(self.settings)
             if (not matches(data["instanceId"], r"[0-9a-f]{32}") or not matches(data["project"], r"[a-z0-9][a-z0-9_-]*", 60)):
                 raise ValueError
+            if data.get("database") != "sqlite":
+                raise OperationError("UNSUPPORTED_DATABASE", exit_code=3)
             return data
         except (OSError, ValueError, KeyError, TypeError):
             raise OperationError("NOT_MANAGED", "Run banira install or banira adopt for this instance", exit_code=3) from None
@@ -116,7 +117,10 @@ class Instance:
                 raise OperationError("INVALID_CURRENT")
             tag = target.name
         version_key(tag)
-        return read_json(self.state / f"{tag}.json")
+        record = read_json(self.state / f"{tag}.json")
+        if record.get("variant") not in (None, "base"):
+            raise OperationError("UNSUPPORTED_DATABASE", exit_code=3)
+        return record
 
     def switch(self, tag):
         version_key(tag)

@@ -20,7 +20,7 @@
 - **学生端**可用 CodeMirror 编辑完整 Python 程序，交卷后由后台判分。错题本和专项练习独立记录，已打开的原生作业支持断网编辑。
 - **学校管理**可在 Web 后台管理账号、会话、任务与备份。教师出题和学生学习助手默认关闭，使用需由学校配置。 [师生使用指南](docs/usage.md) · [部署配置](docs/deployment.md#可选-ai-服务)
 - **界面**提供 Material 3 Expressive（默认）、Miuix 和 Konsta UI · iOS 三套组件库主题。极简 HTML 可从独立入口打开，使用浏览器原生控件和零 CSS，适合低性能设备。 [组件覆盖与交接](docs/claude-handoff.md#组件覆盖) · [Miuix Vue](https://github.com/YuKongA/miuix-vue) · [Konsta UI](https://konstaui.com/vue)
-- 正式服务使用 Flask，数据库默认 SQLite，也可设置 `BANIRA_DATABASE_URL` 改用 PostgreSQL。交互 HTML 作业由独立资源端提供，通过 SDK 接入作答流程。
+- 正式服务使用 Flask 和 SQLite，数据库保存在本地持久卷。交互 HTML 作业由独立资源端提供，通过 SDK 接入作答流程。
 
 ## GitHub Pages 演示
 
@@ -40,7 +40,7 @@ npm --prefix frontend run preview:pages
 
 ## 部署正式服务
 
-v0.6.0 支持[网络策略、CLI 自更新和统一版本检查](docs/lifecycle-052.md)。请以[正式发行页](https://github.com/wd-fz/Banira/releases/latest)的已发布附件为准，旧版见 [v0.5.1](https://github.com/wd-fz/Banira/releases/tag/v0.5.1)。
+**本分支仅支持 SQLite。** 现有 SQLite 实例请先更新原生 CLI。使用外部数据库的旧实例请保留旧版、配置和备份，不要直接升级。请先阅读 [SQLite 升级说明](docs/sqlite-only.md)和[网络策略与统一版本检查](docs/lifecycle-052.md)。下载时以[正式发行页](https://github.com/wd-fz/Banira/releases/latest)的公开附件为准。
 
 在 Linux amd64 或 arm64 上准备 Docker Engine 26+、Docker Compose 2.40.3+、Bash 和 `sha256sum`。将主站与资源站两个不同域名解析到服务器，分别承载师生登录和 HTML 作业。宿主机无需安装 Python、Node.js 或 Rust。
 
@@ -51,12 +51,12 @@ v0.6.0 支持[网络策略、CLI 自更新和统一版本检查](docs/lifecycle-
 
 ### 下载预制离线包
 
-运行 `uname -m` 选择架构。下载表中的一个包和同一格的校验文件。可用 U 盘转到离线服务器。已具备 PostgreSQL 18 数据库时才选 PG18，包内只带客户端。
+运行 `uname -m` 查看架构，按架构下载一份 SQLite 完整包和对应的校验文件。可用 U 盘转到离线服务器。
 
-| Linux 架构 | SQLite · 推荐 | PG18 |
-|---|---|---|
-| x86_64 | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-amd64.tar.gz.sha256) | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-pg18-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-pg18-amd64.tar.gz.sha256) |
-| aarch64 | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-arm64.tar.gz.sha256) | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-pg18-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-pg18-arm64.tar.gz.sha256) |
+| Linux 架构 | SQLite 完整包 |
+|---|---|
+| x86_64 | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-amd64.tar.gz.sha256) |
+| aarch64 | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.6.0/banira-offline-v0.6.0-arm64.tar.gz.sha256) |
 
 以下以 x86_64 的 SQLite 包为例。在空目录中放好压缩包和来自可信发行页的校验文件后运行。其他规格只需替换第一行的文件名。
 
@@ -134,7 +134,7 @@ python examples/package_html.py
 npm --prefix frontend test
 ```
 
-后端测试默认使用临时 SQLite；设置 `BANIRA_TEST_DATABASE_URL=postgresql://…` 后同一套测试在 PostgreSQL 上运行（会清空该库的 public schema，请用专门的测试库）。Playwright 启动真实主站、独立 HTML 资源服务与临时 SQLite。可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 使用本地 Chromium。
+后端测试使用临时 SQLite 文件。Playwright 启动真实主站、独立 HTML 资源服务与临时 SQLite。可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 使用本地 Chromium。
 
 ## 文档
 
@@ -148,4 +148,4 @@ npm --prefix frontend test
 
 受限网络预取、可信缓存和镜像配置见[下载源和诊断](docs/lifecycle-052.md#p3-下载源和诊断)。
 
-使用 v0.6.0 原生 CLI 可选[紧凑传输与 v0.5.1 增量升级](docs/offline-install.md#从-v051-增量升级)，缺少原包时选择完整包。
+使用本版原生 CLI 可选[紧凑传输与 v0.5.1 增量升级](docs/offline-install.md#从-v051-增量升级)，缺少原包时选择完整包。

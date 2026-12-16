@@ -25,7 +25,7 @@ fi
 test "$(docker version --format '{{.Server.Arch}}')" = "$ARCH"
 docker version --format '{{.Server.Version}}'
 docker compose version
-case "$VARIANT" in base) pg="" ;; pg18) pg=18 ;; *) exit 2 ;; esac
+[[ $VARIANT == base ]] || exit 2
 epoch=$(git log -1 --format=%ct)
 builder="banira-$target-candidate"
 docker buildx create --driver docker-container --name "$builder"
@@ -36,7 +36,7 @@ docker buildx build --builder "$builder" --platform "linux/$ARCH" --provenance=f
   -t "$tag" -f "banira-$VERSION/deploy/Dockerfile" \
   --build-arg "BANIRA_VERSION=$VERSION" --build-arg "BANIRA_SOURCE_COMMIT=$GITHUB_SHA" \
   --build-arg "SOURCE_DATE_EPOCH=$epoch" \
-  --build-arg "POSTGRES_CLIENT_MAJOR=$pg" "banira-$VERSION"
+  "banira-$VERSION"
 export BUILD_NS=$(( $(date +%s%N) - started ))
 docker load --input candidate.tar
 python3 ../scripts/bundle_ci_candidate.py describe oci.tar "$ARCH" > "$VARIANT-$ARCH.json"

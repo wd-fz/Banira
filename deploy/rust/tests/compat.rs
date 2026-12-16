@@ -8,14 +8,13 @@ fn reads_unmodified_published_manifest() {
     let published = Manifest::load(PUBLISHED, true).unwrap();
     assert_eq!(published.version, "v0.3.0");
     assert_eq!(published.schema_revision, "fe51b93d2c40");
-    assert_eq!(published.image("pg18").unwrap().platforms.len(), 2);
+    assert_eq!(published.image("base").unwrap().platforms.len(), 2);
     assert_eq!(published.archive.size, 25_002_158);
 
     let published = Manifest::load(PUBLISHED_NATIVE, true).unwrap();
     assert_eq!(published.version, "v0.4.0");
     assert_eq!(published.schema_revision, "fe51b93d2c40");
     assert_eq!(published.image("base").unwrap().platforms.len(), 2);
-    assert_eq!(published.image("pg18").unwrap().platforms.len(), 2);
     assert_eq!(published.archive.size, 25_097_465);
 }
 
@@ -54,4 +53,55 @@ fn installed_cli_resolves_instance_without_home() {
     fs::create_dir(work.path().join("config")).unwrap();
     fs::write(work.path().join("config/instance.json"), "{}").unwrap();
     assert_eq!(run(&cli), "UNSAFE_OFFLINE_PATH");
+}
+
+#[test]
+fn new_releases_allow_only_the_base_image_for_both_architectures() {
+    let mut value = strict_json(PUBLISHED_NATIVE).unwrap();
+    value["version"] = "v0.7.0".into();
+    value["archive"]["name"] = "banira-v0.7.0.tar.gz".into();
+    let load =
+        |value: &serde_json::Value| Manifest::load(&serde_json::to_vec(value).unwrap(), true);
+    assert!(load(&value).is_err());
+    value["images"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| key == "base" || key == "repository");
+    let release = load(&value).unwrap();
+    assert!(release.image("base").is_some());
+    assert!(release.image("external").is_none());
+    value["images"]["other"] = value["images"]["base"].clone();
+    assert!(load(&value).is_err());
+    value["images"].as_object_mut().unwrap().remove("other");
+    value["images"]["base"]["platforms"]
+        .as_object_mut()
+        .unwrap()
+        .remove("arm64");
+    assert!(load(&value).is_err());
+}
+
+#[test]
+fn reject_external_instance_before_touching_its_data() {
+    use banira_maintenance::host::Instance;
+    use std::fs;
+
+    let root = tempfile::tempdir().unwrap();
+    let instance = Instance::new(root.path()).unwrap();
+    instance.initialize().unwrap();
+    let file = instance.config.join("instance.json");
+    let mut settings = serde_json::json!({
+        "instanceId":"a".repeat(32), "project":"school", "requireAttestation":true,
+        "origins":{}, "volumes":{}, "database":"external"
+    });
+    let original = serde_json::to_vec(&settings).unwrap();
+    fs::write(&file, &original).unwrap();
+    assert_eq!(
+        instance.settings().unwrap_err().code,
+        "UNSUPPORTED_DATABASE"
+    );
+    assert_eq!(fs::read(&file).unwrap(), original);
+    assert!(!instance.journal.exists());
+    settings["database"] = "sqlite".into();
+    fs::write(&file, serde_json::to_vec(&settings).unwrap()).unwrap();
+    assert!(instance.settings().unwrap().require_attestation);
 }

@@ -6,7 +6,7 @@ cli=$(realpath "${1:?native CLI}")
 arch=${2:?architecture}
 variant=${3:?database variant}
 database=sqlite
-if [[ "$variant" == pg18 ]]; then database=postgresql; fi
+[[ $variant == base ]] || exit 2
 (cd dist-offline && sha256sum --check ./*.tar.gz.sha256)
 archive=$(realpath dist-offline/*.tar.gz)
 receipt=$(realpath dist-offline/*.json)

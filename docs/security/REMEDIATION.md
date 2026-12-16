@@ -1,5 +1,7 @@
 # 整改记录与升级影响
 
+> 以下记录保留当时的测试范围、制品与结果。当前版本和后续开发仅支持 [SQLite](../sqlite-only.md)，旧版矩阵不再作为开发或部署要求。
+
 | 范围 | 落地改动 | 验证或迁移事项 |
 | --- | --- | --- |
 | Python 服务镜像历史对照 | 固定 uv 和 Python 3.12 slim trixie 平台索引，构建时更新系统包，验证 PGDG 公钥，移除运行期 pip 和 ensurepip | 在镜像外做依赖安装与升级，保留 PostgreSQL 18 的 dump/restore 工具 |

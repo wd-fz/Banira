@@ -21,7 +21,7 @@ class TransactionTests(unittest.TestCase):
         self.docker = Mock(instance=self.instance)
         self.release = {"version": "v0.2.0", "digest": None, "mode": "legacy", "schema": "92530ab46fa1"}
         self.instance.record(self.release)
-        self.settings = {"origins": {}, "database": "sqlite", "postgresMajor": None}
+        self.settings = {"origins": {}, "database": "sqlite"}
         self.journal = new_journal(self.instance, self.release)
         prepare_gate(self.instance)
 

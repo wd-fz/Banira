@@ -127,8 +127,7 @@ def register_cli(app):
             amount = check_data()
         except (ValueError, OSError, DatabaseError) as exc:
             raise click.ClickException(str(exc)) from None
-        kind = "PostgreSQL" if app.config["DATABASE_KIND"] == "postgresql" else "SQLite"
-        click.echo(f"已检查 {kind} 数据库与 {amount} 个附件。")
+        click.echo(f"已检查 SQLite 数据库与 {amount} 个附件。")
 
     @app.cli.command("backup")
     @click.argument("output", type=click.Path(path_type=Path))
@@ -154,8 +153,7 @@ def register_cli(app):
             suspend_after_restore()
         except (ValueError, OSError, DatabaseError) as exc:
             raise click.ClickException(str(exc)) from None
-        kept = "数据库和附件" if app.config["DATABASE_KIND"] == "postgresql" else "附件"
-        click.echo(f"已恢复。恢复前的{kept}保存在 {previous}。")
+        click.echo(f"已恢复。恢复前的附件保存在 {previous}。")
 
     @app.cli.command("prune-audit")
     def prune_audit():

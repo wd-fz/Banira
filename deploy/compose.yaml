@@ -23,7 +23,8 @@ x-app-environment: &app-environment
   BANIRA_TIME_ZONE: ${BANIRA_TIME_ZONE:-Asia/Shanghai}
   BANIRA_DATA_DIR: /var/lib/banira
   BANIRA_DATABASE: /var/lib/banira/private/db.sqlite3
-  BANIRA_DATABASE_URL: ${BANIRA_DATABASE_URL:-}
+  # Reject legacy external configurations without passing credentials into the container.
+  BANIRA_UNSUPPORTED_DATABASE: "${BANIRA_DATABASE_URL:+1}"
   BANIRA_DEPLOYMENT_MODE: ${BANIRA_DEPLOYMENT_MODE:-compose-build}
   BANIRA_RESOLVED_DIGEST: ${BANIRA_RESOLVED_DIGEST:-}
 
@@ -43,8 +44,6 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-      args:
-        POSTGRES_CLIENT_MAJOR: ${BANIRA_PG_MAJOR:-}
     command:
       - /bin/sh
       - -ec

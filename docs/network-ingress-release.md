@@ -1,11 +1,13 @@
 # Banira v0.4.1 接入验收与发行
 
+> 以下记录保留当时的测试范围、制品与结果。当前版本和后续开发仅支持 [SQLite](sqlite-only.md)，旧版矩阵不再作为开发或部署要求。
+
 ## 发行说明
 
 - 支持指定 IPv4 监听、设置 HTTP 与 HTTPS 端口，以及只开放 HTTPS。使用 `banira ingress show` 查看配置，使用 `banira ingress configure --dry-run` 预览切换。
 - 支持同机 Nginx 或 Caddy 作为外部代理。主站和资源站使用独立主机名与受保护的回环上游。CLI 可以导出配置并验证两站的 TLS。
 - DNS-01 支持 Cloudflare、腾讯云 DNSPod、阿里云和华为云。Caddy 管理签发和续期，DNS 镜像可预置到离线主机。签发与续期需要连网。
-- 保留 SQLite、PostgreSQL 18、Rust CLI、历史实例接管、离线包、维护代理及经过验证的备份回退。双站 Origin 变更前应同步浏览器草稿。
+- 保留 SQLite、Rust CLI、历史实例接管、离线包、维护代理及经过验证的备份回退。双站 Origin 变更前应同步浏览器草稿。
 
 ## 验收记录
 

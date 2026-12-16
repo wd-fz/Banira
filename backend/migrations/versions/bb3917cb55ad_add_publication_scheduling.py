@@ -18,10 +18,9 @@ def upgrade():
     connection = op.get_bind()
     # Existing audit rows do not capture the previous deadline. Treat extended
     # assignments conservatively when deciding whether they can be supplemented.
-    utc_now = "CURRENT_TIMESTAMP AT TIME ZONE 'UTC'" if connection.dialect.name == "postgresql" else "CURRENT_TIMESTAMP"
     connection.execute(sa.text(
         "UPDATE assignments SET solutions_released_at = deadline_at "
-        f"WHERE deadline_at <= {utc_now} OR EXISTS ("
+        "WHERE deadline_at <= CURRENT_TIMESTAMP OR EXISTS ("
         "SELECT 1 FROM audit_logs WHERE action = 'extend_deadline' AND target_type = 'assignment' "
         "AND target_id = assignments.id)"
     ))

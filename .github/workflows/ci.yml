@@ -31,10 +31,6 @@ jobs:
   deployment-history:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        database: [sqlite, postgresql]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -68,18 +64,12 @@ jobs:
           uv run --project backend --locked --no-dev --python 3.12 python examples/package_html.py
           uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.3.0-ci.1 "$RUNNER_TEMP/lifecycle"
           uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.3.0-ci.1 "$RUNNER_TEMP/lifecycle"
-      - if: matrix.database == 'sqlite'
-        name: Create the offline candidate for the agent upgrade
+      - name: Create the offline candidate for the agent upgrade
         run: |
           uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.3.0 "$RUNNER_TEMP/lifecycle-web"
           uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.3.0 "$RUNNER_TEMP/lifecycle-web"
       - name: Exercise the historical upgrade and independent rollback
-        env:
-          DATABASE: ${{ matrix.database }}
-        run: |
-          args=("$RUNNER_TEMP/lifecycle" "$DATABASE")
-          if [[ $DATABASE == sqlite ]]; then args+=("$RUNNER_TEMP/lifecycle-web"); fi
-          bash scripts/verify_history.sh "${args[@]}"
+        run: bash scripts/verify_history.sh "$RUNNER_TEMP/lifecycle" sqlite "$RUNNER_TEMP/lifecycle-web"
 
   verify:
     runs-on: ubuntu-latest
@@ -137,45 +127,3 @@ jobs:
         with:
           name: playwright-results
           path: frontend/test-results
-
-  # The same backend tests against PostgreSQL. Backups need pg_dump of the server's major version,
-  # so the service matches the runner's client tools (the tests stop with a clear message if they drift apart).
-  postgres:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
-        env:
-          POSTGRES_USER: banira
-          POSTGRES_PASSWORD: banira-ci-only
-          POSTGRES_DB: banira_test
-        ports:
-          - 127.0.0.1:5432:5432
-        options: >-
-          --user postgres --cap-drop=ALL --security-opt=no-new-privileges
-          --health-cmd "pg_isready -U banira -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_DEFAULT_HASH: sha256
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-      - run: uv python install 3.12
-      - run: uv sync --project backend --locked --python 3.12
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: runtime/python-3.12.0.wasm
-          key: python-wasm-e5dc5a398b07
-      - name: Install the sandboxed Python that grades programs
-        run: >-
-          uv run --project backend python -c "import sys; sys.path.insert(0, 'backend');
-          from pathlib import Path; from banira.sandbox import install;
-          path = Path('runtime/python-3.12.0.wasm'); path.is_file() or install(path)"
-      - run: pg_dump --version
-      - run: uv run --directory backend pytest -q -s
-        env:
-          BANIRA_TEST_DATABASE_URL: postgresql://banira:banira-ci-only@localhost:5432/banira_test

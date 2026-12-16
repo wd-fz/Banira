@@ -47,7 +47,7 @@ class HostTests(unittest.TestCase):
                 ]}))
             backup_verify(path, "sqlite")
             with self.assertRaises(OperationError):
-                backup_verify(path, "postgresql")
+                backup_verify(path, "external")
 
     def test_retention_protects_current_previous_and_active_backups(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -334,10 +334,7 @@ def snapshot(row, budget):
 
 
 def process(content):
-    if db.engine.dialect.name == "postgresql":
-        db.session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
-    else:
-        db.session.connection().exec_driver_sql("BEGIN")
+    db.session.connection().exec_driver_sql("BEGIN")
     export_id = content["exportId"]
     row = db.session.get(SpreadsheetExport, export_id)
     if row is None or row.expires_at <= now():

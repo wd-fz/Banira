@@ -10,7 +10,7 @@ from pathlib import Path
 
 
 ARCHITECTURES = ("amd64", "arm64")
-VARIANTS = ("base", "pg18")
+VARIANTS = ("base",)
 
 
 def raw(value):
@@ -133,7 +133,7 @@ def assemble(args):
         if variant == args.variant:
             (app / "index.json").write_bytes(index)
 
-    release["images"] = {"repository": "ghcr.io/wd-fz/banira", "base": indexes["base"], "postgres": {"18": indexes["pg18"]}}
+    release["images"] = {"repository": "ghcr.io/wd-fz/banira", "base": indexes["base"]}
     name = release["archive"]["name"]
     for asset in [name, f"{name}.sha256"]:
         shutil.copy2(args.release / asset, args.output / asset)
@@ -151,7 +151,6 @@ def assemble(args):
         "schemaVersion": 1 if args.ingress_mode == "managed" else 2,
         "version": release["version"],
         "arch": args.arch,
-        "pgMajor": 18 if args.variant == "pg18" else None,
         "files": files,
     }
     if args.ingress_mode != "managed":

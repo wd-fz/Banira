@@ -10,7 +10,7 @@ test -s "$RUNNER_TEMP/assets"
 while read -r id name; do
   [[ $id =~ ^[0-9]+$ ]]
   gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$RUNNER_TEMP/$id.json"
-  jq -r 'if .images then (.images.base, .images.postgres[]) else . end |
+  jq -r 'if .images then (.images | .. | objects | select(has("platforms"))) else . end |
     .platforms | to_entries[] | [.key,.value] | @tsv' "$RUNNER_TEMP/$id.json" > "$RUNNER_TEMP/platforms"
   test -s "$RUNNER_TEMP/platforms"
   while read -r arch digest; do

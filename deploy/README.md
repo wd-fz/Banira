@@ -6,17 +6,17 @@
 
 ## 一键离线部署
 
-v0.6.0 的 CLI 策略与历史命令兼容性见[版本说明](../docs/lifecycle-052.md)。
+本分支只使用 SQLite。升级前请阅读 [SQLite 兼容性与升级顺序](../docs/sqlite-only.md)和[原生 CLI 网络策略](../docs/lifecycle-052.md)。
 
-从 v0.5.1 起，[下载对应架构的预制包和校验文件](../README.md#下载预制离线包)即可在已装好 Docker 和 Compose 的服务器上安装。优先选 SQLite。核验后解压，运行包内 `bash install.sh`。离线包自带已校验的原生程序与三套入口所需的镜像，默认内网 HTTPS，不查询最新版。新建可指定 `--directory`、`--teacher`、`--dry-run`。已有实例用 `--upgrade` 预览和升级。详见[离线安装与排错](../docs/offline-install.md)。
+从 v0.5.1 起，[下载对应架构的预制包和校验文件](../README.md#下载预制离线包)即可在已装好 Docker 和 Compose 的服务器上安装。核验后解压，运行包内 `bash install.sh`。离线包自带已校验的原生程序与三套入口所需的镜像，默认内网 HTTPS，不查询最新版。新建可指定 `--directory`、`--teacher`、`--dry-run`。已有实例用 `--upgrade` 预览和升级。详见[离线安装与排错](../docs/offline-install.md)。
 
 ## GHCR 镜像部署
 
-新版本发布后，从正式 Release 读取清单。SQLite 使用 `images.base.digest`，PostgreSQL 18 使用 `images.postgres["18"].digest`。使用同一个摘要启动三个业务服务。当前 Dockerfile 仅接受 PostgreSQL 18，不能将其他主版本直接交给该客户端。SQLite 专用镜像不包含 PostgreSQL 驱动。见[运行镜像清单](../docs/security/RUNTIME_IMAGE.md)。Caddy 固定到经过验证的镜像索引。
+从正式 Release 的清单读取 `images.base.digest`，用同一摘要启动主站、后台任务和资源站。镜像包含 SQLite 和全部必要运行依赖。见[运行镜像清单](../docs/security/RUNTIME_IMAGE.md)。Caddy 固定到经过验证的镜像索引。
 
 从 v0.5.0 起，标准代理使用项目在 GHCR 构建的 Caddy，镜像名为 `ghcr.io/wd-fz/banira:proxy-运行编号-尝试次数`，同时固定 SHA-256。只包含 Caddy 标准模块。部署及升级时请保留已有的 Caddy 数据卷和本地 CA。镜像站需同步归档中 `deploy/compose.yaml` 指定的代理摘要及对应平台层。历史归档继续从 Docker Hub 获取当时的 `library/caddy`。
 
-从旧版切换时，先在联网中转机和目标机更新并校验 v0.5.0 的原生 CLI，再执行预取、离线打包或导入。准备回退时一并保留旧版归档、镜像、校验材料和数据库备份。已有离线目录继续按原清单校验，不要手动替换其中的代理层。宿主机无需安装 Python。容器内的 Python 3.13 与学生判题用的 CPython 3.12 WASI 相互独立。
+从旧版切换时，先在联网中转机和目标机更新并校验目标版本的原生 CLI，再执行预取、离线打包或导入。准备回退时一并保留旧版归档、镜像、校验材料和数据库备份。已有离线目录继续按原清单校验，不要手动替换其中的代理层。宿主机无需安装 Python。容器内的 Python 3.13 与学生判题用的 CPython 3.12 WASI 相互独立。
 
 ```sh
 export BANIRA_IMAGE=ghcr.io/wd-fz/banira@sha256:替换为版本清单中的摘要
@@ -28,7 +28,7 @@ docker compose -f compose.yaml -f compose.image.yaml up -d --no-build --wait
 
 ## 一键部署
 
-[README 中的安装命令](../README.md#部署正式服务)适用于 Linux amd64 和 arm64。默认使用 SQLite，数据保存在 Compose 命名卷中。在线引导需要 Docker Engine 26+、Compose 2.40.3+、Bash、curl 和 `sha256sum`。启用 `--require-attestation` 时另需 GitHub CLI。
+[README 中的安装命令](../README.md#部署正式服务)适用于 Linux amd64 和 arm64。使用 SQLite，数据保存在 Compose 命名卷中。在线引导需要 Docker Engine 26+、Compose 2.40.3+、Bash、curl 和 `sha256sum`。启用 `--require-attestation` 时另需 GitHub CLI。
 
 首次引导信任 GitHub 的 HTTPS 连接和固定的 `wd-fz/Banira` 发行路径。脚本核对原生 CLI 的 SHA-256。启用证明策略后同时校验发行工作流与标签。可以用 `--cli-version` 固定 CLI 版本，`--version` 选择应用版本。离线主机使用介质上已验证的 `banira-linux-amd64` 或 `banira-linux-arm64`，直接执行 `bundle verify`、`bundle import` 和 `install --offline`。
 
@@ -39,7 +39,7 @@ docker compose -f compose.yaml -f compose.image.yaml up -d --no-build --wait
 1. 选择接入方式。公网自动证书使用 80/443，校园内网证书需要给终端分发可信根证书。也可以使用学校自有证书、已有反向代理或 DNS-01。只填写凭据文件的路径，不在菜单中粘贴任何密钥。
 2. 填写主站和资源站的两个不同域名，例如 `banira.school.test` 和 `files.school.test`。不要填协议、路径或端口。
 3. 核对配置。默认在线安装最新版、使用 SQLite。选「端口」修改监听 IPv4 和可配置的端口。内网、自有证书和 DNS-01 模式下，HTTP 端口填 `off` 可只开放 HTTPS。选「实例」设置目录、Compose 项目名和首位教师账号。教师密码在服务启动后单独设置。
-4. 选择「检查配置并预览」。原生 CLI 会校验配置并检测 DNS 和本机端口。端口已占用或域名尚未解析时，请先修正。在线向导的预览不检查离线包内容、数据库连通性和公网可达性。正式安装需在确认页输入 `y`，直接回车返回配置菜单。
+4. 选择「检查配置并预览」。原生 CLI 会校验配置并检测 DNS 和本机端口。端口已占用或域名尚未解析时，请先修正。在线向导的预览不检查离线包内容、数据卷权限和公网可达性。正式安装需在确认页输入 `y`，直接回车返回配置菜单。
 
 ```sh
 # 只预览，既不写入实例目录，也不启动容器
@@ -76,7 +76,7 @@ bash banira-install.sh --cli ./banira-linux-amd64 --cli-checksum ./banira-linux-
 ~/banira/bin/banira backup
 ```
 
-接管要求旧实例已运行，并沿用原项目名、卷、配置、Caddy 文件和密钥。实际接管前先生成备份。`--require-attestation` 可在安装时启用发布证明检查。`check-update` 无可用新版时返回 2。预检失败返回 3，运维命令执行失败返回 4。指定 PostgreSQL 时用 `--env-file` 提供连接配置并用 `--pg-major` 指定对应主版本。
+接管要求旧实例已运行，并沿用原项目名、卷、配置、Caddy 文件和密钥。实际接管前先生成备份。`--require-attestation` 可在安装时启用发布证明检查。`check-update` 无可用新版时返回 2。预检失败返回 3，运维命令执行失败返回 4。
 
 | 参数 | 用途 |
 |---|---|
@@ -84,7 +84,7 @@ bash banira-install.sh --cli ./banira-linux-amd64 --cli-checksum ./banira-linux-
 | `--version vX.Y.Z` | 指定 GitHub Release，默认最新正式版本 |
 | `--teacher 账号` | 启动后交互式创建教师。省略时跳过教师创建 |
 
-新版安装若留下实例记录，用 `banira doctor` 查看状态，修正配置后运行 `banira restart --yes`。旧版安装可以在安装目录的 `deploy/` 下重新执行 `docker compose up -d --build --wait`。校内证书、PostgreSQL 和 WebDAV 的设置见手动部署步骤。
+新版安装若留下实例记录，用 `banira doctor` 查看状态，修正配置后运行 `banira restart --yes`。旧版安装可以在安装目录的 `deploy/` 下重新执行 `docker compose up -d --build --wait`。校内证书和 WebDAV 的设置见手动部署步骤。
 
 ### 网络接入
 
@@ -114,13 +114,13 @@ Rust CLI 从 `config/ingress.json` 派生公开 HTTPS Origin、监听和 Compose
 | `mirrorUser`、`mirrorPassword` | 镜像站 Basic Auth，仅发送到配置的镜像站 |
 | `releaseCaches`、`imageMirrors`、`fallbackToOfficial`、`retry` | [按序缓存、镜像路径映射和限流退避](../docs/lifecycle-052.md#p3-下载源和诊断)，用 `doctor --network --details` 匿名诊断 |
 
-发行版与摘要由 GitHub 官方清单确定。`banira prefetch --version vX.Y.Z` 会核对归档并预置镜像。联网中转机使用 `banira bundle create --version vX.Y.Z --arch amd64 --output ./offline` 生成离线目录，arm64 使用 `--arch arm64`，PG18 另外指定 `--pg-major 18`。
+发行版与摘要由 GitHub 官方清单确定。`banira prefetch --version vX.Y.Z` 会核对归档并预置镜像。联网中转机使用 `banira bundle create --version vX.Y.Z --arch amd64 --output ./offline` 生成离线目录，arm64 使用 `--arch arm64`。
 
-将目录传到学校主机，先运行 `banira bundle verify ./offline`，再运行 `banira bundle import ./offline`。导入后可用 `banira install --offline --version vX.Y.Z` 或 `banira update --offline --version vX.Y.Z`，保留原有域名及数据库参数。开启证明策略时，为校验和导入分别提供来自可信渠道的 `--trusted-root 文件`，在直接使用旧式离线参数时还需 `--proof 文件`。备份、代理密码和学校私钥保存在各自的宿主机受限目录。
+将目录传到学校主机，先运行 `banira bundle verify ./offline`，再运行 `banira bundle import ./offline`。导入后可用 `banira install --offline --version vX.Y.Z` 或 `banira update --offline --version vX.Y.Z`，保留原有域名及数据卷。开启证明策略时，为校验和导入分别提供来自可信渠道的 `--trusted-root 文件`，在直接使用旧式离线参数时还需 `--proof 文件`。备份、代理密码和学校私钥保存在各自的宿主机受限目录。
 
 ### 校园 HTTPS 向导
 
-在交互终端运行 `banira install` 可选择主站与资源站域名、HTTPS 模式、数据库与发行来源。用 `banira install --dry-run --app-host banira.school.example --resource-host res.school.example --tls-mode internal` 预览 DNS、监听端口、目录和备份策略。自动化可显式传入两个域名和所需参数。PG18 另传入 `--pg-major 18 --env-file 私有环境文件`，在文件中配置 `BANIRA_DATABASE_URL`。
+在交互终端运行 `banira install` 可选择主站与资源站域名、HTTPS 模式与发行来源。用 `banira install --dry-run --app-host banira.school.example --resource-host res.school.example --tls-mode internal` 预览 DNS、监听端口、目录和备份策略。自动化可显式传入两个域名和所需参数。
 
 | 模式 | 部署方式 |
 | --- | --- |
@@ -132,7 +132,7 @@ Rust CLI 从 `config/ingress.json` 派生公开 HTTPS Origin、监听和 Compose
 
 正式部署需要双 Origin HTTPS。合成数据演示仍由静态 Pages 提供，可体验四套界面。 [Banira 演示](https://wd-fz.github.io/Banira/)
 
-遇到中断先查看 `banira status`，再运行 `banira resume`。若返回 `RECOVERY_REQUIRED`，记录事务和备份编号。`banira rollback --backup 编号` 在独立卷试恢复。核对快照时间和受影响的数据后，用 `--apply --yes` 切换。PostgreSQL 额外需要 `--postgres-target 文件`，文件权限为 `0600`，内容为专用空数据库的连接 URL。每次试恢复需使用独立空库，试恢复后的库留给运维员复核。原生产卷和旧库保留。若故障库无法备份，在确认原库、卷和日志保全后可明确使用 `--retain-unhealthy`。
+遇到中断先查看 `banira status`，再运行 `banira resume`。若返回 `RECOVERY_REQUIRED`，记录事务和备份编号。`banira rollback --backup 编号` 在独立卷试恢复。核对快照时间和受影响的数据后，用 `--apply --yes` 切换。原生产卷和数据库文件保留。若故障实例无法备份，在确认原文件、卷和日志保全后可明确使用 `--retain-unhealthy`。
 
 检查备份容量时，`banira doctor` 默认使用 2 GiB 可用空间及 30 天备份年龄阈值。可在宿主机 `config/instance.json` 的 `backupPolicy` 中配置 `minimumFreeBytes` 和 `warnAfterDays`。升级前还会根据当前数据库及附件大小估算额外空间。
 
@@ -164,14 +164,14 @@ docker compose up -d --build --wait
 docker compose exec app python /opt/banira/scripts/manage.py teacher create teacher
 ```
 
-启动时会自动执行数据库迁移，迁移完成后启动后台 worker。默认使用 SQLite，数据和 HTTPS 证书保存在 Docker 命名卷中。主站和独立资源站各有一个容器，资源站只读挂载公开作业目录。创建老师时按提示输入姓名和临时密码，再通过主站域名登录。
+启动时会自动执行数据库迁移，迁移完成后启动后台 worker。使用 SQLite，数据和 HTTPS 证书保存在 Docker 命名卷中。主站和独立资源站各有一个容器，资源站只读挂载公开作业目录。创建老师时按提示输入姓名和临时密码，再通过主站域名登录。
 
 ```sh
 curl -fsS https://banira.example.edu.cn/api/v1/health
 curl -fsSI https://banira-res.example.net/sdk/banira.js
 ```
 
-- 已有 PostgreSQL 时，在 `.env` 填写 `BANIRA_DATABASE_URL`，并设置 `BANIRA_PG_MAJOR` 为服务器的主版本，镜像会安装对应的备份工具。可选 WebDAV 等主站参数放在 `.env.app`。 [数据库和 WebDAV 设置](../docs/deployment.md#存储与-webdav)
+- 可选 WebDAV 等主站参数放在 `.env.app`。见[存储与 WebDAV](../docs/deployment.md#存储与-webdav)。
 - 仅在校园网内使用时，可在 `compose.Caddyfile` 两个站点块内加入 `tls internal` 并在终端信任 Caddy 的 CA，或配置学校已有的证书。
 
 ### Compose 升级与备份
@@ -200,13 +200,13 @@ docker compose up -d --build --wait
 docker compose exec app python /opt/banira/scripts/manage.py check-data
 ```
 
-跨版本回退时，用升级前的发布包把备份恢复到独立数据目录和空库。检查后再为旧版本切换生产配置。PostgreSQL 可新建目标库并在旧版 `.env` 指向它。SQLite 的试恢复可以使用单独的 Compose 项目名，以建立独立数据卷。 [升级和恢复说明](../docs/deployment.md#备份恢复与账号维护)
+跨版本回退时，先用升级前的发布包和独立的 Compose 项目名，把备份恢复到独立数据卷。检查后再为旧版本切换生产配置。见[升级和恢复说明](../docs/deployment.md#备份恢复与账号维护)。
 
 ## 发布新版本
 
-维护者在验收全部通过后推送版本标签。Actions 验证两个原生静态二进制、两个数据库变体、断网升级与独立恢复，发布归档、镜像索引、CLI、SHA-256、SPDX SBOM 和来源证明。`cli-manifest.json` 记录同一标签及提交的 CLI 资产和摘要。历史客户端沿用原 `release-manifest.json` v1。
+维护者在验收全部通过后推送版本标签。Actions 验证两个原生静态二进制、SQLite 迁移、断网升级与独立恢复，发布归档、镜像索引、CLI、SHA-256、SPDX SBOM 和来源证明。`cli-manifest.json` 记录同一标签及提交的 CLI 资产和摘要。旧版 CLI 可能无法读取新版清单，升级应用前先更新 CLI。
 
-从 v0.5.1 起，标签工作流先锁定已扫描的镜像、归档和原生 CLI，签发内部证明。四份离线包必须分别完成解压、断网安装、历史升级与回退，x86_64 的 SQLite 包还会在 Arch Linux 虚拟机中安装。随后签发 `offline-provenance.jsonl`，按 `offline-index.json` 和完整资产列表核对草稿后才公开。失败时检查对应 job 并重跑失败项。勿改写公开附件，已发布字节与重跑不符时需调查。详见[实施与验收记录](../docs/offline-release-report.md)。
+标签工作流先锁定已扫描的镜像、归档和原生 CLI，签发内部证明。两个架构的离线包必须分别完成解压、断网安装、历史升级与回退，x86_64 包还会在 Arch Linux 虚拟机中安装。随后签发 `offline-provenance.jsonl`，按 `offline-index.json` 和完整资产列表核对草稿后才公开。失败时检查对应 job 并重跑失败项。勿改写公开附件，已发布字节与重跑不符时需调查。详见[实施与验收记录](../docs/offline-release-report.md)。
 
 ```sh
 git tag -a v0.1.0 -m "Banira v0.1.0"
@@ -307,39 +307,9 @@ sudo chown root:banira-res /etc/banira/resource.env && sudo chmod 640 /etc/banir
 - 两个 Origin 都以 `https://` 开头，结尾不带 `/`。
 - 密钥一旦使用就不要再改：改了 `SECRET_KEY` 所有人需要重新登录。
 
-### 选数据库：SQLite 还是 PostgreSQL
+### SQLite 数据目录
 
-默认用 **SQLite**：数据库就是一个文件，不用另装服务，一所学校几百名学生同时交卷也够用（测试里 120 人同时交卷全部成功）。下面几种情况建议用 **PostgreSQL**：
-
-- 学校已有 PostgreSQL 服务器和 DBA，希望统一管理和备份；
-- 数据库要放在另一台机器上；
-- 学生规模很大（上千人同时在线）。
-
-用 SQLite 直接进入第 5 步。用 PostgreSQL 先做下面的「改用 PostgreSQL」。
-
-### 改用 PostgreSQL（可选）
-
-在同一台服务器上安装 PostgreSQL，建账号和数据库（`数据库密码` 换成你生成的随机密码）：
-
-```sh
-sudo apt install -y postgresql
-sudo -u postgres psql -c "CREATE ROLE banira LOGIN PASSWORD '数据库密码'"
-sudo -u postgres psql -c "CREATE DATABASE banira OWNER banira ENCODING 'UTF8' TEMPLATE template0"
-```
-
-然后在 `/etc/banira/banira.env` 里取消 `BANIRA_DATABASE_URL` 那一行的注释并填好：
-
-```sh
-BANIRA_DATABASE_URL=postgresql://banira:数据库密码@127.0.0.1:5432/banira
-```
-
-说明：
-
-- 数据库在另一台机器上时，把 `127.0.0.1` 换成它的地址，并在 URL 末尾加 `?sslmode=require` 走加密连接。
-- 密码里有 `@`、`/`、`:` 等符号时，要写成 URL 编码（如 `@` 写成 `%40`），或者干脆生成只含字母数字的密码。
-- 备份和恢复用 `pg_dump` / `pg_restore`，服务器上要有**与数据库同一主版本**的 PostgreSQL 客户端（同机安装时已经有了；远程数据库装 `postgresql-client-16` 这类包）。版本不一致时命令会直接提示；装了多个版本时，在 `banira.env` 里用 `BANIRA_PG_BIN=/usr/lib/postgresql/16/bin` 指定。
-- 资源站不连数据库，`resource.env` 不用改。
-- 已有 SQLite 数据想迁到 PostgreSQL：本项目的备份只能恢复到同一种数据库。数据不多时，建议在新系统里重新建班导入；需要完整迁移可用 [pgloader](https://pgloader.io) 把 `db.sqlite3` 导入已执行过 `db upgrade` 的 PostgreSQL 库。
+把 `BANIRA_DATABASE` 设为主站私有目录内的本地文件。预留数据库、WAL、临时快照与备份空间。不要把运行中的数据库放到网络共享盘。资源站不需要访问此目录。
 
 ## 5. 初始化数据库、判分沙箱和第一位老师
 
@@ -414,7 +384,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now banira-worker
 ```
 
-**备份**：`banira-backup.timer` 每天 02:30 把数据库和附件打包到 `/var/backups/banira/`，保留 30 天。SQLite 和 PostgreSQL 都用同一条命令：SQLite 打包数据库文件快照，PostgreSQL 打包 `pg_dump` 的导出；备份期间写操作会短暂等待，保证数据库和附件一致。请再把这个目录定期复制到另一台机器或学校的存储上。手动备份：`banira-manage backup /var/backups/banira/手动.zip`。
+**备份**。`banira-backup.timer` 每天 02:30 把 SQLite 快照和附件打包到 `/var/backups/banira/`，保留 30 天。备份期间写操作会短暂等待。请定期复制到独立的加密存储。手动运行 `banira-manage backup /var/backups/banira/手动.zip`。
 
 **恢复**：
 
@@ -425,7 +395,7 @@ sudo systemctl start banira banira-resource banira-worker
 banira-manage check-data
 ```
 
-恢复前，当前的数据会先保存到 `/var/lib/banira/before-restore-时间/`（PostgreSQL 连同一份 `db.pgdump`），恢复出错时可以用它还原。
+恢复前，当前的数据会先保存到 `/var/lib/banira/before-restore-时间/`，恢复出错时可以用它还原。
 
 **账号**：
 
@@ -447,9 +417,7 @@ banira-manage prune-audit                  # 清理过期日志和会话
 | 登录后马上掉线、提示来源不正确 | Caddyfile 的域名和配置文件里的 Origin 不一致，或 `BANIRA_PROXY_HOPS` 不是 `1`。 |
 | HTML 互动作业打不开 | 检查资源站域名的解析和证书；两个配置文件中的 `BANIRA_RESOURCE_KEY` 是否相同；`journalctl -u banira-resource`。 |
 | 编程题一直“待批改” | 沙箱没装：运行 `banira-manage python install`。 |
-| `BANIRA_DATABASE_URL must be a PostgreSQL URL` | URL 要以 `postgresql://` 开头。 |
-| 启动报 `connection refused` / `password authentication failed` | PostgreSQL 没启动、地址端口不对，或密码与 `CREATE ROLE` 时不一致。 |
-| 备份报 `找不到 pg_dump` 或版本不一致 | 安装与数据库同一主版本的 PostgreSQL 客户端，或用 `BANIRA_PG_BIN` 指向它的 `bin` 目录。 |
+| 启动报告 `Only SQLite files are supported` 或 `UNSUPPORTED_DATABASE` | 停止升级并检查旧实例和备份。不得直接删除原配置或把空文件当作已迁移数据。 |
 | 提示“作业服务繁忙” | 同时交卷的人很多时偶尔出现，稍后重试即可；频繁出现说明磁盘太慢，换 SSD。 |
 
 查看日志：`journalctl -u banira -f`、`journalctl -u banira-resource -f`、`/var/log/caddy/banira.log`。

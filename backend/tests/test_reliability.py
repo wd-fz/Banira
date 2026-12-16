@@ -138,9 +138,9 @@ def test_concurrent_save_submit(app, size):
         db.session.add_all(ClassMember(class_id=class_id, student_id=user.id) for user in users)
         db.session.commit()
         kind = db.engine.dialect.name
-        if kind == "sqlite":
-            assert db.session.scalar(text("PRAGMA journal_mode")) == "wal"
-            assert db.session.scalar(text("PRAGMA foreign_keys")) == 1
+        assert kind == "sqlite"
+        assert db.session.scalar(text("PRAGMA journal_mode")) == "wal"
+        assert db.session.scalar(text("PRAGMA foreign_keys")) == 1
 
     imported = local_import(teacher).json
     assignment = publish(teacher, imported["versionId"], [class_id])["id"]
@@ -150,9 +150,9 @@ def test_concurrent_save_submit(app, size):
     with app.app_context():
         engine = db.engine
 
-    # The statement that waits for the single writer's lock on each database.
+    # The statement that waits for the single writer's lock.
     def locking(statement):
-        return statement == "BEGIN IMMEDIATE" or statement.startswith("SELECT pg_advisory_xact_lock")
+        return statement == "BEGIN IMMEDIATE"
 
     @event.listens_for(engine, "before_cursor_execute")
     def begin(_connection, _cursor, statement, _parameters, context, _many):

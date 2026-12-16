@@ -4,9 +4,7 @@ import hashlib
 import json
 import secrets
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from urllib.error import URLError
-from urllib.parse import urlsplit
 from zipfile import BadZipFile
 
 from .host import SERVICES, OperationError, atomic_json, atomic_write, matches, read_json, sync_directory, utc
@@ -43,9 +41,7 @@ DATA_SIZE = """
 import json
 import os
 from flask import current_app
-from sqlalchemy import text
 from banira import create_app
-from banira.models import db
 with create_app().app_context():
     size = 0
     for directory, _, files in os.walk(current_app.config["DATA_DIR"], followlinks=False):
@@ -55,21 +51,7 @@ with create_app().app_context():
                 size += os.stat(path, follow_symlinks=False).st_size
             except FileNotFoundError:
                 pass
-    if current_app.config["DATABASE_KIND"] == "postgresql":
-        size += db.session.scalar(text("SELECT pg_database_size(current_database())"))
     print(json.dumps(dict(bytes=size)))
-"""
-EMPTY_PG = """
-import json
-from sqlalchemy import text
-from banira import create_app
-from banira.maintenance import pg_matching
-from banira.models import db
-with create_app().app_context():
-    pg_matching("pg_restore")
-    exists = db.session.scalar(text("SELECT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n"
-        " ON c.relnamespace=n.oid WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema')"))
-    print(json.dumps(dict(empty=not exists)))
 """
 
 
@@ -150,8 +132,7 @@ def verify(docker, release, settings):
     accepted = {release["version"], None} if release["mode"] == "legacy" else {release["version"]}
     if actual["version"] not in accepted or actual["schema"] != release["schema"]:
         raise OperationError("RUNTIME_IDENTITY_MISMATCH")
-    if (actual["database"] != settings["database"] or actual["postgresMajor"] != settings["postgresMajor"]
-            or not actual["matchingClient"] or not actual["sandbox"]):
+    if actual["database"] != "sqlite" or settings["database"] != "sqlite" or not actual["sandbox"]:
         raise OperationError("RUNTIME_COMPATIBILITY")
     entries = {item["Service"]: item for item in docker.services(release)}
     if set(entries) != set(SERVICES) or any(item["State"] != "running" for item in entries.values()):
@@ -220,7 +201,7 @@ def update(instance, docker, old, settings, options, *, approved_digest=None, ap
             raise OperationError("UNSUPPORTED_UPGRADE", exit_code=3)
         emit("PREFLIGHT")
         arch = docker.preflight(manifest)
-        new = release_identity(manifest, arch, settings["database"], settings["postgresMajor"], local=options.local_build)
+        new = release_identity(manifest, arch, settings["database"], local=options.local_build)
         if approved_digest is not None and new["digest"] != approved_digest:
             raise OperationError("APPROVED_DIGEST_CHANGED", exit_code=3)
         if approved_archive is not None and new["archiveDigest"] != approved_archive:
@@ -243,7 +224,7 @@ def update(instance, docker, old, settings, options, *, approved_digest=None, ap
         if options.dry_run:
             return {"phase": "PREFLIGHT", "dryRun": True, "current": old["version"], "candidate": new["version"],
                     "digest": new["digest"]}, 0
-        prepare_archive(docker, new, settings["postgresMajor"], options.offline)
+        prepare_archive(docker, new, options.offline)
         emit("STAGED", services=services)
         if config_digest(instance) != journal["configSha256"]:
             raise OperationError("CONFIG_CHANGED", exit_code=3)
@@ -296,24 +277,9 @@ def resume(instance, docker, settings):
         return transition(instance, journal, "RECOVERY_REQUIRED", errorCode="INTERRUPTED_OR_UNVERIFIED"), 5
 
 
-def storage_layer(volume, pg):
+def storage_layer(volume):
     result = {"volumes": {"data": {"name": volume}}}
-    if pg is not None:
-        result["services"] = {name: {"environment": {"BANIRA_DATABASE_URL": pg.replace("$", "$$")}}
-                              for name in SERVICES[:2]}
     return result
-
-
-def postgres_target(path):
-    if path is None or not path.is_file() or path.stat().st_mode & 0o077:
-        raise OperationError("POSTGRES_TARGET_REQUIRED", "Provide a private file containing the URL of a dedicated empty database",
-                             exit_code=3)
-    value = path.read_bytes()[:8193].decode().strip()
-    parsed = urlsplit(value)
-    if len(value) > 8192 or parsed.scheme not in {"postgresql", "postgres", "postgresql+psycopg"} or not parsed.hostname \
-            or parsed.path in {"", "/"} or any(char.isspace() for char in value):
-        raise OperationError("INVALID_POSTGRES_TARGET", exit_code=3)
-    return value
 
 
 def recover_from_backup(instance, docker, old, settings, options):
@@ -331,20 +297,14 @@ def recover_from_backup(instance, docker, old, settings, options):
     target = instance.release(saved["version"])
     if target["schema"] != saved["schema"] or target["variant"] != old["variant"]:
         raise OperationError("BACKUP_RELEASE_MISMATCH", exit_code=3)
-    pg = postgres_target(options.postgres_target) if saved["database"] == "postgresql" else None
-    if pg is None and options.postgres_target:
-        raise OperationError("DATABASE_VARIANT", exit_code=3)
     docker.doctor_space(max(512 * 1024**2, saved["size"] * 4))
     volume = f"{docker.project}_recovery_{secrets.token_hex(8)}"
     scratch = instance.state / ("restore-" + datetime_id())
     scratch.mkdir(mode=0o700)
     layer = scratch / "compose.restore.yaml"
-    atomic_json(layer, storage_layer(volume, pg))
+    atomic_json(layer, storage_layer(volume))
     published = False
-    verified_target = False
     try:
-        if pg and not docker.app(target, EMPTY_PG, run=True, extra=layer)["empty"]:
-            raise OperationError("POSTGRES_TARGET_NOT_EMPTY", exit_code=3)
         with path.open("rb") as content:
             docker.compose(target, "run", "--rm", "--no-deps", "-T", "app", "/bin/sh", "-ec",
                            "umask 077; cat > /tmp/banira-restore.zip; "
@@ -354,11 +314,10 @@ def recover_from_backup(instance, docker, old, settings, options):
         actual = docker.app(target, PROBE, run=True, extra=layer)
         if actual["schema"] != target["schema"] or actual["database"] != settings["database"]:
             raise OperationError("RESTORE_SCHEMA_MISMATCH")
-        verified_target = True
         result = {"backupId": saved["id"], "version": target["version"], "schema": target["schema"],
                   "dataAfter": saved["createdAt"], "trialPassed": True, "applied": False}
         if not options.apply:
-            return {**result, "postgresTrialRetained": pg is not None}, 0
+            return result, 0
         prepare_gate(instance)
         journal = new_journal(instance, old, kind="restore")
         storage = instance.config / "compose.storage.yaml"
@@ -389,8 +348,5 @@ def recover_from_backup(instance, docker, old, settings, options):
             if volume in docker.volumes():
                 docker.run("volume", "rm", volume)
             layer.unlink(missing_ok=True)
-        if pg and not verified_target:
-            # A failed external trial can leave a dump behind for the operator to inspect.
-            sync_directory(scratch)
         if not any(scratch.iterdir()):
             scratch.rmdir()

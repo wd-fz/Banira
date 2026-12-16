@@ -115,28 +115,21 @@ def verify(command, work):
     )
     assert "15000 / 15002" in text and "配置预览（未安装）" in text
 
-    # A synthetic canary, never a real token or connection string. Keep both
-    # fixtures private from creation, including when the runner uses umask 022.
+    # Keep a synthetic canary in a private file to check DNS credential redaction.
     canary = "TUI-REDACTION-TEST".ljust(40, "0")
     with tempfile.NamedTemporaryFile(dir=work, mode="w", delete=False) as dns:
         dns.write(f"CF_API_TOKEN={canary}\n")
-    with tempfile.NamedTemporaryFile(dir=work, mode="w", delete=False) as pg:
-        pg.write(
-            f"BANIRA_DATABASE_URL=postgresql://user:{canary}@pg.school.test/banira\n"
-        )
     text = terminal(
         preset,
         [
             (start, "5\r\r"),
             ("DNS 凭据文件", f"{dns.name}\r\r\r"),
-            (MENU, "5\r2\r"),
-            ("BANIRA_DATABASE_URL", f"{pg.name}\r"),
-            (MENU, "6\r2\rv0.5.0\r\r"),
+            (MENU, "5\r2\rv0.5.0\r\r"),
             ("OFFLINE_ACME_UNAVAILABLE", ENTER),
             (MENU, "3\r2\r\r"),
         ],
     )
-    assert "PostgreSQL 18" in text and "离线 · v0.5.0" in text and "cloudflare" in text
+    assert "SQLite" in text and "离线 · v0.5.0" in text and "cloudflare" in text
     assert canary not in text and "配置预览（未安装）" in text
 
     text = terminal(preset, [(start, "\r\r\r\r")], term="dumb")
@@ -180,10 +173,8 @@ def verify(command, work):
 
 def main():
     if sys.argv[1] == "--prebuilt":
-        package, root, app, resources, variant = sys.argv[2:]
+        package, root, app, resources = sys.argv[2:]
         answers = "\r" + app + ENTER + resources + ENTER
-        if variant == "pg18":
-            answers += str(Path(root).parent / "fresh.env") + ENTER
         preview = terminal(
             ["bash", Path(package) / "install.sh", "--directory", root, "--dry-run"],
             [("怎样访问 Banira", answers + ENTER)], timeout=120,
@@ -191,7 +182,7 @@ def main():
         assert "配置预览（未安装）" in preview and "校园内网证书" in preview
         assert "DNS-01 自动证书" not in preview and "公网自动证书" not in preview
         assert all("https://" + name in preview for name in (app, resources))
-        assert ("PostgreSQL 18" if variant == "pg18" else "SQLite") in preview
+        assert "SQLite" in preview
         mixed = terminal(
             ["bash", Path(package) / "install.sh", "--directory", root,
              "--network-policy", "restricted", "--tls-mode", "dns", "--dry-run"],

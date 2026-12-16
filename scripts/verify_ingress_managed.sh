@@ -5,7 +5,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 cli=$(realpath "${1:?current Rust CLI}")
 work=$(mktemp -d)
 project="banira-ingress-managed-${GITHUB_RUN_ID:-$$}"
-database=${BANIRA_INGRESS_TEST_DATABASE:-sqlite}
+database=sqlite
 root="$work/instance"
 suffix=${BANIRA_INGRESS_TEST_SUFFIX:-ingress-managed.test}
 app="app.$suffix"
@@ -33,7 +33,6 @@ cleanup() {
   fi
   docker rm -f "$project-occupied" 2>/dev/null
   docker rm -f "$project-http" 2>/dev/null
-  if [[ $database == postgresql ]]; then docker rm -fv "$project-pg" >/dev/null 2>&1; fi
   docker ps -aq --filter "label=com.docker.compose.project=$project" | xargs -r docker rm -f >/dev/null
   docker network ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker network rm >/dev/null
   docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null
@@ -51,18 +50,6 @@ else
 fi
 printf '%s  %s\n' "$(jq -er .archive.sha256 "$manifest")" "$archive" | sha256sum --check
 install=(install --project "$project" --app-host "$app" --resource-host "$resource" --manifest "$manifest" --archive "$archive")
-if [[ $database == postgresql ]]; then
-  gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
-  docker run -d --user postgres --cap-drop=ALL --security-opt=no-new-privileges --name "$project-pg" -p "$gateway::5432" -e POSTGRES_DB=banira \
-    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-managed-ci postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58 >/dev/null
-  for attempt in {1..35}; do
-    if docker exec "$project-pg" pg_isready -h 127.0.0.1 -U banira -d banira; then break; fi
-    sleep 1
-  done
-  printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-managed-ci@%s/banira\n' \
-    "$(docker port "$project-pg" 5432)" > "$work/pg.env"
-  install+=(--pg-major 18 --env-file "$work/pg.env")
-fi
 listeners=(--listen-address 127.0.0.1 --http-port "$host_http" --https-port "$host_https")
 service() {
   docker ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"

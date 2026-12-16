@@ -514,11 +514,10 @@ impl Image {
             || image.caddy != CADDY_VERSION
             || image.go != GO_VERSION
             || image.providers != modules()
-            || release.images.as_ref().is_some_and(|images| {
-                std::iter::once(&images.base)
-                    .chain(images.postgres.values())
-                    .any(|app| app.digest == image.digest)
-            })
+            || release
+                .images
+                .as_ref()
+                .is_some_and(|images| images.base.digest == image.digest)
         {
             return fail("INVALID_INGRESS_MANIFEST", 3);
         }

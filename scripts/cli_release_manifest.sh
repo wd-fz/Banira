@@ -15,5 +15,5 @@ jq -n --arg version "$version" --arg commit "$commit" \
     arm64:{name:"banira-linux-arm64",sha256:$arm64,size:$arm64_size}
   }}' > cli-manifest.json
 jq -n --arg version "$version" --arg commit "$commit" \
-  '{schemaVersion:1, version:$version, sourceCommit:$commit, minimumCli:"v0.5.1",
+  '{schemaVersion:1, version:$version, sourceCommit:$commit, minimumCli:"v0.7.0-0",
     recommendedCli:$version, agentProtocol:{minimum:1,maximum:1}}' > compatibility.json

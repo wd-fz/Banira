@@ -1,5 +1,7 @@
 # Banira MVP 实现报告
 
+> 以下记录保留当时的测试范围、制品与结果。当前版本和后续开发仅支持 [SQLite](sqlite-only.md)，旧版矩阵不再作为开发或部署要求。
+
 ## 范围
 
 师生业务使用同源 Flask REST API 与 SQLite。作业在发布时固定版本与班级名单，草稿按修订版本同步，正式提交使用唯一约束、事务和请求幂等。JSON 与 HTML 共用 HWF 题型和评分。交互 HTML 由独立 Origin 提供，通过 SDK 和主页面完成作答与交卷。WebDAV 导入可选，备份和恢复通过 CLI 提供。

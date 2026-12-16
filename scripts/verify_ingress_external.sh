@@ -25,7 +25,6 @@ fixture_caddy=$(awk '$1=="image:" && $2~/^ghcr.io\/wd-fz\/banira:proxy-/ {print 
 [[ $fixture_caddy =~ ^ghcr\.io/wd-fz/banira:proxy-[0-9]+-[0-9]+@sha256:[a-f0-9]{64}$ ]]
 export NO_PROXY="$app,$resource,$unrelated,127.0.0.1,${NO_PROXY:-}"
 offline=${BANIRA_INGRESS_TEST_OFFLINE:-0}
-variant=${BANIRA_INGRESS_TEST_DATABASE:-sqlite}
 namespace=
 host_link=
 address=127.0.0.1
@@ -58,7 +57,6 @@ cleanup() {
     docker network ls -q --filter "label=com.docker.compose.project=$ops_project" | xargs -r docker network rm >/dev/null
     docker network rm "$ops_project-business" >/dev/null 2>&1
   fi
-  if [[ $variant == postgresql ]]; then docker rm -fv "$project-pg" >/dev/null 2>&1; fi
   if [[ -n $namespace ]]; then sudo ip netns del "$namespace"; fi
   if [[ -n $host_link ]]; then sudo ip link del "$host_link" 2>/dev/null; fi
   rm -rf "$work"
@@ -120,18 +118,6 @@ if [[ $offline == 1 ]]; then
   install+=(--offline --version "$version")
 else
   install+=(--manifest "$manifest" --archive "$archive" --local-build)
-fi
-if [[ $variant == postgresql ]]; then
-  gateway=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
-  docker run -d --user postgres --cap-drop=ALL --security-opt=no-new-privileges --name "$project-pg" -p "$gateway::5432" -e POSTGRES_DB=banira \
-    -e POSTGRES_USER=banira -e POSTGRES_PASSWORD=banira-ingress-test postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58 >/dev/null
-  for attempt in {1..35}; do
-    if docker exec "$project-pg" pg_isready -h 127.0.0.1 -U banira -d banira; then break; fi
-    sleep 1
-  done
-  pg_address=$(docker port "$project-pg" 5432)
-  printf 'BANIRA_DATABASE_URL=postgresql://banira:banira-ingress-test@%s/banira\n' "$pg_address" > "$work/db.env"
-  install+=(--pg-major 18 --env-file "$work/db.env")
 fi
 "${instance[@]}" "${install[@]}" --dry-run | jq -e --arg origin "$origin" '
   .tlsMode == "external" and .appOrigin == $origin and all(.localPorts[]; . == "available")'
@@ -274,20 +260,9 @@ for format in nginx caddy; do
     --data '{"username":"lifecycle-ci-student","password":"Synthetic-deployment-fixture-only"}' "$origin/api/v1/auth/login" |
       jq -e '.user.role == "student" or .role == "student"'
   id=$("${instance[@]}" backup | jq -er .id)
-  recovery=()
-  if [[ $variant == postgresql ]]; then
-    docker exec "$project-pg" createdb -U banira "trial_$format"
-    printf 'postgresql://banira:banira-ingress-test@%s/trial_%s\n' "$pg_address" "$format" > "$work/trial.url"
-    recovery=(--postgres-target "$work/trial.url")
-  fi
-  "${instance[@]}" rollback --backup "$id" "${recovery[@]}" | jq -e '.trialPassed and (.applied|not)'
+  "${instance[@]}" rollback --backup "$id" | jq -e '.trialPassed and (.applied|not)'
   if [[ $offline == 1 && $format == nginx ]]; then
-    if [[ $variant == postgresql ]]; then
-      docker exec "$project-pg" createdb -U banira restored
-      printf 'postgresql://banira:banira-ingress-test@%s/restored\n' "$pg_address" > "$work/restored.url"
-      recovery=(--postgres-target "$work/restored.url")
-    fi
-    "${instance[@]}" rollback --backup "$id" "${recovery[@]}" --apply --yes | jq -e '.phase=="SUCCEEDED" and .applied'
+    "${instance[@]}" rollback --backup "$id" --apply --yes | jq -e '.phase=="SUCCEEDED" and .applied'
   fi
   "${instance[@]}" restart --yes | jq -e '.ingressReadiness.state == "verified"'
   kill -0 "$proxy"

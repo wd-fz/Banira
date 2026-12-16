@@ -12,7 +12,7 @@ from statistics import median
 from evidence import digest, require_digest, validate_database
 from gate import LEVELS, evaluate
 
-SERVERS = ("base", "pg18")
+SERVERS = ("base",)
 MATRIX = tuple((name, arch) for name in (*SERVERS, "dns") for arch in ("amd64", "arm64"))
 
 
@@ -119,11 +119,11 @@ def main():
     args = parser.parse_args()
     result = reconcile(args.directory, os.environ["GITHUB_SHA"], args.paired)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
-    status = "BLOCKED" if result["strict_blocks"] else "No critical/high records in these six images"
+    status = "BLOCKED" if result["strict_blocks"] else "No critical/high records in these four images"
     lines = [f"### Strict image policy — {status}",
              f"Raw {result['raw']}, unique {result['unique']}",
              f"Blocking rows {result['strict_blocks']}, pending unrated {result['pending_unrated']}, exceptions 0",
-             "The managed proxy and CI-only database are tracked separately in Security.",
+             "The managed proxy is tracked separately in Security.",
              "This review summary never authorizes publication."]
     for name, case in result["images"].items():
         lines.append(f"- {name} {case['manifest']} — {case['strict_blocks']} blocking rows")

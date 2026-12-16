@@ -133,8 +133,7 @@ class Agent:
                 or manifest["upgrade"]["manualMigration"]):
             return None
         images = manifest["images"]
-        image = None if not images else (images["base"] if release["variant"] == "base"
-                                        else images["postgres"].get(release["variant"][2:]))
+        image = images["base"] if images and release["variant"] == "base" else None
         arch = self.docker.preflight(manifest)
         if offline.get("localBuild"):
             return {"version": manifest["version"], "digest": None, "schemaRevision": manifest["schemaRevision"],

@@ -18,7 +18,7 @@ interface Status {
   state: State; sampledAt?: string; source?: string; version?: string; desiredVersion?: string
   uptimeSeconds?: number; candidate?: { version?: string; digest?: string; checkedAt?: string; errorCode?: string }
   services?: Health[]; database?: { engine: string; schema: string; diagnostics?: {
-    sizeBytes?: number | null; connections?: number | null; lockWaits?: number | null
+    sizeBytes?: number | null
   } }
   jobs?: { states: Record<string, number | null>; heartbeatAt?: string; oldestReadyAt?: string;
     recent?: { id: string; kind: string; state: string; attempts: number; updatedAt: string; errorCode?: string }[] }
@@ -257,10 +257,6 @@ onUnmounted(() => {
         <h2>数据库与后台任务</h2>
         <dl class="ops-facts"><dt>数据库引擎</dt><dd>{{ status.database?.engine ?? '待采样' }}</dd><dt>架构修订</dt><dd>{{ status.database?.schema ?? '待采样' }}</dd>
           <dt>数据库容量</dt><dd>{{ gib(status.database?.diagnostics?.sizeBytes ?? undefined) }}</dd>
-          <template v-if="status.database?.engine === 'postgresql'">
-            <dt>数据库连接</dt><dd>{{ status.database.diagnostics?.connections ?? '待采样' }}</dd>
-            <dt>等待锁的连接</dt><dd>{{ status.database.diagnostics?.lockWaits ?? '待采样' }}</dd>
-          </template>
           <dt>Worker 心跳</dt><dd>{{ local(status.jobs?.heartbeatAt) }}</dd><dt>最早可执行任务</dt><dd>{{ local(status.jobs?.oldestReadyAt) }}</dd>
           <template v-for="(count, state) in status.jobs?.states" :key="state"><dt>{{ state }}</dt><dd>{{ count ?? '待采样' }}</dd></template></dl>
         <div v-if="status.jobs?.recent?.length" class="ops-table-wrap"><table>

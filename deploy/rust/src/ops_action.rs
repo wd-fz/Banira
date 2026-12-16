@@ -98,20 +98,12 @@ pub(crate) fn restore(
     if backup_identity(docker, settings, id)?.sha256 != approved {
         return fail("OPS_BACKUP_CHANGED", 3);
     }
-    let postgres = (settings.layout.database == "postgresql").then(|| {
-        ops::directory(docker.instance).join(if apply {
-            "postgres-recovery-url"
-        } else {
-            "postgres-trial-url"
-        })
-    });
     let (mut result, code) = transaction::restore(
         docker,
         release,
         settings,
         &transaction::Restore {
             backup: id.to_owned(),
-            postgres_target: postgres,
             apply,
             yes: true,
             retain_unhealthy: false,
@@ -131,7 +123,7 @@ pub(crate) fn restore(
     Ok(result)
 }
 
-fn release_args(docker: &Docker<'_>, settings: &Settings, version: &str) -> Result<ReleaseArgs> {
+fn release_args(docker: &Docker<'_>, version: &str) -> Result<ReleaseArgs> {
     let args = ReleaseArgs {
         version: Some(version.to_owned()),
         offline: true,
@@ -140,7 +132,6 @@ fn release_args(docker: &Docker<'_>, settings: &Settings, version: &str) -> Resu
     match bundle::cached_args(
         docker.instance,
         &args,
-        settings.postgres_major,
         bundle::instance_proxy(docker.instance)?,
     ) {
         Ok(cached) => Ok(cached),
@@ -158,11 +149,11 @@ pub(crate) fn pin_release(
     version: &str,
 ) -> Result<Value> {
     let instance = docker.instance;
-    let args = release_args(docker, settings, version)?;
+    let args = release_args(docker, version)?;
     let source = Source::new(instance, settings.require_attestation)?;
     let manifest = source.manifest(&args, Channel::Stable)?;
     let arch = docker.preflight(Some(&manifest))?;
-    let identity = operations::identity(&manifest, &arch, settings.postgres_major, false)?;
+    let identity = operations::identity(&manifest, &arch, false)?;
     let ingress = if bundle::instance_proxy(instance)? == Proxy::Dns {
         Some(dns::source_image(instance, &manifest, &source, &args)?.digest)
     } else {
@@ -181,7 +172,7 @@ pub(crate) fn update(
     pinned: &Value,
 ) -> Result<Value> {
     let options = transaction::Update {
-        release: release_args(docker, settings, version)?,
+        release: release_args(docker, version)?,
         dry_run,
         yes: !dry_run,
         ..transaction::Update::default()
@@ -251,8 +242,7 @@ pub(crate) fn renew(
 pub(crate) fn prefetch(docker: &Docker<'_>, settings: &Settings, version: &str) -> Result<Value> {
     operations::prefetch(
         docker.instance,
-        &release_args(docker, settings, version)?,
-        settings.postgres_major,
+        &release_args(docker, version)?,
         None,
         settings.require_attestation,
     )?;

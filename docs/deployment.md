@@ -40,7 +40,7 @@ Compose 和 systemd 默认以低权限账号运行 worker，其服务进程及�
 
 将 `BANIRA_DATA_DIR` 放在本地持久磁盘，并把 `BANIRA_DATABASE` 指向本地 SQLite 文件。应用使用 WAL、外键、FULL 同步与 15 秒忙等待。
 
-也可以设置 `BANIRA_DATABASE_URL=postgresql://用户:密码@主机:端口/库名` 改用 PostgreSQL（驱动为 psycopg 3），设置后忽略 `BANIRA_DATABASE`。两种数据库的写入语义相同：交卷、保存草稿、评分等写操作逐个执行，SQLite 用 `BEGIN IMMEDIATE`，PostgreSQL 用事务级 advisory lock，等待上限同为 15 秒，读操作不排队。附件仍保存在 `BANIRA_DATA_DIR`，多台应用服务器需共享该目录。`backup` 与 `restore` 对 PostgreSQL 调用 `pg_dump --format=custom` 和 `pg_restore --clean --single-transaction`，需安装与服务器同一主版本的客户端（版本不一致时直接报错，可用 `BANIRA_PG_BIN` 指定客户端目录）；备份只能恢复到同一种数据库。公开资源写入 `homeworks/public`，头像写入 `avatars`，导入临时文件写入 `staging`。发布或导入期间保留足够的磁盘空间。
+交卷、保存草稿和评分使用 `BEGIN IMMEDIATE` 串行写入，读操作可以继续。附件保存在 `BANIRA_DATA_DIR`。公开资源写入 `homeworks/public`，头像写入 `avatars`，导入临时文件写入 `staging`。发布、导入和备份期间预留足够的磁盘空间。旧实例请参阅 [SQLite 升级说明](sqlite-only.md)。
 
 可选 WebDAV 由维护者在主站设置固定的 `BANIRA_WEBDAV_URL`、允许主机名 `BANIRA_WEBDAV_HOSTS` 和根目录 `BANIRA_WEBDAV_ROOT`。经批准的私有地址填入 `BANIRA_WEBDAV_IPS`。生产 WebDAV 使用 HTTPS 和证书验证，学校内部 CA 可通过 `BANIRA_WEBDAV_CA` 指定。用户名和密码通过进程配置注入。服务提供 JSON 与 ZIP 导入，教师在页面中选择服务列出的文件。
 
@@ -53,7 +53,7 @@ uv run --project backend --env-file .env python scripts/manage.py backup ./schoo
 uv run --project backend --env-file .env python scripts/manage.py check-data
 ```
 
-备份期间，SQLite Backup API（或 PostgreSQL 的 `pg_dump`）创建数据库一致快照。主站的业务写入在快照及附件归档完成后恢复。ZIP 清单记录迁移版本对应的数据库、已登记附件、大小和 SHA-256。
+备份期间，SQLite Backup API创建数据库一致快照。主站的业务写入在快照及附件归档完成后恢复。ZIP 清单记录迁移版本对应的数据库、已登记附件、大小和 SHA-256。
 
 先停止主站、资源进程和 worker，再运行恢复。恢复会验证文件、现行迁移版本和数据完整性，保存恢复前的数据库与附件。启动后可再次执行 `check-data`。
 
@@ -62,7 +62,7 @@ uv run --project backend --env-file .env python scripts/manage.py restore ./scho
 uv run --project backend --env-file .env python scripts/manage.py check-data
 ```
 
-升级前用旧版备份。演练时先把 ZIP 恢复到同版本的新数据目录和空库，再运行新版本的 `db upgrade`。检查旧班级、冻结名单、版本哈希、成绩和附件后再切换服务。回退时在独立目标用旧应用恢复升级前的备份，再切换主站与资源站。PostgreSQL 回退请选择新库，SQLite 回退请选择独立的数据目录和数据库文件。
+升级前用旧版备份。演练时先把 ZIP 恢复到同版本的新数据目录和空库，再运行新版本的 `db upgrade`。检查旧班级、冻结名单、版本哈希、成绩和附件后再切换服务。回退时在独立目标用旧应用恢复升级前的备份，再切换主站与资源站。回退请选择独立的数据目录和数据库文件。
 
 后台 Excel 工作簿保存在业务数据库中，下载限于本人并要求当前密码。生成前检查每张表最多 30,000 行，每份工作簿最多 300,000 个单元格和 8 MiB UTF-8 文本，压缩写入阶段最多保留 8 MiB。私人题库单次最多导出 1,000 题。临时结果 24 小时后不可下载，由 worker 按小时清理。备份使用学校配置的留存期限。
 

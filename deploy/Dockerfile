@@ -2,24 +2,14 @@ FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7
 FROM python:3.13-alpine3.25@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d AS python
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
-# Resolve only the locked production graph. The two variants have the same
-# application tree. PostgreSQL uses the supported psycopg implementation over
-# the system libpq already required by the matching backup utilities.
+# Install only the locked production dependencies.
 FROM python AS dependencies
-ARG POSTGRES_CLIENT_MAJOR
 WORKDIR /build
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN --mount=type=bind,from=uv,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
-    set -eu; \
-    set -- --no-install-package waitress --no-install-package psycopg-binary; \
-    case "${POSTGRES_CLIENT_MAJOR:-}" in \
-      '') set -- "$@" --no-install-package psycopg ;; \
-      18) apk add --no-cache gcc musl-dev libpq-dev; set -- "$@" --extra postgres-runtime ;; \
-      *) exit 2 ;; \
-    esac; \
     UV_PROJECT_ENVIRONMENT=/opt/venv UV_LINK_MODE=copy uv sync --locked --no-dev --no-install-project \
-      --system-certs --python /usr/local/bin/python "$@"
+      --system-certs --python /usr/local/bin/python --no-install-package waitress
 
 # Install only the signed SQLite package at the audited version. Never enable
 # the rolling edge repository for dependency resolution in the runtime.
@@ -77,17 +67,11 @@ RUN --mount=type=bind,target=/context \
     chmod -R a+rX,go-w /opt/banira
 
 FROM python AS runtime
-ARG POSTGRES_CLIENT_MAJOR
 ENV PATH="/opt/venv/bin:$PATH"
 RUN --mount=type=bind,from=archives,source=/verified,target=/verified \
     set -eu; \
     apk upgrade --no-cache; \
     apk add --no-cache libgcc tzdata; \
-    if [ -n "${POSTGRES_CLIENT_MAJOR:-}" ]; then \
-      test "$POSTGRES_CLIENT_MAJOR" = 18; \
-      apk add --no-cache postgresql18-client; \
-      pg_dump --version | grep -E 'PostgreSQL\) 18\.'; pg_restore --version | grep -E 'PostgreSQL\) 18\.'; \
-    fi; \
     apk add --no-network --force-non-repository /verified/sqlite.apk; \
     python -m pip uninstall -y pip; \
     rm -rf /usr/local/lib/python3.13/ensurepip; \
@@ -135,5 +119,4 @@ LABEL org.opencontainers.image.source="https://github.com/wd-fz/Banira" \
       org.opencontainers.image.licenses="AGPL-3.0"
 WORKDIR /opt/banira/backend
 USER 10001:10001
-RUN python -c 'import sqlite3, flask, wasmtime, banira, banira_ops; assert sqlite3.sqlite_version_info >= (3, 55, 0)' && \
-    if [ -n "${POSTGRES_CLIENT_MAJOR:-}" ]; then python -c 'from psycopg import pq; assert pq.__impl__ == "c" and pq.version() >= 180000'; fi
+RUN python -c 'import sqlite3, flask, wasmtime, banira, banira_ops; assert sqlite3.sqlite_version_info >= (3, 55, 0)'

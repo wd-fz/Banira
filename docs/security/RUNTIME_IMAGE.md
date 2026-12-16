@@ -1,20 +1,21 @@
 # P1 · 运行镜像清单与取舍
 
-依赖 [P0 的证据链](RUNTIME_REVIEW.md)。v0.5.0 候选改用按摘要锁定的 Python 3.13 / Alpine 3.25 官方镜像。历史对照构建继续使用原 Debian 方案。继续只有 base 与 pg18 两种业务镜像，每个实例的主站、资源、worker 和可选 Operations 共享同一制品。默认不启动 Operations。无额外宿主机运行时。
+当前业务镜像只有 `base`，使用按摘要锁定的 Python 3.13 / Alpine 3.25。主站、资源站、worker 和可选 Operations 共享同一个镜像。默认不启动 Operations。镜像仅包含 SQLite 运行依赖。
 
 | 边界 | 保留 | 不进入运行镜像 |
 | --- | --- | --- |
-| 构建 | uv 0.13.14 按 backend/uv.lock 和 pyproject.toml 同步，SQLite 两架构包分别验证固定 SHA-256 和 Alpine 签名 | uv、项目锁文件、依赖缓存、下载中间件、编译器和开发头文件 |
+| 构建 | 按摘要固定的 uv 按 backend/uv.lock 和 pyproject.toml 同步，SQLite 两架构包分别验证固定 SHA-256 和 Alpine 签名 | uv、项目锁文件、依赖缓存、下载中间件、编译器和开发头文件 |
 | 应用 | 四个顶层 Python 模块、banira、banira_ops、能力 JSON、Alembic、manage.py、三个运行 schema | 仓库其他脚本、源码开发服务器、测试、样本、私密文件和 VCS |
 | 静态 | dist、dist-ops、SDK banira.js、CPython WASI、项目与运行时许可、发行版本文件 | Node、前端源码、source map、开发目录 |
-| SQLite | 受校验的 sqlite-libs 3.55.0-r0 和 Python 扩展 | SQLite 命令行、PG 驱动及客户端 |
-| PG18 | psycopg-c 3.3.9 动态链接系统 libpq，使用 postgresql18-client 及完整传递依赖，保留 SQLite 扩展 | 额外一套 psycopg-binary 私带动态库、PostgreSQL 服务端、下载工具 curl |
+| SQLite | 受校验的 sqlite-libs 3.55.0-r0 和 Python 扩展 | SQLite 命令行、外部数据库驱动和客户端 |
 
-Dockerfile 只从明确目录和单文件收集运行资产，专用 ignore 再限定后缀和文件名。归档继续包含源码、开发和运维工具。资源文件在独立阶段规范权限，避免 chmod 把整个静态目录再写进运行层。SQLite 单包来自 edge，未启用滚动源。上游移除固定包时构建应失败，维护者需重新审核两种架构的包和摘要。其余系统依赖来自稳定源，保留 APK 元数据和 Wasmtime 所需的 libgcc。保留 shell、迁移、umask、exec、服务身份、卷、只读根和 capability 限制。Windows 与源码开发的 Waitress 和 psycopg 二进制选项不变。
+Dockerfile 只从明确目录和单文件收集运行资产，专用 ignore 再限定后缀和文件名。归档继续包含源码、开发和运维工具。资源文件在独立阶段规范权限，避免 chmod 把整个静态目录再写进运行层。SQLite 单包来自 edge，未启用滚动源。上游移除固定包时构建应失败，维护者需重新审核两种架构的包和摘要。其余系统依赖来自稳定源，保留 APK 元数据和 Wasmtime 所需的 libgcc。保留 shell、迁移、umask、exec、服务身份、卷、只读根和 capability 限制。Windows 与源码开发的 Waitress 选项不变。
 
-部署 PostgreSQL 时按既有契约设置 BANIRA_PG_MAJOR=18 或传入 --pg-major 18，选择 pg18 摘要。不能把已有 PostgreSQL 数据库指向 SQLite 专用变体。构建阶段编译 C 绑定，生产环境检查 libpq.so.5 链接和备份、恢复结果。禁用 Docker socket 挂载，校验两个工具的主版本和恢复目标。
+候选镜像必须同时通过运行命令、Python 包、动态链接和 SPDX 清单检查。发现旧的数据库客户端、驱动或相应动态库时失败。双架构分别验证迁移、判题、备份和恢复。参见 [SQLite 升级说明](../sqlite-only.md)。
 
-## 切换前的上游核查，2026-12-12
+## 历史记录 · 2026-12-12 切换前的上游核查
+
+以下保留旧版实测数据及当时的依赖范围，不代表当前构建要求。
 
 - [组合树依赖审计](https://github.com/wd-fz/Banira/actions/runs/48934359673) 的 pip-audit、RustSec、前端和 SDK npm audit、Trivy 含开发依赖的锁文件扫描均为 0 项，Go 专项通过。继续使用原安全修复和锁定版本，未为版本号变动强制更新。Python、uv、CI PostgreSQL 18 Alpine 的官方摘要与固定值一致。
 - [Caddy 2.11.9](https://github.com/caddyserver/caddy/releases/tag/v2.11.9) 仍为上游最新正式版。核对 Docker Hub 的 2.11.9-alpine、alpine 和 latest，前两者索引一致，latest 的 Linux AMD64 与 ARM64 子清单也相同（fc9cbc10 和 9ee99810）。实扫 latest 每架构 0 严重、10 高、18 中、10 低、9 未评级，含有修复版本的系统和 Go 依赖。继续阻断发行。保留 library/caddy 离线兼容，不将替换后的二进制标成官方制品。DNS 变体继续用已锁定的 Go 模块，单独构建和复扫。

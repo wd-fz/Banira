@@ -33,8 +33,7 @@ with Banira's native CLI, then import it into the target instance's cache:
     banira --root "$HOME/banira" install --offline --version VERSION --tls-mode internal \
        --app-host school.example.edu --resource-host resources.example.net
 
-Use the PostgreSQL variant with an existing, separately provisioned PostgreSQL 18
-database, --pg-major 18, and a private --env-file. For an existing installation,
+For an existing installation,
 run update --offline --version VERSION --dry-run and then update --offline
 --version VERSION --yes in a maintenance window. Copy the root CA fingerprint
 and trust the certificate on managed learner devices before class.
@@ -66,8 +65,6 @@ pub struct Create {
     pub version: String,
     #[arg(long, value_enum)]
     pub arch: Arch,
-    #[arg(long)]
-    pub pg_major: Option<u32>,
     #[arg(long)]
     pub output: PathBuf,
     #[arg(
@@ -138,7 +135,6 @@ struct Inventory {
     schema_version: u32,
     version: String,
     arch: String,
-    pg_major: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ingress_mode: Option<Proxy>,
     files: BTreeMap<String, FileIdentity>,
@@ -303,10 +299,6 @@ fn elf(path: &Path, architecture: &str) -> Result<()> {
     Ok(())
 }
 
-fn variant(pg: Option<u32>) -> String {
-    pg.map_or_else(|| "base".into(), |major| format!("pg{major}"))
-}
-
 pub fn create(instance: &Instance, args: &Create, attestation: bool) -> Result<Value> {
     tag(&args.version)?;
     let mode = args.ingress_mode.unwrap_or(instance_proxy(instance)?);
@@ -390,7 +382,7 @@ pub fn create(instance: &Instance, args: &Create, attestation: bool) -> Result<V
     elf(&binary, arch)?;
     fs::set_permissions(&binary, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
     let selected = manifest
-        .image(&variant(args.pg_major))
+        .image("base")
         .ok_or_else(|| Error::new("VARIANT_UNSUPPORTED", 3))?;
     Registry::application(&source.network)?.export(
         &dir.join("application"),
@@ -444,14 +436,13 @@ pub fn create(instance: &Instance, args: &Create, attestation: bool) -> Result<V
             schema_version: if mode == Proxy::Managed { 1 } else { 2 },
             version: args.version.clone(),
             arch: arch.into(),
-            pg_major: args.pg_major,
             ingress_mode: (mode != Proxy::Managed).then_some(mode),
             files: records,
         },
     )?;
     fs::rename(dir, output)?;
     sync_dir(parent)?;
-    Ok(json!({"version":args.version,"arch":arch,"pgMajor":args.pg_major,"bundle":output}))
+    Ok(json!({"version":args.version,"arch":arch,"bundle":output}))
 }
 
 pub fn verify_bundle(
@@ -464,7 +455,15 @@ pub fn verify_bundle(
     if dir.is_symlink() || !dir.is_dir() {
         return fail("INVALID_BUNDLE", 3);
     }
-    let stock: Inventory = read_json(&dir.join(FILES))?;
+    let mut fields: Value = read_json(&dir.join(FILES))?;
+    // Legacy SQLite inventories contained one extra null field.
+    if tag(fields["version"].as_str().unwrap_or(""))? < tag("v0.7.0-0")?
+        && let Some(object) = fields.as_object_mut()
+        && object.get("pgMajor").is_some_and(Value::is_null)
+    {
+        object.remove("pgMajor");
+    }
+    let stock: Inventory = serde_json::from_value(fields)?;
     if stock.arch != architecture {
         return fail("WRONG_ARCHITECTURE", 3);
     }
@@ -563,7 +562,7 @@ pub fn verify_bundle(
         }
     };
     let app = manifest
-        .image(&variant(stock.pg_major))
+        .image("base")
         .ok_or_else(|| Error::new("VARIANT_UNSUPPORTED", 3))?;
     Ok(Bundle {
         app: verify(
@@ -580,7 +579,7 @@ pub fn verify_bundle(
 
 impl Bundle {
     pub fn summary(&self) -> Value {
-        let mut report = json!({"verified":true,"version":self.manifest.version,"arch":self.inventory.arch,"pgMajor":self.inventory.pg_major,
+        let mut report = json!({"verified":true,"version":self.manifest.version,"arch":self.inventory.arch,
             "application":self.app.receipt});
         if let Some(image) = &self.caddy {
             report["caddy"] = json!(image.receipt);
@@ -615,7 +614,7 @@ impl Bundle {
         let received = cache_path(
             instance,
             &self.manifest.version,
-            &variant(self.inventory.pg_major),
+            "base",
             self.inventory.ingress_mode.unwrap_or_default(),
         );
         fs::create_dir_all(&received)?;
@@ -688,12 +687,7 @@ pub fn stored_images(
     Ok(Some(images))
 }
 
-pub fn cached_args(
-    instance: &Instance,
-    args: &ReleaseArgs,
-    postgres: Option<u32>,
-    mode: Proxy,
-) -> Result<ReleaseArgs> {
+pub fn cached_args(instance: &Instance, args: &ReleaseArgs, mode: Proxy) -> Result<ReleaseArgs> {
     if !args.offline || args.manifest.is_some() || args.archive.is_some() {
         return Ok(args.clone());
     }
@@ -702,7 +696,7 @@ pub fn cached_args(
         .as_deref()
         .ok_or_else(|| Error::new("OFFLINE_VERSION_REQUIRED", 3))?;
     tag(version)?;
-    let directory = cache_path(instance, version, &variant(postgres), mode);
+    let directory = cache_path(instance, version, "base", mode);
     let file = directory.join(RELEASE);
     if !file.is_file() {
         return fail("OFFLINE_BUNDLE_REQUIRED", 3);

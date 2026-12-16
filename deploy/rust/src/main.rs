@@ -130,8 +130,6 @@ enum Operation {
     Prefetch {
         #[command(flatten)]
         release: banira_maintenance::source::ReleaseArgs,
-        #[arg(long)]
-        pg_major: Option<u32>,
         #[arg(long, value_enum)]
         ingress_mode: Option<bundle::Proxy>,
     },
@@ -381,19 +379,6 @@ fn guide(args: &mut Install) -> Result<()> {
             }
         }
     }
-    if args.pg_major.is_none() {
-        args.pg_major = match input("Database (sqlite/pg18)", "sqlite")?.as_str() {
-            "sqlite" => None,
-            "pg18" => Some(18),
-            _ => return Err(Error::new("INVALID_DATABASE", 3)),
-        };
-    }
-    if args.pg_major.is_some() && args.env_file.is_none() {
-        args.env_file = Some(PathBuf::from(input(
-            "Private dotenv path with BANIRA_DATABASE_URL",
-            "",
-        )?));
-    }
     if !args.release.offline
         && !args.release.local_build
         && args.release.archive.is_none()
@@ -488,7 +473,7 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
             if args.release.offline && cli.network_policy.is_some() {
                 let mode = args.https.tls_mode.unwrap_or(Mode::Public);
                 let proxy = ingress::CertificateMode::from(mode).into();
-                let local = bundle::cached_args(instance, &args.release, args.pg_major, proxy)?;
+                let local = bundle::cached_args(instance, &args.release, proxy)?;
                 Source::new(instance, cli.require_attestation)?
                     .manifest(&local, Channel::Stable)?;
             }
@@ -558,17 +543,10 @@ fn execute(instance: &Instance, cli: &Cli) -> Result<(Value, u8)> {
         }
         Operation::Prefetch {
             release,
-            pg_major,
             ingress_mode,
         } => {
             return Ok((
-                operations::prefetch(
-                    instance,
-                    release,
-                    *pg_major,
-                    *ingress_mode,
-                    cli.require_attestation,
-                )?,
+                operations::prefetch(instance, release, *ingress_mode, cli.require_attestation)?,
                 0,
             ));
         }

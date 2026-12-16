@@ -65,7 +65,10 @@ for cli in "$previous" "$native"; do
   test "$(stat -c %a "$root/backups/$backup.zip")" = 600
   jq -S 'keys' "$stage/$name.backup.json" > "$stage/$name.backup.keys"
 done
-diff -u "$stage/${previous##*/}.status.json" "$stage/${native##*/}.status.json"
+# Compare every shared status field, excluding only retired client diagnostics from v0.4.0.
+jq -e '.runtime.database=="sqlite" and (.runtime | length)==6' "$stage/${previous##*/}.status.json"
+diff -u <(jq -S '.runtime |= {version, schema, database, sandbox}' "$stage/${previous##*/}.status.json") \
+  "$stage/${native##*/}.status.json"
 diff -u "$stage/${previous##*/}.backup.keys" "$stage/${native##*/}.backup.keys"
 "$native" --root "$root" ingress show --json | jq -e --arg app "$app" --arg resource "$resource" '
   .schemaVersion == 1 and .legacyInferred and

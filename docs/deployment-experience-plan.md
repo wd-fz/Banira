@@ -1,12 +1,14 @@
 # Banira 部署体验优化与 Rust 运维层迁移计划
 
+> 数据库范围已更新。后续实现和验收仅面向 [SQLite](sqlite-only.md)，旧版本的验收结果仅供追溯。
+
 > 供 Codex Cloud / Claude Code 实施。建议仓库路径：`docs/deployment-experience-plan.md`。基线：已发布的 v0.3.0 及其生命周期管理实现。建议版本 v0.4.0（非既定版本）。新增命令、文件、字段均为提案，实施前核对仓库。
 
 ## 0. 范围与原则
 
 完成三个相互依赖的目标：A. 国内网络与离线部署；B. Rust 原生宿主机 CLI 及维护代理；C. HTTPS 部署向导与受限 HTTP 演示。
 
-- 保留 Flask、Vue、四种界面、SDK、WASI 判分、SQLite/PostgreSQL、现有数据卷、双主机名/Origin 隔离、权限和全部 HWF 兼容性。容器内部 Python 保留。
+- 保留 Flask、Vue、四种界面、SDK、WASI 判分、SQLite、现有数据卷、双主机名/Origin 隔离、权限和全部 HWF 兼容性。容器内部 Python 保留。
 - Linux Docker Compose 是首期目标；原生 systemd 应用部署保留文档，不新增第二套升级状态机。宿主机 agent 的 systemd 用户服务继续支持。
 - Rust 是宿主机唯一正式运维核心；安装引导脚本可以保留 Bash。不得在宿主机隐式调用 Python，容器内维护命令除外。
 - 保留 v0.3.0 的升级安全门、备份、教学期保护、状态机、审批、数据隔离和离线能力。不能用重写为理由删除已有功能。
@@ -17,7 +19,7 @@
 
 现有宿主机模块：`deploy/banira`、`deploy/install.sh`、`deploy/lifecycle/{cli,host,operations,transaction,agent,manifest,source}.py`；共享协议 `backend/banira_update_protocol.py`；现有 `deploy/tests/`、历史升级测试、release workflow。读取并冻结实际契约，不凭本计划推测旧状态字段。
 
-建立真实 v0.3.0 合成实例：SQLite、PG18、内部 CA、定时作业、答卷、附件、备份、已接管 v0.2.0 实例、有/无维护代理及待审批请求。冻结 CLI help、exit code、JSON DTO、manifest、请求/状态协议、实例配置、事务日志、备份清单、项目名及实际卷名。现有 `config/instance.json`、`state/transaction.json`、版本记录、`current`、`backups/`、`releases/` 与 agent ledger 均须兼容。
+建立真实 v0.3.0 合成实例：SQLite、内部 CA、定时作业、答卷、附件、备份、已接管 v0.2.0 实例、有/无维护代理及待审批请求。冻结 CLI help、exit code、JSON DTO、manifest、请求/状态协议、实例配置、事务日志、备份清单、项目名及实际卷名。现有 `config/instance.json`、`state/transaction.json`、版本记录、`current`、`backups/`、`releases/` 与 agent ledger 均须兼容。
 
 从旧 CLI 输出生成合成 golden fixtures；记录文件权限、原子写入、互斥锁语义、教学保护时序与恢复决策。以同一 fixture 验证 Python 与 Rust 的可观察行为；不能仅比较源码或以 mock 替代真实 Compose。
 
@@ -44,13 +46,13 @@ src/
 
 ### 2.2 CLI 功能对齐（P1）
 
-保留现有命令及参数、默认值、交互和 JSON 语义：install、adopt、check-update、status、doctor、backup、prune-backups、logs、restart、update、resume、restore、rollback、upgrade-cli、approve、agent install/enable/run/once，以及实际代码中的账号维护命令。支持 `--root`、`--json`、`--version`、`--channel`、`--yes`、`--dry-run`、`--manifest`、`--archive`、`--proof`、`--offline`、`--local-build`、PG 选项等。退出码保持 0 成功、2 无更新、3 预检失败、4 操作失败、5 需人工恢复等现有约定；确认实际错误码，不擅自改动。
+保留现有命令及参数、默认值、交互和 JSON 语义：install、adopt、check-update、status、doctor、backup、prune-backups、logs、restart、update、resume、restore、rollback、upgrade-cli、approve、agent install/enable/run/once，以及实际代码中的账号维护命令。支持 `--root`、`--json`、`--version`、`--channel`、`--yes`、`--dry-run`、`--manifest`、`--archive`、`--proof`、`--offline`、`--local-build`等。退出码保持 0 成功、2 无更新、3 预检失败、4 操作失败、5 需人工恢复等现有约定；确认实际错误码，不擅自改动。
 
 端到端验证旧实例接管、密钥/证书/卷连续性、备份 ZIP 校验、日志脱敏、备份留存及 CLI 独立升级。不依赖宿主机 Python、pip、Node 或编译器。严格 JSON schema（重复键、长度、未知字段、版本及 digest 等）；安全解包拒绝路径越界、链接和特殊文件，保留现有限额与权限。临时文件私有，敏感值不进入命令日志/JSON；保留原子 rename、fsync、项目级互斥，旧新 CLI 锁路径和语义一致。不得因重写放宽 HTTPS、签名证明或归档校验。
 
 ### 2.3 安全事务与代理（P2）
 
-Rust 原样实现并测试现有状态机，包括 CHECKING、PREFLIGHT、STAGED、MAINTENANCE、BACKING_UP、BACKUP_VERIFIED、SWITCHING、迁移/验收阶段及 SUCCEEDED、FAILED_SAFE、RECOVERY_REQUIRED；具体枚举以源码为准。先下载验证，检查课堂/临近截止/在途任务、磁盘、数据库，再关闭写入、备份、切换、单进程迁移、双 Origin TLS、实际版本/schema/worker/数据检查。未知 schema、迁移开始后失败不可盲降级；恢复到独立卷或空 PG 库，经确认切换，保留故障数据。开放新写入后不自动覆盖旧备份。SIGKILL、掉电、并发、重放均应可判定安全状态。
+Rust 原样实现并测试现有状态机，包括 CHECKING、PREFLIGHT、STAGED、MAINTENANCE、BACKING_UP、BACKUP_VERIFIED、SWITCHING、迁移/验收阶段及 SUCCEEDED、FAILED_SAFE、RECOVERY_REQUIRED；具体枚举以源码为准。先下载验证，检查课堂/临近截止/在途任务、磁盘、数据库，再关闭写入、备份、切换、单进程迁移、双 Origin TLS、实际版本/schema/worker/数据检查。未知 schema、迁移开始后失败不可盲降级；恢复到独立卷，经确认切换，保留故障数据。开放新写入后不自动覆盖旧备份。SIGKILL、掉电、并发、重放均应可判定安全状态。
 
 将 agent 一并移植：保持现有受限文件队列、心跳、修订、请求 ID、审批绑定、取消竞态、过期检查、持久 ledger、公开状态脱敏、离线候选及手动/可选稳定版自动审批策略。后台 Python 协议仍可保留在业务容器内，Rust 使用同一 JSON 契约及跨语言 fixture。主站不挂 Docker socket、不读取宿主配置；resources/worker 不接触请求队列。agent 即使主站停止仍能工作。systemd ExecStart 指向 Rust 二进制，不再指向 Python；安装/启用仍需宿主机显式授权。
 
@@ -69,11 +71,11 @@ Rust 原样实现并测试现有状态机，包括 CHECKING、PREFLIGHT、STAGED
 
 ### 3.2 完整离线包
 
-建议 `banira bundle create --version ... --arch amd64|arm64 [--pg-major 18] --output ...` 与 `banira bundle verify/import`；实际命名在 PR 固定。支持在联网中转机准备、通过学校批准的介质传入目标服务器。包内包含官方 release manifest、归档与校验、可离线验证的证明材料（如策略要求）、目标平台 Rust CLI、Banira 镜像与 Caddy 镜像导出、部署模板、离线说明及自身文件清单。不得包含生产 .env、学生数据、私钥、代理凭据。
+建议 `banira bundle create --version ... --arch amd64|arm64 --output ...` 与 `banira bundle verify/import`；实际命名在 PR 固定。支持在联网中转机准备、通过学校批准的介质传入目标服务器。包内包含官方 release manifest、归档与校验、可离线验证的证明材料（如策略要求）、目标平台 Rust CLI、Banira 镜像与 Caddy 镜像导出、部署模板、离线说明及自身文件清单。不得包含生产 .env、学生数据、私钥、代理凭据。
 
 导入时验证文件数/大小、签名策略、目标架构、官方镜像索引与平台摘要以及 docker load 后实际身份；保存原始 OCI 摘要关联，不能仅凭本地 tag 判断。必要时使用 OCI archive 保留 digest；若 Docker save/load 不能保真，设计可验证的 OCI 导入方式并实测。未找到所需镜像即报错，不在离线模式联网；Compose 禁止隐式拉取和本地现场构建。保留已有离线参数兼容及本地构建回退路径。
 
-新增完全断网 CI：网络拦截后从空 Docker 环境导入、安装、创建合成账号、交卷、判分，再升级和独立回退，检查内部 CA 与数据不变；分别覆盖 amd64/arm64，SQLite/PG18，验证损坏、错误架构、镜像缺失、证明错误及磁盘不足均安全失败。
+新增完全断网 CI：网络拦截后从空 Docker 环境导入、安装、创建合成账号、交卷、判分，再升级和独立回退，检查内部 CA 与数据不变；分别覆盖 amd64/arm64，SQLite，验证损坏、错误架构、镜像缺失、证明错误及磁盘不足均安全失败。
 
 ## 4. HTTPS/内网部署向导（P4）
 
@@ -99,7 +101,7 @@ Rust 原样实现并测试现有状态机，包括 CHECKING、PREFLIGHT、STAGED
 ## 5. 发布、兼容性和完整验收（P5）
 
 - release workflow 新增 Rust 双架构构建/原生 smoke；cargo fmt/clippy/test、锁文件、依赖审计、SBOM 及构建来源证明。发布 `banira-linux-amd64`、`banira-linux-arm64`、SHA-256 和可核验 attestation；正式清单新增兼容的 CLI 资产字段或版本化 schema，旧 CLI 对新字段的行为先测试。不得让旧版无法读取兼容升级路径，必要时提供分步过渡说明。
-- Rust 二进制与离线包采用同一正式 tag/commit；不覆盖已发布不同 digest，不将未测试候选推为 latest。保留现有 GHCR 双架构和 PG18 变体、Release、本地构建及证明策略。首次引导的信任边界写清楚，不要求安装 Rust 工具链。新宿主机前置依赖仅 Docker Engine/Compose、引导所需基本系统命令及可选功能依赖。
+- Rust 二进制与离线包采用同一正式 tag/commit；不覆盖已发布不同 digest，不将未测试候选推为 latest。保留现有 GHCR 双架构、Release、本地构建及证明策略。首次引导的信任边界写清楚，不要求安装 Rust 工具链。新宿主机前置依赖仅 Docker Engine/Compose、引导所需基本系统命令及可选功能依赖。
 - 将 README、deploy/README、生命周期报告、CLI help、版本清单 schema、协议和必要 OpenAPI 同步更新。Web 状态仍由真实 agent 决定；若新增网络/TLS 展示字段，仅脱敏只读，不提供代理密码或任意 URL 输入。
 
 | 验收场景 | 完成条件 |
@@ -107,7 +109,7 @@ Rust 原样实现并测试现有状态机，包括 CHECKING、PREFLIGHT、STAGED
 | 无 Python Linux 主机 | Rust 安装、接管、备份、更新、回退、agent 全流程成功 |
 | v0.3.0 → Rust | 合成账号、冻结名单、答案、成绩、附件、证书、审批记录保持一致 |
 | v0.2.0 历史实例 | 原接管、升级和恢复路径不退化 |
-| 双数据库/架构 | SQLite、PG18 在 amd64/arm64 真实 Compose 与判分通过 |
+| 数据库/架构 | SQLite 在 amd64/arm64 真实 Compose 与判分通过 |
 | 故障注入 | 下载、磁盘、备份、迁移、TLS、健康失败及各阶段 SIGKILL 安全处理 |
 | 代理/镜像 | 可信代理、断点续传、镜像 digest 一致性、错误证书、错误凭据测试 |
 | 完全离线 | 无网络安装、升级、回退；不隐式 pull |

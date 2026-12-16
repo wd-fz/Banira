@@ -1,5 +1,7 @@
 # 部署生命周期实施记录
 
+> 以下记录保留当时的测试范围、制品与结果。当前版本和后续开发仅支持 [SQLite](sqlite-only.md)，旧版矩阵不再作为开发或部署要求。
+
 ## P0 · 版本契约与历史基线
 
 - 历史基线为 `v0.2.0`，源码 `87d9603`，Alembic `92530ab46fa1`。原部署使用 `banira-server:local`，默认项目为 `banira`，卷为 `banira_data`、`banira_caddy-data`、`banira_caddy-config`。容器内维护命令位于 `/opt/banira/scripts/manage.py`。 [历史发行版](https://github.com/wd-fz/Banira/releases/tag/v0.2.0)
