@@ -34,7 +34,8 @@ function query(route: RouteLocationNormalized, names: string[]) {
   for (const name of names) {
     if (typeof route.query[name] === 'string') fields.set(name, route.query[name])
   }
-  return fields.size ? `?${fields}` : ''
+  const encoded = fields.toString()
+  return encoded ? `?${encoded}` : ''
 }
 
 const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = {

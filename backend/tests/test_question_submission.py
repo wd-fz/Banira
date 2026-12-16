@@ -1,8 +1,8 @@
 from datetime import timedelta
 
 from conftest import change, sign_in
-from sqlalchemy import select
-from test_flows import STUDENT
+from sqlalchemy import select, text
+from test_flows import STUDENT, publish
 from test_schedule import PLANS, classroom
 
 from banira.api import student
@@ -93,3 +93,39 @@ def test_schedule_without_deadline(app):
     result = change(teacher, "POST", PLANS + "/" + created.json["id"] + "/publish-now",
                     json={"revision": created.json["revision"]})
     assert result.status_code == 200 and result.json["deadlineAt"] is None
+
+
+def test_migration_preserves_timed_work_and_refuses_to_discard_locks(app):
+    _, teacher, group, version = classroom(app)
+    work = f"{STUDENT}/{publish(teacher, version, [group])['id']}"
+    pupil = sign_in(app, "schedule-student")
+    release = now() + timedelta(hours=4)
+    plan = {
+        "versionId": version, "classIds": [group], "releaseAt": iso(release),
+        "deadlineAt": iso(release + timedelta(hours=1)),
+    }
+    assert change(teacher, "POST", PLANS, json=plan).status_code == 201
+    answers = {"output": "a"}
+    draft = {"baseRevision": 0, "answers": answers}
+    assert change(pupil, "PUT", work + "/draft", json=draft).status_code == 200
+
+    def snapshot():
+        with app.app_context():
+            assert not db.session.execute(text("PRAGMA foreign_key_check")).all()
+            return (
+                db.session.execute(text("SELECT id, deadline_at FROM assignments")).one(),
+                db.session.execute(text("SELECT id, deadline_at FROM scheduled_publications")).one(),
+                db.session.execute(text("SELECT revision, answers FROM drafts")).one(),
+            )
+
+    original = snapshot()
+    runner = app.test_cli_runner()
+    for command in (["downgrade", "0c429ba1e7a2"], ["upgrade"]):
+        result = runner.invoke(args=["db", *command])
+        assert result.exit_code == 0, result.output
+        assert snapshot() == original
+
+    confirmed = {"requestId": "migration-confirm-1", "baseRevision": 1, "answers": answers}
+    assert change(pupil, "POST", work + "/questions/output/submit", json=confirmed).status_code == 200
+    assert runner.invoke(args=["db", "downgrade", "0c429ba1e7a2"]).exit_code != 0
+    assert len(pupil.get("/api/v1" + work + "/draft").json["confirmed"]) == 1
