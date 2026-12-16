@@ -1,0 +1,95 @@
+from datetime import timedelta
+
+from conftest import change, sign_in
+from sqlalchemy import select
+from test_flows import STUDENT
+from test_schedule import PLANS, classroom
+
+from banira.api import student
+from banira.common import iso, now
+from banira.jobs import claim, run_job
+from banira.models import Assignment, Draft, Submission, db
+
+
+def launch(app):
+    _, teacher, group, version = classroom(app)
+    body = {"versionId": version, "classIds": [group], "expectedAudienceCount": 1}
+    result = change(teacher, "POST", "/teacher/assignments", json=body)
+    assert result.status_code == 201, result.json
+    identity = result.json["id"]
+    return teacher, sign_in(app, "schedule-student"), identity, f"{STUDENT}/{identity}"
+
+
+def test_open_ended_and_immutable(app):
+    teacher, pupil, identity, work = launch(app)
+    data = pupil.get("/api/v1" + work).json
+    assert data["editable"] and data["assignment"]["deadlineAt"] is None
+    assert pupil.get("/api/v1" + work + "/draft").json["confirmed"] == []
+    answers = {"output": "a", "strings": False}
+    first = {"baseRevision": 0, "answers": answers, "requestId": "question-confirm-1"}
+    url = work + "/questions/output/submit"
+    assert change(pupil, "POST", url, json={**first, "answers": {}}).status_code == 422
+    assert change(pupil, "POST", work + "/questions/unknown/submit", json=first).status_code == 404
+    saved = change(pupil, "POST", url, json=first)
+    assert saved.status_code == 200, saved.json
+    review, = saved.json["confirmed"]
+    assert review["solution"] == "a" and review["explanation"].startswith("print()")
+    assert change(pupil, "POST", url, json=first).json == saved.json
+    assert pupil.get("/api/v1" + work + "/draft").json == saved.json
+    assert pupil.get("/api/v1" + work + "/result").status_code == 404
+    assert change(pupil, "POST", url, json={**first, "requestId": "question-confirm-2"}).status_code == 409
+    for forged in ({}, {"output": "b"}, {"output": None}):
+        update = {"baseRevision": 1, "answers": forged}
+        for verb, path, payload in [
+            ("PUT", "/draft", update), ("POST", "/submit", {**update, "requestId": "modified-final-1"}),
+        ]:
+            result = change(pupil, verb, work + path, json=payload)
+            assert result.status_code == 409 and result.json["error"]["code"] == "QUESTION_LOCKED"
+    next_answer = {**first, "baseRevision": 1, "requestId": "question-confirm-2"}
+    second = change(pupil, "POST", work + "/questions/strings/submit", json=next_answer)
+    assert second.json["confirmed"][1]["answer"] is False
+    assert len(second.json["confirmed"]) == 2
+    denied = change(pupil, "PUT", work + "/draft", json={"baseRevision": 1, "answers": {"output": "a"}})
+    assert denied.status_code == 409 and denied.json["error"]["code"] == "DRAFT_CONFLICT"
+    assert teacher.get(f"/api/v1/teacher/assignments/{identity}").json["deadlineAt"] is None
+    row, = teacher.get(f"/api/v1/teacher/assignments/{identity}/submissions").json["rows"]["items"]
+    assert row["confirmedCount"] == 2 and row["questionCount"] == 6 and row["id"] is None
+    finished = change(pupil, "POST", work + "/submit", json={
+        **next_answer, "baseRevision": 2, "requestId": "final-confirm-3",
+    })
+    assert finished.status_code == 201
+    assert pupil.get("/api/v1" + work + "/result").json["answers"][0]["solution"] == "a"
+
+
+def test_close_collects_only_locked_questions(app, monkeypatch):
+    teacher, pupil, identity, work = launch(app)
+    first = {"baseRevision": 0, "answers": {"output": "a", "strings": False}, "requestId": "single-answer-1"}
+    assert change(pupil, "POST", work + "/questions/output/submit", json=first).status_code == 200
+    path = f"/teacher/assignments/{identity}"
+    for days in (1, 2):
+        due = (now() + timedelta(days=days, hours=8)).isoformat(timespec="minutes")
+        assert change(teacher, "PATCH", path, json={"deadlineLocal": due}).status_code == 200
+    with app.app_context():
+        deadline = db.session.get(Assignment, identity).deadline_at
+        for offset in (-1, 1):
+            stamp = deadline + timedelta(hours=offset)
+            monkeypatch.setattr(student, "now", lambda: stamp)
+            job = claim(("close_attempt",), clock=lambda: stamp)
+            assert run_job(job, student.close_handler, clock=lambda: stamp)
+            if offset < 0:
+                assert not db.session.scalar(select(Submission))
+        assert not db.session.scalar(select(Draft))
+        assert db.session.scalar(select(Submission)).submitted_at == deadline
+    result = pupil.get("/api/v1" + work + "/result").json
+    assert result["answers"][0]["answer"] == "a"
+    assert result["answers"][2]["answer"] is None
+
+
+def test_schedule_without_deadline(app):
+    _, teacher, group, version = classroom(app)
+    body = {"versionId": version, "classIds": [group], "releaseAt": iso(now() + timedelta(hours=1))}
+    created = change(teacher, "POST", PLANS, json=body)
+    assert created.status_code == 201 and created.json["deadlineAt"] is None
+    result = change(teacher, "POST", PLANS + "/" + created.json["id"] + "/publish-now",
+                    json={"revision": created.json["revision"]})
+    assert result.status_code == 200 and result.json["deadlineAt"] is None

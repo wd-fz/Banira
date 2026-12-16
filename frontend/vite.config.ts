@@ -122,6 +122,7 @@ export default defineConfig(({ mode }) => {
       proxy: pages ? undefined : { '/api': { target: process.env.BANIRA_API_PROXY ?? 'http://127.0.0.1:5000' } },
     },
     build: {
+      target: 'chrome109',
       outDir: pages ? 'dist-pages' : 'dist',
       reportCompressedSize: false,
       rolldownOptions: {

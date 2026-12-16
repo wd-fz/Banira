@@ -27,7 +27,7 @@ test('authoring creates a version with safe rich content across the four interfa
   await page.getByLabel('题干', { exact: true }).fill('计算 **平方** $2^2$\n\n![追踪图](https://example.test/tracker.png)\n\n<b>原始 HTML</b>')
   await page.getByLabel('选项 1', { exact: true }).fill('**四**')
   await page.getByLabel('选项 2', { exact: true }).fill('五')
-  await page.getByLabel('截止后公开的解析').fill('私有解析')
+  await page.getByLabel('本题提交后公开的解析').fill('私有解析')
   await button('预览题目').click()
   const preview = page.locator('aside').filter({ hasText: '学生视角' })
   await expect(preview.locator('math')).toBeVisible()

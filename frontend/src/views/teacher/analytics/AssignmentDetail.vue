@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { assignmentInsights, level, levelNames, percent } from '../../../app/analytics'
 import type { AssignmentDetail } from '../../../app/analytics'
-import { formatDate } from '../../../app/format'
+import { formatDeadline, formatDate } from '../../../app/format'
 import type { Palette } from './charts'
 import { compareOption, distributionOption, rankingOption, statusNames, statusOption } from './charts'
 import EChart from './EChart.vue'
@@ -26,7 +26,7 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
       <div>
         <span class="an-badge">作业 · {{ stat.questions }} 道题</span>
         <h2 id="ad-title" style="margin-top:.45rem">{{ stat.title }}</h2>
-        <p>发布 {{ formatDate(stat.publishedAt) }} · 截止 {{ formatDate(stat.deadlineAt) }}</p>
+        <p>发布 {{ formatDate(stat.publishedAt) }} · {{ formatDeadline(stat.deadlineAt) }}</p>
       </div>
       <div class="an-hero-score"><strong>{{ percent(stat.averageRate) }}</strong><span>平均得分率 · 提交 {{ stat.submitted }}/{{ stat.expected }}</span></div>
     </section>

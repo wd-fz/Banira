@@ -9,7 +9,8 @@ export interface ScheduleInput {
   deadlineAt: string
 }
 
-export interface Plan extends ScheduleInput {
+export interface Plan extends Omit<ScheduleInput, 'deadlineAt'> {
+  deadlineAt: string | null
   id: string
   state: 'SCHEDULED' | 'PUBLISHED' | 'CANCELLED' | 'FAILED'
   revision: number

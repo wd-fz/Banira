@@ -131,7 +131,7 @@ test('CSS-free teacher and student workflows preserve the HTML assignment sandbo
     await button(student, '确认提交').click()
     await expect(student.getByRole('heading', { name: '作业成绩' })).toBeVisible()
     await expect(student.getByText('85 / 100 分', { exact: true }).last()).toBeVisible()
-    await expect(student.getByText('标准答案：', { exact: false })).toHaveCount(0)
+    await expect(student.getByText('标准答案：', { exact: false }).first()).toBeVisible()
 
     await nav(teacher, '提交与批改').click()
     await teacher.getByRole('link', { name: '查看答卷' }).click()

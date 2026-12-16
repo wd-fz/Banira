@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { defineAsyncComponent } from 'vue'
 import { answerText, formatDate, formatScore, questionTypes } from '../../app/format'
 import type { StudentResult } from '../../app/models'
 import { useResultPoll } from '../../app/useResultPoll'
@@ -14,8 +14,6 @@ import ProgramInput from './ProgramInput.vue'
 const props = defineProps<{ model: StudentResult }>()
 const CodeEditor = defineAsyncComponent(() => import('../../ui/components/AppCodeEditor.vue'))
 useResultPoll(() => props.model.assignment.status)
-// Standard answers and explanations open once the deadline has passed, so they cannot reach a classmate still working.
-const waiting = computed(() => Date.parse(props.model.assignment.deadlineAt) > Date.now())
 </script>
 
 <template>
@@ -26,7 +24,6 @@ const waiting = computed(() => Date.parse(props.model.assignment.deadlineAt) > D
     </PageHeading>
     <ScoreSummary :score="model" />
     <p v-if="model.assignment.status === 'PENDING_JUDGE'" role="status">已交卷。服务器正在判分，成绩会自动更新。</p>
-    <p v-if="waiting && model.answers.length" class="answer-note">截止时间（{{ formatDate(model.assignment.deadlineAt) }}）过后，可在这里查看每题的标准答案和解析。</p>
     <section class="section-stack">
       <div class="section-heading"><h2>我的答卷</h2></div>
       <div v-if="!model.answers.length" class="surface-card"><AppEmpty title="暂无可查看的答题内容" /></div>

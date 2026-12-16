@@ -65,12 +65,12 @@ Identifier = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 class PublishInput(Input):
     versionId: Identifier
     classIds: Annotated[list[Identifier], Field(min_length=1, max_length=100)]
-    deadlineLocal: Annotated[str, StringConstraints(max_length=64)]
+    deadlineLocal: Annotated[str, StringConstraints(max_length=64)] | None = None
     expectedAudienceCount: Annotated[int, Field(ge=0)] | None = None
 
 
 class Deadline(Input):
-    deadlineLocal: Annotated[str, StringConstraints(max_length=64)]
+    deadlineLocal: Annotated[str, StringConstraints(max_length=64)] | None
 
 
 class GradeInput(Input):
@@ -192,8 +192,8 @@ def publication_data(row):
 
 
 def publication_draft(body):
-    deadline = from_local(body.deadlineLocal)
-    if deadline <= now():
+    deadline = from_local(body.deadlineLocal) if body.deadlineLocal else None
+    if deadline and deadline <= now():
         raise ApiError(422, "INVALID_DATE", "截止时间须晚于现在。")
     version, classes, roster = publication_material(teaching_owner_id(), body.versionId, body.classIds)
     return version, classes, deadline, roster
@@ -330,11 +330,19 @@ def publication(assignment_id):
 @role_required("teacher")
 def extend_deadline(assignment_id):
     assignment = owned_assignment(assignment_id)
-    deadline = from_local(payload(Deadline).deadlineLocal)
-    if deadline < assignment.deadline_at or deadline <= now():
+    value = payload(Deadline).deadlineLocal
+    deadline = from_local(value) if value else None
+    if deadline and ((assignment.deadline_at and deadline < assignment.deadline_at) or deadline <= now()):
         raise ApiError(422, "INVALID_DATE", "请选择晚于当前截止时间和现在的时间。")
-    if assignment.deadline_at <= now() and assignment.solutions_released_at is None:
+    if assignment.deadline_at and assignment.deadline_at <= now() and assignment.solutions_released_at is None:
         assignment.solutions_released_at = assignment.deadline_at
+    if deadline and deadline != assignment.deadline_at:
+        from .student import schedule_close
+
+        for student_id in db.session.scalars(select(Draft.student_id).where(
+            Draft.assignment_id == assignment_id, Draft.confirmed != {},
+        )):
+            schedule_close(assignment_id, student_id, deadline)
     assignment.deadline_at = deadline
     audit("extend_deadline", "assignment", assignment_id)
     return {"message": "截止时间已更新。", "deadlineAt": iso(deadline)}
@@ -350,6 +358,8 @@ def submissions_query():
             Assignment.title,
             state.label("status"),
             stats.c.max_units,
+            stats.c.question_count,
+            Draft.confirmed,
         )
         .select_from(AssignmentStudent)
         .join(Assignment, Assignment.id == AssignmentStudent.assignment_id)
@@ -388,13 +398,15 @@ def submissions(assignment_id=None):
 
 
 def submission_row(row):
-    submission, student, title, status, maximum = row
+    submission, student, title, status, maximum, question_count, confirmed = row
     return {
         "id": submission.id if submission else None,
         "studentName": student,
         "assignmentTitle": title,
         "status": status,
         "submittedAt": iso(submission.submitted_at) if submission else None,
+        "confirmedCount": question_count if submission else len(confirmed or {}),
+        "questionCount": question_count,
         "totalScoreUnits": submission.total_units if submission else None,
         "maxScoreUnits": maximum,
     }

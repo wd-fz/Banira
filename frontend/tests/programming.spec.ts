@@ -7,7 +7,7 @@ const program = [{
 }]
 
 async function openAssignment(page: Page, baseURL: string | undefined, username: string, questions: object[] = program,
-  teacherName = 'trial-teacher') {
+  teacherName = 'trial-teacher', openEnded = false) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const teacher = await request.newContext({ baseURL })
   async function post(path: string, data: object) {
@@ -32,7 +32,7 @@ async function openAssignment(page: Page, baseURL: string | undefined, username:
   const { versionId } = await imported.json()
   const { id } = await post('/teacher/assignments', {
     versionId, classIds: [classroom], expectedAudienceCount: 1,
-    deadlineLocal: new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 16),
+    deadlineLocal: openEnded ? undefined : new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 16),
   })
   const teacherState = await teacher.storageState()
   await teacher.dispose()
@@ -357,4 +357,36 @@ test('reconnect stops after three retries, keeps the draft and still allows a ma
   expect(writes).toBe(5)
   expect(submissions).toBe(0)
   expect(await readCopy(page)).toBeNull()
+})
+
+test('confirm one question, restore the lock in lite and collect the last answer', async ({ page, baseURL }) => {
+  const { path, button } = await openAssignment(page, baseURL, 'single-confirm', [
+    { id: 'square', type: 'programming', content: '输出平方', code: 'print(3 ** {{power}})',
+      blanks: [{ id: 'power', label: '指数' }], maxScoreUnits: 100, explanation: '平方的指数是二。',
+      grading: { blanks: { power: { accepted: ['2'], scoreUnits: 100 } } } },
+    { id: 'check', type: 'true_false', content: '三的平方等于九。', maxScoreUnits: 100,
+      grading: { answer: true }, explanation: '三乘三等于九。' },
+  ], 'trial-teacher', true)
+  await page.goto(path)
+  await expect(page.getByText('无截止时间', { exact: false })).toBeVisible()
+  await expect(button('提交本题')).toBeDisabled()
+  await button('定位未填的空').click()
+  const field = page.getByRole('textbox', { name: '指数', exact: true })
+  await expect(field).toBeFocused()
+  await field.fill('2')
+  await button('提交本题').click()
+  await button('确认提交本题').click()
+  await expect(page.getByText('平方的指数是二。')).toBeVisible()
+  await expect(page.getByText('三乘三等于九。')).toHaveCount(0)
+  await expect(field).toHaveCount(0)
+  await page.goto('/lite.html#' + path)
+  await expect(page.getByText('第 1 题已提交，不能修改')).toBeVisible()
+  await expect(button('提交本题')).toHaveCount(0)
+  await button('下一题').click()
+  await page.getByRole('radio', { name: '正确', exact: true }).check()
+  await button('提交本题').click()
+  await button('确认提交本题').click()
+  await expect(page).toHaveURL(/\/result$/)
+  await expect(page.getByText('三乘三等于九。', { exact: false })).toBeVisible()
+  await expect(page.getByText('2 / 2 分', { exact: true }).last()).toBeVisible()
 })

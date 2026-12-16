@@ -4,7 +4,7 @@ import { CircleCheck, CloudUpload, FileText, Send } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useUiController } from '../../app/controller'
-import { answerText, formatDate, formatScore, hasAnswer, questionTypes, timeZoneLabel } from '../../app/format'
+import { answerText, formatDeadline, formatDate, formatScore, hasAnswer, questionTypes, timeZoneLabel } from '../../app/format'
 import type { Answer, Attempt } from '../../app/models'
 import { useAppearance } from '../../stores/appearance'
 import { token } from '../../ui/motion/tokens'
@@ -79,6 +79,10 @@ watch(() => appearance.motionEnabled, on => {
 })
 const dialog = ref<'submit' | 'conflict' | 'leave' | null>(null)
 const submitted = ref(false)
+const target = ref<string>()
+const locked = computed(() => new Map(props.model.confirmed?.map(item => [item.question.id, item])))
+const review = computed(() => locked.value.get(question.value?.id ?? ''))
+const targetIndex = computed(() => props.model.questions.findIndex(item => item.id === target.value))
 const { pending, error, notice, run, clear } = useOperation()
 const assignment = computed(() => props.model.assignment)
 const draft = computed(() => props.model.draft)
@@ -139,10 +143,11 @@ async function select(index: number) {
 }
 
 function change(answer: Answer) {
-  if (question.value && editable.value && !props.model.submissionRetry) controller.setAnswer?.(assignment.value.id, question.value.id, answer)
+  if (question.value && editable.value && !review.value && !pending.value && !props.model.submissionRetry) controller.setAnswer?.(assignment.value.id, question.value.id, answer)
 }
 
-function askSubmit() {
+function askSubmit(id?: string) {
+  target.value = props.model.retryQuestion ?? id
   if (!editable.value || choosing.value || pending.value || finishLeave || !online.value) return
   clear()
   dialog.value = draft.value.status === 'conflict' ? 'conflict' : 'submit'
@@ -157,9 +162,15 @@ watch(() => controller.requestSubmit?.value, id => {
 
 async function submit() {
   if (!editable.value) return
-  if (!await run({ type: 'submit', assignmentId: assignment.value.id })) {
+  const result = await run({ type: 'submit', assignmentId: assignment.value.id, questionId: target.value })
+  if (!result) {
     if (draft.value.status === 'conflict') dialog.value = 'conflict'
     else if (!props.model.submissionRetry) dialog.value = null
+    return
+  }
+  if (result.partial) {
+    close()
+    if (targetIndex.value >= 0) await select(targetIndex.value)
     return
   }
   submitted.value = true
@@ -183,14 +194,14 @@ function setFrame(frame: HTMLIFrameElement | null) {
     <PageHeading :assignment="assignment" :title="assignment.title" :description="assignment.description" :description-format="assignment.descriptionFormat"
       :back="{ to: { name: 'student-assignments' }, label: '我的作业' }">
       <template #summary>
-        <div class="attempt-meta"><AssignmentChip :status="assignment.status" /> <span>{{ formatDate(assignment.deadlineAt) }} 截止 · {{ timeZoneLabel() }}</span></div>
+        <div class="attempt-meta"><AssignmentChip :status="assignment.status" /> <span>{{ formatDeadline(assignment.deadlineAt) }} · {{ timeZoneLabel() }}</span></div>
       </template>
       <template v-if="editable && !choosing" #actions>
         <AppButton variant="outlined" :loading="pending && !dialog" :disabled="draft.status === 'saving' || model.submissionRetry || !online"
           @click="draft.status === 'conflict' ? (dialog = 'conflict') : run({ type: 'draft:save', assignmentId: assignment.id })">
           <CloudUpload :size="18" aria-hidden="true" /> {{ draft.status === 'conflict' ? '处理冲突' : '保存草稿' }}
         </AppButton>
-        <AppButton :disabled="pending || !online" @click="askSubmit"><Send :size="18" aria-hidden="true" /> {{ model.submissionRetry ? '重试提交' : '正式提交' }}</AppButton>
+        <AppButton :disabled="pending || !online" @click="askSubmit()"><Send :size="18" aria-hidden="true" /> {{ model.submissionRetry ? '重试提交' : '正式提交' }}</AppButton>
       </template>
     </PageHeading>
 
@@ -214,29 +225,49 @@ function setFrame(frame: HTMLIFrameElement | null) {
                 <RichContent :value="question.content" format="markdown" />
               </div>
               <h2 v-else id="question-title" ref="questionHeading" tabindex="-1">{{ question.content }}</h2>
-              <QuestionInput v-if="editable" :question="question" :value="model.answers[question.id]"
+              <QuestionInput v-if="editable && !review" :question="question" :value="model.answers[question.id]"
                 :disabled="pending || model.submissionRetry" label-id="question-title" @change="change" />
-              <p v-else class="saved-answer">{{ answerText(question, model.answers[question.id]) }}</p>
+              <p v-else-if="!review" class="saved-answer">{{ answerText(question, model.answers[question.id]) }}</p>
             </div>
           </Transition>
           </div>
           <div ref="controls" class="question-controls">
             <AppButton variant="outlined" :disabled="questionIndex === 0 || pending" @click="select(questionIndex - 1)">上一题</AppButton>
-            <AppButton v-if="editable && !model.submissionRetry && model.answers[question.id] != null" variant="text" :disabled="pending" @click="change(null)">清空作答</AppButton>
+            <AppButton v-if="editable && !review && !model.submissionRetry && model.answers[question.id] != null" variant="text" :disabled="pending" @click="change(null)">清空作答</AppButton>
             <AppButton variant="tonal" :disabled="questionIndex >= model.questions.length - 1 || pending" @click="select(questionIndex + 1)">下一题</AppButton>
           </div>
         </article>
         <div v-else class="surface-card"><AppEmpty title="暂无题目" /></div>
+        <section v-if="question && !choosing && (editable || review)" class="surface-card section-stack">
+          <label v-if="assignment.renderer === 'html'">选择要提交或查看的题目
+            <select v-model="questionIndex" :disabled="pending">
+              <option v-for="(item, i) in model.questions" :key="item.id" :value="i">第 {{ i + 1 }} 题 · {{ item.content }}{{ locked.has(item.id) ? '（已提交）' : '' }}</option>
+            </select>
+          </label>
+          <div v-if="review" class="section-stack" role="status">
+            <strong>第 {{ questionIndex + 1 }} 题已提交，不能修改</strong>
+            <div>我的答案<p class="saved-answer">{{ answerText(question, review.answer) }}</p></div>
+            <div v-if="review.solution != null"><strong>标准答案</strong><p class="saved-answer">{{ answerText(question, review.solution) }}</p></div>
+            <div v-if="review.explanation"><strong>解析</strong><RichContent :value="review.explanation" :format="review.explanationFormat" /></div>
+            <p v-if="!review.explanation && review.solution == null">本题未提供公开参考答案或解析。</p>
+          </div>
+          <div v-else class="section-heading">
+            <span>提交后可查看本题解析，其他题仍可作答。</span>
+            <AppButton :disabled="pending || !online || model.submissionRetry || !hasAnswer(question, model.answers[question.id])"
+              @click="askSubmit(question.id)">提交本题</AppButton>
+          </div>
+        </section>
       </div>
       <aside class="surface-card section-stack progress-card" aria-labelledby="progress-title">
         <div class="section-heading"><h2 id="progress-title"><FileText :size="20" aria-hidden="true" /> 作答进度</h2></div>
+        <p>已提交 {{ locked.size }} / {{ model.questions.length }} 题</p>
         <div class="progress-label"><strong>{{ answered }} / {{ model.questions.length }} 题</strong><span>{{ unanswered }} 题未完成</span></div>
         <AppProgress :value="answered" :max="model.questions.length" label="本作业作答进度" />
         <nav v-if="assignment.renderer === 'native' || !editable" class="question-nav" aria-label="题号导航">
           <button v-for="(item, index) in model.questions" :key="item.id" type="button"
             :data-answered="hasAnswer(item, model.answers[item.id])" :aria-current="questionIndex === index ? 'step' : undefined"
-            :aria-label="`第 ${index + 1} 题，${hasAnswer(item, model.answers[item.id]) ? '已作答' : '未完成'}`"
-            :disabled="pending" @click="select(index)">{{ index + 1 }}</button>
+            :aria-label="`第 ${index + 1} 题，${locked.has(item.id) ? '已提交' : hasAnswer(item, model.answers[item.id]) ? '已作答' : '未完成'}`"
+            :disabled="pending" @click="select(index)">{{ index + 1 }}{{ locked.has(item.id) ? '✓' : '' }}</button>
         </nav>
         <p v-if="editable" class="draft-state" role="status">
           <CircleCheck v-if="draft.status === 'saved'" :size="17" aria-hidden="true" />
@@ -245,12 +276,13 @@ function setFrame(frame: HTMLIFrameElement | null) {
       </aside>
     </div>
 
-    <AppDialog :open="dialog === 'submit'" title="确认正式提交" :busy="pending" @close="close()">
-      <p>{{ unanswered ? `还有 ${unanswered} 题未完成。` : '全部题目已作答。' }}正式提交后无法修改答案。</p>
+    <AppDialog :open="dialog === 'submit'" :title="target ? '确认提交本题' : '确认正式提交'" :busy="pending" @close="close()">
+      <p v-if="target">第 {{ targetIndex + 1 }} 题提交后无法修改。{{ locked.size + 1 === model.questions.length ? '这是最后一题，提交后将自动交卷。' : '其他题会保存为草稿。' }}</p>
+      <p v-else>{{ unanswered ? `还有 ${unanswered} 题未完成。` : '全部题目已作答。' }}正式提交后无法修改答案。</p>
       <AppNotice :error="error" />
       <div class="dialog-actions">
         <AppButton variant="text" :disabled="pending" @click="close()">继续作答</AppButton>
-        <AppButton :loading="pending" :disabled="!online" @click="submit">确认提交</AppButton>
+        <AppButton :loading="pending" :disabled="!online" @click="submit">{{ target ? '确认提交本题' : '确认提交' }}</AppButton>
       </div>
     </AppDialog>
     <AppDialog :open="dialog === 'conflict'" title="选择保留的草稿" :busy="pending" @close="close()">

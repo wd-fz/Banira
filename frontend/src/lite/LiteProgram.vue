@@ -40,11 +40,12 @@ async function run() {
 </script>
 
 <template>
+  <p v-if="editable"><strong>请在代码下方的编号输入框中填空。</strong>填写后可以在代码里看到变化。</p>
   <p><label>Python 代码<br><textarea :value="preview" cols="25" rows="6" readonly spellcheck="false"></textarea></label></p>
   <template v-if="editable">
     <p v-for="blank in blanks" :key="blank.id">
       {{ blank.number }} <label>{{ blank.label }}<br>
-        <input :value="filled[blank.id] ?? ''" size="18" maxlength="2000" spellcheck="false" autocomplete="off" autocapitalize="off"
+        <input :value="filled[blank.id] ?? ''" placeholder="在这里填空" size="18" maxlength="2000" spellcheck="false" autocomplete="off" autocapitalize="off"
           @input="edit(blank.id, $event)" @compositionend="edit(blank.id, $event)">
       </label>
     </p>

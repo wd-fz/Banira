@@ -3,9 +3,10 @@ import { ApiFailure } from './api'
 import type { BaniraApi } from './api'
 import { clearPersonalDrafts, draftPersistence, editedTime, sessionDraftKey } from './draftPersistence'
 import type { CachedCopy, SubmitSnapshot } from './draftPersistence'
-import type { Answer, Answers, DraftState } from './models'
+import type { Answer, AnswerReview, Answers, DraftState } from './models'
 
 export interface ServerDraft {
+  confirmed?: AnswerReview[]
   revision: number
   answers: Answers
   updatedAt?: string
@@ -26,13 +27,17 @@ export async function createDraftSession(
   assignmentId: string,
   options: { versionId: string; allowPersonal: boolean; recheck: () => Promise<boolean> },
   server: ServerDraft,
-  update: (answers: Answers, state: DraftState, retry: boolean) => void,
+  update: (answers: Answers, state: DraftState, retry: boolean, confirmed: AnswerReview[], retryQuestion?: string) => void,
 ) {
   const store = draftPersistence(userId, assignmentId, options.versionId, options.allowPersonal)
   const path = `/student/assignments/${encodeURIComponent(assignmentId)}`
   let state: DraftState = server.revision ? { status: 'saved', savedAt: server.updatedAt } : { status: 'idle' }
   let revision = server.revision
   let answers = server.answers
+  let confirmed = server.confirmed ?? []
+  function preserveConfirmed(values: Answers) {
+    return { ...values, ...Object.fromEntries(confirmed.map(item => [item.question.id, item.answer])) }
+  }
   let remote: ServerDraft | undefined
   let submission: SubmitSnapshot | undefined
   let dirty = false
@@ -46,7 +51,7 @@ export async function createDraftSession(
   let retries = 0
 
   function report() {
-    if (!disposed) update(answers, state, Boolean(submission))
+    if (!disposed) update(answers, state, Boolean(submission), confirmed, submission?.questionId)
   }
 
   function cache() {
@@ -115,7 +120,7 @@ export async function createDraftSession(
       state = { status: 'error', message: '提交结果待核对。重试将使用同一份答卷。' }
       return
     }
-    answers = entry.answers
+    answers = preserveConfirmed(entry.answers)
     dirty = true
     revision = entry.revision
     if (server.revision !== entry.revision) {
@@ -171,7 +176,7 @@ export async function createDraftSession(
   }
 
   function edit(questionId: string, value: Answer) {
-    if (submission || submitting || disposed || state.status === 'local-conflict') return
+    if (submission || submitting || disposed || state.status === 'local-conflict' || confirmed.some(item => item.question.id === questionId)) return
     const edited = { ...answers, [questionId]: value }
     if (!bounded(edited, maxAnswerBytes)) {
       state = { status: 'error', message: '答卷超过大小限制，请缩短答案。' }
@@ -198,7 +203,9 @@ export async function createDraftSession(
       const result = await api.change<ServerDraft>(`${path}/draft`, 'PUT', { baseRevision: revision, answers: snapshot })
       retries = 0
       revision = result.revision
+      confirmed = result.confirmed ?? []
       dirty = snapshot !== answers
+      if (confirmed.length) answers = preserveConfirmed(answers)
       state = dirty ? { status: 'dirty' } : { status: 'saved', savedAt: result.updatedAt }
       cache()
       report()
@@ -221,6 +228,8 @@ export async function createDraftSession(
   async function resolve(choice: 'local' | 'server') {
     if (!remote || disposed) return
     revision = remote.revision
+    confirmed = remote.confirmed ?? []
+    answers = preserveConfirmed(answers)
     retries = 0
     if (choice === 'server') {
       answers = remote.answers
@@ -242,7 +251,7 @@ export async function createDraftSession(
     }
   }
 
-  async function submit() {
+  async function submit(questionId?: string) {
     if (submitting) throw new ApiFailure(409, 'SUBMIT_BUSY', '正在核对交卷结果。')
     if (!navigator.onLine) throw new ApiFailure(0, 'OFFLINE', '恢复网络后才能确认交卷。')
     if (state.status === 'local-conflict') throw new ApiFailure(409, 'LOCAL_DRAFT_CONFLICT', '请先选择要恢复的草稿。')
@@ -252,13 +261,25 @@ export async function createDraftSession(
     try {
       await flight?.catch(() => undefined)
       if (remote) throw new ApiFailure(409, 'DRAFT_CONFLICT', '请先处理草稿冲突。')
-      submission ??= { requestId: crypto.randomUUID(), baseRevision: revision, answers }
+      submission ??= { questionId, requestId: crypto.randomUUID(), baseRevision: revision, answers }
       cache()
       report()
-      await api.change(`${path}/submit`, 'POST', submission)
+      const { questionId: target, ...body } = submission
+      const url = target ? `${path}/questions/${encodeURIComponent(target)}/submit` : `${path}/submit`
+      const result = await api.change<ServerDraft | { id: string }>(url, 'POST', body)
       dirty = false
       submission = undefined
+      if ('revision' in result) {
+        revision = result.revision
+        answers = result.answers
+        confirmed = result.confirmed ?? []
+        state = { status: 'saved', savedAt: result.updatedAt }
+        cache()
+        report()
+        return true
+      }
       cache()
+      return false
     } catch (error) {
       if (error instanceof ApiFailure && error.status >= 400 && error.status < 500 && error.status !== 408) {
         if (submission && error.code !== 'ALREADY_SUBMITTED') dirty = true

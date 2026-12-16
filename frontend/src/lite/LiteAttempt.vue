@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useUiController } from '../app/controller'
-import { answerText, assignmentStates, blankLabel, formatDate, formatScore, hasAnswer, questionTypes, timeZoneLabel } from '../app/format'
+import { answerText, assignmentStates, blankLabel, formatDeadline, formatScore, hasAnswer, questionTypes, timeZoneLabel } from '../app/format'
 import type { Answer, Attempt } from '../app/models'
 import { online } from '../app/offline'
 import { useOperation } from '../app/useOperation'
@@ -22,6 +22,9 @@ const questionHeading = ref<HTMLElement>()
 const confirmation = ref<HTMLElement>()
 const confirmSubmit = ref(false)
 const submitted = ref(false)
+const target = ref<string>()
+const locked = computed(() => new Map(props.model.confirmed?.map(item => [item.question.id, item])))
+const review = computed(() => locked.value.get(question.value?.id ?? ''))
 
 const assignment = computed(() => props.model.assignment)
 const draft = computed(() => props.model.draft)
@@ -53,7 +56,7 @@ window.addEventListener('beforeunload', unload)
 onUnmounted(() => window.removeEventListener('beforeunload', unload))
 
 function change(answer: Answer) {
-  if (question.value && editable.value && !pending.value && !props.model.submissionRetry) {
+  if (question.value && editable.value && !review.value && !pending.value && !props.model.submissionRetry) {
     controller.setAnswer?.(assignment.value.id, question.value.id, answer)
   }
 }
@@ -74,7 +77,8 @@ async function select(next: number) {
   questionHeading.value?.focus()
 }
 
-function editHelp() {
+function editHelp(id?: string) {
+  target.value = props.model.retryQuestion ?? id
   if (!editable.value || pending.value || draft.value.status === 'conflict' || !online.value) return
   clear()
   confirmSubmit.value = true
@@ -89,7 +93,12 @@ watch(() => controller.requestSubmit?.value, id => {
 })
 
 async function submit() {
-  if (await run({ type: 'submit', assignmentId: assignment.value.id })) {
+  const result = await run({ type: 'submit', assignmentId: assignment.value.id, questionId: target.value })
+  if (result?.partial) {
+    confirmSubmit.value = false
+    const current = props.model.questions.findIndex(item => item.id === target.value)
+    if (current >= 0) await select(current)
+  } else if (result) {
     submitted.value = true
     await router.push({ name: 'student-result', params: { id: assignment.value.id } })
   } else {
@@ -101,8 +110,9 @@ async function submit() {
 <template>
   <h2>{{ assignment.title }}</h2>
   <p v-if="assignment.description">{{ assignment.description }}</p>
-  <p>{{ assignmentStates[assignment.status].label }} · {{ formatDate(assignment.deadlineAt) }} 截止 · {{ timeZoneLabel() }}</p>
+  <p>{{ assignmentStates[assignment.status].label }} · {{ formatDeadline(assignment.deadlineAt) }} · {{ timeZoneLabel() }}</p>
   <p v-if="model.questions.length">已答 {{ answered }} / {{ model.questions.length }} 题</p>
+  <p>已提交 {{ locked.size }} / {{ model.questions.length }} 题</p>
   <p v-if="model.submissionRetry" role="status">提交结果待核对，重试会使用同一份答卷。</p>
   <LiteNotice :error="error || (draft.status === 'error' ? draft.message : '')" :notice="notice" />
   <DraftRecovery v-if="draft.status === 'local-conflict'" :assignment-id="assignment.id" :draft="draft" :questions="model.questions" lite />
@@ -111,13 +121,13 @@ async function submit() {
   <template v-else-if="question">
     <label>题号
       <select :value="index" @change="select(Number(($event.target as HTMLSelectElement).value))">
-        <option v-for="(item, number) in model.questions" :key="item.id" :value="number">第 {{ number + 1 }} 题</option>
+        <option v-for="(item, number) in model.questions" :key="item.id" :value="number">第 {{ number + 1 }} 题{{ locked.has(item.id) ? '（已提交）' : '' }}</option>
       </select>
     </label>
     <article :key="question.id">
       <h3 ref="questionHeading" tabindex="-1" id="question-title"><LiteText :value="question.content" /></h3>
       <p>{{ questionTypes[question.type] }} · {{ formatScore(question.maxScoreUnits) }} 分</p>
-      <fieldset v-if="editable" :disabled="pending || model.submissionRetry || confirmSubmit" aria-labelledby="question-title">
+      <fieldset v-if="editable && !review" :disabled="pending || model.submissionRetry || confirmSubmit" aria-labelledby="question-title">
         <template v-if="question.type === 'single_choice' || question.type === 'multiple_choice'">
           <p v-for="option in question.options" :key="option.id">
             <label>
@@ -154,6 +164,24 @@ async function submit() {
     </p>
   </template>
   <p v-else>暂无题目。</p>
+  <template v-if="question && draft.status !== 'local-conflict'">
+    <label v-if="html">选择要提交或查看的题目
+      <select v-model="index" :disabled="pending || confirmSubmit">
+        <option v-for="(item, i) in model.questions" :key="item.id" :value="i">第 {{ i + 1 }} 题 · {{ item.content }}</option>
+      </select>
+    </label>
+    <div v-if="review" role="status">
+      <strong>第 {{ index + 1 }} 题已提交，不能修改</strong>
+      <p v-if="html">我的答案　<LiteText :value="answerText(question, review.answer)" /></p>
+      <p v-if="review.solution != null">标准答案　<LiteText :value="answerText(question, review.solution)" /></p>
+      <p v-if="review.explanation">解析　<LiteText :value="review.explanation" /></p>
+      <p v-if="!review.explanation && review.solution == null">本题未提供公开参考答案或解析。</p>
+    </div>
+    <p v-else-if="editable && !confirmSubmit">
+      <button type="button" :disabled="pending || model.submissionRetry || !online || draft.status === 'conflict' || !hasAnswer(question, value)"
+        @click="editHelp(question.id)">提交本题</button> 提交后可查看本题解析，其他题仍可作答。
+    </p>
+  </template>
   <template v-if="editable && draft.status !== 'local-conflict'">
     <fieldset v-if="draft.status === 'conflict'">
       <legend>草稿冲突</legend>
@@ -172,9 +200,10 @@ async function submit() {
       <button type="button" :disabled="pending" @click="run({ type: 'draft:resolve', assignmentId: assignment.id, choice: 'server' })">采用服务端草稿</button>
     </fieldset>
     <fieldset v-else-if="confirmSubmit">
-      <legend ref="confirmation" tabindex="-1">确认正式提交</legend>
-      <p>还有 {{ model.questions.length - answered }} 题未完成。正式提交后无法修改。</p>
-      <button type="button" :disabled="pending || !online" @click="submit">确认提交</button>
+      <legend ref="confirmation" tabindex="-1">{{ target ? '确认提交本题' : '确认正式提交' }}</legend>
+      <p v-if="target">第 {{ model.questions.findIndex(item => item.id === target) + 1 }} 题提交后无法修改。{{ locked.size + 1 === model.questions.length ? '这是最后一题，提交后将自动交卷。' : '其他题会保存为草稿。' }}</p>
+      <p v-else>还有 {{ model.questions.length - answered }} 题未完成。正式提交后无法修改。</p>
+      <button type="button" :disabled="pending || !online" @click="submit">{{ target ? '确认提交本题' : '确认提交' }}</button>
       <button type="button" :disabled="pending" @click="confirmSubmit = false">继续作答</button>
     </fieldset>
     <template v-else>
@@ -184,7 +213,7 @@ async function submit() {
       <p>
         <button type="button" :disabled="pending || draft.status === 'saving' || model.submissionRetry || !online"
           @click="run({ type: 'draft:save', assignmentId: assignment.id })">保存草稿</button>
-        <button type="button" :disabled="pending || !online" @click="editHelp">{{ model.submissionRetry ? '重试提交' : '正式提交' }}</button>
+        <button type="button" :disabled="pending || !online" @click="editHelp()">{{ model.submissionRetry ? '重试提交' : '正式提交' }}</button>
       </p>
     </template>
   </template>

@@ -92,7 +92,7 @@ watch(() => props.model.versions, versions => {
           <summary>判分规则</summary><pre>{{ JSON.stringify(version.grading[question.id], null, 2) }}</pre>
         </details>
         <div v-if="version.explanations?.[question.id]" class="template-explanation">
-          <strong>解析</strong><span class="muted">（截止后对已交卷学生可见）</span>
+          <strong>解析</strong><span class="muted">（学生提交本题后可见）</span>
           <RichContent :value="version.explanations[question.id]!" :format="version.explanationFormats?.[question.id]" />
         </div>
         <ProgramInput v-if="question.type === 'programming'" :code="question.code" :blanks="question.blanks"

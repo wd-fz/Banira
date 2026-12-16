@@ -33,7 +33,8 @@ const options = [
     <AppTable label="提交记录" :row-key="row => JSON.stringify([row.studentName, row.assignmentTitle])" :rows="model.rows" :headers="headers" empty="当前筛选下没有提交记录" @page="page">
       <template #default="{ row }">
         <td><strong>{{ row.studentName }}</strong></td><td>{{ row.assignmentTitle }}</td>
-        <td><AssignmentChip :status="row.status" /></td><td>{{ row.submittedAt ? formatDate(row.submittedAt) : '—' }}</td>
+        <td><AssignmentChip :status="row.status" />
+          <small v-if="!row.id && row.confirmedCount"> 已提交 {{ row.confirmedCount }} / {{ row.questionCount }} 题</small></td><td>{{ row.submittedAt ? formatDate(row.submittedAt) : '—' }}</td>
         <td>{{ row.totalScoreUnits == null ? '—' : `${formatScore(row.totalScoreUnits)} / ${formatScore(row.maxScoreUnits)}` }}</td>
         <td>
           <AppButton v-if="row.id" :to="{ name: 'teacher-grade', params: { id: row.id } }" variant="tonal">

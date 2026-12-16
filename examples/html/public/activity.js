@@ -42,7 +42,7 @@ function render(context) {
         field.append(label)
       }
     }
-    field.disabled = Boolean(context.readOnly)
+    field.disabled = Boolean(context.readOnly || context.lockedQuestionIds?.includes(question.id))
     questions.append(field)
   }
 }
@@ -56,7 +56,10 @@ sdk.ready().then(context => {
   sdk.on('DRAFT_STATUS', event => {
     const labels = { dirty: '有未同步的修改', saving: '正在保存…', saved: '草稿已保存', error: '保存失败', conflict: '草稿冲突，请在主界面处理。' }
     state.textContent = labels[event.status] ?? ''
-    if (event.restored) render(context)
+    if (event.restored) {
+      context.lockedQuestionIds = event.lockedQuestionIds ?? context.lockedQuestionIds
+      render(context)
+    }
   })
 }).catch(() => { state.textContent = '连接超时，请在 Banira 中重新加载作业。' })
 save.addEventListener('click', sdk.saveDraft)

@@ -6356,7 +6356,7 @@
         ]
       },
       "patch": {
-        "summary": "延长截止时间",
+        "summary": "设置、延长或取消截止时间",
         "tags": [
           "teacher"
         ],
@@ -6379,8 +6379,15 @@
                   "type": "object",
                   "properties": {
                     "deadlineAt": {
-                      "type": "string",
-                      "format": "date-time"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "message": {
                       "type": "string"
@@ -6478,8 +6485,15 @@
                                 "format": "date-time"
                               },
                               "deadlineAt": {
-                                "type": "string",
-                                "format": "date-time"
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date-time"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               },
                               "state": {
                                 "enum": [
@@ -6652,8 +6666,15 @@
                       "format": "date-time"
                     },
                     "deadlineAt": {
-                      "type": "string",
-                      "format": "date-time"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "state": {
                       "enum": [
@@ -6781,8 +6802,15 @@
                       "format": "date-time"
                     },
                     "deadlineAt": {
-                      "type": "string",
-                      "format": "date-time"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "state": {
                       "enum": [
@@ -6910,8 +6938,15 @@
                       "format": "date-time"
                     },
                     "deadlineAt": {
-                      "type": "string",
-                      "format": "date-time"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "state": {
                       "enum": [
@@ -7051,8 +7086,15 @@
                       "format": "date-time"
                     },
                     "deadlineAt": {
-                      "type": "string",
-                      "format": "date-time"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "state": {
                       "enum": [
@@ -7192,8 +7234,15 @@
                       "format": "date-time"
                     },
                     "deadlineAt": {
-                      "type": "string",
-                      "format": "date-time"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "state": {
                       "enum": [
@@ -7333,8 +7382,15 @@
                       "format": "date-time"
                     },
                     "deadlineAt": {
-                      "type": "string",
-                      "format": "date-time"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "state": {
                       "enum": [
@@ -9568,6 +9624,102 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/DraftInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/student/assignments/{assignment_id}/questions/{question_id}/submit": {
+      "post": {
+        "summary": "锁定本题并返回已提交题目的解析，最后一题自动交卷",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Draft"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Receipt"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "最后一题交卷成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "最后一题交卷成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "question_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitInput"
               }
             }
           }
@@ -14804,9 +14956,16 @@
         "additionalProperties": false,
         "properties": {
           "deadlineLocal": {
-            "maxLength": 64,
-            "title": "Deadlinelocal",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadlinelocal"
           }
         },
         "required": [
@@ -14896,9 +15055,17 @@
             "type": "array"
           },
           "deadlineLocal": {
-            "maxLength": 64,
-            "title": "Deadlinelocal",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Deadlinelocal"
           },
           "expectedAudienceCount": {
             "anyOf": [
@@ -14916,8 +15083,7 @@
         },
         "required": [
           "versionId",
-          "classIds",
-          "deadlineLocal"
+          "classIds"
         ],
         "title": "PublishInput",
         "type": "object"
@@ -15370,9 +15536,17 @@
             "type": "string"
           },
           "deadlineAt": {
-            "maxLength": 64,
-            "title": "Deadlineat",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Deadlineat"
           },
           "revision": {
             "minimum": 0,
@@ -15384,7 +15558,6 @@
           "versionId",
           "classIds",
           "releaseAt",
-          "deadlineAt",
           "revision"
         ],
         "title": "ScheduleEdit",
@@ -15422,16 +15595,23 @@
             "type": "string"
           },
           "deadlineAt": {
-            "maxLength": 64,
-            "title": "Deadlineat",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Deadlineat"
           }
         },
         "required": [
           "versionId",
           "classIds",
-          "releaseAt",
-          "deadlineAt"
+          "releaseAt"
         ],
         "title": "ScheduleInput",
         "type": "object"
@@ -16657,8 +16837,15 @@
             ]
           },
           "deadlineAt": {
-            "type": "string",
-            "format": "date-time"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "questionCount": {
             "type": "integer"
@@ -16729,12 +16916,64 @@
                 "type": "null"
               }
             ]
+          },
+          "confirmed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "question": {
+                  "$ref": "#/components/schemas/PublicQuestion"
+                },
+                "answer": {
+                  "$ref": "#/components/schemas/AnswerValue"
+                },
+                "scoreUnits": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "feedback": {
+                  "type": "string"
+                },
+                "tests": {
+                  "type": "object",
+                  "properties": {
+                    "passed": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "passed",
+                    "total"
+                  ]
+                },
+                "solution": {
+                  "$ref": "#/components/schemas/AnswerValue"
+                },
+                "explanation": {
+                  "type": "string"
+                },
+                "explanationFormat": {
+                  "$ref": "#/components/schemas/ContentFormat"
+                }
+              },
+              "required": [
+                "question",
+                "answer"
+              ]
+            }
           }
         },
         "required": [
           "answers",
           "revision",
-          "updatedAt"
+          "updatedAt",
+          "confirmed"
         ]
       },
       "Receipt": {
@@ -17234,8 +17473,15 @@
             "format": "date-time"
           },
           "deadlineAt": {
-            "type": "string",
-            "format": "date-time"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "classLabel": {
             "type": "string"
@@ -17324,6 +17570,12 @@
                     },
                     "maxScoreUnits": {
                       "type": "integer"
+                    },
+                    "confirmedCount": {
+                      "type": "integer"
+                    },
+                    "questionCount": {
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -17333,7 +17585,9 @@
                     "status",
                     "submittedAt",
                     "totalScoreUnits",
-                    "maxScoreUnits"
+                    "maxScoreUnits",
+                    "confirmedCount",
+                    "questionCount"
                   ]
                 }
               },
@@ -17666,8 +17920,15 @@
                   "format": "date-time"
                 },
                 "deadlineAt": {
-                  "type": "string",
-                  "format": "date-time"
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "questions": {
                   "type": "array",
@@ -17897,8 +18158,15 @@
                       "type": "string"
                     },
                     "deadlineAt": {
-                      "type": "string",
-                      "format": "date-time"
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "audience": {
                       "type": "integer"

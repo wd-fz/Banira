@@ -77,7 +77,7 @@ export interface Assignment {
   classLabel?: string
   renderer: Renderer
   status: AssignmentStatus
-  deadlineAt: string
+  deadlineAt: string | null
   questionCount: number
   answeredCount?: number
   maxScoreUnits?: number
@@ -108,7 +108,9 @@ export interface Attempt {
   answers: Answers
   editable: boolean
   draft: DraftState
+  confirmed?: AnswerReview[]
   submissionRetry?: boolean
+  retryQuestion?: string
   html?: HtmlResource
 }
 
@@ -124,11 +126,11 @@ export interface AnswerReview {
   answer: Answer
   scoreUnits?: number | null
   feedback?: string
-  /** Programming, after the deadline: how many of the hidden tests passed. */
+  /** Programming, after submission: how many of the hidden tests passed. */
   tests?: { passed: number; total: number }
-  /** After the deadline: the standard answer, shaped like a student's answer. */
+  /** After submission: the standard answer, shaped like a student's answer. */
   solution?: Answer
-  /** After the deadline: the teacher's explanation, if the homework has one. */
+  /** After submission: the teacher's explanation, if the homework has one. */
   explanation?: string
   explanationFormat?: ContentFormat
 }
@@ -198,7 +200,7 @@ export interface HomeworkVersion {
   createdAt: string
   questions: Question[]
   grading?: Record<string, unknown>
-  /** Teacher-only: each question's explanation, shown to students after the deadline. */
+  /** Teacher-only: each question's explanation, shown after the question is submitted. */
   explanations?: Record<string, string>
   explanationFormats?: Record<string, ContentFormat>
   /** Teacher-only: each question's knowledge points. */
@@ -235,7 +237,7 @@ export interface Publication {
   id: string
   title: string
   publishedAt: string
-  deadlineAt: string
+  deadlineAt: string | null
   classLabel: string
   audienceCount: number
   submittedCount: number
@@ -267,6 +269,8 @@ export interface TeacherDashboard {
 export interface SubmissionRow {
   id: string | null
   assignmentTitle: string
+  confirmedCount: number
+  questionCount: number
   studentName: string
   status: AssignmentStatus
   submittedAt: string | null
@@ -319,7 +323,7 @@ export interface OverviewStudent {
 
 export interface AnalyticsOverview {
   classes: { id: string; name: string; average: number | null; students: OverviewStudent[] }[]
-  assignments: { id: string; title: string; deadlineAt: string; audience: number; submitted: number; pending: number; average: number | null }[]
+  assignments: { id: string; title: string; deadlineAt: string | null; audience: number; submitted: number; pending: number; average: number | null }[]
 }
 
 export interface Analytics {

@@ -24,6 +24,13 @@ const props = defineProps<{
 const emit = defineEmits<{ change: [value: Answer] }>()
 
 const filled = computed<Record<string, string>>(() => props.value && typeof props.value === 'object' && !Array.isArray(props.value) ? props.value : {})
+const codeArea = ref<HTMLElement>()
+function focusBlank(id?: string) {
+  const fields = Array.from(codeArea.value?.querySelectorAll<HTMLInputElement>('input.code-blank') ?? [])
+  const target = fields.find(field => id ? field.dataset.blank === id : !field.value.trim()) ?? fields[0]
+  target?.focus()
+  target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
 const parts = computed(() => programParts(props.code))
 const labels = computed(() => Object.fromEntries(props.blanks.map((blank, index) => [blank.id, blankLabel(blank.label, index)])))
 const circled = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'
@@ -31,7 +38,7 @@ const numbers = computed(() => Object.fromEntries(props.blanks.map((blank, index
 /** A blank's width in monospace columns: wide (CJK) characters take two. */
 function width(text = '') {
   const columns = [...text].reduce((sum, char) => sum + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(char) ? 2 : 1), 0)
-  return Math.max(3, columns + 1) + 'ch'
+  return Math.max(text ? 4 : 10, columns + 1) + 'ch'
 }
 const stdin = ref(props.samples?.[0]?.input ?? '')
 const { running, result, engine: selected, run: execute } = useProgramRunner()
@@ -77,10 +84,14 @@ onMounted(() => {
 
 <template>
   <div class="program">
-    <div class="program-code" :aria-labelledby="labelId" role="group">
+    <div v-if="!disabled" class="blank-guide">
+      <span>点击代码中带编号的输入框填空，按 Tab 跳到下一空。</span>
+      <AppButton variant="tonal" @click="focusBlank()">定位未填的空</AppButton>
+    </div>
+    <div ref="codeArea" class="program-code" :aria-labelledby="labelId" role="group">
       <pre><code><template v-for="(part, index) in parts" :key="index"><template v-if="'text' in part">{{ part.text }}</template><input
         v-else-if="!disabled" class="code-blank" :value="filled[part.blank] ?? ''" :aria-label="labels[part.blank]"
-        :placeholder="numbers[part.blank]" :style="{ width: width(filled[part.blank]) }"
+        :data-blank="part.blank" :placeholder="numbers[part.blank] + ' 填这里'" :style="{ width: width(filled[part.blank]) }"
         spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="2000"
         @input="update(part.blank, ($event.target as HTMLInputElement).value)" /><span
         v-else class="code-blank code-fill" :data-check="checks ? String(Boolean(checks[part.blank])) : undefined"
@@ -90,7 +101,9 @@ onMounted(() => {
     </div>
     <template v-if="!codeOnly">
     <ol class="program-blanks" aria-label="需要补全的空">
-      <li v-for="blank in blanks" :key="blank.id"><span class="blank-number" aria-hidden="true">{{ numbers[blank.id] }}</span>{{ labels[blank.id] }}</li>
+      <li v-for="blank in blanks" :key="blank.id"><button v-if="!disabled" type="button" @click="focusBlank(blank.id)">
+        <span class="blank-number">{{ numbers[blank.id] }}</span> {{ labels[blank.id] }} · {{ filled[blank.id]?.trim() ? '已填' : '去填写' }}
+      </button><template v-else>{{ numbers[blank.id] }} {{ labels[blank.id] }}</template></li>
     </ol>
 
     <dl v-if="samples?.length" class="program-samples">
@@ -150,7 +163,11 @@ onMounted(() => {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app-primary) 38%, transparent);
   transition: box-shadow .15s, background-color .15s;
 }
-.code-blank::placeholder { color: var(--app-primary); opacity: .75; }
+.blank-guide { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.program-blanks button { color: var(--app-primary); text-decoration: underline; text-underline-offset: .25em; padding: .35rem 0; }
+input.code-blank { border: 1px solid var(--app-primary); background-color: var(--app-paper); }
+input.code-blank:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+.code-blank::placeholder { color: var(--app-primary); opacity: 1; }
 .code-blank:hover { background: color-mix(in srgb, var(--app-primary) 16%, transparent); }
 .code-blank:focus { background: var(--app-paper); box-shadow: inset 0 0 0 2px var(--app-primary); }
 .code-fill { display: inline-flex; align-items: center; gap: 2px; min-width: 2ch; justify-content: center; }

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { level, percent } from '../../../app/analytics'
 import type { Dashboard } from '../../../app/analytics'
-import { formatDate } from '../../../app/format'
+import { formatDeadline } from '../../../app/format'
 import type { Target } from './target'
 import { useSort } from './useSort'
 
@@ -35,7 +35,7 @@ const knowledge = computed(() => new Map(items.value.map(item => [item.id, [...n
           <tr v-for="item in sorted" :key="item.id" class="clickable" @click="emit('open', { assignment: item.id })">
             <td style="min-width: 220px">
               <button type="button" class="an-link" @click.stop="emit('open', { assignment: item.id })">{{ item.title }}</button>
-              <span class="sub">{{ item.questions }} 道题 · 截止 {{ formatDate(item.deadlineAt) }}</span>
+              <span class="sub">{{ item.questions }} 道题 · {{ formatDeadline(item.deadlineAt) }}</span>
               <span v-if="knowledge.get(item.id)?.length" class="an-chips" style="margin-top:.3rem">
                 <span v-for="name in knowledge.get(item.id)!.slice(0, 4)" :key="name" class="an-badge">{{ name }}</span>
                 <span v-if="knowledge.get(item.id)!.length > 4" class="an-badge">+{{ knowledge.get(item.id)!.length - 4 }}</span>

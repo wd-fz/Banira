@@ -15,7 +15,19 @@ async function runnerUrl(signal: AbortSignal) {
 async function isolatedRun(engine: PythonEngine, signal: AbortSignal, program?: { code: string; stdin: string }): Promise<RunResult> {
   const failure: RunResult = { status: 'unavailable', stdout: '', stderr: '运行环境加载失败。', engine }
   try {
-    const url = await runnerUrl(AbortSignal.any([signal, AbortSignal.timeout(15_000)]))
+    // Chromium 109 on Windows 7 supports AbortController but not AbortSignal.any.
+    const loading = new AbortController()
+    const abort = () => loading.abort()
+    if (signal.aborted) return failure
+    signal.addEventListener('abort', abort, { once: true })
+    const lookupTimeout = window.setTimeout(abort, 15_000)
+    let url: URL
+    try {
+      url = await runnerUrl(loading.signal)
+    } finally {
+      clearTimeout(lookupTimeout)
+      signal.removeEventListener('abort', abort)
+    }
     if (signal.aborted) return failure
     return await new Promise<RunResult>(resolve => {
       const frame = document.createElement('iframe')

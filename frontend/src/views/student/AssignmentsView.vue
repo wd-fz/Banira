@@ -2,7 +2,7 @@
 import { BookOpenText, CalendarClock, ChevronRight, CircleCheck, Clock3, CodeXml, ListTodo, PencilLine } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import { useUiController } from '../../app/controller'
-import { formatDate } from '../../app/format'
+import { formatDeadline } from '../../app/format'
 import type { Assignment, StudentAssignments } from '../../app/models'
 import { useQuery } from '../../app/useQuery'
 import { useAppearance } from '../../stores/appearance'
@@ -50,7 +50,7 @@ function actionText(item: Assignment) {
     <HeroBanner
       :title="`你好，${viewer?.displayName ?? '同学'}`"
       :description="model.nextAssignment
-        ? `${model.nextAssignment.title} · ${formatDate(model.nextAssignment.deadlineAt)} 截止`
+        ? `${model.nextAssignment.title} · ${formatDeadline(model.nextAssignment.deadlineAt)}`
         : model.counts.todo ? `还有 ${model.counts.todo} 份作业待完成` : '当前没有待提交的作业。'"
     >
       <AppButton v-if="model.nextAssignment" :to="destination(model.nextAssignment)">
@@ -91,7 +91,7 @@ function actionText(item: Assignment) {
             </div>
             <div class="assignment-meta">
               <span>{{ [item.classLabel, item.renderer === 'html' ? 'HTML 交互作业' : `${item.questionCount} 题`].filter(Boolean).join(' · ') }}</span>
-              <span><CalendarClock :size="16" aria-hidden="true" />{{ formatDate(item.deadlineAt) }} 截止</span>
+              <span><CalendarClock :size="16" aria-hidden="true" />{{ formatDeadline(item.deadlineAt) }}</span>
             </div>
           </div>
           <div v-if="item.answeredCount != null && item.status === 'IN_PROGRESS'" class="assignment-progress">

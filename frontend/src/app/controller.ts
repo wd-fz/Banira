@@ -81,7 +81,9 @@ export type UiAction =
   | { type: 'profile:appearance'; appearance: Appearance }
   | { type: 'page:reload'; path: string }
   | { type: 'result:refresh'; path: string }
-  | { type: 'draft:save' | 'submit' | 'html:reload'; assignmentId: string }
+  | { type: 'draft:save'; assignmentId: string }
+  | { type: 'html:reload'; assignmentId: string }
+  | { type: 'submit'; assignmentId: string; questionId?: string }
   | { type: 'draft:resolve'; assignmentId: string; choice: 'local' | 'server' }
   | { type: 'draft:choose-cache'; assignmentId: string; id: string | null }
   | ({ type: 'class:create' } & ClassInput)
@@ -164,7 +166,7 @@ export interface TemporaryCredential {
 }
 
 export type Outcome =
-  | { ok: true; message?: string; audienceCount?: number; credentials?: TemporaryCredential[]; draft?: TeacherDraft;
+  | { ok: true; partial?: boolean; message?: string; audienceCount?: number; credentials?: TemporaryCredential[]; draft?: TeacherDraft;
       templateId?: string; versionId?: string; bankItem?: BankQuestion; assembly?: AssemblyPreview; addedCount?: number;
       spreadsheet?: SpreadsheetPreview; draftId?: string; practiceSet?: PracticeSet; practiceResult?: PracticeResult;
       quizId?: string; liveQuestions?: ListPage<{ id: string; text: string; kind: string }>; liveReceipt?: LiveReceipt;

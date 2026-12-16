@@ -51,7 +51,7 @@ def test_versioned_text_formats_and_private_explanation(app):
     })
     assert receipt.status_code == 201, receipt.json
     before = student.get(f"/api/v1{path}/result")
-    assert b"HIDDEN_RICH_FIXTURE" not in before.data and b"explanationFormat" not in before.data
+    assert b"HIDDEN_RICH_FIXTURE" in before.data and before.json["answers"][0]["explanationFormat"] == "markdown"
     with app.app_context():
         assignment = db.session.get(Assignment, assigned["id"])
         assignment.deadline_at = now() - timedelta(seconds=1)

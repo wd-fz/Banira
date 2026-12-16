@@ -33,6 +33,7 @@ export interface HomeworkContext {
   questions: PublicQuestion[]
   answers: AnswerMap
   deadlineAt: string
+  lockedQuestionIds?: string[]
   readOnly?: boolean
   theme: Theme
 }

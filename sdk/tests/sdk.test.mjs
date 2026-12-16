@@ -62,6 +62,10 @@ test('SDK restores answers, validates updates, and binds notifications to its ch
   assert.equal(out.at(-3).message.payload.value, true)
   assert.equal(out.at(-2).message.type, 'SAVE_DRAFT_REQUEST')
   assert.equal(out.at(-1).message.type, 'SUBMIT_REQUEST')
+  deliver({ type: 'DRAFT_STATUS', protocolVersion: 1, channelId: channel,
+    payload: { status: 'saved', answers: { x: true }, lockedQuestionIds: ['x'] } })
+  assert.throws(() => sdk.setAnswer('x', false), { name: 'TypeError' })
+  assert.equal(sdk.getAnswer('x'), true)
   let updates = 0
   const remove = sdk.on('THEME_CHANGED', () => updates++)
   const theme = { type: 'THEME_CHANGED', protocolVersion: 1, channelId: channel, payload: { colorMode: 'dark' } }

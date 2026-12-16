@@ -50,7 +50,7 @@ async function publish() {
 
 <template>
   <div class="page-stack">
-    <PageHeading title="发布作业" description="选择作业版本、班级和截止时间。">
+    <PageHeading title="发布作业" description="选择作业版本和班级。默认无截止时间。">
       <template #actions><AppButton :to="{ name: 'teacher-schedule' }" variant="outlined">定时发布</AppButton></template>
     </PageHeading>
     <section class="surface-card stack">
@@ -58,7 +58,7 @@ async function publish() {
       <form class="stack" @submit.prevent="preview">
         <div class="form-grid">
           <AppSelect v-model="versionId" label="作业版本" placeholder="选择版本" :options="model.versions" required :disabled="pending" />
-          <AppTextField v-model="deadlineLocal" label="截止时间" type="datetime-local" :hint="timeZoneLabel()" required :disabled="pending" />
+          <AppTextField v-model="deadlineLocal" label="截止时间" type="datetime-local" :hint="'留空则无截止时间 · ' + timeZoneLabel()" :disabled="pending" />
         </div>
         <fieldset class="publish-classes" :disabled="pending">
           <legend class="app-field-label">目标班级</legend>
@@ -81,7 +81,7 @@ async function publish() {
       <PublicationTable :rows="model.assignments" @page="page" />
     </section>
     <AppDialog :open="Boolean(question)" title="确认发布作业" :busy="pending" @close="dismiss">
-      <p v-if="question">作业将发布给 <strong>{{ question.count }}</strong> 名学生。发布时将保存作业版本和学生名单。</p>
+      <p v-if="question">作业将发布给 <strong>{{ question.count }}</strong> 名学生。{{ question.deadlineLocal ? question.deadlineLocal.replace('T', ' ') + ' 截止' : '无截止时间' }}。发布时将保存作业版本和学生名单。</p>
       <AppNotice :error="error" :issues="issues" />
       <div class="dialog-actions">
         <AppButton variant="text" :disabled="pending" @click="dismiss">返回修改</AppButton>
