@@ -80,8 +80,10 @@ def specification():
     from banira.api.student import DraftInput, SubmitInput
     from banira.api.teacher import Deadline, GradeSet, PublishInput
 
+    from banira.mcp.account import Access, Decision
+
     schemas = {}
-    for model in (Appearance, Login, PasswordChange, Profile, ClassInput, ClassUpdate, StudentInput, CloudImport,
+    for model in (Access, Decision, Appearance, Login, PasswordChange, Profile, ClassInput, ClassUpdate, StudentInput, CloudImport,
                   CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput, KnowledgeInput,
                   CommitDraft, CreateDraft, DraftRevision, EditDraft, AddToDraft, AssemblyInput, BankEdit,
                   BankInput, ImportVersion, TagQuestions, ScheduleEdit, ScheduleInput, ScheduleRevision,
@@ -234,6 +236,22 @@ def specification():
     add("POST", "/me/password", "修改密码并撤销旧会话", ref("Viewer"), body="PasswordChange", **account)
     add("GET", "/me/preferences", "查看界面引擎、配色和动画设置", ref("Appearance"), **account)
     add("PUT", "/me/preferences", "保存界面引擎、配色和动画设置", ref("Appearance"), body="Appearance", **account)
+
+    mcp = "/me/mcp"
+    consent = obj(id=S, name=S, callback=S, scope=S)
+    connection = obj(id=S, name=S, tools=array(S), oauth=B, scope=S, expiresAt=D, lastUsed=nullable(D))
+    tool = obj(name=S, label=S, mode={"enum": ["read", "write", "confirm"]})
+    pending = obj(id=S, name=S, tool=S, targets=array(S), arguments={"type": "object"}, expiresAt=D)
+    event = obj(at=D, action=S, client=S, tool=nullable(S))
+    add("GET", mcp, "教师本人查看 MCP 授权、待确认操作和访问历史",
+        obj(url=token, consent=nullable(consent), tools=array(tool), connections=array(connection),
+            pending=array(pending), events=array(event)), parameters=(("flow", S, "query"),), **account)
+    add("POST", mcp, "教师本人签发凭证或处理 OAuth 授权",
+        {"oneOf": [obj(token=S, id=S), obj(redirect=token)]}, body="Access", **account)
+    add("PUT", mcp + "/connections/{key}", "教师本人修改工具权限", ref("Message"), body="Access", **account)
+    add("DELETE", mcp + "/connections/{key}", "教师本人撤销连接", ref("Message"), **account)
+    add("POST", mcp + "/pending/{key}", "教师本人确认或拒绝操作",
+        obj(("result",), message=S, result={}), body="Decision", **account)
 
     admin = {"role": "admin"}
     admin_user = obj(id=S, username=S, displayName=S, role={"enum": ["teacher", "student", "admin"]}, active=B, mustChangePassword=B)

@@ -3,16 +3,16 @@ name: Teacher MCP
 on:
   push:
     branches: [main]
-    paths: ['teacher-mcp/**', 'backend/**', 'specifications/**', 'examples/native-hwf.json', '.github/workflows/teacher-mcp.yml']
+    paths: ['backend/**', 'specifications/**', 'examples/native-hwf.json', '.github/workflows/teacher-mcp.yml']
   pull_request:
-    paths: ['teacher-mcp/**', 'backend/**', 'specifications/**', 'examples/native-hwf.json', '.github/workflows/teacher-mcp.yml']
+    paths: ['backend/**', 'specifications/**', 'examples/native-hwf.json', '.github/workflows/teacher-mcp.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  stdio:
+  streamable-http:
     strategy:
       fail-fast: false
       matrix:
@@ -29,20 +29,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: |
-            teacher-mcp/uv.lock
             backend/uv.lock
       - run: uv sync --directory backend --locked --python 3.12
-      - run: uv run --directory backend --locked ruff check ../teacher-mcp
-      - run: uv build --wheel teacher-mcp -o dist
-      - run: uv sync --directory teacher-mcp --locked --no-editable --python 3.12
-      - name: Connect the MCP SDK to the installed service and a real HTTPS classroom
-        shell: bash
-        run: |
-          export BANIRA_TEST_PYTHON="$(uv run --directory backend --locked python -c 'import sys; print(sys.executable)' | tr -d '\r')"
-          uv run --directory teacher-mcp --locked --no-editable python -I -m unittest discover -s tests -v
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: matrix.os == 'ubuntu-latest'
-        with:
-          name: banira-teacher-mcp
-          path: dist/*.whl
-          if-no-files-found: error
+      - name: Exercise MCP discovery, OAuth PKCE and tool calls
+        run: uv run --directory backend --locked --python 3.12 --with mcp==1.30.0 pytest -q tests/mcp_sdk.py

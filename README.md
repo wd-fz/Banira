@@ -22,19 +22,13 @@
 - **界面**提供 Material 3 Expressive（默认）、Miuix 和 Konsta UI · iOS 三套组件库主题。极简 HTML 可从独立入口打开，使用浏览器原生控件和零 CSS，适合低性能设备。[Windows 7 机房的 Python 试运行说明](docs/usage.md#windows-7-机房) [组件覆盖与交接](docs/claude-handoff.md#组件覆盖) · [Miuix Vue](https://github.com/YuKongA/miuix-vue) · [Konsta UI](https://konstaui.com/vue)
 - 正式服务使用 Flask 和 SQLite，数据库保存在本地持久卷。交互 HTML 作业由独立资源端提供，通过 SDK 接入作答流程。
 
-## 教师本地 MCP
+## 教师 MCP 服务
 
-教师可以用自己的 Claude Desktop、VS Code 或其他支持本地 stdio 的 MCP 客户端连接学校的 Banira。支持建班、题库组卷、作业发布、逐题批改、学情分析、实时课堂和表格导入导出。适用于 v0.8.1 教学服务，无需修改学校服务器。
+教师登录学校主站，打开 **个人与外观 → MCP 服务**，复制地址到自己的 AI 客户端。选择 **Streamable HTTP** 和 **OAuth**，在浏览器里核对回调地址、勾选工具并授权。服务随网站部署，教师电脑无需安装 Python、uv 或单独的 MCP 进程。
 
-在教师电脑安装 [uv](https://docs.astral.sh/uv/getting-started/installation/) 后运行以下命令。登录时输入学校主站地址，密码只在本机终端填写。
+支持建班、题库组卷、发布作业、批改、学情分析、实时课堂和表格导入导出，共 90 个工具。默认仅选择出题指南、教师概览和班级列表。发布、改分、重置学生密码等操作还需教师在网站逐次确认。仅在学校允许的客户端和模型上处理教学资料。
 
-```sh
-uv tool install --python 3.12 "banira-teacher-mcp @ https://github.com/wd-fz/Banira/archive/refs/heads/main.zip#subdirectory=teacher-mcp"
-banira-mcp login
-banira-mcp config
-```
-
-把最后输出的配置添加到客户端。默认只读，需编辑和发布时用 `banira-mcp config --write`。使用前请确认学校允许所选模型处理相应资料。[教师接入指南、权限与操作示例](docs/teacher-mcp.md)
+[连接客户端、设置权限和处理待办](docs/teacher-mcp.md) · 需要已升级的 HTTPS 教学主站。静态演示无此服务。
 
 ## GitHub Pages 演示
 
