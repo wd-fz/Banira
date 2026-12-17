@@ -133,6 +133,8 @@ def begin_write():
     """Serialize read-modify-write operations before checking deadlines and revisions."""
     db.session.rollback()
     db.session.execute(text("BEGIN IMMEDIATE"))
+    if g.get("recheck_mcp"):
+        g.recheck_mcp()
 
 
 def write(fn):

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TeacherMcp from '../ui/components/TeacherMcp.vue'
 import OfflineDraftSettings from '../ui/components/OfflineDraftSettings.vue'
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
@@ -62,6 +63,7 @@ async function avatar(event: Event) {
     <p><RouterLink :to="{ name: 'appearance' }">外观设置</RouterLink></p>
   </form>
   <template v-if="route.name === 'settings' || route.name === 'appearance'">
+    <TeacherMcp v-if="route.name === 'settings' && viewer?.role === 'teacher' && controller.mcp" :key="viewer.id" :client="controller.mcp" />
     <OfflineDraftSettings v-if="route.name === 'settings' && viewer?.role === 'student'" :viewer="viewer" />
     <form @submit.prevent="selectInterface">
       <p>

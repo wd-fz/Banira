@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TeacherMcp from '../../ui/components/TeacherMcp.vue'
 import OfflineDraftSettings from '../../ui/components/OfflineDraftSettings.vue'
 import { Check, Monitor, Moon, Sun } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
@@ -85,6 +86,7 @@ async function saveAvatar() {
       :title="deviceOnly ? '外观设置' : '个人与外观'"
       :back="deviceOnly ? { to: { name: viewer?.mustChangePassword ? 'change-password' : 'login' }, label: '返回登录' } : undefined"
     />
+    <TeacherMcp v-if="signedIn && viewer?.role === 'teacher' && controller.mcp" :key="viewer.id" :client="controller.mcp" :button="AppButton" :field="AppTextField" />
     <OfflineDraftSettings v-if="signedIn && viewer?.role === 'student'" :viewer="viewer" />
     <div class="settings-grid">
       <section v-if="signedIn && viewer" class="surface-card stack">
@@ -197,4 +199,15 @@ async function saveAvatar() {
 .python-badge { margin-left: .3rem; padding: .05rem .45rem; border-radius: 999px; background: var(--app-primary-container); color: var(--app-on-primary-container); font-size: .72rem; font-weight: 650; vertical-align: middle; }
 .color-swatch { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; color: white; }
 @media (max-width: 980px) { .settings-grid { grid-template-columns: 1fr; } }
+</style>
+
+<style>
+.teacher-mcp { overflow-wrap: anywhere; }
+.teacher-mcp :is(summary, label) { cursor: pointer; }
+.teacher-mcp summary { padding-block: .55rem; font-weight: 600; }
+.teacher-mcp .actions { display: flex; gap: .65rem; align-items: center; flex-wrap: wrap; }
+.teacher-mcp .mcp-tools { display: grid; gap: .8rem; padding-block: .7rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+.teacher-mcp :is(textarea, pre) { width: 100%; max-height: 20rem; overflow: auto; white-space: pre-wrap; }
+.teacher-mcp :is(select, textarea, input[type="search"]) { border: 1px solid currentColor; border-radius: .75rem; padding: .55rem; color: inherit; background: transparent; max-width: 100%; }
+.teacher-mcp article { padding-block: .8rem; }
 </style>

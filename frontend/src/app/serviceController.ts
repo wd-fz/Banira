@@ -1,3 +1,4 @@
+import { teacherMcp } from './mcp'
 import { ref, shallowRef, watch } from 'vue'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded, Router } from 'vue-router'
 import { adminTabs, type AdminPage, type AdminTab, type UpdatePage } from './admin'
@@ -701,6 +702,7 @@ export function createServiceController(router: Router, options: {
   const controller: UiController = {
     viewer, pages, preparePage, requestSubmit,
     operations: Boolean(options.operationsIdentity),
+    mcp: options.operationsIdentity ? undefined : teacherMcp(api),
     async download(path) {
       try {
         await api.get(path, {}, undefined, async response => {

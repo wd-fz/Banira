@@ -103,9 +103,11 @@ watchEffect(() => {
   if (!route.name) return
   document.title = route.meta.title ? `${route.meta.title} · Banira` : 'Banira · 信息技术作业'
   if (viewer.value?.mustChangePassword && route.name !== 'change-password' && route.name !== 'appearance') {
-    void router.replace({ name: 'change-password' })
+    void router.replace({ name: 'change-password', query: { mcp: route.query.mcp } })
   } else if (viewer.value && !viewer.value.mustChangePassword && ['login', 'change-password'].includes(String(route.name))) {
-    void router.replace({ name: roleHome[viewer.value.role] })
+    void router.replace(viewer.value.role === 'teacher' && route.query.mcp
+      ? { name: 'settings', query: { mcp: route.query.mcp } }
+      : { name: roleHome[viewer.value.role] })
   } else if (!viewer.value && route.name === 'change-password') {
     void router.replace({ name: 'login' })
   }

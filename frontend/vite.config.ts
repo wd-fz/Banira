@@ -119,7 +119,8 @@ export default defineConfig(({ mode }) => {
         fileURLToPath(new URL('../sdk/src/', import.meta.url)),
         ...(pages ? [fileURLToPath(new URL('../examples/', import.meta.url))] : []),
       ] },
-      proxy: pages ? undefined : { '/api': { target: process.env.BANIRA_API_PROXY ?? 'http://127.0.0.1:5000' } },
+      proxy: pages ? undefined : Object.fromEntries(['/api', '/mcp', '/oauth/', '/.well-known/oauth-'].map(path =>
+        [path, { target: process.env.BANIRA_API_PROXY ?? 'http://127.0.0.1:5000' }])),
     },
     build: {
       target: 'chrome109',

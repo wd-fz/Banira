@@ -600,3 +600,46 @@ class AiUsage(db.Model):
     owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
     day: Mapped[str] = mapped_column(db.String(10), primary_key=True, index=True)
     requests: Mapped[int]
+
+
+class McpFlow(db.Model):
+    """Short-lived browser-bound OAuth request. No teacher until consent."""
+    __tablename__ = "mcp_flows"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    client_id: Mapped[str]
+    name: Mapped[str]
+    callback: Mapped[str]
+    challenge: Mapped[str]
+    scope: Mapped[str]
+    state: Mapped[str]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class McpGrant(db.Model):
+    __tablename__ = "mcp_grants"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    version: Mapped[int]
+    name: Mapped[str]
+    audience: Mapped[str]
+    scope: Mapped[str]
+    tools: Mapped[list[str]] = mapped_column(db.JSON)
+    client_id: Mapped[str | None]
+    callback: Mapped[str | None]
+    challenge: Mapped[str | None]
+    code_hash: Mapped[str | None] = mapped_column(unique=True)
+    access_hash: Mapped[str | None] = mapped_column(unique=True)
+    refresh_hash: Mapped[str | None]
+    access_until: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    last_used: Mapped[datetime | None]
+
+
+class McpPending(db.Model):
+    __tablename__ = "mcp_pending"
+    id: Mapped[str] = mapped_column(primary_key=True, default=identifier)
+    grant_id: Mapped[str] = mapped_column(ForeignKey("mcp_grants.id", ondelete="CASCADE"), index=True)
+    tool: Mapped[str]
+    arguments: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    receipt: Mapped[dict[str, Any] | None] = mapped_column(db.JSON(none_as_null=True))
+    expires_at: Mapped[datetime] = mapped_column(index=True)

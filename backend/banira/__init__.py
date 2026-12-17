@@ -183,6 +183,7 @@ def create_app(overrides=None):
     from .cli import register_cli
     from .jobs import install_cli
     from .judging import handler as judge_handler
+    from .mcp import register as register_mcp
     from .ops_jobs import register as register_operations_cli
 
     for blueprint in (
@@ -191,6 +192,7 @@ def create_app(overrides=None):
         teacher.bp, student.bp, analytics_bp, admin_updates.bp,
     ):
         app.register_blueprint(blueprint, url_prefix="/api/v1")
+    register_mcp(app, csrf)
     register_cli(app)
     register_operations_cli(app)
     app.extensions["banira_job_handlers"] = {

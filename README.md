@@ -22,6 +22,14 @@
 - **界面**提供 Material 3 Expressive（默认）、Miuix 和 Konsta UI · iOS 三套组件库主题。极简 HTML 可从独立入口打开，使用浏览器原生控件和零 CSS，适合低性能设备。[Windows 7 机房的 Python 试运行说明](docs/usage.md#windows-7-机房) [组件覆盖与交接](docs/claude-handoff.md#组件覆盖) · [Miuix Vue](https://github.com/YuKongA/miuix-vue) · [Konsta UI](https://konstaui.com/vue)
 - 正式服务使用 Flask 和 SQLite，数据库保存在本地持久卷。交互 HTML 作业由独立资源端提供，通过 SDK 接入作答流程。
 
+## 教师 MCP 服务
+
+教师登录学校主站，打开 **个人与外观 → MCP 服务**，复制地址到自己的 AI 客户端。选择 **Streamable HTTP** 和 **OAuth**，在浏览器里核对回调地址、勾选工具并授权。服务随网站部署，教师电脑无需安装 Python、uv 或单独的 MCP 进程。
+
+支持建班、题库组卷、发布作业、批改、学情分析、实时课堂和表格导入导出，共 90 个工具。默认仅选择出题指南、教师概览和班级列表。发布、改分、重置学生密码等操作还需教师在网站逐次确认。仅在学校允许的客户端和模型上处理教学资料。
+
+[连接客户端、设置权限和处理待办](docs/teacher-mcp.md) · 需要已升级的 HTTPS 教学主站。静态演示无此服务。
+
 ## GitHub Pages 演示
 
 在线演示无需登录，可切换学生和教师身份，体验样例作业、作答、批改、组卷和课堂测验。演示使用虚构数据，改动保存在当前标签页，刷新会恢复样例。 [在线演示](https://wd-fz.github.io/Banira/)

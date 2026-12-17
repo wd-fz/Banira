@@ -157,7 +157,10 @@ def register_cli(app):
 
     @app.cli.command("prune-audit")
     def prune_audit():
+        from .mcp.oauth import cleanup
+
         begin_write()
+        cleanup()
         cutoff = now() - timedelta(days=app.config["AUDIT_RETENTION_DAYS"])
         logs = db.session.execute(delete(AuditLog).where(AuditLog.created_at < cutoff)).rowcount
         db.session.execute(delete(AuthSession).where(AuthSession.expires_at < now()))

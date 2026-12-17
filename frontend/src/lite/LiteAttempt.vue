@@ -167,9 +167,10 @@ async function submit() {
   <template v-if="question && draft.status !== 'local-conflict'">
     <label v-if="html">选择要提交或查看的题目
       <select v-model="index" :disabled="pending || confirmSubmit">
-        <option v-for="(item, i) in model.questions" :key="item.id" :value="i">第 {{ i + 1 }} 题 · {{ item.content }}</option>
+        <option v-for="(item, i) in model.questions" :key="item.id" :value="i">第 {{ i + 1 }} 题{{ locked.has(item.id) ? '（已提交）' : '' }}</option>
       </select>
     </label>
+    <p v-if="html"><LiteText :value="question.content" /></p>
     <div v-if="review" role="status">
       <strong>第 {{ index + 1 }} 题已提交，不能修改</strong>
       <p v-if="html">我的答案　<LiteText :value="answerText(question, review.answer)" /></p>
