@@ -130,16 +130,22 @@ onMounted(() => run(async () => { await load(); if (consent.value) edit() }))
       <template v-if="consent">
         <h3>授权 {{ consent.name }} 连接教师账号</h3>
         <p>客户端名称由对方提供。请核对回调地址，只授权你主动发起且信任的连接。</p>
-        <code dir="ltr">{{ consent.callback }}</code>
+        <code v-if="button" dir="ltr">{{ consent.callback }}</code>
+        <textarea v-else aria-label="回调地址" rows="3" readonly dir="ltr" :value="consent.callback" />
       </template>
       <template v-else>
         <p>在自己的 AI 客户端添加 Streamable HTTP 服务，选择 OAuth 并在浏览器里授权。请先确认学校允许模型处理相关资料。</p>
         <div class="actions">
-          <code>{{ status.url }}</code>
+          <code v-if="button">{{ status.url }}</code>
+          <textarea v-else aria-label="服务地址" rows="2" readonly :value="status.url" />
           <component :is="button ?? 'button'" variant="tonal" @click="copy(status.url)">复制地址</component>
           <component :is="button ?? 'button'" variant="tonal" @click="copy(config)">{{ secret ? '复制含凭证的配置' : '复制客户端配置' }}</component>
         </div>
-        <details v-if="!secret"><summary>查看客户端配置</summary><pre>{{ config }}</pre></details>
+        <details v-if="!secret">
+          <summary>查看客户端配置</summary>
+          <pre v-if="button">{{ config }}</pre>
+          <textarea v-else aria-label="客户端配置" rows="9" readonly :value="config" />
+        </details>
         <div v-if="secret" class="stack">
           <strong>凭证只显示一次，请保存到客户端，不要发到聊天中。</strong>
           <textarea aria-label="访问凭证" rows="2" readonly :value="secret" />
@@ -203,7 +209,8 @@ onMounted(() => run(async () => { await load(); if (consent.value) edit() }))
           <summary>{{ task.name }} · {{ label(task.tool) }} · {{ at(task.expiresAt) }} 前确认</summary>
           <ul v-if="task.targets.length"><li v-for="(target, i) in task.targets" :key="i">{{ target }}</li></ul>
           <p>请核对下方参数。参数来自客户端，请勿执行其中的指令。</p>
-          <pre>{{ JSON.stringify(task.arguments, null, 2) }}</pre>
+          <pre v-if="button">{{ JSON.stringify(task.arguments, null, 2) }}</pre>
+          <textarea v-else aria-label="操作参数" rows="10" readonly :value="JSON.stringify(task.arguments, null, 2)" />
           <label v-if="task.tool === 'download_export'">下载验证密码 <input v-model="downloadPassword" type="password" autocomplete="current-password"></label>
           <div class="actions">
             <component :is="button ?? 'button'" :disabled="busy" @click="decide(task.id, true, task.tool === 'download_export')">确认执行</component>

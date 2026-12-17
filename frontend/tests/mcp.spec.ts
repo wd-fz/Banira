@@ -5,14 +5,18 @@ const password = 'classroom-initial-2026'
 for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
   test('Teacher manages an MCP client in ' + engine, async ({ page, request, baseURL }) => {
     test.setTimeout(60_000)
-    await page.setViewportSize({ width: 390, height: 850 })
+    await page.setViewportSize({ width: engine === 'html' ? 320 : 390, height: 850 })
     await page.goto(engine === 'html' ? '/lite.html#/login?mcp=pending' : '/login?mcp=pending')
     await page.getByLabel('账号', { exact: true }).fill('roster-teacher-' + engine)
     await page.getByLabel('密码', { exact: true }).fill(password)
     await page.getByRole('button', { name: '登录', exact: true }).click()
     const panel = page.getByRole('region', { name: 'MCP 服务' })
     const button = (name: string) => panel.getByRole('button', { name, exact: true })
-    await expect(panel).toContainText(baseURL + '/mcp', { timeout: 15_000 })
+    if (engine === 'html') {
+      await expect(panel.getByLabel('服务地址')).toHaveValue(baseURL + '/mcp', { timeout: 15_000 })
+      await panel.getByText('查看客户端配置').click()
+      await expect(panel.getByLabel('客户端配置')).toHaveValue(/mcpServers/)
+    } else await expect(panel).toContainText(baseURL + '/mcp', { timeout: 15_000 })
     await expect(page.locator('[data-ui-engine]').first()).toHaveAttribute('data-ui-engine', engine)
     await button('创建访问凭证').click()
     await panel.getByLabel('设备名称').fill('教师电脑')
@@ -31,6 +35,10 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
     await button('完成并隐藏').click()
     await button('刷新连接与待办').click()
     await panel.locator('summary').filter({ hasText: '前确认' }).click()
+    if (engine === 'html') {
+      await expect(panel.getByLabel('操作参数')).toHaveValue(/class_id/)
+      expect(await panel.evaluate(element => element.scrollWidth <= innerWidth)).toBe(true)
+    }
     await button('确认执行').click()
     await expect(panel.getByLabel('执行结果')).toHaveValue(/temporaryPassword/)
     await button('关闭结果').click()
