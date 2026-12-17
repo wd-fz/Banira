@@ -47,7 +47,15 @@ def display(value):
     return "".join(ch if ch.isprintable() or ch == "\n" else repr(ch)[1:-1] for ch in value)
 
 
+def utf8_output():
+    # Isolated Python ignores PYTHONUTF8. Windows pipes can otherwise default to cp1252.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and stream.encoding.lower() != "utf-8":
+            stream.reconfigure(encoding="utf-8")
+
+
 def approve(profile, key):
+    utf8_output()
     ticket = local.record("pending", profile, key)
     op = catalog()[ticket["op"]]
     args = ticket["args"]
@@ -143,6 +151,7 @@ def run(options):
 
 
 def main():
+    utf8_output()
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
     try:
         run(setup().parse_args())

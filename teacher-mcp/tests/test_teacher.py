@@ -1,4 +1,5 @@
 import asyncio
+import io
 import json
 import os
 import re
@@ -41,6 +42,13 @@ class Contract(unittest.TestCase):
             for key in op.path_keys:
                 self.assertIn(key, op.schema["required"])
         self.assertIn("expectedAudienceCount", ops["publish_assignment"].schema["required"])
+
+    def test_chinese_approval_text_on_windows_pipes(self):
+        raw = io.BytesIO()
+        with io.TextIOWrapper(raw, encoding="cp1252") as stream, patch("sys.stdout", stream):
+            cli.utf8_output()
+            print(cli.display("高一 · 确认发布"), flush=True)
+            self.assertIn("高一 · 确认发布", raw.getvalue().decode("utf-8"))
 
     def test_inputs(self):
         for invalid in (
