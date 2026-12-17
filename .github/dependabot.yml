@@ -16,7 +16,7 @@ updates:
     directory: /deploy
     schedule: {interval: daily}
   - package-ecosystem: uv
-    directory: /backend
+    directories: [/backend, /teacher-mcp]
     schedule: {interval: weekly}
     groups:
       uv-updates:
