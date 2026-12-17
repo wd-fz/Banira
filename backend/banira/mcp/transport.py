@@ -4,7 +4,7 @@ import json
 import re
 from datetime import timedelta
 
-from flask import Blueprint, current_app, request
+from flask import Blueprint, current_app, jsonify, request
 from sqlalchemy import func, select
 
 from ..common import ApiError, begin_write, digest, iso, now
@@ -186,7 +186,7 @@ def dispatch(grant, method, params):
 
 
 def error(code, message, key=None):
-    return {"jsonrpc": "2.0", "id": key, "error": {"code": code, "message": message}}
+    return jsonify(jsonrpc="2.0", id=key, error={"code": code, "message": message})
 
 
 @rpc.route("/mcp", methods=["POST", "GET", "DELETE"])
@@ -239,4 +239,4 @@ def endpoint():
         return error(-32602, exc.message, key)
     if value is None:
         return error(-32601, "Method not found", key)
-    return {"jsonrpc": "2.0", "id": key, "result": value}
+    return jsonify(jsonrpc="2.0", id=key, result=value)

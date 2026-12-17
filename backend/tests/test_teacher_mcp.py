@@ -316,3 +316,17 @@ def test_oauth(app, teacher):
     assert rpc(client, rotated["access_token"]).status_code == 200
     assert client.post("/oauth/token", data=refresh).status_code == 400
     assert rpc(client, rotated["access_token"]).status_code == 401
+
+
+def test_rpc_string_ids_stay_json(teacher):
+    token = issue(teacher, ["dashboard"])["token"]
+    key = "<b>编号</b>"
+    for method, params in [("ping", {}), ("unknown", {}), ("prompts/get", {}), ("tools/list", [])]:
+        response = teacher.post(
+            "/mcp",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream"},
+            json={"jsonrpc": "2.0", "id": key, "method": method, "params": params},
+        )
+        assert response.mimetype == "application/json"
+        assert response.headers["X-Content-Type-Options"] == "nosniff"
+        assert response.json["id"] == key
