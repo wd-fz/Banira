@@ -11,7 +11,7 @@ from argon2 import PasswordHasher
 from werkzeug.serving import run_simple
 
 from banira import create_app as create_business_app
-from banira.models import ClassRoom, User, db
+from banira.models import ClassMember, ClassRoom, User, db
 from banira_ops import create_app
 
 parser = argparse.ArgumentParser()
@@ -59,7 +59,14 @@ with TemporaryDirectory(prefix="banira-ops-browser-") as work:
             display_name="合成教师", role="teacher", password_hash=token_hex(32),
         ))
         db.session.flush()
-        db.session.add(ClassRoom(id=token_hex(16), owner_id=teacher_id, name="运维验收班"))
+        room_id, student_id = token_hex(16), token_hex(16)
+        db.session.add(ClassRoom(id=room_id, owner_id=teacher_id, name="运维验收班"))
+        db.session.add(User(
+            id=student_id, username="ops-pupil", username_key="ops-pupil", created_by=teacher_id,
+            display_name="代管学生", role="student", password_hash=token_hex(32),
+        ))
+        db.session.flush()
+        db.session.add(ClassMember(class_id=room_id, student_id=student_id))
         db.session.commit()
 
     def send(path, headers, body, method):

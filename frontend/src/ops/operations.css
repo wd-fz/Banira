@@ -33,6 +33,16 @@ h1, h2, p { margin: 0; }
   color: var(--ops-primary);
   font-weight: 750;
 }
+.ops-challenge {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 28px;
+  max-height: calc(100dvh - 32px);
+  color: var(--ops-ink);
+  background: var(--ops-paper);
+}
+.ops-challenge::backdrop { background: rgb(28 22 51 / 45%); }
 .ops-auth {
   width: min(430px, calc(100vw - 52px));
   padding: clamp(24px, 5vw, 40px);
