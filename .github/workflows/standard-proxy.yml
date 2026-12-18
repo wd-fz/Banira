@@ -52,6 +52,25 @@ jobs:
           if grep -q '^dns\.providers\.' "$RUNNER_TEMP/modules"; then exit 1; fi
           docker run --rm --network none -e BANIRA_APP_HOST=main.example.org -e BANIRA_RESOURCE_HOST=resources.example.net \
             -v "$GITHUB_WORKSPACE/deploy/compose.Caddyfile:/etc/caddy/Caddyfile:ro" banira-proxy:test caddy validate --config /etc/caddy/Caddyfile
+      - name: Exercise read-only HTTPS and the school CA paths
+        run: |
+          set -euo pipefail
+          site="$RUNNER_TEMP/test.Caddyfile"
+          printf 'localhost {\n  tls internal\n  respond "banira"\n}\n' > "$site"
+          trap 'docker rm -f proxy-test >/dev/null 2>&1 || true' EXIT
+          docker run -d --name proxy-test -p 127.0.0.1::443 --read-only --security-opt no-new-privileges \
+            --cap-drop ALL --cap-add NET_BIND_SERVICE --cap-add DAC_OVERRIDE \
+            --tmpfs /tmp:nodev,nosuid,noexec,mode=1777 --tmpfs /data --tmpfs /config \
+            -v "$site:/etc/caddy/Caddyfile:ro" banira-proxy:test
+          for attempt in {1..30}; do
+            if docker exec proxy-test test -s /data/caddy/pki/authorities/local/root.crt; then break; fi
+            sleep 1
+          done
+          docker exec proxy-test cat /data/caddy/pki/authorities/local/root.crt > "$RUNNER_TEMP/ca.pem"
+          docker exec proxy-test test -s /config/caddy/autosave.json
+          endpoint=$(docker port proxy-test 443/tcp)
+          curl -fsS --retry 5 --retry-connrefused --noproxy '*' --connect-to "localhost:443:$endpoint" \
+            --cacert "$RUNNER_TEMP/ca.pem" https://localhost/ | grep -Fx banira
       - run: mkdir reports
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56
         with:
