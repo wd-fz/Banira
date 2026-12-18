@@ -122,7 +122,7 @@ services:
     networks: [resources]
 
   caddy:
-    image: ghcr.io/wd-fz/banira:proxy-50207880472-1@sha256:0657a8874c835e3f226095d7da7b4ce36188f0546fad9d42abc9a26062ec7e77
+    image: ghcr.io/wd-fz/banira:proxy-50242678428-1@sha256:9eab9bd918cb976aebb588f29f53793035c585d2e2b691a7f4bcf3cff096ee3b
     restart: unless-stopped
     read_only: true
     security_opt: [no-new-privileges:true]
