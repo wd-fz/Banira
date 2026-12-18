@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onUnmounted, provide, ref } from 'vue'
+import { computed, onUnmounted, provide, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
-import { createApi } from '../app/api'
+import { ApiFailure, createApi } from '../app/api'
 import { uiControllerKey, type Pages } from '../app/controller'
 import { createServiceController } from '../app/serviceController'
 import AuthForm from './AuthForm.vue'
@@ -12,6 +12,9 @@ const router = useRouter()
 const route = useRoute()
 const reason = ref('')
 const reauthentication = ref(false)
+const challenge = ref<HTMLDialogElement>()
+// A pending business dialog makes the rest of the page inert, including inline MFA.
+watch(challenge, element => element?.showModal(), { flush: 'post' })
 let pending: ((accepted: boolean) => void) | undefined
 const delegated = createApi({
   csrfPath: '/ops/auth/session',
@@ -22,7 +25,12 @@ const delegated = createApi({
   reauthenticate() {
     if (pending) return Promise.resolve(false)
     reauthentication.value = true
-    return new Promise(resolve => { pending = resolve })
+    return new Promise<boolean>((resolve, reject) => {
+      pending = accepted => {
+        if (accepted) resolve(true)
+        else reject(new ApiFailure(403, 'OPS_REAUTH_CANCELLED', '已取消再次认证，操作未执行。'))
+      }
+    })
   },
 })
 const { controller, initialize } = createServiceController(router, {
@@ -37,17 +45,22 @@ const page = computed(() => controller.pages?.[route.name as keyof Pages]?.(rout
 void initialize()
 
 function complete(accepted: boolean) {
+  challenge.value?.close()
   reauthentication.value = false
   pending?.(accepted)
   pending = undefined
 }
 
+watch(() => route.fullPath, () => complete(false))
 onUnmounted(() => complete(false))
 </script>
 
 <template>
-  <AuthForm v-if="reauthentication" reauth @authenticated="complete(true)" @cancel="complete(false)" />
-  <label class="ops-form ops-reason">代管理由<input v-model="reason" maxlength="160" placeholder="记录本次访问或变更的学校授权用途"></label>
+  <dialog v-if="reauthentication" ref="challenge" class="ops-challenge" aria-labelledby="ops-auth-title"
+    @cancel.prevent="complete(false)">
+    <AuthForm reauth @authenticated="complete(true)" @cancel="complete(false)" />
+  </dialog>
+  <label class="ops-form ops-reason">代管理由<input v-model="reason" minlength="4" maxlength="160" placeholder="填写 4 至 160 个字符的学校授权用途"></label>
   <div class="banira ops-business" data-ui-engine="md3e" data-theme="light" data-color-mode="light" data-accent="violet">
     <RouterView v-slot="{ Component }">
       <component :is="Component" v-if="page?.status === 'ready'" :model="page.data" />
