@@ -35,3 +35,4 @@
 **/*dump
 **/*.pem
 **/*.key
+!deploy/caddy-dns/busybox.sh
