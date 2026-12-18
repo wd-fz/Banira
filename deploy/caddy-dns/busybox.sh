@@ -18,10 +18,10 @@ mkdir distfiles
 curl -fsSL --retry 3 https://busybox.net/downloads/busybox-1.38.0.tar.bz2 -o distfiles/busybox-1.38.0.tar.bz2
 chown -R builder:abuild main distfiles
 su builder -c 'abuild-keygen -an'
-cp .abuild/*.rsa.pub /verified/keys/
+cp .config/abuild/*.rsa.pub /verified/keys/
 cp /verified/keys/* /etc/apk/keys/
 su builder -c 'cd main/busybox && abuild -s /home/builder/distfiles -P /home/builder/packages'
-rm -rf .abuild
+rm -rf .config/abuild
 for name in busybox busybox-binsh ssl_client; do
     cp "packages/main/$(apk --print-arch)/$name-1.38.0-r13.apk" /verified/
 done
