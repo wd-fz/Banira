@@ -48,6 +48,15 @@ P1 的 ELF 复核进一步发现官方 slim 层原有的无效 Tk 扩展。P2 �
 
 ## 标准代理复核与前端兼容性
 
-- [双架构标准代理构建](https://github.com/wd-fz/Banira/actions/runs/48984166228) 从主线提交 `8bc27b7` 发布，两个平台的严格扫描均通过。按 `deploy/compose.yaml` 中的索引摘要取回原始 OCI 索引，核验 GitHub 签发的来源证明、签发工作流 `standard-proxy.yml`、主线引用与完整提交。用离线打包器的 Rust 代码分别获取 AMD64 与 ARM64 的清单、配置及镜像层，确认索引完全一致。
+- [双架构标准代理构建](https://github.com/wd-fz/Banira/actions/runs/48984166228) 从主线提交 `8bc27b7` 发布，两个平台的严格扫描均通过。按当时 `deploy/compose.yaml` 中的索引摘要取回原始 OCI 索引，核验 GitHub 签发的来源证明、签发工作流 `standard-proxy.yml`、主线引用与完整提交。用离线打包器的 Rust 代码分别获取 AMD64 与 ARM64 的清单、配置及镜像层，确认索引完全一致。
 - [依赖组 #72](https://github.com/wd-fz/Banira/pull/72) 原本同时升级两套工具链。Vue 的类型检查与 ESLint 目前共同支持 TypeScript 6.0.3，独立 SDK 已采用 7.0.2。前端升级到 7 之前须复查 vue-tsc、Volar 和 typescript-eslint 的兼容范围。主站与演示使用 Vite 8 默认压缩器，Operations 单独启用 Tailwind 编译。
 - 真实进程复测覆盖任务队列可读性与心跳，缺失、过期或超前的心跳都会使容器健康检查失败。原有 `worker status` 仍可用于排查队列。Python 3.13 后端 109 项测试通过，3.12 复测路径与心跳兼容性。Rust 18 项及安全工具 14 项通过。
+
+## 2026-12-18 标准代理更新
+
+- 旧代理的两个架构各有 3 条高危记录。原有 Alpine 3.24 软件源在 ARM64 上仍提供旧软件包，[首次重建与重试](https://github.com/wd-fz/Banira/actions/runs/50206055418)均被发行检查阻止。
+- [构建修复 #97](https://github.com/wd-fz/Banira/pull/97) 将运行环境切换到 Alpine 3.25。Caddy 仍按项目的 Go 依赖锁编译，版本为 2.11.9。标准代理在只读根文件系统上启动，使用校内 CA 完成 HTTPS 验证。标准和 DNS 两种构建均通过双架构检查。
+- [主线构建与发布](https://github.com/wd-fz/Banira/actions/runs/50207880472) 对应提交 `61bf0ea52e554e15175b3e7ee32c44dea46c0f22e4d7c4714d5522d2b37180e6`。已验证索引及两份子清单的 SHA-256、平台和配置摘要，与扫描记录一致。GitHub 来源证明匹配本仓库的 `standard-proxy.yml`、主线引用和该提交。
+- 发行扫描中两个架构均为 0 严重、0 高危。AMD64 无中危记录，ARM64 有 3 条中危记录，继续跟进稳定源更新。未设置扫描例外。原有部署及已下载的离线包不会自动切换镜像。
+
+Compose 锁定的镜像为 `ghcr.io/wd-fz/banira:proxy-50207880472-1@sha256:0657a8874c835e3f226095d7da7b4ce36188f0546fad9d42abc9a26062ec7e77`。
