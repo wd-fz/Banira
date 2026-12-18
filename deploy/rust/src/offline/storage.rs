@@ -185,9 +185,16 @@ pub(super) fn compact(
         return fail("DISK_SPACE", 3);
     }
     let mut temp = tempfile::NamedTempFile::new_in(output)?;
+    // A new base image can leave very few shared layers. Compress the
+    // remaining delta more tightly to offset the extra base metadata.
+    let compression = if base.is_some() {
+        flate2::Compression::default()
+    } else {
+        flate2::Compression::fast()
+    };
     let gzip = flate2::GzBuilder::new()
         .mtime(0)
-        .write(temp.as_file_mut(), flate2::Compression::fast());
+        .write(temp.as_file_mut(), compression);
     let mut tar = tar::Builder::new(gzip);
     for (file, content) in [(MANIFEST, &manifest), (STORAGE, &raw)] {
         append(

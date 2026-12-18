@@ -59,4 +59,10 @@ P1 的 ELF 复核进一步发现官方 slim 层原有的无效 Tk 扩展。P2 �
 - [主线构建与发布](https://github.com/wd-fz/Banira/actions/runs/50207880472) 对应提交 `61bf0ea52e554e15175b3e7ee32c44dea46c0f22e4d7c4714d5522d2b37180e6`。已验证索引及两份子清单的 SHA-256、平台和配置摘要，与扫描记录一致。GitHub 来源证明匹配本仓库的 `standard-proxy.yml`、主线引用和该提交。
 - 发行扫描中两个架构均为 0 严重、0 高危。AMD64 无中危记录，ARM64 有 3 条中危记录，继续跟进稳定源更新。未设置扫描例外。原有部署及已下载的离线包不会自动切换镜像。
 
-Compose 锁定的镜像为 `ghcr.io/wd-fz/banira:proxy-50207880472-1@sha256:0657a8874c835e3f226095d7da7b4ce36188f0546fad9d42abc9a26062ec7e77`。
+该次构建的镜像为 `ghcr.io/wd-fz/banira:proxy-50207880472-1@sha256:0657a8874c835e3f226095d7da7b4ce36188f0546fad9d42abc9a26062ec7e77`。
+
+### 发布前复扫与补丁构建
+
+漏洞库更新后，v0.10.0 在 ARM64 上复扫发现 3 条高危记录，发行流程中止。应用与两种代理现在优先使用 Alpine 3.25 的签名稳定包。若稳定源的 BusyBox 低于 1.38.0-r13，构建阶段从固定 SHA-256 的 Alpine aports 归档提取官方配方，由 abuild 校验并编译上游源码和补丁。临时签名仅用于本次构建的三个软件包，运行镜像不保留构建密钥。完整配方和校验值见 [busybox.sh](../../deploy/caddy-dns/busybox.sh)。
+
+[主线重新发布的代理](https://github.com/wd-fz/Banira/actions/runs/50242678428) 来自提交 `1981feb38d4bc03524210810b7631a4f0a7a404692222e45ebbbe238858e8841`。已核验来源证明、签发工作流、两个平台及子清单摘要。两种架构的本次扫描均无严重、高危、中危或低危记录。Compose 使用 `ghcr.io/wd-fz/banira:proxy-50242678428-1@sha256:9eab9bd918cb976aebb588f29f53793035c585d2e2b691a7f4bcf3cff096ee3b`。
