@@ -112,8 +112,8 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await teacher.getByLabel('学生账号').fill('sample-student')
   await teacher.getByLabel('学生昵称').fill('林小满')
   await action(teacher, '创建学生').click()
-  const credential = await teacher.getByRole('dialog', { name: '临时密码' }).locator('code').textContent()
-  expect(credential).toBeTruthy()
+  const credential = await teacher.getByRole('dialog', { name: '初始密码' }).locator('code').textContent()
+  expect(credential).toBe('123456')
   await action(teacher, '完成').click()
   await action(teacher, '管理 林小满').click()
   await action(teacher, '移出班级').click()
@@ -125,7 +125,6 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await importAndPublish(teacher, 'zip', html, '互动练习：条件分支')
 
   await login(student, 'sample-student', credential!)
-  await initialPassword(student, credential!)
   await expect(heading(student, '你好，林小满')).toBeVisible()
   const allAssignments = student.getByRole('group', { name: '按作业状态筛选' }).getByRole('button', { name: '全部', exact: true })
   await expect(allAssignments).toHaveCSS('white-space', 'nowrap')
@@ -134,7 +133,7 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
     return icons?.status
   })).toBe('loaded')
   await student.screenshot({ path: testInfo.outputPath('student-mobile.png'), fullPage: true })
-  await login(desktop, 'sample-student', password)
+  await login(desktop, 'sample-student', '123456')
   await expect(heading(desktop, '你好，林小满')).toBeVisible()
   await desktop.screenshot({ path: testInfo.outputPath('student-workbench.png') })
   await expect(student.locator('[data-ui-engine]')).toHaveAttribute('data-motion', 'reduced')

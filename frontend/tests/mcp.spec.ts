@@ -20,7 +20,9 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
     await expect(page.locator('[data-ui-engine]').first()).toHaveAttribute('data-ui-engine', engine)
     await button('创建访问凭证').click()
     await panel.getByLabel('设备名称').fill('教师电脑')
-    await button('选中全部工具').click()
+    const full = panel.getByLabel('完整教师权限', { exact: true })
+    await expect(full).toBeChecked()
+    await expect(panel).toContainText('全部 90 个教学工具将直接执行')
     await panel.getByLabel('教师密码确认').fill(password)
     await button('生成凭证').click()
     const token = await panel.getByLabel('访问凭证', { exact: true }).inputValue()
@@ -30,9 +32,19 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
       data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
     })
     const group = (await (await rpc('create_class', { name: '测试班' })).json()).result.structuredContent
+    const created = (await (await rpc('create_student', { class_id: group.id, displayName: '直连', username: 'direct-' + engine })).json()).result
+    expect(created.structuredContent.accounts).toEqual(['direct-' + engine])
+    expect(created.structuredContent.credentials).toBeUndefined()
+    await button('完成并隐藏').click()
+    await button('修改权限').click()
+    await full.uncheck()
+    await expect(panel).toContainText('已选 3 / 90 个工具')
+    await button('选中全部工具').click()
+    await panel.getByLabel('教师密码确认').fill(password)
+    await button('保存权限').click()
+    await expect(panel).toContainText('权限已更新')
     const pending = (await (await rpc('create_student', { class_id: group.id, displayName: '示例', username: 'mcp-' + engine })).json()).result
     expect(pending.structuredContent.executed).toBe(false)
-    await button('完成并隐藏').click()
     await button('刷新连接与待办').click()
     await panel.locator('summary').filter({ hasText: '前确认' }).click()
     if (engine === 'html') {
@@ -53,6 +65,7 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
     await expect(panel).toContainText('尚无连接')
     expect((await rpc('list_classes', {})).status()).toBe(401)
     await panel.locator('summary').filter({ hasText: '操作日志' }).click()
+    await expect(panel).toContainText('创建完整教师权限凭证')
     await expect(panel).toContainText('执行成功')
     if (engine === 'html') await expect(page.locator('link[rel="stylesheet"]')).toHaveCount(0)
   })
@@ -73,6 +86,7 @@ test('OAuth consent survives login and returns only an authorization code to the
   await page.getByRole('button', { name: '登录', exact: true }).click()
   const panel = page.getByRole('region', { name: 'MCP 服务' })
   await expect(panel).toContainText(callback)
+  await expect(panel.getByLabel('完整教师权限', { exact: true })).toBeChecked()
   await panel.getByLabel('教师密码确认').fill(password)
   await panel.getByRole('button', { name: '同意授权' }).click()
   await page.waitForURL(callback + '*', { timeout: 10_000 })

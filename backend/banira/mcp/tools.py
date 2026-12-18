@@ -60,10 +60,16 @@ def invoke(grant_id, op, path, params, kwargs, approved):
 
         def recheck():
             grant = db.session.get(McpGrant, grant_id, populate_existing=True)
-            if not valid(grant) or op.name not in grant.tools or op.confirm != approved:
+            if (
+                not valid(grant)
+                or op.name not in grant.tools
+                or (op.confirm and not grant.full_access) != approved
+            ):
                 raise problem("授权已失效，请重新连接。")
             if not approved:
                 g.mcp_teacher = db.session.get(User, grant.owner_id)
+                if op.name == "download_export" and grant.full_access:
+                    g.mcp_export_check = recheck
             else:
                 from ..auth import load_user
 
@@ -113,7 +119,9 @@ def execute(grant_id, op, arguments, *, approved=False, password=None):
         kwargs["json"] = args
     data = invoke(grant_id, op, path, params, kwargs, approved)
     if not approved and isinstance(data, dict):
-        data.pop("credentials", None)
+        if credentials := data.pop("credentials", None):
+            data["accounts"] = [record["username"] for record in credentials]
+            data["mustChangePassword"] = False
     if op.name == "list_versions":
         for version in data["versions"]:
             version.pop("html", None)  # Short-lived sandbox URLs are browser-only.

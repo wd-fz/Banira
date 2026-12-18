@@ -42,10 +42,7 @@ async function openAssignment(page: Page, baseURL: string | undefined, username:
   await page.getByLabel('账号', { exact: true }).fill(username)
   await page.getByLabel('密码', { exact: true }).fill(credentials[0].temporaryPassword)
   await button('登录').click()
-  await page.getByLabel('初始密码', { exact: true }).fill(credentials[0].temporaryPassword)
-  await page.getByLabel('新密码', { exact: true }).fill('fictional-programming-2026')
-  await page.getByLabel('确认新密码', { exact: true }).fill('fictional-programming-2026')
-  await button('保存新密码').click()
+  expect(credentials[0].temporaryPassword).toBe('123456')
   await expect(page).toHaveURL(/\/student\/assignments$/)
   const path = `/student/assignments/${id}/work`
   return { id, path, button, teacherState }

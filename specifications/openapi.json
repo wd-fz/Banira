@@ -655,6 +655,9 @@
                               "type": "string"
                             }
                           },
+                          "fullAccess": {
+                            "type": "boolean"
+                          },
                           "oauth": {
                             "type": "boolean"
                           },
@@ -681,6 +684,7 @@
                           "id",
                           "name",
                           "tools",
+                          "fullAccess",
                           "oauth",
                           "scope",
                           "expiresAt",
@@ -3337,7 +3341,7 @@
         ]
       },
       "post": {
-        "summary": "创建学生",
+        "summary": "创建学生并使用统一初始密码，首次登录无需改密",
         "tags": [
           "teacher"
         ],
@@ -3398,7 +3402,7 @@
     },
     "/api/v1/teacher/classes/{class_id}/students/batch": {
       "post": {
-        "summary": "上传学生 CSV",
+        "summary": "批量创建学生并使用统一初始密码，首次登录无需改密",
         "tags": [
           "teacher"
         ],
@@ -15195,6 +15199,11 @@
           "deny": {
             "default": false,
             "title": "Deny",
+            "type": "boolean"
+          },
+          "fullAccess": {
+            "default": false,
+            "title": "Fullaccess",
             "type": "boolean"
           }
         },

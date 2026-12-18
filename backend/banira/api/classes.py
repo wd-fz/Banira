@@ -9,7 +9,6 @@ from sqlalchemy import func, select
 from ..auth import (
     STUDENT_INITIAL_PASSWORD,
     hash_password,
-    make_password,
     normalize_username,
     require_teaching_writer,
     revoke_sessions,
@@ -184,8 +183,7 @@ def check_names(records):
 def add_students(class_id, records, *, before_create=None):
     class_owned(class_id, available=True)
     check_names(records)
-    temporary = [make_password() for _ in records]
-    hashes = [hash_password(value) for value in temporary]
+    hashes = [hash_password(STUDENT_INITIAL_PASSWORD) for _ in records]
     actor = teaching_owner_id()
     begin_write()
     try:
@@ -203,6 +201,7 @@ def add_students(class_id, records, *, before_create=None):
                 display_name=record.displayName,
                 role="student",
                 created_by=actor,
+                must_change_password=False,
             )
             for record, key, hashed in zip(records, keys, hashes, strict=True)
         ]
@@ -213,8 +212,8 @@ def add_students(class_id, records, *, before_create=None):
         result = {
             "message": f"已创建 {len(students)} 个学生账号。",
             "credentials": [
-                {"username": student.username, "temporaryPassword": password}
-                for student, password in zip(students, temporary, strict=True)
+                {"username": student.username, "temporaryPassword": STUDENT_INITIAL_PASSWORD}
+                for student in students
             ],
         }
         db.session.commit()

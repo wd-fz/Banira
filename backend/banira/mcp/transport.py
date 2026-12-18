@@ -35,7 +35,8 @@ def tool_list(grant):
                 {
                     "name": op.name,
                     "inputSchema": op.schema,
-                    "description": op.description + ("须教师在网站确认后执行。" if op.confirm else ""),
+                    "description": op.description
+                    + ("须教师在网站确认后执行。" if op.confirm and not grant.full_access else ""),
                     "annotations": {"readOnlyHint": op.read, "destructiveHint": op.confirm},
                 }
             )
@@ -99,7 +100,7 @@ def call(grant, params):
             value = guide()
         elif op:
             validate(op, args)
-            if op.confirm:
+            if op.confirm and not grant.full_access:
                 return queue(grant, op, args)
             gid = grant.id
             # Release SQLite before the teacher handler starts its own transaction.
@@ -122,7 +123,12 @@ def dispatch(grant, method, params):
         return {
             "protocolVersion": version if version in VERSIONS else VERSIONS[0],
             "serverInfo": {"name": "banira-teacher", "version": "1.0.0"},
-            "instructions": INSTRUCTIONS,
+            "instructions": INSTRUCTIONS
+            + (
+                "当前连接拥有完整教师权限，所有操作直接生效。"
+                if grant.full_access
+                else "按工具说明处理需要网页确认的操作。"
+            ),
             "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
         }
     if method == "ping":

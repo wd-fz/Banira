@@ -2,7 +2,7 @@ import secrets
 import unicodedata
 from datetime import timedelta
 
-from flask import current_app, request, session
+from flask import current_app, g, request, session
 from flask_login import LoginManager, current_user, login_user, logout_user
 from sqlalchemy import delete, select, update
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -15,7 +15,7 @@ from .settings import current_settings
 
 UI_ENGINES = ("md3e", "miuix", "konsta", "html")
 
-# Used only when provisioning a school roster or explicitly resetting a student.
+# Shared by teacher-created and teacher-reset student accounts.
 STUDENT_INITIAL_PASSWORD = "123456"
 
 login_manager = LoginManager()
@@ -92,6 +92,11 @@ def load_user(user_id):
 
 
 def require_teaching_writer(owner_id):
+    if g.get("mcp_teacher") is not None and g.get("recheck_mcp"):
+        g.recheck_mcp()
+        if g.mcp_teacher.id != owner_id:
+            raise ApiError(403, "MCP_OWNER", "授权与教师账号不匹配。")
+        return
     delegated = ops_actor()
     if delegated is None:
         if not load_user(owner_id):

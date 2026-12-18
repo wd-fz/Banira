@@ -624,6 +624,7 @@ class McpGrant(db.Model):
     audience: Mapped[str]
     scope: Mapped[str]
     tools: Mapped[list[str]] = mapped_column(db.JSON)
+    full_access: Mapped[bool] = mapped_column(default=False, server_default=db.false())
     client_id: Mapped[str | None]
     callback: Mapped[str | None]
     challenge: Mapped[str | None]
