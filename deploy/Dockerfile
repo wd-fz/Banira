@@ -67,6 +67,10 @@ RUN --mount=type=bind,target=/context \
     test -z "$(find . -type l -print -quit)"; \
     chmod -R a+rX,go-w /opt/banira
 
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS busybox-packages
+COPY deploy/caddy-dns/busybox.sh /tmp/busybox.sh
+RUN sh /tmp/busybox.sh
+
 FROM python AS runtime
 ENV PATH="/opt/venv/bin:$PATH"
 RUN --mount=type=bind,from=archives,source=/verified,target=/verified \
@@ -84,6 +88,14 @@ RUN --mount=type=bind,from=archives,source=/verified,target=/verified \
     install -d -m 0700 -o banira-ops -g banira-ops /var/lib/banira-ops; \
     install -d -m 0750 -o banira -g banira /var/lib/banira /var/lib/banira/homeworks /var/lib/banira/homeworks/public; \
     install -d -m 0700 -o banira -g banira /var/lib/banira/private
+
+# Accept the local build key only for the three verified packages.
+RUN --mount=type=bind,from=busybox-packages,source=/verified,target=/fix \
+    set -eu; \
+    if [ -f /fix/busybox-1.38.0-r13.apk ]; then \
+        apk --keys-dir /fix/keys add --no-network --force-non-repository /fix/*.apk; \
+    fi; \
+    apk info -e 'busybox>=1.38.0-r13' 'busybox-binsh>=1.38.0-r13' 'ssl_client>=1.38.0-r13'
 
 # The official interpreter includes an optional GUI module without Tk.
 # Only omit this exact unowned extension if both known GUI libraries are absent.
