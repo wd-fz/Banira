@@ -5,6 +5,7 @@ export interface Connection {
   name: string
   tools: string[]
   scope: string
+  fullAccess: boolean
   oauth: boolean
   expiresAt: string
   lastUsed: string | null
@@ -19,7 +20,7 @@ export interface McpStatus {
   events: { at: string; action: string; client: string; tool: string | null }[]
 }
 
-interface Permissions { tools: string[]; password: string }
+interface Permissions { fullAccess: boolean; tools: string[]; password: string }
 interface Receipt { message: string; result?: { base64?: string; mimeType?: string } }
 const root = '/me/mcp'
 const connection = (id: string) => root + '/connections/' + encodeURIComponent(id)

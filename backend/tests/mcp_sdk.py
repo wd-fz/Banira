@@ -5,6 +5,7 @@ from threading import Thread
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+import pytest
 from conftest import TEST_PASSWORD, account
 from mcp import ClientSession
 from mcp.client.auth import OAuthClientProvider
@@ -29,21 +30,22 @@ class Memory:
         self.info = info
 
 
-def test_sdk(app):
+@pytest.mark.parametrize("full", [False, True])
+def test_sdk(app, full):
     account(app, "teacher", "teacher")
     server = make_server("127.0.0.1", 0, app, threaded=True)
     app.config["APP_ORIGIN"] = f"http://localhost:{server.server_port}"
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        asyncio.run(connect(app.config["APP_ORIGIN"]))
+        asyncio.run(connect(app.config["APP_ORIGIN"], full))
     finally:
         server.shutdown()
         server.server_close()
         thread.join()
 
 
-async def connect(site):
+async def connect(site, full):
     storage = Memory()
     url = site + "/mcp"
     async with httpx.AsyncClient(base_url=site, trust_env=False) as browser:
@@ -65,6 +67,7 @@ async def connect(site):
                 {
                     "password": TEST_PASSWORD,
                     "flow": flow,
+                    "fullAccess": full,
                     "tools": [row["name"] for row in status["tools"]],
                 },
             )
@@ -97,7 +100,7 @@ async def connect(site):
                     assert not created.isError
                     roster = await client.call_tool("list_classes", {})
                     assert "SDK" in roster.content[0].text
-                    pending = await client.call_tool(
+                    added = await client.call_tool(
                         "create_student",
                         {
                             "class_id": created.structuredContent["id"],
@@ -105,8 +108,12 @@ async def connect(site):
                             "displayName": "学生",
                         },
                     )
-                    assert not pending.structuredContent["executed"]
-                    await post("me/mcp/pending/" + pending.structuredContent["pending"], {"approve": True})
+                    result = added.structuredContent
+                    if full:
+                        assert result["accounts"] == ["pupil"] and "credentials" not in result
+                    else:
+                        assert not result["executed"]
+                        await post("me/mcp/pending/" + result["pending"], {"approve": True})
                     students = await client.call_tool(
                         "list_students", {"class_id": created.structuredContent["id"]}
                     )

@@ -41,6 +41,7 @@ class Access(Input):
     password: str = Field(default="", max_length=256)
     flow: str | None = None
     deny: bool = False
+    fullAccess: bool = False
 
 
 class Decision(Input):
@@ -172,6 +173,7 @@ def dashboard():
                 "id": item.id,
                 "name": item.name,
                 "tools": item.tools,
+                "fullAccess": item.full_access,
                 "oauth": bool(item.client_id),
                 "scope": item.scope,
                 "expiresAt": iso(item.expires_at),
@@ -203,7 +205,12 @@ def redirect_result(flow, **fields):
 
 
 def checked(body, scope):
-    if not body.tools or not set(body.tools) <= tools_for(scope):
+    allowed = tools_for(scope)
+    if body.fullAccess:
+        if not set(SCOPES) <= set(scope.split()) or (body.tools and set(body.tools) != allowed):
+            raise ApiError(422, "MCP_SCOPE", "完整教师权限需要同时授权全部读写工具。")
+        return sorted(allowed)
+    if not body.tools or not set(body.tools) <= allowed:
         raise ApiError(422, "MCP_SCOPE", "请在可用权限内选择至少一项工具。")
     return sorted(set(body.tools))
 
@@ -236,6 +243,7 @@ def issue():
         name=name,
         scope=scope,
         tools=checked(body, scope),
+        full_access=body.fullAccess,
         expires_at=end,
         access_until=now() + timedelta(seconds=90) if flow else end,
     )
@@ -260,6 +268,7 @@ def permissions(key):
     recheck()
     grant = owned(key)
     grant.tools = checked(body, grant.scope)
+    grant.full_access = body.fullAccess
     db.session.execute(delete(McpPending).where(McpPending.grant_id == key))
     event(grant, "permissions")
     db.session.commit()
@@ -285,7 +294,7 @@ def decide(key):
         not_found()
     grant = owned(item.grant_id)
     op = catalog().get(item.tool)
-    if not op or not op.confirm or op.name not in grant.tools:
+    if not op or not op.confirm or grant.full_access or op.name not in grant.tools:
         not_found()
     validate(op, item.arguments)
     gid, args = grant.id, item.arguments

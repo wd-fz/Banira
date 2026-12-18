@@ -45,7 +45,7 @@ const dialogTitle = computed(() => {
     case 'archive': return '归档班级？'
     case 'manage': return selected.value?.displayName ?? '管理学生'
     case 'confirm': return confirmation.value?.title ?? '确认操作'
-    case 'credentials': return resetting.value ? '已恢复初始密码' : '临时密码'
+    case 'credentials': return resetting.value ? '已恢复初始密码' : '初始密码'
     default: return ''
   }
 })
@@ -179,9 +179,8 @@ function batch() {
         </div>
       </template>
       <template v-else-if="dialog === 'credentials'">
-        <p v-if="resetting">学生可直接使用初始密码登录。为保护个人信息，建议尽快自行改密。</p>
-        <p v-else>临时密码仅显示一次，请分别交给对应学生。</p>
-        <dl class="credentials" tabindex="0" :aria-label="resetting ? '学生初始密码' : '学生临时密码'">
+        <p>学生可直接登录，无需强制改密。初始密码相同，请提醒学生尽快自行修改。</p>
+        <dl class="credentials" tabindex="0" aria-label="学生账号与初始密码">
           <template v-for="credential in credentials" :key="credential.username">
             <dt>{{ credential.username }}</dt><dd><code>{{ credential.temporaryPassword }}</code></dd>
           </template>

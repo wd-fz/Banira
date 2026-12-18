@@ -11,6 +11,7 @@ const status = ref<McpStatus>()
 const editing = ref<Connection>()
 const creating = ref(false)
 const selected = ref<string[]>([])
+const fullAccess = ref(false)
 const name = ref('')
 const days = ref(30)
 const password = ref('')
@@ -24,11 +25,13 @@ const error = ref('')
 const modes = { read: '只读与预览', write: '允许直接编辑', confirm: '每次在网站确认' }
 const events: Record<string, string> = {
   mcp_authorize: '允许授权', mcp_create: '创建凭证', mcp_permissions: '更新权限', mcp_revoke: '撤销连接',
+  mcp_authorize_full: '授权完整教师权限', mcp_create_full: '创建完整教师权限凭证', mcp_permissions_full: '改为完整教师权限',
   mcp_pending: '等待确认', mcp_approve: '同意执行', mcp_deny: '已拒绝', mcp_failed: '执行失败',
   mcp_success: '执行成功', mcp_replay: '刷新令牌重复使用，已撤销',
 }
 const consent = computed(() => status.value?.consent)
 const scope = computed(() => consent.value?.scope ?? editing.value?.scope ?? 'teacher.read teacher.write')
+const canGrantAll = computed(() => ['teacher.read', 'teacher.write'].every(s => scope.value.split(' ').includes(s)))
 const available = computed(() => status.value?.tools.filter(tool => tool.name === 'authoring_guide'
   || scope.value.split(' ').includes(tool.mode === 'read' ? 'teacher.read' : 'teacher.write')) ?? [])
 const label = (tool: string) => status.value?.tools.find(t => t.name === tool)?.label ?? tool
@@ -58,7 +61,8 @@ function edit(item?: Connection) {
   editing.value = item
   creating.value = !item
   secret.value = receipt.value = name.value = password.value = search.value = ''
-  selected.value = item ? [...item.tools] : available.value.filter(t =>
+  fullAccess.value = item?.fullAccess ?? canGrantAll.value
+  selected.value = item && !item.fullAccess ? [...item.tools] : available.value.filter(t =>
     ['authoring_guide', 'dashboard', 'list_classes'].includes(t.name)).map(t => t.name)
 }
 
@@ -70,7 +74,10 @@ function cancel() {
 
 function submit() {
   void run(async () => {
-    const body = { tools: selected.value, password: password.value }
+    const body = {
+      fullAccess: fullAccess.value, password: password.value,
+      tools: fullAccess.value ? available.value.map(t => t.name) : selected.value,
+    }
     if (editing.value) {
       notice.value = (await props.client.update(editing.value.id, body)).message
     } else {
@@ -172,26 +179,40 @@ onMounted(() => run(async () => { await load(); if (consent.value) edit() }))
             <select v-model="days"><option v-for="n in [1, 7, 30, 90]" :key="n" :value="n">{{ n }} 天</option></select>
           </label>
         </template>
-        <strong>已选 {{ selected.length }} / {{ available.length }} 个工具</strong>
-        <p>默认仅开放出题指南、概览和班级列表中的可用项。直接编辑会立即生效。发布、改分等操作需回到这里逐次确认。</p>
-        <div class="actions">
-          <component :is="button ?? 'button'" type="button" variant="tonal" @click="selected = available.filter(t => t.mode === 'read').map(t => t.name)">选中全部只读</component>
-          <component :is="button ?? 'button'" type="button" variant="tonal" @click="selected = available.map(t => t.name)">选中全部工具</component>
-          <component :is="button ?? 'button'" type="button" variant="tonal" @click="selected = []">清空选择</component>
+        <label v-if="canGrantAll">
+          <input v-model="fullAccess" type="checkbox"> 完整教师权限
+        </label>
+        <p v-else>此客户端仅申请了部分权限。如需完整权限，请重新发起读写授权。</p>
+        <div v-if="fullAccess" class="stack">
+          <strong>全部 {{ available.length }} 个教学工具将直接执行</strong>
+          <p>客户端可直接发布作业、修改成绩、重置学生密码、下载名单和成绩表，操作无需逐次确认。请只授权可信客户端。取消勾选可自定义权限。</p>
+          <details>
+            <summary>查看全部工具</summary>
+            <ul><li v-for="tool in available" :key="tool.name">{{ tool.label }} · {{ tool.name }}</li></ul>
+          </details>
         </div>
-        <label>查找工具 <input v-model.trim="search" type="search" placeholder="按名称或用途搜索"></label>
-        <details v-for="(title, mode) in modes" :key="mode" :open="!!search">
-          <summary>{{ title }} · {{ available.filter(t => t.mode === mode && selected.includes(t.name)).length }} 项已选</summary>
-          <div class="mcp-tools">
-            <label v-for="tool in available.filter(t => t.mode === mode && (t.label + t.name).includes(search))" :key="tool.name">
-              <input v-model="selected" type="checkbox" :value="tool.name"> {{ tool.label }} <small>{{ tool.name }}</small><br v-if="!button">
-            </label>
+        <template v-else>
+          <strong>已选 {{ selected.length }} / {{ available.length }} 个工具</strong>
+          <p>自定义授权下，直接编辑会立即生效。发布、改分等操作需回到这里逐次确认。</p>
+          <div class="actions">
+            <component :is="button ?? 'button'" type="button" variant="tonal" @click="selected = available.filter(t => t.mode === 'read').map(t => t.name)">选中全部只读</component>
+            <component :is="button ?? 'button'" type="button" variant="tonal" @click="selected = available.map(t => t.name)">选中全部工具</component>
+            <component :is="button ?? 'button'" type="button" variant="tonal" @click="selected = []">清空选择</component>
           </div>
-        </details>
+          <label>查找工具 <input v-model.trim="search" type="search" placeholder="按名称或用途搜索"></label>
+          <details v-for="(title, mode) in modes" :key="mode" :open="!!search">
+            <summary>{{ title }} · {{ available.filter(t => t.mode === mode && selected.includes(t.name)).length }} 项已选</summary>
+            <div class="mcp-tools">
+              <label v-for="tool in available.filter(t => t.mode === mode && (t.label + t.name).includes(search))" :key="tool.name">
+                <input v-model="selected" type="checkbox" :value="tool.name"> {{ tool.label }} <small>{{ tool.name }}</small><br v-if="!button">
+              </label>
+            </div>
+          </details>
+        </template>
         <component v-if="field" :is="field" v-model="password" type="password" label="教师密码确认" autocomplete="current-password" required />
         <label v-else>教师密码确认 <input v-model="password" type="password" autocomplete="current-password" required></label>
         <div class="actions">
-          <component :is="button ?? 'button'" type="submit" :disabled="busy || !selected.length">
+          <component :is="button ?? 'button'" type="submit" :disabled="busy || (!fullAccess && !selected.length)">
             {{ editing ? '保存权限' : consent ? '同意授权' : '生成凭证' }}
           </component>
           <component :is="button ?? 'button'" type="button" variant="tonal" :disabled="busy" @click="consent ? decline() : cancel()">{{ consent ? '拒绝授权' : '取消' }}</component>
@@ -221,7 +242,7 @@ onMounted(() => run(async () => { await load(); if (consent.value) edit() }))
           <summary>已授权设备 · {{ status.connections.length }}</summary>
           <p v-if="!status.connections.length">尚无连接。客户端不支持 OAuth 时，可创建单独的访问凭证。</p>
           <article v-for="item in status.connections" :key="item.id" class="stack">
-            <strong>{{ item.name }} · {{ item.oauth ? 'OAuth' : '访问凭证' }} · {{ item.tools.length }} 个工具</strong>
+            <strong>{{ item.name }} · {{ item.oauth ? 'OAuth' : '访问凭证' }} · {{ item.fullAccess ? '完整教师权限' : '自定义权限' }} · {{ item.tools.length }} 个工具</strong>
             <p>{{ item.lastUsed ? '最近使用 ' + at(item.lastUsed) : '尚未使用' }} · {{ at(item.expiresAt) }} 到期</p>
             <div class="actions">
               <component :is="button ?? 'button'" variant="tonal" :disabled="busy" @click="edit(item)">修改权限</component>

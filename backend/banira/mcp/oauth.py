@@ -83,6 +83,8 @@ def throttle():
 
 
 def event(grant, action, tool=None):
+    if grant.full_access and action in {"create", "authorize", "permissions"}:
+        action += "_full"
     audit(
         "mcp_" + action, "mcp_grant", grant.id, grant.owner_id, detail={"client": grant.name, "tool": tool}
     )
@@ -192,7 +194,7 @@ def authorize():
     callback = args.get("redirect_uri")
     if issuer != origin() or callback not in urls:
         return {"error": "invalid_redirect_uri"}, 400
-    scopes = args.get("scope", "teacher.read").split()
+    scopes = args.get("scope", " ".join(SCOPES)).split()
     if not scopes or not set(scopes) <= set(SCOPES):
         return {"error": "invalid_scope"}, 400
     challenge = args.get("code_challenge", "")

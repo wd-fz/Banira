@@ -32,6 +32,8 @@ def test_excel_roster_preview_commit_and_safe_export(app):
     first = change(teacher, "POST", path, json={})
     assert first.status_code == 201, first.json
     assert [entry["username"] for entry in first.json["credentials"]] == ["0013", "0029"]
+    assert all(entry["temporaryPassword"] == "123456" for entry in first.json["credentials"])
+    assert sign_in(app, "0013", "123456").get("/api/v1/student/assignments").status_code == 200
     assert "credentials" not in change(teacher, "POST", path, json={}).json
     assert teacher.get(roster).json["total"] == 2
     exported = teacher.get(roster + ".xlsx")

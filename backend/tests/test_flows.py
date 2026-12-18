@@ -93,10 +93,12 @@ def test_auth_roster_and_permissions(app):
         },
     )
     assert added.status_code == 201
-    password = added.json["credentials"][0]["temporaryPassword"]
+    assert [entry["temporaryPassword"] for entry in added.json["credentials"]] == ["123456", "123456"]
+    password = "123456"
     student = sign_in(app, "fixture-a", password)
     old_session = sign_in(app, "fixture-a", password)
-    assert student.get(f"/api/v1{STUDENT}").json["error"]["code"] == "PASSWORD_CHANGE_REQUIRED"
+    assert student.get(f"/api/v1{STUDENT}").status_code == 200
+    assert not student.get("/api/v1/auth/me").json["mustChangePassword"]
     response = change(
         student, "POST", "/me/password", json={"currentPassword": password, "newPassword": TEST_PASSWORD}
     )
@@ -107,6 +109,7 @@ def test_auth_roster_and_permissions(app):
     assert change(stranger, "POST", f"{TEACHER}/students/{student_id}/reset-password").status_code == 404
     assert change(teacher, "POST", f"{TEACHER}/students/{student_id}/reset-password").status_code == 200
     assert student.get(f"/api/v1{STUDENT}").status_code == 401
+    assert sign_in(app, "fixture-a", "123456").get(f"/api/v1{STUDENT}").status_code == 200
     assert change(teacher, "POST", f"{TEACHER}/students/{student_id}/deactivate").status_code == 200
     with app.app_context():
         target = db.session.get(User, student_id)

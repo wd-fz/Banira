@@ -55,9 +55,8 @@ function confirm(action: UiAction, message: string) {
 <template>
   <LiteNotice :notice="notice" :error="error" :issues="issues" />
   <section v-if="credentials.length" aria-labelledby="credentials-title">
-    <h2 id="credentials-title">{{ resetting ? '已恢复初始密码' : '临时密码' }}</h2>
-    <p v-if="resetting">学生可直接使用初始密码登录。为保护个人信息，建议尽快自行改密。</p>
-    <p v-else>请分别将临时密码交给对应学生。</p>
+    <h2 id="credentials-title">{{ resetting ? '已恢复初始密码' : '初始密码' }}</h2>
+    <p>学生可直接登录，无需强制改密。初始密码相同，请提醒学生尽快自行修改。</p>
     <dl>
       <template v-for="entry in credentials" :key="entry.username">
         <dt>{{ entry.username }}</dt><dd><code>{{ entry.temporaryPassword }}</code></dd>

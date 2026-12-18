@@ -174,11 +174,15 @@ def test_approval_bound_to_teacher_and_connection(app, teacher):
     )
 
 
-def test_grading_requires_teacher(app, teacher):
+@pytest.mark.parametrize("full", [False, True])
+def test_grading_requires_teacher(app, teacher, full):
     client = app.test_client()
-    token = issue(teacher, [*catalog()])["token"]
+    token = full_grant(teacher)["token"] if full else issue(teacher, [*catalog()])["token"]
 
     def approved(request):
+        if full:
+            assert "pending" not in request
+            return request
         response = change(teacher, "POST", PATH + "/pending/" + request["pending"], json={"approve": True})
         assert response.status_code == 200, response.json
         return response.json["result"]
@@ -187,8 +191,12 @@ def test_grading_requires_teacher(app, teacher):
     add = tool(
         client, token, "create_student", class_id=group["id"], username="pupil", displayName="示例学生"
     )
-    password = approved(add)["credentials"][0]["temporaryPassword"]
-    assert password not in rpc(client, token, "resources/read", uri=add["receipt"]).text
+    if full:
+        assert add["accounts"] == ["pupil"] and "credentials" not in add
+        password = "123456"
+    else:
+        password = approved(add)["credentials"][0]["temporaryPassword"]
+        assert password not in rpc(client, token, "resources/read", uri=add["receipt"]).text
     doc = {
         "schemaVersion": 2,
         "renderer": "native",
@@ -248,8 +256,11 @@ def test_grading_requires_teacher(app, teacher):
         revision=submission["revision"],
         grades=[{"questionId": "q1", "scoreUnits": 200, "feedback": "请检查终止条件。"}],
     )
-    assert not mark["executed"]
-    assert "示例学生" in str(teacher.get("/api/v1/me/mcp").json["pending"][0]["targets"])
+    if full:
+        assert teacher.get("/api/v1/me/mcp").json["pending"] == []
+    else:
+        assert not mark["executed"]
+        assert "示例学生" in str(teacher.get("/api/v1/me/mcp").json["pending"][0]["targets"])
     assert approved(mark)["revision"] > submission["revision"]
     assert "示例学生" not in str(tool(client, token, "analytics"))
 
@@ -287,6 +298,7 @@ def test_oauth(app, teacher):
     assert teacher.get("/api/v1/me/mcp?flow=" + flow).json["consent"]["callback"] == CALLBACK
     body = {"flow": flow, "password": TEST_PASSWORD, "tools": ["create_class"]}
     assert change(teacher, "POST", PATH, json=body).status_code == 422
+    assert change(teacher, "POST", PATH, json={**body, "tools": [], "fullAccess": True}).status_code == 422
     body["tools"] = ["list_classes"]
     response = change(teacher, "POST", PATH, json=body)
     result = parse_qs(urlsplit(response.json["redirect"]).query)
@@ -330,3 +342,97 @@ def test_rpc_string_ids_stay_json(teacher):
         assert response.mimetype == "application/json"
         assert response.headers["X-Content-Type-Options"] == "nosniff"
         assert response.json["id"] == key
+
+
+def full_grant(teacher):
+    body = {"name": "完整教学", "password": TEST_PASSWORD, "fullAccess": True}
+    response = change(teacher, "POST", PATH, json=body)
+    assert response.status_code == 200, response.json
+    return response.json
+
+
+def test_full_access_ownership_reset_export_and_downgrade(app, teacher):
+    from test_exports import run_export
+
+    client = app.test_client()
+    assert change(teacher, "POST", PATH, json={"name": "no", "fullAccess": True}).status_code == 403
+    grant = full_grant(teacher)
+    token = grant["token"]
+    assert len(rpc(client, token).json["result"]["tools"]) == 90
+    group = tool(client, token, "create_class", name="测试班")
+    added = tool(client, token, "create_student", class_id=group["id"], username="amy", displayName="同学")
+    assert added["accounts"] == ["amy"] and added["mustChangePassword"] is False
+    student = sign_in(app, "amy", "123456")
+    assert student.get("/api/v1/student/assignments").status_code == 200
+    uid = student.get("/api/v1/auth/me").json["id"]
+    assert (
+        change(
+            student,
+            "POST",
+            "/me/password",
+            json={"currentPassword": "123456", "newPassword": TEST_PASSWORD},
+        ).status_code
+        == 200
+    )
+    account(app, "second", "teacher")
+    outsider = full_grant(sign_in(app, "second"))["token"]
+    denied = rpc(
+        client, outsider, "tools/call", name="reset_student_password", arguments={"student_id": uid}
+    )
+    assert denied.json["result"]["isError"]
+    assert student.get("/api/v1/student/assignments").status_code == 200
+    reset = tool(client, token, "reset_student_password", student_id=uid)
+    assert reset["accounts"] == ["amy"] and "credentials" not in reset
+    assert student.get("/api/v1/student/assignments").status_code == 401
+    assert sign_in(app, "amy", "123456").get("/api/v1/student/assignments").status_code == 200
+    workbook = tool(client, token, "create_export", kind="bank", requestId="full-access-test")
+    run_export(app)
+    export_id = workbook["id"]
+    assert (
+        change(
+            teacher, "POST", f"/teacher/exports/{export_id}/download", json={"password": "wrong"}
+        ).status_code
+        == 403
+    )
+    assert rpc(
+        client, outsider, "tools/call", name="download_export", arguments={"export_id": export_id}
+    ).json["result"]["isError"]
+    assert tool(client, token, "download_export", export_id=export_id)["base64"].startswith("UEs")
+    status = teacher.get("/api/v1/me/mcp").json
+    assert status["connections"][0]["fullAccess"] and not status["pending"]
+    assert (
+        change(
+            teacher,
+            "PUT",
+            PATH + "/connections/" + grant["id"],
+            json={"password": TEST_PASSWORD, "tools": [*catalog(), "authoring_guide"]},
+        ).status_code
+        == 200
+    )
+    assert not teacher.get("/api/v1/me/mcp").json["connections"][0]["fullAccess"]
+    assert not tool(client, token, "reset_student_password", student_id=uid)["executed"]
+
+
+def test_migration_preserves_old_grant_until_explicit_consent(app, teacher):
+    account(app, "existing", "student")
+    grant = issue(teacher, [*catalog(), "authoring_guide"])
+    for args in (["db", "downgrade", "961ad4026f3b"], ["db", "upgrade"]):
+        result = app.test_cli_runner().invoke(args=args)
+        assert result.exit_code == 0, result.output
+    assert sign_in(app, "existing").get("/api/v1/student/assignments").status_code == 200
+    assert not teacher.get("/api/v1/me/mcp").json["connections"][0]["fullAccess"]
+    token = grant["token"]
+    client = app.test_client()
+    group = tool(client, token, "create_class", name="旧连接")
+    args = {"class_id": group["id"], "username": "alex", "displayName": "新生"}
+    pending = tool(client, token, "create_student", **args)
+    assert not pending["executed"]
+    path = PATH + "/connections/" + grant["id"]
+    assert (
+        change(teacher, "PUT", path, json={"fullAccess": True, "password": TEST_PASSWORD}).status_code
+        == 200
+    )
+    status = teacher.get("/api/v1/me/mcp").json
+    assert not status["pending"]
+    assert status["events"][0]["action"] == "mcp_permissions_full"
+    assert tool(client, token, "create_student", **args)["accounts"] == ["alex"]

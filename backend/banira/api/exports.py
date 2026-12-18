@@ -6,7 +6,7 @@ from datetime import timedelta
 from io import BytesIO
 from typing import Annotated, Literal
 
-from flask import Blueprint, send_file
+from flask import Blueprint, g, send_file
 from pydantic import Field, StringConstraints
 from sqlalchemy import delete, func, select
 
@@ -154,6 +154,10 @@ def status(export_id):
 @role_required("teacher")
 def download(export_id):
     owned(export_id)
+    # Only a password-confirmed full grant can authorize this specific
+    # download in the isolated MCP context. Recheck it inside the write lock.
+    if check := g.get("mcp_export_check"):
+        return authorized_download(export_id, check)
     body = payload(ExportAuthorization)
     return authorized_download(export_id, verify_reauthentication(body.password, "teacher"))
 

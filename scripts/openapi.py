@@ -239,7 +239,7 @@ def specification():
 
     mcp = "/me/mcp"
     consent = obj(id=S, name=S, callback=S, scope=S)
-    connection = obj(id=S, name=S, tools=array(S), oauth=B, scope=S, expiresAt=D, lastUsed=nullable(D))
+    connection = obj(id=S, name=S, tools=array(S), fullAccess=B, oauth=B, scope=S, expiresAt=D, lastUsed=nullable(D))
     tool = obj(name=S, label=S, mode={"enum": ["read", "write", "confirm"]})
     pending = obj(id=S, name=S, tool=S, targets=array(S), arguments={"type": "object"}, expiresAt=D)
     event = obj(at=D, action=S, client=S, tool=nullable(S))
@@ -302,8 +302,8 @@ def specification():
     add("GET", classes + "/{class_id}", "班级与学生", obj(classInfo=ref("Class"), students=page(ref("Student"))), parameters=pg, **teacher)
     add("PATCH", classes + "/{class_id}", "编辑或归档班级", ref("Class"), body="ClassUpdate", **teacher)
     add("GET", roster, "学生名单", page(ref("Student")), parameters=pg, **teacher)
-    add("POST", roster, "创建学生", ref("Credentials"), body="StudentInput", status=201, **teacher)
-    add("POST", roster + "/batch", "上传学生 CSV", ref("Credentials"), upload=("file",), status=201, **teacher)
+    add("POST", roster, "创建学生并使用统一初始密码，首次登录无需改密", ref("Credentials"), body="StudentInput", status=201, **teacher)
+    add("POST", roster + "/batch", "批量创建学生并使用统一初始密码，首次登录无需改密", ref("Credentials"), upload=("file",), status=201, **teacher)
     add("DELETE", roster + "/{student_id}", "移出班级", ref("Message"), **teacher)
     add("POST", "/teacher/students/{student_id}/reset-password", "重置学生为初始密码，撤销旧会话且不强制改密", ref("Credentials"), **teacher)
     add("POST", "/teacher/students/{student_id}/deactivate", "停用学生账号", ref("Message"), **teacher)

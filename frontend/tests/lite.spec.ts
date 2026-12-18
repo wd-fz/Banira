@@ -9,11 +9,12 @@ const password = 'fictional-html-mode-2026'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const nav = (page: Page, name: string) => page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name, exact: true })
 
-async function login(page: Page, username: string, temporary: string) {
+async function login(page: Page, username: string, temporary: string, initial = false) {
   await page.goto('/lite.html')
   await page.getByLabel('账号', { exact: true }).fill(username)
   await page.getByLabel('密码', { exact: true }).fill(temporary)
   await button(page, '登录').click()
+  if (!initial) return
   await expect(page.getByRole('heading', { name: '修改初始密码' })).toBeVisible()
   await page.getByLabel('初始密码', { exact: true }).fill(temporary)
   await page.getByLabel('新密码', { exact: true }).fill(password)
@@ -75,7 +76,7 @@ test('CSS-free teacher and student workflows preserve the HTML assignment sandbo
   })
 
   try {
-    await login(teacher, 'lite-teacher', 'classroom-initial-2026')
+    await login(teacher, 'lite-teacher', 'classroom-initial-2026', true)
     await nav(teacher, '班级管理').click()
     await teacher.getByText('新建班级', { exact: true }).click()
     await teacher.getByLabel('班级名称').fill('极简测试班')
@@ -85,9 +86,10 @@ test('CSS-free teacher and student workflows preserve the HTML assignment sandbo
     await teacher.getByLabel('学生账号').fill('lite-student')
     await teacher.getByLabel('学生昵称').fill('极简学生')
     await button(teacher, '创建学生').click()
-    const credential = teacher.getByRole('region', { name: '临时密码' }).locator('code')
+    const credential = teacher.getByRole('region', { name: '初始密码' }).locator('code')
     await expect(credential).toBeVisible()
     const temporary = await credential.innerText()
+    expect(temporary).toBe('123456')
     await button(teacher, '完成').click()
     await publish(teacher, 'Python 基础练习', native, 'json')
     await publish(teacher, '互动练习：条件分支', html, 'zip')

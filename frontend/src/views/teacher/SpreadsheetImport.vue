@@ -59,8 +59,8 @@ async function commit() {
         <div><EditorButton primary :lite="lite" :disabled="pending || !preview.validCount || Boolean(preview.errorCount && !partial)" @click="commit">确认导入 Excel</EditorButton></div>
       </template>
       <RouterLink v-if="created" :to="{ name: 'teacher-editor', params: { id: created } }">打开导入的作业草稿</RouterLink>
-      <div v-if="credentials?.length" role="region" aria-label="临时密码">
-        <p>临时密码仅在本次显示。</p>
+      <div v-if="credentials?.length" role="region" aria-label="初始密码">
+        <p>学生可直接登录，无需强制改密。初始密码相同，请提醒学生尽快自行修改。</p>
         <ul><li v-for="item in credentials" :key="item.username">{{ item.username }} <code>{{ item.temporaryPassword }}</code></li></ul>
         <EditorButton :lite="lite" @click="credentials = undefined">完成</EditorButton>
       </div>
