@@ -61,17 +61,19 @@ npm --prefix frontend run preview:pages
 
 ### 下载预制离线包
 
-运行 `uname -m` 查看架构，按架构下载一份 SQLite 完整包和对应的校验文件。可用 U 盘转到离线服务器。
+运行 `uname -m` 查看架构。在[最新正式发行页](https://github.com/wd-fz/Banira/releases/latest)的 Assets 中下载对应架构的 SQLite 完整包（`banira-offline-*.tar.gz`）和同名的 `.sha256` 文件。可用 U 盘转到离线服务器。
 
-| Linux 架构 | SQLite 完整包 |
+| `uname -m` 输出 | 完整包文件名 |
 |---|---|
-| x86_64 | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.7.0/banira-offline-v0.7.0-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.7.0/banira-offline-v0.7.0-amd64.tar.gz.sha256) |
-| aarch64 | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.7.0/banira-offline-v0.7.0-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.7.0/banira-offline-v0.7.0-arm64.tar.gz.sha256) |
+| x86_64 | `banira-offline-vX.Y.Z-amd64.tar.gz` |
+| aarch64 | `banira-offline-vX.Y.Z-arm64.tar.gz` |
 
-以下以 x86_64 的 SQLite 包为例。在空目录中放好压缩包和来自可信发行页的校验文件后运行。其他规格只需替换第一行的文件名。
+在空目录中放好两个文件。把下例中的 `vX.Y.Z` 替换为附件文件名中的实际版本（保留前缀 `v`）；aarch64 主机将 `amd64` 改为 `arm64`。
 
 ```sh
-pkg=banira-offline-v0.7.0-amd64
+version=vX.Y.Z
+arch=amd64
+pkg="banira-offline-${version}-${arch}"
 sha256sum -c "$pkg.tar.gz.sha256" &&
   tar -xzf "$pkg.tar.gz" &&
   bash "$pkg/install.sh"
