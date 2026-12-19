@@ -1,10 +1,10 @@
 # 从预制包离线安装 Banira
 
-在能下载 GitHub Release 附件的设备上获取一个压缩包和它的同名 `.sha256`，通过可信介质带到服务器。用 `uname -m` 查看架构。x86_64 选 amd64，aarch64 选 arm64。两个架构都使用 SQLite。
+在能联网的设备上打开[最新正式发行页](https://github.com/wd-fz/Banira/releases/latest)，从 Assets 下载目标架构的 SQLite 完整包（`banira-offline-*.tar.gz`）和同名 `.sha256`，再通过可信介质带到服务器。用 `uname -m` 查看架构：x86_64 选 amd64，aarch64 选 arm64。需要指定旧版时，到[全部版本](https://github.com/wd-fz/Banira/releases)选择目标发行版。
 
 ## 准备 Linux 主机
 
-使用 v0.7.0 包时参阅[网络策略与错误码](lifecycle-052.md)。预制包不指定网络策略仍保持严格断网。若只更新维护程序，请用 [upgrade-cli 的本地文件模式](lifecycle-052.md#p2cli-自更新)，明确指定 `--network-policy offline`。
+安装前参阅[网络策略与错误码](lifecycle-052.md)。预制包不指定网络策略仍保持严格断网。若只更新维护程序，请用 [upgrade-cli 的本地文件模式](lifecycle-052.md#p2cli-自更新)，明确指定 `--network-policy offline`。
 
 - 预装 Docker Engine 26+、Compose 插件 2.40.3+、Bash、GNU coreutils、tar 和 gzip。运行 `docker version` 与 `docker compose version`，确认当前账户可以操作本机 Docker。安装器不会安装宿主软件、修改用户组、防火墙或信任库。
 - 核对系统时间。在解压盘留出发行索引中 expandedBytes 对应的空间，安装目录至少留 2 GiB，Docker 数据盘、后续作业和备份另计。只读介质可存放解压后的包，临时目录须可写、可执行。实例目录应放在持久、可写、私有位置。
@@ -12,11 +12,13 @@
 
 ## 校验和安装
 
-从可信发行页独立获取并核对摘要。在只放对应文件的新目录中操作。下面以 v0.7.0 SQLite x86_64 为例，其他规格替换文件名。校验失败立即停止。
+从可信发行页独立获取并核对摘要。在只放对应文件的新目录中操作。把下例中的 `vX.Y.Z` 替换为附件文件名中的实际版本（保留 `v`）；aarch64 主机将 `amd64` 改为 `arm64`。校验失败立即停止。
 
 ```bash
 set -e
-pkg=banira-offline-v0.7.0-amd64
+version=vX.Y.Z
+arch=amd64
+pkg="banira-offline-${version}-${arch}"
 sha256sum -c "$pkg.tar.gz.sha256"
 tar -xzf "$pkg.tar.gz"
 cd "$pkg"
@@ -79,13 +81,15 @@ bash install.sh --upgrade --directory "$HOME/banira" --yes
 
 架构不符时换包，数据库不符时停止升级并保留原实例。摘要、证明或镜像缺失时重新核验原始介质。磁盘不足检查实例目录与 Docker 存储。域名解析失败检查本机 hosts，端口冲突检查监听服务，证书错误核对时间、证书链和两个主机名。旧版与自定义运维仍可用 `bundle create`、`bundle verify` 和 `bundle import`。
 
-## v0.7.0 紧凑包
+## 紧凑包
 
 每个架构提供一份完整 v1 包。使用同版原生 CLI 时也可按 storage-index.json 选用同架构的 banira-cas 包。先通过可信渠道取得程序和外部 SHA-256。紧凑包是传输格式，必须由 CLI 校验并还原，不能直接运行 tar 里的文件。
 
 ```sh
-pkg=banira-cas-v0.7.0-amd64.tar.gz
-./banira-linux-amd64 offline unpack "$pkg" --checksum "$pkg.sha256" --output ./verified
+version=vX.Y.Z
+arch=amd64
+pkg="banira-cas-${version}-${arch}.tar.gz"
+"./banira-linux-${arch}" offline unpack "$pkg" --checksum "$pkg.sha256" --output ./verified
 bash ./verified/install.sh
 ```
 
@@ -95,16 +99,20 @@ v2 内含 storage.json（schemaVersion 为 2，manifestSha256 为原始清单的
 
 ## 从 v0.5.1 增量升级
 
-仅当保留了原始 v0.5.1 完整离线包，且运行实例与该包的版本、镜像、数据库类型和架构一致时使用。运行前核对官方摘要和 storage-index.json。缺少基础文件或实例版本不匹配时改用目标完整包。不要从运行容器或可变 tag 推测缺层。
+仅当保留了原始 v0.5.1 完整离线包，且运行实例与该包的版本、镜像、数据库类型和架构一致时使用。在目标版本的发行附件中选择实际提供的 `banira-delta-v0.5.1-to-vX.Y.Z-<arch>.tar.gz`、同名 `.sha256` 和同版原生 CLI，并核对官方摘要及该发行版的 `storage-index.json`。缺少基础包、找不到匹配的增量附件，或实例与基础包不匹配时，改用目标完整包。不要从运行容器或可变 tag 推测缺层。把下例的 `vX.Y.Z` 换成增量附件中的目标版本；aarch64 主机将 `amd64` 改为 `arm64`。
 
 ```sh
-cli=./banira-linux-amd64
-base=banira-offline-v0.5.1-amd64.tar.gz
-delta=banira-delta-v0.5.1-to-v0.7.0-amd64.tar.gz
+set -e
+target_version=vX.Y.Z
+arch=amd64
+cli="./banira-linux-${arch}"
+base="banira-offline-v0.5.1-${arch}.tar.gz"
+delta="banira-delta-v0.5.1-to-${target_version}-${arch}.tar.gz"
 "$cli" offline unpack "$base" --checksum "$base.sha256" --output ./original
 "$cli" --root "$HOME/banira" offline apply-delta "$delta" --checksum "$delta.sha256" --base ./original --dry-run
-"$cli" --root "$HOME/banira" offline apply-delta "$delta" --checksum "$delta.sha256" --base ./original --yes
 ```
+
+预检通过并确认备份可用后，只重新运行最后一条命令，把 `--dry-run` 换成 `--yes`。
 
 启用强制证明时，解包和应用增量分别传入对应版本的 --proof、--trusted-root 与 --require-attestation。DNS-01 实例另加 --network-policy restricted。应用仍经备份、迁移和健康检查，保留原恢复点与 `resume`、`rollback`。普通应用升级不会替换宿主机 CLI。指定 `offline unpack 增量包 --base 原始目录` 可独立校验和还原完整树，仍需 checksum 与 output。中转机可用 `offline compact 新版目录 --base 原始目录 --output 现有目录` 生成本地增量，不能冒充官方制品。
 
