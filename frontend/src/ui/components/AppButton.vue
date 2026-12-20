@@ -19,10 +19,12 @@ const props = withDefaults(defineProps<{
 }>(), { variant: 'filled', size: 'sm', type: 'button' })
 const engine = useUiEngine()
 const linked = computed(() => Boolean(props.to && !props.disabled && !props.loading))
-const { href, navigate } = useLink({ to: computed(() => props.to ?? '/') })
+const { href, navigate, isActive, isExactActive } = useLink({ to: computed(() => props.to ?? '/') })
 </script>
 
 <template>
+  <!-- M3UI 2.2.1 passes href=undefined to its RouterLink. Use its native anchor
+       branch and keep route resolution and navigation in this adapter. -->
   <MButton
     v-if="engine.applied === 'md3e'"
     class="app-button"
@@ -33,9 +35,12 @@ const { href, navigate } = useLink({ to: computed(() => props.to ?? '/') })
     :color="color"
     :disabled="disabled"
     :loading="loading"
-    :to="to"
+    :class="{ 'router-link-active': linked && isActive, 'router-link-exact-active': linked && isExactActive }"
+    :href="linked ? href : undefined"
+    :aria-current="linked && isExactActive ? 'page' : undefined"
     :aria-busy="loading || undefined"
     v-bind="$attrs"
+    @click="linked && navigate($event)"
   >
     <slot />
   </MButton>
