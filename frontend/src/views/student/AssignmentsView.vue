@@ -112,6 +112,8 @@ function actionText(item: Assignment) {
 <style scoped>
 .assignment-heading { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; min-width: 0; }
 .count { display: inline-flex; vertical-align: middle; font-size: .85rem; color: var(--app-muted); background: var(--app-surface-container); border-radius: 999px; padding: .1rem .52rem; margin-left: .34rem; }
+/* Keep wide intrinsic children from moving row actions beyond the viewport. */
+.assignment-section, .assignments-list { grid-template-columns: minmax(0, 1fr); }
 .assignments-list { display: grid; gap: .65rem; }
 .assignment-row {
   display: flex; align-items: center; gap: 1rem; min-width: 0;

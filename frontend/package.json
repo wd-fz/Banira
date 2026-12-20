@@ -24,7 +24,7 @@
     "@fontsource-variable/dm-sans": "5.3.1",
     "@fontsource-variable/noto-sans-sc": "5.3.2",
     "@lucide/vue": "1.92.0",
-    "@m3ui-vue/m3ui-vue": "1.19.0",
+    "@m3ui-vue/m3ui-vue": "2.2.1",
     "@mdit/plugin-katex": "1.2.1",
     "@micropython/micropython-webassembly-pyscript": "1.29.0-6",
     "codemirror": "6.0.2",
