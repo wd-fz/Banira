@@ -2,23 +2,64 @@ name: Banira CI
 
 on:
   push:
-    branches-ignore: ['dependabot/**']
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Checks to run
+        type: choice
+        options: [all, core, deployment, operations, mcp]
+        default: all
   workflow_call:
+    inputs:
+      suite:
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  # A PR can also call CI for its release candidate. Keep that run separate.
+  group: ci-${{ github.event_name }}-${{ inputs.suite || 'auto' }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GIT_DEFAULT_HASH: sha256
+
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      core: ${{ steps.plan.outputs.core }}
+      deployment: ${{ steps.plan.outputs.deployment }}
+      operations: ${{ steps.plan.outputs.operations }}
+      mcp: ${{ steps.plan.outputs.mcp }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python3 -m unittest discover -s .github
+      - id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SUITE: ${{ inputs.suite }}
+        run: python3 .github/workflow_plan.py >> "$GITHUB_OUTPUT"
+
   production-pwa:
+    needs: plan
+    if: needs.plan.outputs.core == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     env:
       NODE_OPTIONS: --max-old-space-size=2048
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_DEFAULT_HASH: sha256
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
@@ -29,28 +70,28 @@ jobs:
       - run: test -s frontend/dist/sw.js && test -s frontend/dist/offline.html
 
   deployment-history:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    needs: plan
+    if: needs.plan.outputs.core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_DEFAULT_HASH: sha256
-        with:
-          persist-credentials: false
+      - *checkout
       - run: PYTHONPATH=deploy:backend python3 -m unittest discover -s deploy/tests
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+      - &node-workspaces
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: |
             frontend/package-lock.json
             sdk/package-lock.json
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - &uv-backend
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - &python-wasm
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: runtime/python-3.12.0.wasm
           key: python-wasm-e5dc5a398b07
@@ -72,31 +113,17 @@ jobs:
         run: bash scripts/verify_history.sh "$RUNNER_TEMP/lifecycle" sqlite "$RUNNER_TEMP/lifecycle-web"
 
   verify:
+    needs: plan
+    if: needs.plan.outputs.core == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        env:
-          GIT_DEFAULT_HASH: sha256
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: |
-            frontend/package-lock.json
-            sdk/package-lock.json
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+      - *checkout
+      - *node-workspaces
+      - *uv-backend
       - run: uv python install 3.12
       - run: uv sync --project backend --locked --python 3.12
       # Programs' test cases run in a pinned CPython compiled to WebAssembly (backend/banira/sandbox.py).
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: runtime/python-3.12.0.wasm
-          key: python-wasm-e5dc5a398b07
+      - *python-wasm
       - name: Install the sandboxed Python that grades programs
         run: >-
           uv run --project backend python -c "import sys; sys.path.insert(0, 'backend');
@@ -127,3 +154,193 @@ jobs:
         with:
           name: playwright-results
           path: frontend/test-results
+
+  rust:
+    needs: plan
+    if: needs.plan.outputs.deployment == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - *checkout
+      - run: rustup toolchain install 1.93.0 --profile minimal --component rustfmt --component clippy
+      - run: cargo +1.93.0 fmt --manifest-path deploy/rust/Cargo.toml --check
+      - run: cargo +1.93.0 clippy --locked --all-targets --manifest-path deploy/rust/Cargo.toml -- -D warnings
+      - run: cargo +1.93.0 test --locked --manifest-path deploy/rust/Cargo.toml
+
+  baseline:
+    needs: plan
+    if: needs.plan.outputs.deployment == 'true'
+    # Keep development assertions, omit DWARF just like the shipped CLI.
+    # Local and executing candidates must both fit the 64 MiB security limit.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - *checkout
+      - run: bash scripts/setup_test_compose.sh
+      - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
+      - run: bash scripts/verify_cli_upgrade.sh "$PWD/deploy/rust/target/debug/banira"
+      - run: bash scripts/verify_experience_baseline.sh sqlite "$PWD/deploy/rust/target/debug/banira" migrate
+
+  ingress-baseline:
+    needs: plan
+    if: needs.plan.outputs.deployment == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - *checkout
+      - run: bash scripts/setup_test_compose.sh
+      - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
+      - run: bash scripts/verify_ingress_baseline.sh "$PWD/deploy/rust/target/debug/banira"
+
+  ingress-managed:
+    needs: plan
+    if: needs.plan.outputs.deployment == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - *checkout
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: matrix.runner == 'ubuntu-latest'
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: bash scripts/setup_test_compose.sh
+      - run: npm ci --prefix frontend
+        if: matrix.runner == 'ubuntu-latest'
+      - run: npm --prefix frontend exec -- playwright install --with-deps chromium
+        if: matrix.runner == 'ubuntu-latest'
+      - run: sudo apt-get install -y libnss3-tools
+        if: matrix.runner == 'ubuntu-latest'
+      - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
+      - run: bash scripts/verify_ingress_managed.sh "$PWD/deploy/rust/target/debug/banira"
+        env:
+          BANIRA_INGRESS_BROWSER: ${{ matrix.runner == 'ubuntu-latest' && '1' || '0' }}
+
+  rust-history:
+    needs: plan
+    if: needs.plan.outputs.deployment == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - *checkout
+      - *node-workspaces
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - *python-wasm
+      - run: bash scripts/setup_test_compose.sh
+      - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
+      - name: Build the Compose candidates
+        run: |
+          npm --prefix sdk ci
+          npm --prefix sdk run build
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+          npm --prefix frontend run build:ops
+          uv run --project backend --locked --no-dev --python 3.12 python examples/package_html.py
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.4.0-ci.1 "$RUNNER_TEMP/native"
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.4.0-ci.1 "$RUNNER_TEMP/native"
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.4.0 "$RUNNER_TEMP/native-web"
+          uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.4.0 "$RUNNER_TEMP/native-web"
+      - name: Verify adoption, upgrade, separate restore, and interrupted migrations
+        run: |
+          export LIFECYCLE_NATIVE="$PWD/deploy/rust/target/debug/banira"
+          bash scripts/verify_history.sh "$RUNNER_TEMP/native" sqlite "$RUNNER_TEMP/native-web"
+
+  tls:
+    needs: plan
+    if: needs.plan.outputs.deployment == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.24.2'
+          cache: false
+      - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
+      - run: bash scripts/verify_experience_tls.sh "$PWD/deploy/rust/target/debug/banira"
+
+  offline:
+    needs: plan
+    if: needs.plan.outputs.deployment == 'true'
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - {runner: ubuntu-latest, arch: amd64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+    steps:
+      - *checkout
+      - run: bash scripts/setup_test_compose.sh
+      - run: cargo +stable build --release --locked --manifest-path deploy/rust/Cargo.toml
+      - run: bash scripts/verify_experience_offline.sh "$PWD/deploy/rust/target/release/banira" sqlite "${{ matrix.platform.arch }}"
+
+  operations:
+    needs: plan
+    if: needs.plan.outputs.operations == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *uv-backend
+      - run: uv run --project backend --locked --python 3.12 pytest -q backend/tests/test_ops_auth.py backend/tests/test_ops_contract.py backend/tests/test_ops_business.py
+      - run: uv run --project backend --locked --python 3.12 python scripts/openapi.py
+      - run: git diff --exit-code -- specifications
+      - run: cargo +stable test --locked --manifest-path deploy/rust/Cargo.toml
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm --prefix frontend ci
+      - run: npm --prefix frontend run typecheck
+      - run: npm --prefix frontend run build:ops
+      - if: matrix.runner == 'ubuntu-latest'
+        run: npm --prefix frontend exec -- playwright install --with-deps chromium
+      - if: matrix.runner == 'ubuntu-latest'
+        run: BANIRA_OPS_BROWSER=1 npm --prefix frontend exec -- playwright test --config frontend/playwright.ops.config.ts
+
+  teacher-mcp:
+    needs: plan
+    if: needs.plan.outputs.mcp == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - *checkout
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            backend/uv.lock
+      - run: uv sync --directory backend --locked --python 3.12
+      - name: Exercise MCP discovery, OAuth PKCE and tool calls
+        run: uv run --directory backend --locked --python 3.12 --with mcp==1.30.0 pytest -q tests/mcp_sdk.py

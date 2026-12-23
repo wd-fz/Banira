@@ -35,11 +35,21 @@ function selectTab(index: number) {
 
 <style scoped>
 .segmented-control { min-width: 0; max-width: 100%; overflow-x: auto; }
-.segmented-control :deep(.md3-segments) { width: max-content; }
+/* M3UI uses equal-width columns. Cap the intrinsic width at the available
+   width: Banira imports M3 components without the upstream base stylesheet. */
+.segmented-control :deep(.md3-segments) {
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+}
 .segmented-control :deep(.md3-segments button) {
   min-height: 40px;
   white-space: nowrap;
   padding-inline: clamp(.35rem, 1.75vw, .9rem);
+}
+@media (max-width: 420px) {
+  /* Give longer labels a larger share instead of truncating all to equal cells. */
+  .segmented-control :deep(.md3-segments) { grid-auto-columns: minmax(0, auto); }
 }
 .konsta-segments {
   display: inline-flex;

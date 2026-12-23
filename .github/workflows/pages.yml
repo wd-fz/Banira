@@ -3,6 +3,11 @@ name: Deploy Banira demo to Pages
 on:
   push:
     branches: [main]
+    paths:
+      - frontend/**
+      - sdk/src/**
+      - examples/native-hwf.json
+      - .github/workflows/pages.yml
   workflow_dispatch:
 
 permissions:

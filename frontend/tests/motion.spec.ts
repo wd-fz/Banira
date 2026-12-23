@@ -169,6 +169,21 @@ for (const engine of ['md3e', 'miuix', 'konsta']) {
   })
 }
 
+test('MD3E assignment links navigate with Enter and retain browser history', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await setup(page, 'md3e')
+  const listURL = page.url()
+  const link = page.locator('.assignment-action').first()
+  await expect(link).toHaveRole('link')
+  await expect(link).toHaveAttribute('href', /\/student\/assignments\/[^/]+/)
+  const destination = await link.evaluate((anchor: HTMLAnchorElement) => anchor.href)
+  await link.press('Enter')
+  await expect(page).toHaveURL(destination)
+  await page.goBack()
+  await expect(page).toHaveURL(listURL)
+  await expect(link).toHaveRole('link')
+})
+
 test('MD3E color mode labels fit and all modes are selectable on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 })
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
@@ -184,6 +199,9 @@ test('MD3E color mode labels fit and all modes are selectable on mobile', async 
   await expect(dark).toHaveText('深色')
   await expect(system).toHaveAttribute('aria-pressed', 'true')
   expect(await settings.locator('.segmented-control').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const labels = settings.locator('.md3-segments [data-segment-label]')
+  await expect(labels).toHaveCount(3)
+  expect(await labels.evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth))).toBe(true)
 
   await light.click()
   await expect(root).toHaveAttribute('data-color-mode', 'light')
@@ -330,6 +348,7 @@ test('mobile push resets scroll and back restores the list position', async ({ p
   await setup(page, 'md3e')
   const button = page.locator('.assignment-action').nth(1)
   await button.scrollIntoViewIfNeeded()
+  await expect(button).toBeInViewport()
   const offset = await page.evaluate(() => scrollY)
   expect(offset).toBeGreaterThan(100)
   await button.click()

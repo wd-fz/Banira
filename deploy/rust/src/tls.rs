@@ -27,7 +27,10 @@ use std::time::{Duration, Instant};
 // Keep the static CLI and its local TLS test server on the same provider
 // as reqwest. This helper does not change the process-wide TLS defaults.
 pub(crate) fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
-    #[expect(deprecated, reason = "ring lacks post-quantum key exchange, which certificate validation does not use")]
+    #[expect(
+        deprecated,
+        reason = "ring lacks post-quantum key exchange, which certificate validation does not use"
+    )]
     let provider = ring::default_provider();
     Arc::new(provider)
 }
@@ -207,12 +210,10 @@ pub(crate) fn credentials(
             trusted.add(root).map_err(|_| Error::new("INVALID_CA", 3))?;
         }
     }
-    let verifier = WebPkiServerVerifier::builder_with_provider(
-        Arc::new(trusted),
-        crypto_provider(),
-    )
-    .build()
-    .map_err(|_| Error::new("TLS_TRUST_UNAVAILABLE", 3))?;
+    let verifier =
+        WebPkiServerVerifier::builder_with_provider(Arc::new(trusted), crypto_provider())
+            .build()
+            .map_err(|_| Error::new("TLS_TRUST_UNAVAILABLE", 3))?;
     let (leaf, chain) = certified.cert.split_first().unwrap();
     for host in hosts {
         let name = ServerName::try_from(*host).map_err(|_| Error::new("INVALID_HOSTNAME", 3))?;

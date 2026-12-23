@@ -46,7 +46,7 @@ npm --prefix frontend run build:pages
 npm --prefix frontend run preview:pages
 ```
 
-推送到 `main` 会由 GitHub Actions 构建并发布 `frontend/dist-pages/`。也可在 Actions 中手动运行 **Deploy Banira demo to Pages**。 [部署工作流](.github/workflows/pages.yml)
+`main` 上的前端、SDK 源码、`examples/native-hwf.json` 或 Pages 工作流变更时，GitHub Actions 会构建并发布 `frontend/dist-pages/`。也可在 Actions 中手动运行 **Deploy Banira demo to Pages**。 [部署工作流](.github/workflows/pages.yml)
 
 ## 部署正式服务
 
@@ -61,17 +61,19 @@ npm --prefix frontend run preview:pages
 
 ### 下载预制离线包
 
-运行 `uname -m` 查看架构，按架构下载一份 SQLite 完整包和对应的校验文件。可用 U 盘转到离线服务器。
+运行 `uname -m` 查看架构。在[最新正式发行页](https://github.com/wd-fz/Banira/releases/latest)的 Assets 中下载对应架构的 SQLite 完整包（`banira-offline-*.tar.gz`）和同名的 `.sha256` 文件。可用 U 盘转到离线服务器。
 
-| Linux 架构 | SQLite 完整包 |
+| `uname -m` 输出 | 完整包文件名 |
 |---|---|
-| x86_64 | [下载 amd64](https://github.com/wd-fz/Banira/releases/download/v0.7.0/banira-offline-v0.7.0-amd64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.7.0/banira-offline-v0.7.0-amd64.tar.gz.sha256) |
-| aarch64 | [下载 arm64](https://github.com/wd-fz/Banira/releases/download/v0.7.0/banira-offline-v0.7.0-arm64.tar.gz) · [校验文件](https://github.com/wd-fz/Banira/releases/download/v0.7.0/banira-offline-v0.7.0-arm64.tar.gz.sha256) |
+| x86_64 | `banira-offline-vX.Y.Z-amd64.tar.gz` |
+| aarch64 | `banira-offline-vX.Y.Z-arm64.tar.gz` |
 
-以下以 x86_64 的 SQLite 包为例。在空目录中放好压缩包和来自可信发行页的校验文件后运行。其他规格只需替换第一行的文件名。
+在空目录中放好两个文件。把下例中的 `vX.Y.Z` 替换为附件文件名中的实际版本（保留前缀 `v`）；aarch64 主机将 `amd64` 改为 `arm64`。
 
 ```sh
-pkg=banira-offline-v0.7.0-amd64
+version=vX.Y.Z
+arch=amd64
+pkg="banira-offline-${version}-${arch}"
 sha256sum -c "$pkg.tar.gz.sha256" &&
   tar -xzf "$pkg.tar.gz" &&
   bash "$pkg/install.sh"
@@ -145,6 +147,20 @@ npm --prefix frontend test
 ```
 
 后端测试使用临时 SQLite 文件。Playwright 启动真实主站、独立 HTML 资源服务与临时 SQLite。可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 使用本地 Chromium。
+
+## GitHub Actions
+
+[工作流列表](https://github.com/wd-fz/Banira/actions)中，日常开发主要看 **Banira CI** 和 **Security**。同一 PR 更新后会取消过时的检查。普通开发分支推送时不重复跑 CI，未开 PR 时可以手动选择分支运行。
+
+| 工作流 | 何时运行 |
+| --- | --- |
+| [Banira CI](.github/workflows/ci.yml) | PR 和 `main` 推送按改动选择检查。普通文档变更只判断范围。手动运行可选全部、核心功能、部署、运维后台或教师 MCP。 |
+| [Security](.github/workflows/security.yml) | 每个 PR 和正式发行执行安全检查。定时及手动运行还会复扫已发布制品。 |
+| [Publish Banira release](.github/workflows/release.yml) | 发布相关 PR 或手动运行时试打包，包含双架构 DNS 镜像与运维检查。推送版本标签时执行完整 CI 和安全检查，通过后发布。 |
+| [Build standard Caddy](.github/workflows/standard-proxy.yml) | 代理相关 PR 验证两种架构。发布标准代理镜像限 `main`。 |
+| [Deploy Banira demo to Pages](.github/workflows/pages.yml) | 演示依赖更新或手动运行时构建，限 `main` 部署。 |
+
+在仓库根目录运行 `python3 -m unittest discover -s .github` 可验证[检查范围](.github/workflow_plan.py)。若 Git 无法确定改动范围，CI 会执行全部检查。
 
 ## 文档
 
