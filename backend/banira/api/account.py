@@ -1,11 +1,10 @@
-import io
 from pathlib import Path
 from typing import Annotated, Literal
 
+import pyvips
 from flask import Blueprint, current_app, request, send_from_directory
 from flask_login import current_user
 from flask_wtf.csrf import generate_csrf
-from PIL import Image, UnidentifiedImageError
 from pydantic import Field, StringConstraints, model_validator
 from werkzeug.security import check_password_hash
 
@@ -141,6 +140,24 @@ def set_appearance():
     return preferences(current_user.id)
 
 
+def _avatar_webp(contents: bytes) -> bytes:
+    # Only invoke the three approved decoders. A filename or MIME header cannot
+    # opt an upload into a different loader (such as SVG or TIFF).
+    if contents.startswith(b"\x89PNG\r\n\x1a\n"):
+        load = pyvips.Image.pngload_buffer
+    elif contents.startswith(b"\xff\xd8"):
+        load = pyvips.Image.jpegload_buffer
+    elif contents.startswith(b"RIFF") and contents[8:12] == b"WEBP":
+        load = pyvips.Image.webpload_buffer
+    else:
+        raise ValueError
+    image = load(contents, access="sequential", fail_on="error")
+    if max(image.width, image.height) > 4096:
+        raise ValueError
+    thumb = image.thumbnail_image(384, height=384, size="down", no_rotate=True)
+    return bytes(thumb.webpsave_buffer(Q=86, keep=pyvips.ForeignKeep.NONE))
+
+
 @bp.post("/me/avatar")
 @role_required()
 def avatar_upload():
@@ -152,13 +169,8 @@ def avatar_upload():
     if len(contents) > limit:
         raise ApiError(413, "FILE_TOO_LARGE", "头像文件超过大小限制。")
     try:
-        with Image.open(io.BytesIO(contents)) as image:
-            if image.format not in {"PNG", "JPEG", "WEBP"} or max(image.size) > 4096:
-                raise ValueError
-            image.thumbnail((384, 384))
-            clean = image.convert("RGBA")
-            clean.info.clear()
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        clean = _avatar_webp(contents)
+    except (pyvips.Error, ValueError):
         raise ApiError(422, "INVALID_AVATAR", "请选择有效的 PNG、JPEG 或 WebP 图片。") from None
 
     uid = current_user.id
@@ -169,7 +181,7 @@ def avatar_upload():
     destination = folder / f"{asset}.webp"
     old = None
     try:
-        clean.save(temporary, format="WEBP", quality=86)
+        temporary.write_bytes(clean)
         begin_write()
         if not load_user(uid):
             raise ApiError(401, "LOGIN_REQUIRED", "请先登录。")

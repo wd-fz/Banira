@@ -76,7 +76,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 RUN --mount=type=bind,from=archives,source=/verified,target=/verified \
     set -eu; \
     apk upgrade --no-cache; \
-    apk add --no-cache libgcc tzdata; \
+    apk add --no-cache libgcc libstdc++ tzdata; \
     apk add --no-network --force-non-repository /verified/sqlite.apk; \
     python -m pip uninstall -y pip; \
     python -c 'import pathlib, shutil, sysconfig; shutil.rmtree(pathlib.Path(sysconfig.get_path("stdlib")) / "ensurepip")'; \
