@@ -27,6 +27,8 @@ updates:
     groups:
       npm-updates:
         patterns: ["*"]
+        # Keep compiler migrations independent of ordinary Vue updates.
+        exclude-patterns: ["typescript"]
   - package-ecosystem: cargo
     directory: /deploy/rust
     schedule: {interval: weekly}
