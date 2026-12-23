@@ -14,6 +14,8 @@
 
 将 `BANIRA_ENV` 设为 `production`。分别生成两个随机密钥，配置 HTTPS 的 `BANIRA_APP_ORIGIN` 和 `BANIRA_RESOURCE_ORIGIN`。密钥、账户、上传目录和数据库属于部署环境。Compose 在启动 Gunicorn 前运行 `scripts/manage.py db upgrade`。systemd 部署在启动前手动运行迁移。首次迁移和后续迁移均由单个进程执行。
 
+升级前按下文备份数据库与附件。若需回退，请恢复与目标版本对应的备份。旧版无法保留的答案公开规则、已锁定的答题记录、停收与撤回状态、学生停用权限、课堂解析或投影设置会阻止直接降级。若遇到此提示，请保留现有数据库与版本号，切勿手动删除表或修改迁移标记。
+
 运行 `scripts/manage.py python install` 可验证发布包中的判分沙箱，或在源码部署时下载并校验固定版本的 WebAssembly 版 CPython 3.12。学生程序在 WASI 沙箱中没有宿主文件和网络访问。单用例的时间、内存和输出分别受 `BANIRA_PYTHON_TIMEOUT`（默认 2 秒）、`BANIRA_PYTHON_MEMORY_MB`（默认 64）和 64 KB 限制。补全题沿用同步判分。完整 Python 题先持久接收答卷，再由 worker 启动独立子进程。子进程收到代码、用例输入和运行限额，使用独立工作目录和最小环境。父进程比对期望输出。单份答卷的判分预算由 `BANIRA_JUDGE_SECONDS` 设置（默认 60 秒）。运行时故障重试后转人工复核。
 
 ## 启动服务

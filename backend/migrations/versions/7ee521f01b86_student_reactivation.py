@@ -41,4 +41,6 @@ def upgrade():
 
 
 def downgrade():
+    if op.get_bind().scalar(sa.text("SELECT 1 FROM student_suspensions LIMIT 1")):
+        raise RuntimeError("Restore a verified backup to preserve student suspension permissions.")
     op.drop_table("student_suspensions")
