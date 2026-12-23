@@ -51,7 +51,7 @@ function choose(option: string | boolean, checked: boolean) {
       </div>
     </div>
     <ProgramInput v-else-if="question.type === 'programming'" :code="question.code" :blanks="question.blanks"
-      :samples="question.samples" :value="value" :label-id="labelId" @change="emit('change', $event)" />
+      :samples="question.samples" :ignore-input-prompts="question.ignoreInputPrompts" :value="value" :label-id="labelId" @change="emit('change', $event)" />
     <FullProgram v-else-if="question.type === 'programming_full'" :question="question"
       :model-value="typeof value === 'string' ? value : undefined" @update:model-value="emit('change', $event ?? '')" />
     <!-- Short answers and essays remain only in versions imported before they were removed. -->

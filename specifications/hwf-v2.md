@@ -8,9 +8,13 @@ HWF v2 延续 v1 的 `renderer`、题目和选项 ID、`maxScoreUnits` 以及私
 - 选项的 `textFormat` 默认为题干格式，可单独覆盖。Markdown 选项内只渲染行内元素。
 - 解析的 `explanationFormat` 默认为 `plain`，与解析一起仅从授权的结果或教师接口返回。
 
+在所有原生题型中，私有 `grading.retryHint` 可填写 1 到 500 字的非空纯文本。仅在发布时开启再试一次，且首次判分未得满分并取得重试机会时，服务端才会把该题提示放入 `retries[].hint`。判分中或判分服务不可用时不返回。提示独立于参考答案公开时间，不能包含答案或隐藏用例。
+
+`programming` 和 `programming_full` 题可设置公开的布尔字段 `ignoreInputPrompts`，默认 `false`。设为 `true` 时，浏览器试运行和服务端判分均只忽略内置 `input("提示")` 本身的提示文字，仍逐行读取输入，保留所有 `print()` 输出及正常报错。代码和测试数据不做文本替换。
+
 编程填空题可在私有规则中设置 `grading.fullCreditOnPass`。省略或为假时，全部隐藏用例通过但有空未匹配的作答进入教师复核。设为真时，必须至少提供一个隐藏用例，通过全部用例即得满分。规则不改已有版本。
 
-完整编程题 `programming_full` 使用 `language: "python"`、`starterCode` 和可选的公开 `samples`。学生作答为完整代码字符串。每题含 1 至 10 个私有 `grading.tests`，各 `scoreUnits` 之和等于 `maxScoreUnits`。`grading.referenceCode` 可存教师参考程序，`releaseReference` 为真时才在学生提交本题后公布。完整程序交卷返回持久化收据，由 worker 判分。 [JSON Schema](hwf-v2.schema.json)
+完整编程题 `programming_full` 使用 `language: "python"`、`starterCode` 和可选的公开 `samples`。学生作答为完整代码字符串。每题含 1 至 10 个私有 `grading.tests`，各 `scoreUnits` 之和等于 `maxScoreUnits`。`grading.referenceCode` 可存教师参考程序，`releaseReference` 为真时才按本次发布的答案公开时机显示。完整程序交卷返回持久化收据，由 worker 判分。 [JSON Schema](hwf-v2.schema.json)
 
 作业 JSON 仅包含该作业本身。题库来源、发布对象、草稿修订、请求幂等键和判分状态由服务端保存。复制为 v2 草稿不改旧版本。HTML iframe 和 SDK 沿用 v1，HTML 导入遇到 v2 声明时返回校验错误。
 

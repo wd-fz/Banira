@@ -222,7 +222,17 @@ def test_grading_requires_teacher(app, teacher, full):
                 "code": "for i in {{loop}}: print(i)",
                 "blanks": [{"id": "loop", "label": "迭代范围"}],
                 "grading": {"blanks": {"loop": {"accepted": ["range(10)"], "scoreUnits": 300}}},
-            }
+            },
+            {
+                "id": "q2", "type": "programming", "content": "给输入加一。",
+                "maxScoreUnits": 200, "code": "n = int(input('数字'))\nprint({{expression}})",
+                "ignoreInputPrompts": True,
+                "blanks": [{"id": "expression"}],
+                "grading": {
+                    "blanks": {"expression": {"accepted": ["n+1"], "scoreUnits": 100}},
+                    "tests": [{"input": "8", "output": "9", "scoreUnits": 100}],
+                },
+            },
         ],
     }
     draft = tool(client, token, "create_draft", document=doc)
@@ -259,14 +269,23 @@ def test_grading_requires_teacher(app, teacher, full):
         f"/student/assignments/{work['id']}/questions/q1/submit",
         json={"baseRevision": 0, "requestId": "grading-demo", "answers": {"q1": {"loop": "range(9)"}}},
     ).json
+    receipt = change(
+        student, "POST", f"/student/assignments/{work['id']}/questions/q2/submit",
+        json={"baseRevision": receipt["revision"], "requestId": "grading-variant",
+              "answers": {"q1": {"loop": "range(9)"}, "q2": {"expression": "1+n"}}},
+    ).json
     submission = tool(client, token, "get_submission", submission_id=receipt["id"])
+    assert submission["answers"][1]["detail"]["equivalent"]
     mark = tool(
         client,
         token,
         "save_grades",
         submission_id=receipt["id"],
         revision=submission["revision"],
-        grades=[{"questionId": "q1", "scoreUnits": 200, "feedback": "请检查终止条件。"}],
+        grades=[
+            {"questionId": "q1", "scoreUnits": 200, "feedback": "请检查终止条件。"},
+            {"questionId": "q2", "scoreUnits": None, "acceptEquivalent": True},
+        ],
     )
     if full:
         assert teacher.get("/api/v1/me/mcp").json["pending"] == []
@@ -274,6 +293,11 @@ def test_grading_requires_teacher(app, teacher, full):
         assert not mark["executed"]
         assert "示例学生" in str(teacher.get("/api/v1/me/mcp").json["pending"][0]["targets"])
     assert approved(mark)["revision"] > submission["revision"]
+    reviewed = tool(client, token, "get_submission", submission_id=receipt["id"])
+    assert reviewed["answers"][1]["scoreUnits"] == 200 and reviewed["score"]["totalScoreUnits"] == 400
+    copy = tool(client, token, "copy_version_to_draft", version_id=reviewed["draftVersionId"],
+                adoptedFrom=reviewed["id"])
+    assert copy["document"]["questions"][1]["grading"]["blanks"]["expression"]["accepted"] == ["n+1", "1+n"]
     assert "示例学生" not in str(tool(client, token, "analytics"))
 
 

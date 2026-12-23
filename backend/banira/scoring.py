@@ -199,7 +199,7 @@ def grade_program(question, rule, value, *, capture=False, practice=False):
     if tests and complete:
         program = assemble(question.public["code"], value)
         for test in tests:
-            outcome = run(program, test.get("input", ""))
+            outcome = run(program, test.get("input", ""), ignore_prompts=question.public.get("ignoreInputPrompts", False))
             if outcome.status == "unavailable":
                 return None, {"blanks": blanks, "tests": [], "unavailable": True}
             check = test_result(outcome, test["output"], capture=capture)

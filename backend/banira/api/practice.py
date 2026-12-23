@@ -419,7 +419,8 @@ def mark_answers(snapshots, answers):
         question = stored_question(snapshot)
         rule, answer = snapshot["rule"], answers.get(question.key)
         if question.kind == FULL_PYTHON:
-            units, checks = grade_tests(answer, rule["tests"], deadline)
+            units, checks = grade_tests(answer, rule["tests"], deadline,
+                                        ignore_prompts=question.public.get("ignoreInputPrompts", False))
             marks[question.key] = {"scoreUnits": units, "tests": checks}
         elif question.kind == "programming":
             units, detail = grade_program(question, rule, answer, practice=True)

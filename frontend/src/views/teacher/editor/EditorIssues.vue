@@ -58,6 +58,8 @@ function describe({ path, message }: FieldIssue) {
     case 'grading.blanks': return entry('blank-0-score', message)
     case 'grading.tests': return question?.grading.tests?.length ? entry('test-0-score', message) : entry('添加隐藏用例', '请至少添加一个隐藏用例')
     case 'grading.fullCreditOnPass': return entry('添加隐藏用例')
+    case 'grading.retryHint': return entry('重试提示（可选）', '提示可留空，填写时最多 500 字，不能只有空格')
+    case 'ignoreInputPrompts': return entry('忽略输入提示', '只有编程题可以设置是否忽略输入提示')
     case 'count': return entry('题数', generic ? '请检查抽题数' : message.replace(/^第 \d+ 组/, ''))
     case 'scoreUnits': return entry('每题分值（分，可留空）', '请检查每题分值，最多两位小数')
   }

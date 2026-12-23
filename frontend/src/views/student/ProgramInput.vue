@@ -13,6 +13,7 @@ const props = defineProps<{
   code: string
   blanks: Blank[]
   samples?: Sample[]
+  ignoreInputPrompts?: boolean
   value?: Answer
   disabled?: boolean
   /** Read-only views can mark each blank right or wrong. */
@@ -77,7 +78,7 @@ onMounted(() => {
       </button><template v-else>{{ numbers[blank.id] }} {{ labels[blank.id] }}</template></li>
     </ol>
 
-    <ProgramTrial :code="assemble(code, filled)" :samples="samples" :readonly="disabled" />
+    <ProgramTrial :code="assemble(code, filled)" :samples="samples" :ignore-input-prompts="ignoreInputPrompts" :readonly="disabled" />
     </template>
   </div>
 </template>

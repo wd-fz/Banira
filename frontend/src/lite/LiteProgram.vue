@@ -40,5 +40,5 @@ function edit(id: string, event: Event) {
   <ul v-if="checks">
     <li v-for="blank in blanks" :key="blank.id">{{ blank.label }}：{{ checks[blank.id] ? '正确' : '未得分' }}</li>
   </ul>
-  <ProgramTrial :code="assemble(question.code, filled)" :samples="question.samples" :readonly="!editable" lite />
+  <ProgramTrial :code="assemble(question.code, filled)" :samples="question.samples" :ignore-input-prompts="question.ignoreInputPrompts" :readonly="!editable" lite />
 </template>

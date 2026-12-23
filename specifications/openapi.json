@@ -18757,6 +18757,9 @@
           },
           "starterCode": {
             "type": "string"
+          },
+          "ignoreInputPrompts": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -19014,6 +19017,9 @@
                 },
                 "unavailable": {
                   "type": "boolean"
+                },
+                "hint": {
+                  "type": "string"
                 }
               },
               "required": [

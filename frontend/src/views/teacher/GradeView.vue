@@ -84,7 +84,7 @@ async function rejudge() {
         <RichContent v-if="entry.question.contentFormat === 'markdown'" :value="entry.question.content" format="markdown" role="heading" aria-level="2" />
         <h2 v-else>{{ entry.question.content }}</h2>
         <template v-if="entry.question.type === 'programming' || entry.question.type === 'programming_full'">
-          <ProgramInput v-if="entry.question.type === 'programming'" :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples"
+          <ProgramInput v-if="entry.question.type === 'programming'" :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples" :ignore-input-prompts="entry.question.ignoreInputPrompts"
             :value="entry.answer" :checks="entry.detail?.blanks" disabled />
           <pre v-else>{{ entry.answer || '未作答' }}</pre>
           <p v-if="entry.detail?.equivalent" role="status">用例全部通过。标出的空没有匹配预设写法，请复核是否等价。按原规则为 {{ formatScore(entry.detail.suggestedUnits) }} 分。</p>

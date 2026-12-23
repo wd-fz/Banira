@@ -200,7 +200,8 @@ def draft_data(draft):
     return {
         "confirmed": confirmed_reviews(draft),
         "retries": [
-            {"questionId": key, "pending": bool(item.get("pending")), "unavailable": bool(item.get("unavailable"))}
+            {"questionId": key, "pending": bool(item.get("pending")), "unavailable": bool(item.get("unavailable")),
+             **({"hint": item["hint"]} if item.get("hint") and not item.get("pending") and not item.get("unavailable") else {})}
             for key, item in (draft.first_attempts or {}).items() if key not in draft.confirmed
         ] if draft else [],
         "answers": draft.answers if draft else {},
@@ -416,8 +417,10 @@ def check_first_program(payload):
         return None
     code = draft.first_attempts[question.key]["value"]
     tests = db.session.get(AnswerKey, question.id).rule["tests"]
+    ignore_prompts = question.public.get("ignoreInputPrompts", False)
     db.session.remove()
-    units, checks = grade_tests(code, tests, monotonic() + current_app.config["JUDGE_SECONDS"], capture=True)
+    units, checks = grade_tests(code, tests, monotonic() + current_app.config["JUDGE_SECONDS"], capture=True,
+                                ignore_prompts=ignore_prompts)
     return lambda: apply_first_program(payload, units, checks)
 
 
@@ -531,8 +534,10 @@ def store_submission(assignment_id, body, hashed, questions, answers, marks, rec
             schedule_close(assignment_id, current_user.id, assignment.deadline_at)
         if retry:
             first = {**token, "value": answers[question_id], "units": checked[0]}
+            question = next(q for q in questions if q.key == question_id)
+            if hint := db.session.get(AnswerKey, question.id).rule.get("retryHint"):
+                first["hint"] = hint
             if checked[0] is None:
-                question = next(q for q in questions if q.key == question_id)
                 queue_first_judge(draft, question)
                 first["pending"] = True
             draft.first_attempts = {**draft.first_attempts, question_id: first}

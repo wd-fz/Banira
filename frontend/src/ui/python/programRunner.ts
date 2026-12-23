@@ -12,7 +12,7 @@ async function runnerUrl(signal: AbortSignal) {
   return url
 }
 
-async function isolatedRun(engine: PythonEngine, signal: AbortSignal, program?: { code: string; stdin: string }): Promise<RunResult> {
+async function isolatedRun(engine: PythonEngine, signal: AbortSignal, program?: { code: string; stdin: string; ignorePrompts: boolean }): Promise<RunResult> {
   const failure: RunResult = { status: 'unavailable', stdout: '', stderr: '运行环境加载失败。', engine }
   try {
     // Chromium 109 on Windows 7 supports AbortController but not AbortSignal.any.
@@ -93,7 +93,7 @@ export function useProgramRunner() {
   function stop() { pending?.abort() }
   onScopeDispose(stop)
 
-  async function run(code: string, stdin: string) {
+  async function run(code: string, stdin: string, ignorePrompts = false) {
     if (active.value) return
     if (code.length > inputLimit || stdin.length > inputLimit) {
       result.value = { status: 'error', stdout: '', stderr: '代码或输入超过长度限制。', engine: engine.value }
@@ -105,7 +105,7 @@ export function useProgramRunner() {
     python.loading = engine.value
     result.value = undefined
     try {
-      result.value = await isolatedRun(engine.value, task.signal, { code, stdin })
+      result.value = await isolatedRun(engine.value, task.signal, { code, stdin, ignorePrompts })
     } finally {
       pending = undefined
       active.value = false

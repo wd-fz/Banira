@@ -68,12 +68,12 @@ def apply_grades(run_id, results, error=None):
     update_totals(submission)
 
 
-def grade_tests(code, tests, deadline, *, capture=False):
+def grade_tests(code, tests, deadline, *, capture=False, ignore_prompts=False):
     units, checks = 0, []
     if not code or not code.strip():
         return units, [{"passed": False, "status": "skipped", "verdict": "WA"} for _ in tests]
     try:
-        results = isolated_batch(code, [test["input"] for test in tests], deadline)
+        results = isolated_batch(code, [test["input"] for test in tests], deadline, ignore_prompts=ignore_prompts)
     except (TimeoutError, TimeoutExpired):
         raise JobError("JUDGE_BUDGET", retryable=False) from None
     except OSError:
@@ -94,7 +94,7 @@ def process(payload):
     if task is None or task.state != "QUEUED":
         return None
     rows = db.session.execute(
-        select(Answer.id, Answer.value, Grade.revision, AnswerKey.rule)
+        select(Answer.id, Answer.value, Grade.revision, AnswerKey.rule, Question.public)
         .join(Question, Question.id == Answer.question_id)
         .join(Grade, Grade.answer_id == Answer.id)
         .join(AnswerKey, AnswerKey.question_id == Question.id)
@@ -105,8 +105,9 @@ def process(payload):
     db.session.remove()
     deadline = monotonic() + current_app.config["JUDGE_SECONDS"]
     results = {}
-    for answer_id, code, revision, rule in rows:
-        units, checks = grade_tests(code, rule["tests"], deadline, capture=True)
+    for answer_id, code, revision, rule, public in rows:
+        units, checks = grade_tests(code, rule["tests"], deadline, capture=True,
+                                    ignore_prompts=public.get("ignoreInputPrompts", False))
         results[answer_id] = {"scoreUnits": units, "tests": checks, "revision": revision}
     return lambda: apply_grades(run_id, results)
 

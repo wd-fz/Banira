@@ -506,7 +506,7 @@ test('teacher saves and continues through the chosen class without confusing dup
 
 const policyQuestions = [
   { id: 'first', type: 'single_choice', content: '选择内置函数。', maxScoreUnits: 200, explanation: '公开后才能看到的讲解',
-    options: [{ id: 'x', text: 'len' }, { id: 'y', text: 'length' }], grading: { answer: 'x' } },
+    options: [{ id: 'x', text: 'len' }, { id: 'y', text: 'length' }], grading: { answer: 'x', retryHint: '回忆一下求列表长度的写法。' } },
   { id: 'last', type: 'true_false', content: '列表可修改。', maxScoreUnits: 300, grading: { answer: true } },
 ]
 
@@ -549,17 +549,21 @@ test('answer embargo survives a retry, lite restoration, final submission and lo
     { solutionPolicy: 'deadline', allowRetry: true })
   await page.goto(path)
   await expect(page.getByText(/截止后公开答案/).first()).toBeVisible()
+  await expect(page.getByText(/回忆一下求列表长度/)).toHaveCount(0)
   await page.getByRole('radio', { name: 'B. length' }).check()
   await button('提交本题').click()
   await button('确认提交本题').click()
   await expect(page.getByText(/第一次作答不正确/)).toBeVisible()
+  await expect(page.getByText(/回忆一下求列表长度/)).toBeVisible()
   await expect(page.getByText('公开后才能看到的讲解')).toHaveCount(0)
   await page.goto('/lite.html#' + path)
   await expect(page.getByText(/第一次作答不正确/)).toBeVisible()
+  await expect(page.getByText(/回忆一下求列表长度/)).toBeVisible()
   await page.getByRole('radio', { name: 'A. len' }).check()
   await button('再次提交本题').click()
   await button('确认提交本题').click()
   await expect(page.locator('.answer-feedback')).toContainText('公开后显示')
+  await expect(page.getByText(/回忆一下求列表长度/)).toHaveCount(0)
   await expect(page.locator('link[rel="stylesheet"]')).toHaveCount(0)
   await page.goto(path)
   await expect(page.locator('.answer-feedback')).not.toContainText('正确选项')
@@ -800,3 +804,23 @@ for (const lite of [false, true]) {
     }
   })
 }
+
+test('the optional prompt policy matches both Python engines and still compares explicit output', async ({ page, baseURL }) => {
+  const { path, button } = await openAssignment(page, baseURL, 'prompt-student', [{ ...program[0], ignoreInputPrompts: true }])
+  await page.goto(path)
+  await expect(page.getByText(/本题忽略 input/)).toBeVisible()
+  const code = page.locator('.cm-content')
+  await code.fill('print(int(input("输入数字：")) ** 2)')
+  for (const engine of ['micropython', 'pyodide']) {
+    await page.locator('.program-run select').selectOption(engine)
+    await button('运行').click()
+    await expect(page.locator('.run-output')).toContainText('与样例输出一致', { timeout: 35_000 })
+    await expect(page.locator('.run-output')).not.toContainText('输入数字')
+  }
+  await code.fill('print("额外文字")\nprint(int(input("输入数字：")) ** 2)')
+  await button('运行').click()
+  const output = page.locator('.run-output')
+  await expect(output).toContainText('与示例输出不一致', { timeout: 35_000 })
+  await expect(output).toContainText('额外文字')
+  await expect(output).not.toContainText('去掉提示文字')
+})

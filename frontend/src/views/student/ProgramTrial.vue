@@ -6,7 +6,7 @@ import { useProgramRunner } from '../../ui/python/programRunner'
 import { explainRun, firstDifference, fullWidthWarning } from '../../ui/python/trial'
 import LiteText from '../../lite/LiteText.vue'
 
-const props = defineProps<{ code: string; samples?: Sample[]; lite?: boolean; full?: boolean; readonly?: boolean }>()
+const props = defineProps<{ code: string; samples?: Sample[]; ignoreInputPrompts?: boolean; lite?: boolean; full?: boolean; readonly?: boolean }>()
 const AppButton = defineAsyncComponent(() => import('../../ui/components/AppButton.vue'))
 const button = computed(() => props.lite ? 'button' : AppButton)
 const stdin = ref(props.samples?.[0]?.input ?? '')
@@ -23,7 +23,7 @@ function invalidate() {
   stop()
   reports.value = []
 }
-watch([() => props.code, () => props.samples, stdin, engine], invalidate, { flush: 'sync', deep: true })
+watch([() => props.code, () => props.samples, () => props.ignoreInputPrompts, stdin, engine], invalidate, { flush: 'sync', deep: true })
 onScopeDispose(invalidate)
 
 async function start(index?: number, all = false) {
@@ -38,12 +38,12 @@ async function start(index?: number, all = false) {
   try {
     for (const i of cases) {
       const sample = samples[i]
-      await run(props.code, sample?.input ?? stdin.value)
+      await run(props.code, sample?.input ?? stdin.value, props.ignoreInputPrompts)
       if (ticket !== generation || !result.value) return
       const outcome = result.value
       const difference = sample && outcome.status === 'ok' ? firstDifference(outcome.stdout, sample.output) : ''
       reports.value.push({ index: i, result: outcome, expected: sample?.output, difference,
-        hint: explainRun(outcome, props.code, Boolean(difference)) })
+        hint: explainRun(outcome, props.code, Boolean(difference), props.ignoreInputPrompts) })
       if (outcome.status === 'unavailable') break
     }
   } finally {
@@ -55,7 +55,8 @@ async function start(index?: number, all = false) {
 <template>
   <section class="program-run" aria-label="运行程序">
     <strong>试运行 Python</strong>
-    <p>输出要与示例一致。请去掉 input() 里的提示文字，也不要在结果前后加说明。正式评分使用服务器上的 CPython。</p>
+    <p v-if="ignoreInputPrompts">本题忽略 input() 的提示文字。print() 的输出仍须与示例一致。正式评分使用服务器上的 CPython。</p>
+    <p v-else>输出要与示例一致。请去掉 input() 里的提示文字，也不要在结果前后加说明。正式评分使用服务器上的 CPython。</p>
     <p v-if="warning && !readonly" class="run-warning" role="alert">{{ warning }}</p>
     <dl v-if="samples?.length" class="program-samples">
       <div v-for="(sample, index) in samples" :key="index">

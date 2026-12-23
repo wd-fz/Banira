@@ -105,3 +105,13 @@ def test_explicit_all_tests_policy_requires_real_cases(app):
     rule["tests"] = []
     definition["maxScoreUnits"] = 100
     assert local_import(teacher, homework(definition)).status_code == 422
+
+
+def test_quiet_input_keeps_source_lines_and_normal_prints_in_guest_only(app):
+    with app.app_context():
+        code = "x = input('第一行：')\ny = input('第二行：')\nprint('结果：' + x + y)"
+        quiet = sandbox.run(code, "a\nb\n", ignore_prompts=True)
+        assert quiet.status == "ok" and quiet.stdout == "结果：ab\n"
+        assert sandbox.run(code, "a\nb\n").stdout == "第一行：第二行：结果：ab\n"
+        broken = sandbox.run("x = input('提示')\nif :", "a", ignore_prompts=True)
+        assert broken.status == "error" and "line 2" in broken.stderr and "SyntaxError" in broken.stderr

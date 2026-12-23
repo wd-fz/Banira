@@ -59,8 +59,8 @@ export type Question = QuestionBase & (
   | { type: 'single_choice' | 'multiple_choice'; options: Option[] }
   | { type: 'fill_blank'; blanks: Blank[] }
   /** A Python program to complete: each blank is written {{blank id}} in `code`. */
-  | { type: 'programming'; code: string; blanks: Blank[]; samples?: Sample[] }
-  | { type: 'programming_full'; language: 'python'; starterCode: string; samples?: Sample[] }
+  | { type: 'programming'; code: string; blanks: Blank[]; samples?: Sample[]; ignoreInputPrompts?: boolean }
+  | { type: 'programming_full'; language: 'python'; starterCode: string; samples?: Sample[]; ignoreInputPrompts?: boolean }
   /** short_answer and essay remain only in versions imported before they were removed. */
   | { type: 'true_false' | 'short_answer' | 'essay' }
 )
@@ -118,7 +118,7 @@ export interface Attempt {
   editable: boolean
   draft: DraftState
   confirmed?: AnswerReview[]
-  retries?: { questionId: string; pending: boolean; unavailable: boolean }[]
+  retries?: { questionId: string; pending: boolean; unavailable: boolean; hint?: string }[]
   submissionRetry?: boolean
   retryQuestion?: string
   html?: HtmlResource

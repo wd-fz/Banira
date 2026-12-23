@@ -198,6 +198,11 @@ function trimKnowledge() {
           :model-value="question.grading.referenceCode ?? ''" @update:model-value="question.grading.referenceCode = $event || undefined" />
         <label><input type="checkbox" v-model="question.grading.releaseReference" :disabled="disabled"> 随答案一起公开参考程序</label>
       </template>
+      <label data-editor-field="忽略输入提示">
+        <input type="checkbox" v-model="question.ignoreInputPrompts" :disabled="disabled">
+        试运行和判分时忽略 input() 的提示文字
+      </label>
+      <p>默认计入输出。开启后，print() 打印的所有内容仍参与比较。</p>
       <h3>公开样例</h3>
       <fieldset v-for="(sample, index) in question.samples ?? []" :key="index" :disabled="disabled">
         <legend>样例 {{ index + 1 }}</legend>
@@ -226,6 +231,9 @@ function trimKnowledge() {
       <span>常用知识点</span>
       <EditorButton v-for="tag in knowledgeHints" :key="tag" :lite="lite" @pointerdown.prevent @click="chooseTag(tag)">{{ tag }}</EditorButton>
     </div>
+    <EditorField :lite="lite" :disabled="disabled" label="重试提示（可选）" :rows="2" :maxlength="500"
+      :model-value="question.grading.retryHint ?? ''" @update:model-value="question.grading.retryHint = $event || undefined" />
+    <p>仅在发布时允许再试一次、学生首次作答未得满分时显示。请勿填写标准答案或隐藏用例。</p>
     <EditorField :lite="lite" :disabled="disabled" label="解析格式" :options="textFormats" :model-value="question.explanationFormat ?? 'plain'"
       @update:model-value="question.explanationFormat = $event as ContentFormat" />
     <EditorField :lite="lite" :disabled="disabled" label="答案公开时显示的解析" :rows="4" :maxlength="20000"

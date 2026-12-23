@@ -40,8 +40,8 @@ export function fullWidthWarning(code: string) {
   return ''
 }
 
-export function explainRun(result: RunResult, code: string, different: boolean) {
-  if (different && /\binput\s*\(\s*[^)\s]/.test(code)) return 'input() 的提示文字也会算作输出，请去掉提示文字。'
+export function explainRun(result: RunResult, code: string, different: boolean, ignorePrompts = false) {
+  if (different && !ignorePrompts && /\binput\s*\(\s*[^)\s]/.test(code)) return 'input() 的提示文字也会算作输出，请去掉提示文字。'
   if (result.status === 'timeout') return '请检查循环是否能结束，或尝试更小的输入。'
   if (result.status !== 'error') return ''
   const message = result.stderr
