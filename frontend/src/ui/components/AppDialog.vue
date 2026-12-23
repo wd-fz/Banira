@@ -6,7 +6,7 @@ import { place, reset, sample, springTo, type Values } from '../motion/spring'
 import { token } from '../motion/tokens'
 
 const props = defineProps<{ open: boolean; title: string; busy?: boolean; presentation?: 'sheet' | 'confirm' }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; closed: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const presented = ref(false)
 const closing = ref(false)
@@ -81,6 +81,7 @@ watch([() => props.open, dialog], async ([open, element]) => {
     // A theme change can replace the trigger while this dialog is open.
     const target = restore?.isConnected ? restore : restore?.id ? document.getElementById(restore.id) : null
     target?.focus({ preventScroll: true })
+    emit('closed')
   }
 }, { flush: 'post' })
 

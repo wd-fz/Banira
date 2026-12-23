@@ -83,14 +83,6 @@ function assignmentStatus(item: DemoAssignment): AssignmentStatus {
   return Object.keys(item.answers).length ? 'IN_PROGRESS' : 'NOT_STARTED'
 }
 
-function assignment(item: DemoAssignment): Assignment {
-  return {
-    id: item.id, title: item.title, description: sampleDescription, renderer: 'native',
-    classLabel: item.classLabel, deadlineAt: item.deadlineAt, status: assignmentStatus(item),
-    questionCount: questions.length, answeredCount: questions.filter(question => hasAnswer(question, item.answers[question.id])).length,
-  }
-}
-
 function publication(item: DemoAssignment): Publication {
   return {
     id: item.id, title: item.title, classLabel: item.classLabel, publishedAt: item.publishedAt, deadlineAt: item.deadlineAt,
@@ -164,6 +156,17 @@ export function createDemoController(router: Router) {
   }
   const template: TemplateSummary = { id: 'python', title: sampleTitle, renderer: 'native', versionCount: 1, updatedAt: version.createdAt }
   const versions = [{ id: version.id, text: `${sampleTitle} · 版本 1` }]
+  function studentClass(item: DemoAssignment) {
+    return classInfo.filter(group => item.recipients[group.id]?.some(student => student.id === studentId))
+      .map(group => group.name).join(' · ')
+  }
+  function assignment(item: DemoAssignment): Assignment {
+    return {
+      id: item.id, title: item.title, description: sampleDescription, renderer: 'native',
+      classLabel: studentClass(item), publishedAt: item.publishedAt, deadlineAt: item.deadlineAt, status: assignmentStatus(item),
+      questionCount: questions.length, answeredCount: questions.filter(question => hasAnswer(question, item.answers[question.id])).length,
+    }
+  }
   const visibleWork = (item: DemoAssignment) => audience(item.recipients).some(student => student.id === studentId)
   const byId = (id: unknown) => work.find(item => item.id === id)
   const availableStudents = (item: DemoAssignment) => {
@@ -202,7 +205,7 @@ export function createDemoController(router: Router) {
 
   function history() {
     const submitted = work.flatMap(item => item.review && visibleWork(item) ? [{
-      id: item.id, title: item.title, classLabel: item.classLabel, submittedAt: item.review.submittedAt,
+      id: item.id, title: item.title, classLabel: studentClass(item), submittedAt: item.review.submittedAt,
       status: item.review.score.totalScoreUnits === null ? 'PENDING_REVIEW' as const : 'GRADED' as const,
       ...item.review.score,
     }] : [])
@@ -274,7 +277,11 @@ export function createDemoController(router: Router) {
       return item ? ready(item) : missing
     },
     'student-assignments': route => {
-      const items = work.filter(visibleWork).map(assignment)
+      const rank = { IN_PROGRESS: 0, NOT_STARTED: 1, PENDING_JUDGE: 2, PENDING_REVIEW: 2, GRADED: 3, EXPIRED: 4 }
+      const items = work.filter(visibleWork).map(assignment).sort((a, b) =>
+        rank[a.status] - rank[b.status]
+        || (unfinished(a.status) ? deadlineTime(a.deadlineAt) - deadlineTime(b.deadlineAt) : 0)
+        || Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
       const status = query(route, 'status')
       const term = query(route, 'q').trim().toLowerCase()
       const todo = items.filter(item => unfinished(item.status))

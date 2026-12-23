@@ -129,7 +129,7 @@ def specification():
                               code=S, samples=array(sample), language={"const": "python"}, starterCode=S),
         "StudentAssignment": obj(id=S, versionId=S, title=S, description=S, descriptionFormat=ref("ContentFormat"),
                                  classLabel=nullable(S), renderer=ref("Renderer"),
-                                 status=status, deadlineAt=nullable(D), questionCount=I, answeredCount=NULL_INT, maxScoreUnits=I),
+                                 status=status, publishedAt=D, deadlineAt=nullable(D), questionCount=I, answeredCount=NULL_INT, maxScoreUnits=I),
         "HtmlResource": obj(url=token, status={"enum": ["loading", "ready"]}),
         "Draft": obj(answers=answers, revision=I, updatedAt=nullable(D), confirmed=array(graded)),
         "Receipt": merge(score, id=S, submittedAt=D, status={"enum": ["PENDING_JUDGE", "PENDING_REVIEW", "GRADED"]}),

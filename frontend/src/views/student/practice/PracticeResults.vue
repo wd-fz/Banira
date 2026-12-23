@@ -10,6 +10,7 @@ import LitePagination from '../../../lite/LitePagination.vue'
 
 const props = defineProps<{ model: ListPage<PracticeResult> | PracticeResult; lite?: boolean }>()
 const RichContent = defineAsyncComponent(() => import('../../../ui/components/RichContent.vue'))
+const AppButton = defineAsyncComponent(() => import('../../../ui/components/AppButton.vue'))
 const Pagination = defineAsyncComponent(() => import('../../../ui/components/AppPagination.vue'))
 const { page } = useQuery()
 useResultPoll(() => 'state' in props.model ? props.model.state : undefined)
@@ -33,7 +34,7 @@ useResultPoll(() => 'state' in props.model ? props.model.state : undefined)
       <p role="status">{{ assignmentStates[model.state].label }} · {{ formatScore(model.scoreUnits) }} / {{ formatScore(model.maxScoreUnits) }} 分</p>
       <p v-if="model.state === 'PENDING_REVIEW'">本次判分遇到运行问题，可稍后再练习。</p>
       <div class="button-row">
-        <RouterLink :to="{ name: 'student-practice', params: { id: model.setId } }">再练一次</RouterLink>
+        <component :is="lite ? RouterLink : AppButton" :to="{ name: 'student-practice', params: { id: model.setId } }">再练一次</component>
         <RouterLink :to="{ name: 'student-practice-history' }">练习记录</RouterLink>
         <RouterLink :to="{ name: 'student-learn', query: { context: 'practice', id: model.setId } }">AI 专项辅导</RouterLink>
       </div>

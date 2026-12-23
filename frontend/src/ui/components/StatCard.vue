@@ -9,7 +9,7 @@ const flipped = ref(false)
 <template>
   <component :is="explanation ? 'button' : 'div'" class="stat-wrap" :class="{ 'stat-flip': explanation }"
     :type="explanation ? 'button' : undefined" :aria-pressed="explanation ? flipped : undefined"
-    :aria-label="explanation ? (flipped ? label + '，' + explanation + '返回数字' : label + '，' + (value ?? '暂无数据') + '，查看说明') : undefined"
+    :aria-description="explanation ? (flipped ? '返回数字' : '查看说明') : undefined"
     @click="explanation && (flipped = !flipped)">
     <span class="stat-face stat-front" :aria-hidden="explanation ? flipped : undefined">
       <span class="stat-card" :data-tone="tone || 'violet'">

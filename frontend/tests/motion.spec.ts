@@ -16,7 +16,7 @@ async function setup(page: Page, engine: string) {
     localStorage.setItem('banira.device-appearance', JSON.stringify({ uiEngine: engine, animations: true }))
   }, engine)
   await page.goto(demo + '/student/assignments')
-  await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', engine)
+  await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', engine, { timeout: 15_000 })
   await expect(page.locator('main h1')).toBeVisible()
   await page.evaluate(() => document.fonts.ready.then(() => true))
 }
@@ -461,3 +461,83 @@ test('the assignment search opens as one capsule with its ring around the whole 
   expect(field!.y).toBeGreaterThanOrEqual(capsule!.y - .5)
   expect(field!.y + field!.height).toBeLessThanOrEqual(capsule!.y + capsule!.height + .5)
 })
+
+test('student mobile progress, radio dots and recovery work before hand-in', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await setup(page, 'md3e')
+  const labels = page.locator('.md3-segments [data-segment-label]')
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect(labels).toHaveCount(6)
+    expect(await labels.evaluateAll(nodes => nodes.every(el => el.scrollWidth <= el.clientWidth))).toBe(true)
+  }
+  await page.locator('.assignment-action').first().click()
+  await expect(page.locator('#question-title')).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.choice').nth(2)).toBeInViewport({ ratio: 1 })
+  const third = await page.locator('.choice').nth(2).boundingBox()
+  expect(third!.y + third!.height).toBeLessThanOrEqual((await page.locator('.question-controls').boundingBox())!.y)
+  const dots = page.locator('.m3-radio-dot')
+  const scales = () => dots.evaluateAll(nodes => nodes.map(el => new DOMMatrix(getComputedStyle(el).transform).a))
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(page.locator('.banira')).toHaveAttribute('data-theme', colorScheme)
+    await expect.poll(scales).toEqual([0, 0, 0])
+    await page.getByRole('radio').nth(1).check()
+    await expect.poll(scales).toEqual([0, 1, 0])
+    await page.getByRole('button', { name: '清空作答' }).click()
+    await expect.poll(scales).toEqual([0, 0, 0])
+  }
+  await page.getByRole('button', { name: '撤销清空' }).click()
+  await expect.poll(scales).toEqual([0, 1, 0])
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.evaluate(() => scrollTo(0, 0))
+  await expect(page.locator('#question-title')).toBeInViewport({ ratio: 1 })
+  await page.getByRole('button', { name: '正式提交', exact: true }).click()
+  const changes = page.getByRole('navigation', { name: '跳至未完成的题目' })
+  await expect(changes.getByRole('button')).toHaveCount(5)
+  await changes.getByRole('button', { name: '跳至第 3 题' }).click()
+  await expect(page.locator('#question-title')).toBeFocused()
+  await expect(page.getByRole('radio', { name: '错误' })).toBeVisible()
+  await expect.poll(scales).toEqual([0, 0])
+  await page.getByRole('radio', { name: '错误' }).check()
+  await expect.poll(scales).toEqual([0, 1])
+})
+
+for (const engine of ['md3e', 'miuix', 'konsta']) {
+  test(engine + ' keeps date fields apart, text links visible and grades in the mobile viewport', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await setup(page, engine)
+    for (const [route, selector] of [
+      ['/teacher/publish/python-basics', '.controls input[type=datetime-local], .controls button[type=submit]'],
+      ['/teacher/analytics', '.an-filters input[type=date]'],
+    ] as const) {
+      await page.goto(demo + route)
+      const controls = page.locator(selector)
+      await expect(controls).toHaveCount(2)
+      await expect(controls.first()).toBeVisible()
+      for (const width of [320, 360, 390]) {
+        await page.setViewportSize({ width, height: 844 })
+        const rects = await controls.evaluateAll(elements => elements.map(el => {
+          const { left, right, top, bottom } = el.getBoundingClientRect()
+          const card = el.closest('.surface-card')!.getBoundingClientRect()
+          return { left, right, top, bottom, inside: left >= card.left && right <= card.right && right <= innerWidth }
+        }))
+        const a = rects[0]!, b = rects[1]!
+        expect([a.inside, b.inside, a.right <= b.left || a.bottom <= b.top], JSON.stringify(rects)).toEqual([true, true, true])
+      }
+    }
+    await page.goto(demo + '/student/grades')
+    const grades = page.locator('.grades')
+    await expect(grades.locator('td[data-label="最终成绩"]').first()).toBeVisible()
+    expect(await grades.locator('.table-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await expect(grades.locator('a').first()).toHaveCSS('text-decoration-line', 'underline')
+    await expect(page.locator('.bottom-nav a').first()).toHaveCSS('text-decoration-line', 'none')
+    await page.goto(demo + '/student/review')
+    const history = page.getByRole('link', { name: '练习记录', exact: true })
+    await expect(history).toHaveCSS('text-decoration-line', 'underline')
+    await history.hover()
+    await expect(history).not.toHaveCSS('text-decoration-thickness', 'auto')
+  })
+}

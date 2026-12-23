@@ -32,6 +32,11 @@ const filters = [
   { value: 'EXPIRED', label: '已截止' },
 ]
 
+function published(value: string) {
+  const days = Math.floor((Date.now() - Date.parse(value)) / 86400000)
+  return days > 0 ? days + ' 天前发布' : '24 小时内发布'
+}
+
 function destination(item: Assignment) {
   const completed = ['PENDING_JUDGE', 'PENDING_REVIEW', 'GRADED'].includes(item.status)
   return { name: completed ? 'student-result' : 'student-attempt', params: { id: item.id } }
@@ -91,6 +96,7 @@ function actionText(item: Assignment) {
             </div>
             <div class="assignment-meta">
               <span>{{ [item.classLabel, item.renderer === 'html' ? 'HTML 交互作业' : `${item.questionCount} 题`].filter(Boolean).join(' · ') }}</span>
+              <time :datetime="item.publishedAt">{{ published(item.publishedAt) }}</time>
               <span><CalendarClock :size="16" aria-hidden="true" />{{ formatDeadline(item.deadlineAt) }}</span>
             </div>
           </div>

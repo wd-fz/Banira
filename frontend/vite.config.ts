@@ -124,6 +124,7 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       target: 'chrome109',
+      assetsInlineLimit: path => /\.woff2?$/i.test(path) ? false : undefined,
       outDir: pages ? 'dist-pages' : 'dist',
       reportCompressedSize: false,
       rolldownOptions: {
