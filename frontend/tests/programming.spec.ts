@@ -68,7 +68,7 @@ test('full Python work survives the four interfaces and receives a server grade'
   await expect(page.locator('link[rel="stylesheet"]')).toHaveCount(0)
   await expect(button('运行')).toBeVisible()
   await button('运行').click()
-  await expect(page.getByText('与样例输出一致')).toBeVisible({ timeout: 35_000 })
+  await expect(page.getByText('与示例输出一致')).toBeVisible({ timeout: 35_000 })
   await expect(page.getByText('PRIVATE_EXAMPLE', { exact: false })).toHaveCount(0)
   await button('正式提交').click()
   const received = context.waitForEvent('response', response => response.url().endsWith('/submit'))
@@ -252,11 +252,11 @@ for (const lite of [false, true]) {
     await button('运行').click()
     await expect(output).toBeVisible({ timeout: 35_000 })
     await input.fill('2')
-    await expect(page.getByText('与样例输出一致')).toHaveCount(0)
+    await expect(page.getByText('与示例输出一致')).toHaveCount(0)
     await expect(output).toHaveCount(0)
     await button('运行').click()
     await expect(output).toBeVisible({ timeout: 35_000 })
-    await expect(page.getByText('与样例输出一致')).toHaveCount(0)
+    await expect(page.getByText('与示例输出一致')).toHaveCount(0)
     await page.getByLabel('运行环境').selectOption('pyodide')
     await expect(output).toHaveCount(0)
     await page.getByLabel('运行环境').selectOption('micropython')
@@ -271,7 +271,7 @@ for (const lite of [false, true]) {
     await expect(button('运行')).toBeEnabled({ timeout: 35_000 })
     await expect(output).toHaveCount(0)
     await button('运行').click()
-    await expect(page.getByText('与样例输出一致')).toBeVisible({ timeout: 35_000 })
+    await expect(page.getByText('与示例输出一致')).toBeVisible({ timeout: 35_000 })
   })
 }
 
@@ -405,11 +405,23 @@ test('public samples can be run together, compared and corrected without submitt
   await expect(page.locator('.run-output').first()).toContainText('期望输出16')
   await expect(page.locator('.run-output').first()).toContainText('实际输出11')
   await expect(page.getByText(/与示例输出不一致/)).toHaveCount(3)
+  // Only the first group that differs is open, the others show their verdict in one line.
+  await expect(page.locator('details.run-output[open]')).toHaveCount(1)
+  await code.fill('n = int(input())\nprint(n * 4)')
+  await expect(page.locator('.run-output')).toHaveCount(0)
+  await button('运行全部示例').click()
+  await expect(page.getByText('3 组示例，1 组一致')).toBeVisible({ timeout: 60_000 })
+  await expect(page.locator('details.run-output[open]')).toContainText('示例 2')
+  await code.fill('print(int(input()) ** 2）')
+  await button('运行').click()
+  await expect(page.locator('.run-output')).toContainText('第 1 行的「）」是中文标点，要换成英文的「)」。', { timeout: 35_000 })
   await code.fill(submittedCode)
   await expect(page.locator('.run-output')).toHaveCount(0)
+  await button('运行全部示例').click()
+  await expect(page.getByText('3 组示例全部一致')).toBeVisible({ timeout: 60_000 })
   await button('用这组运行').last().click()
   await expect(page.getByLabel('运行时的输入')).toHaveValue('2')
-  await expect(page.locator('.run-output')).toContainText('与样例输出一致', { timeout: 35_000 })
+  await expect(page.locator('.run-output')).toContainText('与示例输出一致', { timeout: 35_000 })
   await code.fill('print(missing)')
   await button('运行').click()
   await expect(page.locator('.run-output')).toContainText('尚未定义', { timeout: 35_000 })
@@ -432,7 +444,7 @@ test('confirmed answers show an accessible outcome, formatted options, accepted 
   await button('确认提交本题').click()
   const review = page.locator('.answer-feedback')
   await expect(review).toContainText('答错，得 0 / 2 分')
-  await expect(page.getByRole('button', { name: '第 1 题，答错' })).toHaveText('1×')
+  await expect(page.getByRole('button', { name: '第 1 题，答错' })).toHaveAttribute('data-state', 'wrong')
   await expect(page.locator('.attempt-meta')).toContainText('作答中')
   await expect(review.locator('.katex').first()).toBeVisible()
   await expect(review.locator('li').nth(1).locator('code')).toHaveText('15')
@@ -447,7 +459,7 @@ test('confirmed answers show an accessible outcome, formatted options, accepted 
   await button('提交本题').click()
   await button('确认提交本题').click()
   await expect(review).toContainText('你的写法正确')
-  await expect(page.getByRole('button', { name: '第 2 题，答对' })).toHaveText('2✓')
+  await expect(page.getByRole('button', { name: '第 2 题，答对' })).toHaveAttribute('data-state', 'correct')
   await button('下一题').click()
   await page.locator('.cm-content').fill('x = int(input("请输入数字"))\nprint(x * x)')
   await button('正式提交').click()
@@ -659,12 +671,18 @@ for (const mode of ['lite', 'md3e']) {
       await expect(other.getByRole('radio', { name: '错误' })).toBeChecked()
     }
     await other.close()
-    let prompt = ''
-    page.once('dialog', async dialog => {
-      prompt = dialog.message()
-      await dialog.accept()
-    })
-    await button('提交练习').click()
+    let prompt: string | null = ''
+    if (lite) {
+      page.once('dialog', async dialog => {
+        prompt = dialog.message()
+        await dialog.accept()
+      })
+      await button('提交练习').click()
+    } else {
+      await button('提交练习').click()
+      prompt = await page.getByRole('dialog').textContent()
+      await button('提交并查看结果').click()
+    }
     await expect(button('再练一次').or(page.getByRole('link', { name: '再练一次' }))).toBeVisible()
     expect(prompt).toContain('第 1、3 题未完成')
     await expect(page.getByRole('link', { name: /AI/ })).toHaveCount(0)
@@ -774,6 +792,10 @@ for (const lite of [false, true]) {
     expect(sent.ok(), await sent.text()).toBe(true)
     const submission = await sent.json()
     expect(submission.status).toBe('PENDING_REVIEW')
+    // Every test passed, so the student reads that a teacher decides, not that the blank is wrong.
+    await page.goto((lite ? '/lite.html#' : '') + '/student/assignments/' + id + '/result')
+    await expect(page.locator('.blank-results')).toContainText('待教师复核')
+    await expect(page.locator('.answer-feedback')).not.toContainText('未匹配参考写法')
     const teacher = await browser.newPage({ baseURL, storageState: teacherState, reducedMotion: 'reduce' })
     try {
       await teacher.goto((lite ? '/lite.html#' : '') + '/teacher/submissions/' + submission.id)
@@ -814,7 +836,7 @@ test('the optional prompt policy matches both Python engines and still compares 
   for (const engine of ['micropython', 'pyodide']) {
     await page.locator('.program-run select').selectOption(engine)
     await button('运行').click()
-    await expect(page.locator('.run-output')).toContainText('与样例输出一致', { timeout: 35_000 })
+    await expect(page.locator('.run-output')).toContainText('与示例输出一致', { timeout: 35_000 })
     await expect(page.locator('.run-output')).not.toContainText('输入数字')
   }
   await code.fill('print("额外文字")\nprint(int(input("输入数字：")) ** 2)')

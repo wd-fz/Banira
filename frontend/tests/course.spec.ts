@@ -184,11 +184,11 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await desktop.unroute(gradesUrl)
   await nav.getByRole('link', { name: '我的作业' }).click()
 
-  const flip = desktop.locator('.stat-flip').first()
-  await flip.press('Space')
-  await expect(flip).toHaveAttribute('aria-pressed', 'true')
-  await expect(flip).toHaveAccessibleName(/截止前/)
-  await flip.press('Enter')
+  // One sentence sums up the list, and the card below it opens the next piece of work.
+  await expect(desktop.locator('.page-heading').filter({ hasText: '你好，林小满' })).toContainText('2 份待完成')
+  const next = desktop.locator('.lead-card')
+  await expect(next.getByRole('heading')).toHaveText(await desktop.locator('.assignment-title a').first().innerText())
+  await expect(next.getByRole('link')).toHaveAttribute('href', (await desktop.locator('.assignment-action').first().getAttribute('href'))!)
   await action(desktop, '展开作业搜索').click()
   const search = desktop.getByRole('searchbox', { name: '作业名称' })
   await expect(search).toBeFocused()
