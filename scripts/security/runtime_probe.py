@@ -2,7 +2,6 @@
 
 import gzip
 import importlib.metadata
-import io
 import json
 import os
 import shutil
@@ -80,15 +79,24 @@ def os_inventory():
 
 
 
+def probe_image_codecs():
+    import pyvips
+
+    source = pyvips.Image.black(16, 16, bands=3)
+    png = gzip.decompress(gzip.compress(bytes(source.pngsave_buffer())))
+    for image in (pyvips.Image.pngload_buffer(png), pyvips.Image.jpegload_buffer(source.jpegsave_buffer())):
+        encoded = image.webpsave_buffer(Q=86, keep=pyvips.ForeignKeep.NONE)
+        decoded = pyvips.Image.webpload_buffer(encoded)
+        assert (decoded.width, decoded.height) == (16, 16)
+        assert len(decoded.write_to_memory()) == 16 * 16 * 3
+
+
 def probe():
-    from PIL import Image
 
     assert os.getuid() == 10001 and not Path("/var/run/docker.sock").exists()
     assert ssl.create_default_context().get_ca_certs() and socket.getaddrinfo("worker", 5000)
     assert ZoneInfo("Asia/Shanghai") and unicodedata.normalize("NFC", "中文") == "中文"
-    data = io.BytesIO()
-    Image.new("RGB", (16, 16)).save(data, "PNG")
-    assert Image.open(io.BytesIO(gzip.decompress(gzip.compress(data.getvalue())))).size == (16, 16)
+    probe_image_codecs()
     sqlite = sqlite3.connect(":memory:").execute("SELECT sqlite_version(), sqlite_source_id()").fetchone()
     lib = next(line.split()[-1] for line in Path("/proc/self/maps").read_text().splitlines() if "/libsqlite3.so" in line)
     system = os_inventory()
