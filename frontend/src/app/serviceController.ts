@@ -71,8 +71,8 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'teacher-publication': route => `/teacher/assignments/${param(route)}`,
   'teacher-schedule': route => `/teacher/scheduled-publications${query(route, ['page'])}`,
   'teacher-supplement': route => `/teacher/assignments/${param(route)}/supplement${query(route, ['page'])}`,
-  'teacher-submissions': route => `/teacher/submissions${query(route, ['page', 'assignment', 'status'])}`,
-  'teacher-grade': route => `/teacher/submissions/${param(route)}`,
+  'teacher-submissions': route => `/teacher/submissions${query(route, ['page', 'assignment', 'status', 'class', 'q'])}`,
+  'teacher-grade': route => `/teacher/submissions/${param(route)}${query(route, ['status', 'class', 'q'])}`,
   // One dataset serves every analytics view and filter, which the page computes itself.
   'teacher-analytics': () => '/teacher/analytics',
   'teacher-exports': route => `/teacher/exports${query(route, ['page'])}`,

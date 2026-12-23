@@ -84,10 +84,9 @@ function solution(question: Question): Answer | undefined {
 }
 
 /**
- * What a student sees of a graded answer: never the hidden tests, only how many passed.
- * Standard answers and explanations only once the deadline has passed.
+ * Keep teacher-only answer keys and diagnostics out of the rendered student view.
  */
-export function studentView({ editable: _editable, detail, tests: _tests, ...entry }: GradeReview, closed = false): AnswerReview {
+export function studentView({ editable: _editable, detail, tests: _tests, solution: _solution, accepted: _accepted, ...entry }: GradeReview, closed = false): AnswerReview {
   const view: AnswerReview = detail ? { ...entry, tests: { passed: detail.tests.filter(test => test.passed).length, total: detail.tests.length } } : { ...entry }
   if (closed) {
     const standard = solution(entry.question)
@@ -110,7 +109,18 @@ export function score(answers: GradeReview[]): Grade['score'] {
 }
 
 export function buildReview(id: string, title: string, answers: Answers, submittedAt: string, complete = false): Grade {
-  const responses = questions.map(question => gradeQuestion(question, answers[question.id] ?? null))
+  const responses = questions.map(question => {
+    const entry = gradeQuestion(question, answers[question.id] ?? null)
+    const rule = sampleGrades[question.id] as { blanks?: Record<string, BlankRule> } | undefined
+    const answer = entry.answer
+    const filled = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : {}
+    if (rule?.blanks) {
+      entry.blankMatches = Object.fromEntries(Object.entries(rule.blanks).map(([key, part]) => [key, blankMatches(part, filled[key])]))
+      entry.accepted = Object.fromEntries(Object.entries(rule.blanks).map(([key, part]) => [key, part.accepted]))
+    }
+    entry.solution = solution(question)
+    return entry
+  })
   if (complete) {
     for (const response of responses.filter(item => item.editable && item.scoreUnits == null)) {
       response.scoreUnits = response.question.maxScoreUnits * 0.8
@@ -121,7 +131,8 @@ export function buildReview(id: string, title: string, answers: Answers, submitt
     id: `review-${id}`,
     assignmentId: id,
     assignmentTitle: title,
-    studentName: personas.student.displayName,
+    studentName: personas.student.displayName, studentId, username: personas.student.username,
+    classLabel: classInfo[0]!.name, nextId: null, previousId: null,
     submittedAt,
     revision: complete ? 1 : 0,
     score: score(responses),

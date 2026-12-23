@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { Check, Play, X } from '@lucide/vue'
-import { useTrialOutput } from '../../ui/python/trial'
+import { Check, X } from '@lucide/vue'
+import ProgramTrial from './ProgramTrial.vue'
 import { computed, onMounted, ref } from 'vue'
 import { assemble, blankLabel, programParts } from '../../app/format'
 import type { Answer, Blank, Sample } from '../../app/models'
 import AppButton from '../../ui/components/AppButton.vue'
-import { engineNames, needsFullPython, python, type PythonEngine } from '../../ui/python'
+import { python } from '../../ui/python'
 
-import { preloadPython, useProgramRunner } from '../../ui/python/programRunner'
+import { preloadPython } from '../../ui/python/programRunner'
 
 const props = defineProps<{
   code: string
@@ -40,37 +40,8 @@ function width(text = '') {
   const columns = [...text].reduce((sum, char) => sum + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(char) ? 2 : 1), 0)
   return Math.max(text ? 4 : 10, columns + 1) + 'ch'
 }
-const stdin = ref(props.samples?.[0]?.input ?? '')
-const { running, result, engine: selected, run: execute } = useProgramRunner()
-const expected = computed(() => props.samples?.find(sample => sample.input === stdin.value)?.output)
-const { begin, visible } = useTrialOutput(running, [
-  () => props.blanks, () => assemble(props.code, filled.value), stdin, () => props.samples,
-])
-const matches = computed(() => visible.value && result.value?.status === 'ok' && expected.value !== undefined && sameOutput(result.value.stdout, expected.value))
-const loadingEngine = computed(() => running.value && python.loading ? engineNames[python.loading] : '')
-
-function sameOutput(actual: string, wanted: string) {
-  const lines = (text: string) => {
-    const rows = text.replace(/\r\n/g, '\n').split('\n').map(line => line.trimEnd())
-    while (rows.length && !rows.at(-1)) rows.pop()
-    return rows.join('\n')
-  }
-  return lines(actual) === lines(wanted)
-}
-
 function update(id: string, text: string) {
   emit('change', { ...filled.value, [id]: text })
-}
-
-function start(engine?: PythonEngine) {
-  begin()
-  void run(engine)
-}
-
-async function run(engine: PythonEngine = python.preferred) {
-  if (running.value) return
-  selected.value = engine
-  await execute(assemble(props.code, filled.value), stdin.value)
 }
 
 // MicroPython is half a megabyte: fetch it while the student reads the question,
@@ -106,36 +77,7 @@ onMounted(() => {
       </button><template v-else>{{ numbers[blank.id] }} {{ labels[blank.id] }}</template></li>
     </ol>
 
-    <dl v-if="samples?.length" class="program-samples">
-      <div v-for="(sample, index) in samples" :key="index">
-        <dt>示例 {{ samples.length > 1 ? index + 1 : '' }}</dt>
-        <dd><span>输入</span><pre>{{ sample.input || '（无）' }}</pre></dd>
-        <dd><span>输出</span><pre>{{ sample.output }}</pre></dd>
-      </div>
-    </dl>
-
-    <section class="program-run" aria-label="运行程序">
-      <label class="run-input">
-        <span>运行时的输入（每行对应一次 input()）</span>
-        <textarea v-model="stdin" rows="2" spellcheck="false" />
-      </label>
-      <div class="run-bar">
-        <AppButton variant="tonal" :loading="running" @click="start()"><Play :size="16" aria-hidden="true" /> 运行</AppButton>
-        <span class="run-engine">{{ loadingEngine ? `正在加载 ${loadingEngine}…` : engineNames[python.preferred] }}</span>
-      </div>
-      <div v-if="visible && result" class="run-output" role="status" aria-live="polite" :data-status="result.status">
-        <div class="run-head">
-          <strong>{{ { ok: '运行完成', error: '运行出错', timeout: '运行超时', unavailable: 'Python 运行环境加载失败' }[result.status] }}</strong>
-          <span v-if="result.ms !== undefined" class="muted">{{ result.ms }} ms · {{ engineNames[result.engine] }}</span>
-          <span v-if="matches" class="run-match"><Check :size="15" aria-hidden="true" />与示例输出一致</span>
-        </div>
-        <pre v-if="result.stdout" class="run-stdout">{{ result.stdout }}</pre>
-        <pre v-if="result.stderr" class="run-stderr">{{ result.stderr }}</pre>
-        <p v-if="result.status === 'ok' && !result.stdout" class="muted">程序没有输出。</p>
-        <AppButton v-if="needsFullPython(result) || (result.status === 'unavailable' && result.engine === 'micropython')"
-          variant="text" @click="start('pyodide')">改用完整 Python 运行</AppButton>
-      </div>
-    </section>
+    <ProgramTrial :code="assemble(code, filled)" :samples="samples" :readonly="disabled" />
     </template>
   </div>
 </template>
@@ -177,29 +119,4 @@ input.code-blank:focus-visible { outline: 2px solid var(--app-primary); outline-
 .program-blanks { display: flex; flex-wrap: wrap; gap: .35rem 1rem; margin: -.3rem 0 0; padding: 0; list-style: none; font-size: .86rem; color: var(--app-muted); }
 .program-blanks li { display: inline-flex; align-items: center; gap: .3rem; }
 .blank-number { color: var(--app-primary); font-weight: 700; }
-.program-samples { display: grid; gap: .5rem; margin: 0; }
-.program-samples > div { display: grid; grid-template-columns: auto 1fr 1fr; gap: .5rem; align-items: start; }
-.program-samples dt { font-size: .84rem; font-weight: 700; color: var(--app-muted); padding-top: .3rem; }
-.program-samples dd { margin: 0; min-width: 0; border-radius: 12px; padding: .4rem .65rem; background: var(--app-surface-low); }
-.program-samples dd span { display: block; font-size: .76rem; color: var(--app-muted); }
-.program-samples pre { overflow-x: auto; font-size: .86rem; line-height: 1.5; }
-.program-run { display: grid; gap: .6rem; }
-.run-input { display: grid; gap: .3rem; font-size: .86rem; font-weight: 650; color: var(--app-muted); }
-.run-input textarea {
-  width: 100%; resize: vertical; padding: .55rem .75rem; border-radius: 12px; border: 1px solid var(--app-border);
-  background: var(--app-paper); color: var(--app-on-surface); font: .9rem/1.5 ui-monospace, Menlo, Consolas, monospace;
-}
-.run-bar { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
-.run-engine { font-size: .84rem; color: var(--app-muted); }
-.run-output { display: grid; gap: .45rem; padding: .75rem .9rem; border-radius: 14px; background: var(--app-surface-low); }
-.run-output[data-status="error"], .run-output[data-status="timeout"], .run-output[data-status="unavailable"] { background: var(--app-error-container); color: var(--app-on-error-container); }
-.run-head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; font-size: .9rem; }
-.run-match { display: inline-flex; align-items: center; gap: .25rem; color: var(--app-on-mint); background: var(--app-mint); padding: .05rem .5rem; border-radius: 999px; font-size: .8rem; font-weight: 650; }
-.run-output pre { max-height: 16rem; overflow: auto; font-size: .88rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
-.run-stderr { color: var(--app-error); }
-.run-output[data-status="error"] .run-stderr, .run-output[data-status="timeout"] .run-stderr { color: inherit; }
-@media (max-width: 560px) {
-  .program-samples > div { grid-template-columns: 1fr 1fr; }
-  .program-samples dt { grid-column: 1 / -1; padding: 0; }
-}
 </style>

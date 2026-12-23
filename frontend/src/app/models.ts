@@ -122,7 +122,12 @@ export interface Score {
   maxScoreUnits: number
 }
 
+export type Verdict = 'AC' | 'WA' | 'CE' | 'RE' | 'TLE' | 'OLE' | 'SKIPPED'
+
 export interface AnswerReview {
+  blankMatches?: Record<string, boolean>
+  verdicts?: Verdict[]
+  judgeOnHandIn?: boolean
   question: Question
   answer: Answer
   scoreUnits?: number | null
@@ -139,8 +144,10 @@ export interface AnswerReview {
 /** How a programming answer was scored, for the teacher. */
 export interface ProgramCheck {
   blanks?: Record<string, boolean>
-  tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'output_limit' | 'skipped'; verdict?: 'AC' | 'WA' | 'CE' | 'RE' | 'TLE' | 'OLE' }[]
+  tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'output_limit' | 'skipped'; verdict?: Verdict; stdout?: string; stderr?: string; truncated?: boolean }[]
   unavailable?: boolean
+  equivalent?: boolean
+  suggestedUnits?: number
 }
 export interface ProgramTest { input: string; output: string; scoreUnits: number }
 
@@ -267,7 +274,15 @@ export interface TeacherDashboard {
   recent: Publication[]
 }
 
-export interface SubmissionRow {
+interface StudentIdentity {
+  studentId: string
+  username: string
+  classLabel: string
+}
+
+export interface SubmissionRow extends StudentIdentity {
+  assignmentId: string
+  equivalentReview: boolean
   id: string | null
   assignmentTitle: string
   confirmedCount: number
@@ -280,17 +295,21 @@ export interface SubmissionRow {
 }
 
 export interface Submissions {
+  classes: Option[]
   assignments: Option[]
   rows: ListPage<SubmissionRow>
 }
 
 export interface GradeReview extends Omit<AnswerReview, 'tests'> {
   editable: boolean
+  accepted?: Record<string, string[]>
   detail?: ProgramCheck | null
   tests?: ProgramTest[]
 }
 
-export interface Grade {
+export interface Grade extends StudentIdentity {
+  previousId: string | null
+  nextId: string | null
   id: string
   assignmentId: string
   assignmentTitle: string

@@ -73,14 +73,35 @@ def test_sandbox_isolation_limits_and_grading(app, tmp_path):
         assert assemble(definition["code"], {"cond": "True"}).splitlines()[1] == "while True:"
         assert grade_program(question, rule, {"cond": "False"}) == (
             200,
-            {"blanks": {"cond": True}, "tests": [{"passed": True, "status": "ok"}]},
+            {"blanks": {"cond": True}, "tests": [{"passed": True, "status": "ok", "verdict": "AC"}]},
         )
         # A program that never ends loses its tests, not the server's time.
         app.config["PYTHON_TIMEOUT"] = .5
         score, detail = grade_program(question, rule, {"cond": "True"})
-        assert score == 0 and detail["tests"] == [{"passed": False, "status": "timeout"}]
+        assert score == 0 and detail["tests"] == [{"passed": False, "status": "timeout", "verdict": "TLE"}]
         # Unfilled blanks are not run at all.
         assert grade_program(question, rule, {})[1]["tests"] == [{"passed": False, "status": "skipped"}]
         # Without the runtime the program waits for the teacher.
         app.config["PYTHON_WASM"] = tmp_path / "missing.wasm"
         assert grade_program(question, rule, {"cond": "False"})[0] is None
+
+
+def test_explicit_all_tests_policy_requires_real_cases(app):
+    from banira.hwf import validate_program
+
+    definition = program()
+    question = Question(key="p", kind="programming", position=0, public={"code": definition["code"]}, max_units=200)
+    rule = definition["grading"]
+    with app.app_context():
+        alternative = {"x": "2 - 1"}
+        assert grade_program(question, rule, alternative)[0] is None
+        rule["fullCreditOnPass"] = True
+        validate_program(definition, "questions[0]")
+        assert grade_program(question, rule, alternative)[0] == 200
+        assert grade_program(question, rule, {"x": "0"})[0] == 0
+    account(app, "full-credit", "teacher")
+    teacher = sign_in(app, "full-credit")
+    assert local_import(teacher, homework(definition)).status_code == 201
+    rule["tests"] = []
+    definition["maxScoreUnits"] = 100
+    assert local_import(teacher, homework(definition)).status_code == 422

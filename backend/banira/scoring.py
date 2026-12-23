@@ -4,7 +4,7 @@ from sqlalchemy import select
 from .common import ApiError
 from .hwf import PLACEHOLDER, SUBJECTIVE
 from .models import Question, db
-from .sandbox import run, same_output
+from .sandbox import run, test_result
 
 
 def questions_for(version_id):
@@ -127,7 +127,33 @@ def assemble(code, value):
     return PLACEHOLDER.sub(lambda match: (value or {}).get(match.group(1), ""), code)
 
 
-def grade_program(question, rule, value):
+def public_feedback(question, rule, value, detail=None):
+    """Whitelist verdict categories. Never include sandbox output or hidden cases."""
+    fields = {}
+    if rule and question.kind in {"programming", "fill_blank"}:
+        fields["blankMatches"] = {
+            key: blank_matches(part, (value or {}).get(key, "")) for key, part in rule["blanks"].items()
+        }
+    if detail and detail.get("tests"):
+        checks = detail["tests"]
+        fields["tests"] = {"passed": sum(1 for check in checks if check.get("passed")), "total": len(checks)}
+        # Older fill-in program grades contain a sandbox status but no verdict.
+        categories = {"ok": "WA", "error": "RE", "timeout": "TLE", "output_limit": "OLE", "skipped": "SKIPPED"}
+        def classify(check):
+            if check.get("status") == "skipped":
+                return "SKIPPED"
+            if check.get("passed"):
+                return "AC"
+            verdict = check.get("verdict")
+            if verdict in {"WA", "CE", "RE", "TLE", "OLE"}:
+                return verdict
+            return categories.get(check.get("status"), "RE")
+
+        fields["verdicts"] = [classify(check) for check in checks]
+    return fields
+
+
+def grade_program(question, rule, value, *, capture=False, practice=False):
     """Scores a programming question and says how: which blanks matched, which tests passed.
 
     Tests run only once every blank is filled, in the sandbox (sandbox.py). If the
@@ -145,13 +171,20 @@ def grade_program(question, rule, value):
             outcome = run(program, test.get("input", ""))
             if outcome.status == "unavailable":
                 return None, {"blanks": blanks, "tests": [], "unavailable": True}
-            passed = outcome.status == "ok" and same_output(outcome.stdout, test["output"])
-            results.append({"passed": passed, "status": outcome.status})
-            if passed:
+            check = test_result(outcome, test["output"], capture=capture)
+            results.append(check)
+            if check["passed"]:
                 score += test["scoreUnits"]
     elif tests:
         results = [{"passed": False, "status": "skipped"} for _ in tests]
-    return score, {"blanks": blanks, "tests": results}
+    detail = {"blanks": blanks, "tests": results}
+    if results and all(check["passed"] for check in results) and not all(blanks.values()):
+        # Ungraded practice has no human reviewer. Assignments are reviewed by a
+        # teacher before an equivalent spelling can lose any points.
+        if practice or rule.get("fullCreditOnPass"):
+            return question.max_units, detail
+        return None, {**detail, "equivalent": True, "suggestedUnits": score}
+    return score, detail
 
 
 def grade_answer(question, rule, value):

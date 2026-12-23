@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import AnswerFeedback from '../views/student/AnswerFeedback.vue'
+import { fullWidthWarning } from '../ui/python/trial'
 import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useUiController } from '../app/controller'
-import { answerText, assignmentStates, blankLabel, formatDeadline, formatScore, hasAnswer, questionTypes, timeZoneLabel } from '../app/format'
+import { answerText, assignmentStates, blankLabel, formatDeadline, formatScore, hasAnswer, optionLabel, questionTypes, timeZoneLabel } from '../app/format'
 import type { Answer, Attempt } from '../app/models'
 import { online } from '../app/offline'
 import { useOperation } from '../app/useOperation'
@@ -110,7 +112,7 @@ async function submit() {
 <template>
   <h2>{{ assignment.title }}</h2>
   <p v-if="assignment.description">{{ assignment.description }}</p>
-  <p>{{ assignmentStates[assignment.status].label }} · {{ formatDeadline(assignment.deadlineAt) }} · {{ timeZoneLabel() }}</p>
+  <p>{{ assignmentStates[assignment.status === 'NOT_STARTED' && (locked.size || draft.status === 'saved') ? 'IN_PROGRESS' : assignment.status].label }} · {{ formatDeadline(assignment.deadlineAt) }} · {{ timeZoneLabel() }}</p>
   <p v-if="model.questions.length">已答 {{ answered }} / {{ model.questions.length }} 题</p>
   <p>已提交 {{ locked.size }} / {{ model.questions.length }} 题</p>
   <p v-if="model.submissionRetry" role="status">提交结果待核对，重试会使用同一份答卷。</p>
@@ -129,11 +131,11 @@ async function submit() {
       <p>{{ questionTypes[question.type] }} · {{ formatScore(question.maxScoreUnits) }} 分</p>
       <fieldset v-if="editable && !review" :disabled="pending || model.submissionRetry || confirmSubmit" aria-labelledby="question-title">
         <template v-if="question.type === 'single_choice' || question.type === 'multiple_choice'">
-          <p v-for="option in question.options" :key="option.id">
+          <p v-for="(option, optionIndex) in question.options" :key="option.id">
             <label>
               <input v-if="question.type === 'single_choice'" type="radio" name="answer" :checked="value === option.id" @change="change(option.id)">
               <input v-else type="checkbox" :checked="answers.includes(option.id)" @change="tick(option.id, $event)">
-              {{ option.text }}
+              {{ optionLabel(optionIndex) }}. {{ option.text }}
             </label>
           </p>
         </template>
@@ -146,7 +148,7 @@ async function submit() {
           <p v-for="(blank, number) in question.blanks" :key="blank.id">
             <label>{{ blankLabel(blank.label, number) }}<br>
               <input :value="filled[blank.id] ?? ''" maxlength="20000" @input="fill(blank.id, $event)" @compositionend="fill(blank.id, $event)">
-            </label>
+            </label><span v-if="fullWidthWarning(filled[blank.id] ?? '')" role="alert">{{ fullWidthWarning(filled[blank.id] ?? '') }}</span>
           </p>
         </template>
         <LiteProgram v-else-if="question.type === 'programming'" :question="question" :value="value" editable @change="change" />
@@ -156,7 +158,7 @@ async function submit() {
         <p v-if="value != null"><button type="button" @click="change(null)">清空作答</button></p>
       </fieldset>
       <LiteProgram v-else-if="question.type === 'programming'" :question="question" :value="value" />
-      <p v-else><LiteText :value="answerText(question, value)" /></p>
+      <p v-else-if="!review"><LiteText :value="answerText(question, value)" /></p>
     </article>
     <p>
       <button type="button" :disabled="index === 0" @click="select(index - 1)">上一题</button>
@@ -173,8 +175,7 @@ async function submit() {
     <p v-if="html"><LiteText :value="question.content" /></p>
     <div v-if="review" role="status">
       <strong>第 {{ index + 1 }} 题已提交，不能修改</strong>
-      <p v-if="html">我的答案　<LiteText :value="answerText(question, review.answer)" /></p>
-      <p v-if="review.solution != null">标准答案　<LiteText :value="answerText(question, review.solution)" /></p>
+      <AnswerFeedback :entry="review" lite />
       <p v-if="review.explanation">解析　<LiteText :value="review.explanation" /></p>
       <p v-if="!review.explanation && review.solution == null">本题未提供公开参考答案或解析。</p>
     </div>

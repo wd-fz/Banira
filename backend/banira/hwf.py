@@ -214,7 +214,10 @@ def validate_program(item, here):
         ):
             fail(at, "测试用例需要 input、output 文本和正整数分值。")
         tested += test["scoreUnits"]
-    keys = validate_blanks(item, here, frozenset({"tests"}), item["maxScoreUnits"] - tested)
+    full_credit = rule.get("fullCreditOnPass", False)
+    if type(full_credit) is not bool or (full_credit and not tests):
+        fail(f"{here}.grading.fullCreditOnPass", "按全部用例通过给满分时，至少需要一个隐藏用例。")
+    keys = validate_blanks(item, here, frozenset({"tests", "fullCreditOnPass"}), item["maxScoreUnits"] - tested)
     found = PLACEHOLDER.findall(item["code"])
     if sorted(found) != sorted(keys):
         fail(f"{here}.code", "代码中每个空须以 {{空格 ID}} 出现且只出现一次。")

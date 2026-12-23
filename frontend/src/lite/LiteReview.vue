@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import AnswerFeedback from '../views/student/AnswerFeedback.vue'
 import { ref, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useUiController } from '../app/controller'
-import { answerText, assignmentStates, formatDate, formatScore, programTestLabel } from '../app/format'
+import { assignmentStates, formatDate, formatScore, programTestLabel } from '../app/format'
 import type { Analytics, Grade, Submissions } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import { useQuery } from '../app/useQuery'
@@ -14,10 +15,13 @@ import LiteText from './LiteText.vue'
 
 defineProps<{ model: Analytics | Grade | Submissions }>()
 const route = useRoute()
+const router = useRouter()
+function gradeLink(id: string) { return { name: 'teacher-grade', params: { id }, query: route.query } }
 const { demo } = useUiController()
 const { field, update } = useQuery()
 const assignment = field('assignment')
 const status = field('status')
+const term = field('q')
 const queryMode = field('mode', 'assignment')
 const mode = ref(queryMode.value)
 watch(queryMode, value => { mode.value = value })
@@ -34,7 +38,8 @@ function percent(value: number | null) {
 
 function filter(event: Event) {
   const data = fields(event)
-  void update({ assignment: text(data, 'assignment') || undefined, status: text(data, 'status') || undefined })
+  void update({ assignment: text(data, 'assignment') || undefined, status: text(data, 'status') || undefined,
+    class: text(data, 'class') || undefined, q: text(data, 'q').trim() || undefined })
 }
 
 function analyze(event: Event) {
@@ -49,7 +54,8 @@ function analyze(event: Event) {
   })
 }
 
-function grade(event: Event, model: Grade) {
+async function grade(event: Event, model: Grade) {
+  const next = (event as SubmitEvent).submitter?.getAttribute('value') === 'next' ? model.nextId : null
   const data = fields(event)
   const grades = model.answers.filter(entry => entry.editable).map(({ question }) => {
     const score = text(data, 'score-' + question.id)
@@ -59,7 +65,7 @@ function grade(event: Event, model: Grade) {
       feedback: text(data, 'feedback-' + question.id),
     }
   })
-  void run({ type: 'grade:save', submissionId: model.id, revision: model.revision, grades })
+  if (await run({ type: 'grade:save', submissionId: model.id, revision: model.revision, grades }) && next) await router.push(gradeLink(next))
 }
 
 async function reload() {
@@ -86,15 +92,20 @@ async function reload() {
           <option v-for="(state, id) in assignmentStates" :key="id" :value="id">{{ state.label }}</option>
         </select>
       </label></p>
+      <p><label>班级 <select name="class" :value="group"><option value="">全部</option>
+        <option v-for="item in model.classes" :key="item.id" :value="item.id">{{ item.text }}</option>
+      </select></label></p>
+      <p><label>姓名或账号 <input type="search" name="q" :value="term" maxlength="100"></label></p>
       <button>筛选答卷</button>
     </form>
     <ul v-if="model.rows.items.length">
-      <li v-for="(item, index) in model.rows.items" :key="item.id ?? index">
-        {{ item.assignmentTitle }} · {{ item.studentName }} · {{ assignmentStates[item.status].label }}
+      <li v-for="item in model.rows.items" :key="item.assignmentId + ':' + item.studentId">
+        {{ item.assignmentTitle }} · {{ item.studentName }}（{{ item.username }} · {{ item.classLabel }}） · {{ assignmentStates[item.status].label }}
+        <strong v-if="item.equivalentReview">用例全通过，填空写法待复核</strong>
         <span v-if="!item.id && item.confirmedCount">已提交 {{ item.confirmedCount }} / {{ item.questionCount }} 题</span>
         <template v-if="item.id">
           · {{ formatScore(item.totalScoreUnits) }} / {{ formatScore(item.maxScoreUnits) }} 分
-          <RouterLink :to="{ name: 'teacher-grade', params: { id: item.id } }">查看答卷</RouterLink>
+          <RouterLink :to="gradeLink(item.id)">查看答卷</RouterLink>
         </template>
       </li>
     </ul>
@@ -103,10 +114,12 @@ async function reload() {
   </template>
   <template v-else-if="'answers' in model">
     <h2>{{ model.studentName }} · {{ model.assignmentTitle }}</h2>
-    <p>{{ formatDate(model.submittedAt) }} 提交</p>
+    <p>{{ model.username }} · {{ model.classLabel }} · {{ formatDate(model.submittedAt) }} 提交</p>
+    <RouterLink v-if="model.previousId" :to="gradeLink(model.previousId)">上一份</RouterLink>
+    <RouterLink v-if="model.nextId" :to="gradeLink(model.nextId)">下一份</RouterLink>
     <p>客观题 {{ formatScore(model.score.objectiveScoreUnits) }} / {{ formatScore(model.score.objectiveMaxUnits) }} 分</p>
     <p>总分 {{ formatScore(model.score.totalScoreUnits) }} / {{ formatScore(model.score.maxScoreUnits) }} 分</p>
-    <form :key="editor + ':' + model.revision" @submit.prevent="grade($event, model)">
+    <form :key="model.id + ':' + editor + ':' + model.revision" @submit.prevent="grade($event, model)">
       <ol>
         <li v-for="(entry, index) in model.answers" :key="entry.question.id">
           <p><strong><LiteText :value="entry.question.content" /></strong></p>
@@ -114,18 +127,22 @@ async function reload() {
             <LiteProgram v-if="entry.question.type === 'programming'" :question="entry.question" :value="entry.answer" :checks="entry.detail?.blanks" />
             <pre v-else>{{ entry.answer || '未作答' }}</pre>
             <p v-if="entry.detail?.unavailable">服务器未安装 Python 沙箱，测试用例没有运行，请人工评分。</p>
-            <details v-else-if="entry.tests?.length">
+            <p v-if="entry.detail?.equivalent">用例全部通过，请复核未匹配的填空写法。</p>
+            <details v-if="entry.tests?.length">
               <summary>测试用例</summary>
               <ol>
                 <li v-for="(test, number) in entry.tests" :key="number">
                   {{ programTestLabel(entry.detail?.tests[number]) }} · {{ formatScore(test.scoreUnits) }} 分
                   <p>输入：<LiteText :value="test.input || '（无）'" /></p>
                   <p>期望输出：<LiteText :value="test.output" /></p>
+                  <p>实际输出：<LiteText :value="entry.detail?.tests[number]?.stdout ?? '未记录'" /></p>
+                  <p v-if="entry.detail?.tests[number]?.stderr"><LiteText :value="entry.detail.tests[number]!.stderr!" /></p>
+                  <p v-if="entry.detail?.tests[number]?.truncated">输出已截断</p>
                 </li>
               </ol>
             </details>
           </template>
-          <p v-else>学生作答：<LiteText :value="answerText(entry.question, entry.answer)" /></p>
+          <AnswerFeedback :entry="entry" lite teacher program-shown />
           <template v-if="entry.editable">
             <p><label>第 {{ index + 1 }} 题得分<br>
               <input type="number" min="0" :max="entry.question.maxScoreUnits / 100" step="0.01"
@@ -140,6 +157,7 @@ async function reload() {
       </ol>
       <button v-if="code === 'GRADE_CONFLICT'" type="button" :disabled="pending" @click="reload">加载最新评分</button>
       <button v-else-if="model.answers.some(entry => entry.editable)" :disabled="pending">保存评分</button>
+      <button v-if="model.nextId && code !== 'GRADE_CONFLICT' && model.answers.some(entry => entry.editable)" value="next" :disabled="pending">保存并批改下一份</button>
     </form>
   </template>
   <template v-else-if="model.overview">

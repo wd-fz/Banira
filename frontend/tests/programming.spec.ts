@@ -7,7 +7,7 @@ const program = [{
 }]
 
 async function openAssignment(page: Page, baseURL: string | undefined, username: string, questions: object[] = program,
-  teacherName = 'trial-teacher', openEnded = false) {
+  teacherName = 'trial-teacher', openEnded = false, partner?: string) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const teacher = await request.newContext({ baseURL })
   async function post(path: string, data: object) {
@@ -21,6 +21,7 @@ async function openAssignment(page: Page, baseURL: string | undefined, username:
   const { credentials } = await post(`/teacher/classes/${classroom}/students`, {
     username, displayName: '编程验收学生',
   })
+  if (partner) await post('/teacher/classes/' + classroom + '/students', { username: partner, displayName: '编程验收学生' })
   const { csrfToken } = await (await teacher.get('/api/v1/auth/csrf')).json()
   const imported = await teacher.post('/api/v1/teacher/homeworks/import', {
     headers: { 'X-CSRF-Token': csrfToken },
@@ -31,7 +32,7 @@ async function openAssignment(page: Page, baseURL: string | undefined, username:
   expect(imported.status(), await imported.text()).toBe(201)
   const { versionId } = await imported.json()
   const { id } = await post('/teacher/assignments', {
-    versionId, classIds: [classroom], expectedAudienceCount: 1,
+    versionId, classIds: [classroom], expectedAudienceCount: partner ? 2 : 1,
     deadlineLocal: openEnded ? undefined : new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 16),
   })
   const teacherState = await teacher.storageState()
@@ -45,7 +46,7 @@ async function openAssignment(page: Page, baseURL: string | undefined, username:
   expect(credentials[0].temporaryPassword).toBe('123456')
   await expect(page).toHaveURL(/\/student\/assignments$/)
   const path = `/student/assignments/${id}/work`
-  return { id, path, button, teacherState }
+  return { id, path, button, teacherState, classroom }
 }
 
 test('full Python work survives the four interfaces and receives a server grade', async ({ page, context, baseURL }) => {
@@ -65,7 +66,7 @@ test('full Python work survives the four interfaces and receives a server grade'
   await page.goto('/lite.html#' + path)
   await expect(page.getByLabel('Python 代码')).toHaveValue(code)
   await expect(page.locator('link[rel="stylesheet"]')).toHaveCount(0)
-  await page.getByText('试运行 Python', { exact: true }).click()
+  await expect(button('运行')).toBeVisible()
   await button('运行').click()
   await expect(page.getByText('与样例输出一致')).toBeVisible({ timeout: 35_000 })
   await expect(page.getByText('PRIVATE_EXAMPLE', { exact: false })).toHaveCount(0)
@@ -244,7 +245,7 @@ for (const lite of [false, true]) {
     const { path, button } = await openAssignment(page, baseURL, 'trial-stale-' + mode)
     await page.goto(work(path))
     await editor(page).fill('print(int(input()) + 1)')
-    await page.getByText('试运行 Python', { exact: true }).click()
+    await expect(button('运行')).toBeVisible()
     const input = page.getByLabel('运行时的输入')
     const output = page.getByText('运行完成', { exact: false })
     await input.fill('3')
@@ -299,16 +300,16 @@ test('blank labels agree on the standard, lite, result and grading screens', asy
   }
   await page.goto(path.replace('/work', '/result'))
   await expect(page.locator('.answer-review').first()).toContainText('第 2 空：b')
-  const teacher = await browser.newPage({ baseURL, storageState: teacherState })
+  const teacher = await browser.newPage({ baseURL, storageState: teacherState, reducedMotion: 'reduce' })
   await teacher.goto('/teacher/submissions?assignment=' + id)
   await teacher.getByRole('link', { name: '查看答卷' }).click()
   await expect(teacher).toHaveURL(/\/teacher\/submissions\/[^/]+$/)
   const grade = teacher.url()
   for (const [index, name] of names.entries()) {
-    await expect(teacher.locator('.review-answer')).toContainText(name + '：' + blanks[index]!.id)
+    await expect(teacher.locator('.answer-review')).toContainText(name + '：' + blanks[index]!.id)
   }
   await teacher.goto('/lite.html#' + new URL(grade).pathname)
-  await expect(teacher.getByText(/学生作答：.*第 2 空：b/s)).toBeVisible()
+  await expect(teacher.locator('.answer-review').filter({ hasText: /学生作答.*第 2 空：b/s })).toBeVisible()
   await teacher.close()
 })
 
@@ -386,4 +387,118 @@ test('confirm one question, restore the lock in lite and collect the last answer
   await expect(page).toHaveURL(/\/result$/)
   await expect(page.getByText('三乘三等于九。', { exact: false })).toBeVisible()
   await expect(page.getByText('2 / 2 分', { exact: true }).last()).toBeVisible()
+})
+
+
+test('public samples can be run together, compared and corrected without submitting', async ({ page, baseURL }) => {
+  const { path, button } = await openAssignment(page, baseURL, 'trial-all')
+  await page.goto(path)
+  const code = page.locator('.cm-content')
+  await code.fill('print("标点（中文）") # １０')
+  await expect(page.getByText(/发现全角/)).toHaveCount(0)
+  await code.fill('print（１０）')
+  await expect(page.getByText(/发现全角/)).toBeVisible()
+  await code.fill('print(11)')
+  await button('运行全部示例').click()
+  await expect(page.locator('.run-output')).toHaveCount(3, { timeout: 60_000 })
+  await expect(page.locator('.run-output').first()).toContainText('第 1 行第 2 列')
+  await expect(page.locator('.run-output').first()).toContainText('期望输出16')
+  await expect(page.locator('.run-output').first()).toContainText('实际输出11')
+  await expect(page.getByText(/与示例输出不一致/)).toHaveCount(3)
+  await code.fill(submittedCode)
+  await expect(page.locator('.run-output')).toHaveCount(0)
+  await button('用这组运行').last().click()
+  await expect(page.getByLabel('运行时的输入')).toHaveValue('2')
+  await expect(page.locator('.run-output')).toContainText('与样例输出一致', { timeout: 35_000 })
+  await code.fill('print(missing)')
+  await button('运行').click()
+  await expect(page.locator('.run-output')).toContainText('尚未定义', { timeout: 35_000 })
+  await expect(page.locator('.run-stderr')).toContainText('NameError')
+})
+
+
+test('confirmed answers show an accessible outcome, formatted options, accepted alternatives and private verdicts', async ({ page, browser, baseURL }) => {
+  const { path, id, button, teacherState } = await openAssignment(page, baseURL, 'feedback-browser', [
+    { id: 'choice', type: 'single_choice', content: '选择复杂度。', contentFormat: 'markdown', maxScoreUnits: 200,
+      options: [{ id: 'first', text: '$O(n)$' }, { id: 'last', text: '\x6015\x60' }, { id: 'another', text: '都不对', textFormat: 'plain' }],
+      grading: { answer: 'first' } },
+    { id: 'len', type: 'fill_blank', content: '获取长度。', maxScoreUnits: 100, blanks: [{ id: 'name' }],
+      grading: { blanks: { name: { accepted: ['len', 'len()'], scoreUnits: 100 } } } },
+    ...program,
+  ], 'trial-teacher', true)
+  await page.goto(path)
+  await page.getByRole('radio', { name: /B\. 15/ }).check()
+  await button('提交本题').click()
+  await button('确认提交本题').click()
+  const review = page.locator('.answer-feedback')
+  await expect(review).toContainText('答错，得 0 / 2 分')
+  await expect(page.getByRole('button', { name: '第 1 题，答错' })).toHaveText('1×')
+  await expect(page.locator('.attempt-meta')).toContainText('作答中')
+  await expect(review.locator('.katex').first()).toBeVisible()
+  await expect(review.locator('li').nth(1).locator('code')).toHaveText('15')
+  await expect(review.locator('li').nth(1)).toContainText('我选的')
+  await expect(review.locator('li').first()).toContainText('正确选项')
+  await expect(review.locator('li')).toHaveCount(3)
+  await button('下一题').click()
+  const blank = page.getByLabel('第 1 空', { exact: true })
+  await blank.fill('len（）')
+  await expect(page.getByRole('alert').filter({ hasText: '发现全角' })).toBeVisible()
+  await blank.fill('len()')
+  await button('提交本题').click()
+  await button('确认提交本题').click()
+  await expect(review).toContainText('你的写法正确')
+  await expect(page.getByRole('button', { name: '第 2 题，答对' })).toHaveText('2✓')
+  await button('下一题').click()
+  await page.locator('.cm-content').fill('x = int(input("请输入数字"))\nprint(x * x)')
+  await button('正式提交').click()
+  await button('确认提交').click()
+  await expect(page).toHaveURL(/\/result$/)
+  await expect(review.last()).toContainText('输出不符', { timeout: 30_000 })
+  await expect(review.last()).toContainText('提示文字也会算作输出')
+  await expect(review.last()).not.toContainText('1681')
+  const teacher = await browser.newPage({ baseURL, storageState: teacherState, reducedMotion: 'reduce' })
+  await teacher.goto('/teacher/submissions?assignment=' + id)
+  await teacher.getByLabel('姓名或账号').fill('feedback-browser')
+  await teacher.getByRole('button', { name: '搜索', exact: true }).click()
+  await expect(teacher.locator('tbody')).toContainText('feedback-browser')
+  await teacher.getByRole('link', { name: '查看答卷' }).click()
+  await expect(teacher.locator('.choices-review .katex').first()).toBeVisible()
+  await expect(teacher.locator('.program-tests')).toContainText('请输入数字1681')
+  await expect(teacher.locator('.blank-results')).toContainText('len()')
+  await teacher.close()
+})
+
+
+test('teacher saves and continues through the chosen class without confusing duplicate names', async ({ page, browser, baseURL }) => {
+  const { id, teacherState, classroom } = await openAssignment(page, baseURL, 'parallel-a', [
+    { id: 'p', type: 'programming', content: '输出 1', code: 'print({{value}})', maxScoreUnits: 100,
+      blanks: [{ id: 'value' }], grading: { blanks: { value: { accepted: ['1'], scoreUnits: 100 } } } },
+  ], 'trial-teacher', true, 'parallel-b')
+  const other = await request.newContext({ baseURL })
+  const token = async (student: typeof other) => ({ 'X-CSRF-Token': (await (await student.get('/api/v1/auth/csrf')).json()).csrfToken })
+  expect((await other.post('/api/v1/auth/login', {
+    data: { username: 'parallel-b', password: '123456' }, headers: await token(other),
+  })).ok()).toBe(true)
+  for (const student of [page.request, other]) {
+    const response = await student.post('/api/v1/student/assignments/' + id + '/submit', {
+      headers: await token(student), data: { answers: { p: { value: '0' } }, requestId: 'paired-answer-1', baseRevision: 0 },
+    })
+    expect(response.ok(), await response.text()).toBe(true)
+  }
+  await other.dispose()
+  const teacher = await browser.newPage({ baseURL, storageState: teacherState, reducedMotion: 'reduce' })
+  await teacher.goto('/teacher/submissions?assignment=' + id)
+  await teacher.getByLabel('班级', { exact: true }).selectOption(classroom)
+  await expect(teacher).toHaveURL(new RegExp('class=' + classroom))
+  await expect(teacher.locator('tbody tr')).toHaveCount(2)
+  await teacher.getByRole('row').filter({ has: teacher.locator('td p').filter({ hasText: 'parallel-a' }) }).getByRole('link', { name: '查看答卷' }).click()
+  await expect(teacher.getByText(/^账号 parallel-a/)).toBeVisible()
+  await teacher.getByLabel('第 1 题得分').fill('0.5')
+  await teacher.getByRole('button', { name: '保存并批改下一份' }).click()
+  await expect(teacher.getByText(/^账号 parallel-b/)).toBeVisible()
+  await expect(teacher.getByLabel('第 1 题得分')).toHaveValue('0')
+  await teacher.getByRole('link', { name: '上一份' }).click()
+  await expect(teacher.getByText(/^账号 parallel-a/)).toBeVisible()
+  await expect(teacher.getByLabel('第 1 题得分')).toHaveValue('0.5')
+  await teacher.close()
 })

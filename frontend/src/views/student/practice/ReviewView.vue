@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import AnswerFeedback from '../AnswerFeedback.vue'
 import { defineAsyncComponent, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { answerText, formatScore, questionTypes } from '../../../app/format'
+import { questionTypes } from '../../../app/format'
 import { authorQuestionTypes } from '../../../app/homeworkEditor'
 import type { ReviewItem, ReviewPage, ReviewState } from '../../../app/practice'
 import { useOperation } from '../../../app/useOperation'
@@ -67,12 +68,11 @@ async function practice(topic?: string, item?: ReviewItem) {
       <div><EditorButton :lite="lite" @click="filter">筛选错题</EditorButton></div>
       <p v-if="!model.items.items.length">当前没有符合条件的已公开错题。</p>
       <article v-for="item in model.items.items" :key="item.id" class="surface-card stack">
-        <p>{{ item.assignmentTitle }} · {{ formatScore(item.scoreUnits) }} / {{ formatScore(item.question.maxScoreUnits) }} 分 · {{ states[item.state] }}</p>
+        <p>{{ item.assignmentTitle }} · {{ states[item.state] }}</p>
         <p v-if="lite">{{ item.question.content }}</p>
         <RichContent v-else :value="item.question.content" :format="item.question.contentFormat" />
-        <details><summary>作答和解析</summary>
-          <p>我的答案</p><pre>{{ answerText(item.question, item.answer) }}</pre>
-          <template v-if="item.solution != null"><p>标准答案</p><pre>{{ answerText(item.question, item.solution) }}</pre></template>
+        <AnswerFeedback :entry="item" :lite="lite" />
+        <details v-if="item.explanation"><summary>解析</summary>
           <pre v-if="lite && item.explanation">{{ item.explanation }}</pre>
           <RichContent v-else-if="item.explanation" :value="item.explanation" :format="item.explanationFormat" />
         </details>

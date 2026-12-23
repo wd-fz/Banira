@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import AnswerFeedback from '../views/student/AnswerFeedback.vue'
 import { RouterLink } from 'vue-router'
-import { answerText, assignmentStates, formatDeadline, formatDate, formatScore } from '../app/format'
+import { assignmentStates, formatDeadline, formatDate, formatScore } from '../app/format'
 import type { Assignment, StudentAssignments, StudentHistory, StudentResult } from '../app/models'
 import { useQuery } from '../app/useQuery'
 import { useResultPoll } from '../app/useResultPoll'
@@ -83,11 +84,8 @@ function assignmentLink(item: Assignment) {
     <ol>
       <li v-for="entry in model.answers" :key="entry.question.id">
         <p><strong><LiteText :value="entry.question.content" /></strong></p>
-        <LiteProgram v-if="entry.question.type === 'programming'" :question="entry.question" :value="entry.answer" />
-        <p v-else>作答：<LiteText :value="answerText(entry.question, entry.answer)" /></p>
-        <p v-if="entry.tests">测试用例：通过 {{ entry.tests.passed }} / {{ entry.tests.total }} 组</p>
-        <p v-if="entry.scoreUnits != null">得分：{{ formatScore(entry.scoreUnits) }} / {{ formatScore(entry.question.maxScoreUnits) }}</p>
-        <p v-if="entry.solution != null">标准答案：<LiteText :value="answerText(entry.question, entry.solution)" /></p>
+        <LiteProgram v-if="entry.question.type === 'programming'" :question="entry.question" :value="entry.answer" :checks="entry.blankMatches" />
+        <AnswerFeedback :entry="entry" lite :program-shown="entry.question.type === 'programming'" :pending-judge="model.assignment.status === 'PENDING_JUDGE'" />
         <p v-if="entry.explanation">解析：<LiteText :value="entry.explanation" /></p>
         <p v-if="entry.feedback">教师评语：<LiteText :value="entry.feedback" /></p>
       </li>

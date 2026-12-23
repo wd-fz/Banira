@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import { useTrialOutput } from '../ui/python/trial'
-import { computed, ref } from 'vue'
+import ProgramTrial from '../views/student/ProgramTrial.vue'
+import { computed } from 'vue'
 import { assemble, blankLabel } from '../app/format'
 import type { Answer, Question } from '../app/models'
-import { useProgramRunner } from '../ui/python/programRunner'
-import LiteText from './LiteText.vue'
 
 const props = defineProps<{
   question: Extract<Question, { type: 'programming' }>
@@ -19,14 +17,6 @@ const blanks = computed(() => props.question.blanks.map(({ id, label }, index) =
   id, label: blankLabel(label, index), number: '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'[index] ?? `[${index + 1}]`,
 })))
 const preview = computed(() => assemble(props.question.code, Object.fromEntries(blanks.value.map(({ id, number }) => [id, filled.value[id] || number]))))
-const stdin = ref(props.question.samples?.[0]?.input ?? '')
-const { engine: runtime, running, result, run: execute } = useProgramRunner()
-runtime.value = 'micropython'
-const labels = { ok: '运行完成', error: '运行出错', timeout: '运行超时', unavailable: 'Python 运行环境加载失败' }
-
-const { begin, visible } = useTrialOutput(running, [
-  () => props.question, () => assemble(props.question.code, filled.value), stdin, runtime,
-])
 
 function edit(id: string, event: Event) {
   if ((event as InputEvent).isComposing) return
@@ -34,9 +24,6 @@ function edit(id: string, event: Event) {
   emit('change', { ...filled.value, [id]: value })
 }
 
-async function run() {
-  await execute(assemble(props.question.code, filled.value), stdin.value)
-}
 </script>
 
 <template>
@@ -53,30 +40,5 @@ async function run() {
   <ul v-if="checks">
     <li v-for="blank in blanks" :key="blank.id">{{ blank.label }}：{{ checks[blank.id] ? '正确' : '未得分' }}</li>
   </ul>
-  <details v-if="question.samples?.length">
-    <summary>示例输入和输出</summary>
-    <ol>
-      <li v-for="(sample, index) in question.samples" :key="index">
-        <p>输入：<LiteText :value="sample.input || '（无）'" /></p>
-        <p>输出：<LiteText :value="sample.output" /></p>
-      </li>
-    </ol>
-  </details>
-  <details>
-    <summary>试运行 Python</summary>
-    <p><label>运行输入<br><textarea v-model="stdin" cols="25" rows="3" spellcheck="false"></textarea></label></p>
-    <p><label>Python 运行环境<br>
-      <select v-model="runtime" :disabled="running">
-        <option value="micropython">MicroPython</option>
-        <option value="pyodide">完整 Python（Pyodide）</option>
-      </select>
-    </label></p>
-    <button type="button" :disabled="running" @click="begin(); run()">运行</button>
-    <p v-if="running" role="status">正在运行…</p>
-    <template v-else-if="visible && result">
-      <p role="status">{{ labels[result.status] }}{{ result.status === 'ok' && !result.stdout ? '，程序没有输出。' : '' }}</p>
-      <p v-if="result.stdout"><label>运行输出<br><textarea :value="result.stdout" cols="25" rows="3" readonly></textarea></label></p>
-      <p v-if="result.stderr"><label>错误信息<br><textarea :value="result.stderr" cols="25" rows="4" readonly></textarea></label></p>
-    </template>
-  </details>
+  <ProgramTrial :code="assemble(question.code, filled)" :samples="question.samples" :readonly="!editable" lite />
 </template>

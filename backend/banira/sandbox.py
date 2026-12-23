@@ -242,6 +242,28 @@ def same_output(actual, expected):
     return lines(actual) == lines(expected)
 
 
+def test_result(result, expected, *, capture=False):
+    """Classify the sandbox output. Keep bounded diagnostics only for teacher reviews."""
+    passed = result.status == "ok" and same_output(result.stdout, expected)
+    if result.status == "ok":
+        verdict = "AC" if passed else "WA"
+    elif result.status == "timeout":
+        verdict = "TLE"
+    elif result.status == "output_limit":
+        verdict = "OLE"
+    else:
+        exception = result.stderr.rstrip().split("\n")[-1]
+        verdict = "CE" if exception.startswith(("SyntaxError:", "IndentationError:", "TabError:")) else "RE"
+    check = {"passed": passed, "status": result.status, "verdict": verdict}
+    if capture:
+        limit = 1024
+        check["stdout"] = result.stdout[:limit]
+        check["stderr"] = result.stderr[-limit:]
+        check["truncated"] = (result.status == "output_limit" or len(result.stdout) > limit
+                              or len(result.stderr) > limit)
+    return check
+
+
 def limit_child_resources(cpu_seconds):
     try:
         import resource

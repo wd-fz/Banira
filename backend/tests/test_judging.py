@@ -116,10 +116,13 @@ def test_full_python_receipt_partial_score_and_private_tests(app):
     result = student.get(f"/api/v1{path}/result")
     answer = result.json["answers"][0]
     assert answer["tests"] == {"passed": 1, "total": 2}
+    assert answer["verdicts"] == ["AC", "WA"]
+    assert b'"stdout"' not in result.data and b'"stderr"' not in result.data
     assert "solution" not in answer and b"HIDDEN_REFERENCE" not in result.data
     assert "input" not in answer["tests"]
     detail = teacher.get(f"/api/v1/teacher/submissions/{receipt['id']}").json
     assert len(detail["answers"][0]["tests"]) == 2
+    assert "stdout" in detail["answers"][0]["detail"]["tests"][1]
 
 
 def test_manual_grade_wins_over_outstanding_job(app):

@@ -33,6 +33,7 @@ from ..scoring import (
     grade_answer,
     grade_program,
     normalize_answers,
+    public_feedback,
     public_question,
     question_from_public,
     solution,
@@ -97,6 +98,7 @@ def review_data(row):
         "id": answer.id, "assignmentId": assignment.id, "assignmentTitle": assignment.title,
         "question": public_question(question), "knowledge": question.knowledge or [],
         "answer": answer.value, "scoreUnits": grade.units, "solution": solution(question, rule),
+        **public_feedback(question, rule, answer.value, grade.detail),
         "explanation": question.explanation, "explanationFormat": question.explanation_format or "plain",
         "state": mark.state if mark else "NEW", "reviewCount": mark.review_count if mark else 0,
         "reviewedAt": iso(mark.updated_at) if mark else None,
@@ -266,9 +268,7 @@ def feedback(attempt, item, detail=False):
                     scoreUnits=marks[question.key]["scoreUnits"], solution=solution(question, snapshot["rule"]),
                     explanation=snapshot["explanation"], explanationFormat=snapshot["explanationFormat"],
                 )
-                if "tests" in marks[question.key]:
-                    checks = marks[question.key]["tests"]
-                    entry["tests"] = {"passed": sum(int(check["passed"]) for check in checks), "total": len(checks)}
+                entry.update(public_feedback(question, snapshot["rule"], entry["answer"], marks[question.key]))
             report["answers"].append(entry)
     return report
 
@@ -304,7 +304,7 @@ def mark_answers(snapshots, answers):
             units, checks = grade_tests(answer, rule["tests"], deadline)
             marks[question.key] = {"scoreUnits": units, "tests": checks}
         elif question.kind == "programming":
-            units, detail = grade_program(question, rule, answer)
+            units, detail = grade_program(question, rule, answer, practice=True)
             if units is None:
                 raise JobError("PYTHON_UNAVAILABLE")
             marks[question.key] = {"scoreUnits": units, "tests": detail["tests"]}

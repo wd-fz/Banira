@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import AnswerFeedback from '../AnswerFeedback.vue'
 import { defineAsyncComponent } from 'vue'
 import { RouterLink } from 'vue-router'
-import { answerText, assignmentStates, formatDate, formatScore } from '../../../app/format'
+import { assignmentStates, formatDate, formatScore } from '../../../app/format'
 import type { ListPage } from '../../../app/models'
 import type { PracticeResult } from '../../../app/practice'
 import { useQuery } from '../../../app/useQuery'
@@ -40,10 +41,7 @@ useResultPoll(() => 'state' in props.model ? props.model.state : undefined)
       </div>
       <article v-for="entry in model.answers" :key="entry.question.id" class="surface-card stack">
         <p v-if="lite">{{ entry.question.content }}</p><RichContent v-else :value="entry.question.content" :format="entry.question.contentFormat" />
-        <p>作答</p><pre>{{ answerText(entry.question, entry.answer) }}</pre>
-        <p v-if="entry.scoreUnits != null">得分 {{ formatScore(entry.scoreUnits) }} / {{ formatScore(entry.question.maxScoreUnits) }}</p>
-        <p v-if="entry.tests">用例通过 {{ entry.tests.passed }} / {{ entry.tests.total }}</p>
-        <template v-if="entry.solution != null"><p>参考答案</p><pre>{{ answerText(entry.question, entry.solution) }}</pre></template>
+        <AnswerFeedback :entry="entry" :lite="lite" :pending-judge="model.state === 'PENDING_JUDGE'" />
         <p v-if="lite && entry.explanation">{{ entry.explanation }}</p>
         <RichContent v-else-if="entry.explanation" :value="entry.explanation" :format="entry.explanationFormat" />
       </article>

@@ -9253,6 +9253,22 @@
             }
           },
           {
+            "name": "class",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "assignment_id",
             "in": "path",
             "required": true,
@@ -9326,6 +9342,22 @@
             }
           },
           {
+            "name": "class",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "assignment",
             "in": "query",
             "required": false,
@@ -9338,7 +9370,7 @@
     },
     "/api/v1/teacher/submissions/{submission_id}": {
       "get": {
-        "summary": "查阅答卷",
+        "summary": "查阅答卷与当前筛选内的相邻答卷",
         "tags": [
           "teacher"
         ],
@@ -9374,6 +9406,30 @@
         },
         "x-role": "teacher",
         "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "class",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
           {
             "name": "submission_id",
             "in": "path",
@@ -10485,6 +10541,41 @@
                               "type": "string"
                             }
                           },
+                          "verdicts": {
+                            "type": "array",
+                            "items": {
+                              "enum": [
+                                "AC",
+                                "WA",
+                                "CE",
+                                "RE",
+                                "TLE",
+                                "OLE",
+                                "SKIPPED"
+                              ]
+                            }
+                          },
+                          "blankMatches": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "boolean"
+                            }
+                          },
+                          "tests": {
+                            "type": "object",
+                            "properties": {
+                              "passed": {
+                                "type": "integer"
+                              },
+                              "total": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "passed",
+                              "total"
+                            ]
+                          },
                           "answer": {
                             "$ref": "#/components/schemas/AnswerValue"
                           },
@@ -11093,6 +11184,29 @@
                           "question": {
                             "$ref": "#/components/schemas/PublicQuestion"
                           },
+                          "verdicts": {
+                            "type": "array",
+                            "items": {
+                              "enum": [
+                                "AC",
+                                "WA",
+                                "CE",
+                                "RE",
+                                "TLE",
+                                "OLE",
+                                "SKIPPED"
+                              ]
+                            }
+                          },
+                          "blankMatches": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "boolean"
+                            }
+                          },
+                          "judgeOnHandIn": {
+                            "type": "boolean"
+                          },
                           "answer": {
                             "$ref": "#/components/schemas/AnswerValue"
                           },
@@ -11208,6 +11322,29 @@
                           "question": {
                             "$ref": "#/components/schemas/PublicQuestion"
                           },
+                          "verdicts": {
+                            "type": "array",
+                            "items": {
+                              "enum": [
+                                "AC",
+                                "WA",
+                                "CE",
+                                "RE",
+                                "TLE",
+                                "OLE",
+                                "SKIPPED"
+                              ]
+                            }
+                          },
+                          "blankMatches": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "boolean"
+                            }
+                          },
+                          "judgeOnHandIn": {
+                            "type": "boolean"
+                          },
                           "answer": {
                             "$ref": "#/components/schemas/AnswerValue"
                           },
@@ -11312,6 +11449,29 @@
                         "properties": {
                           "question": {
                             "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "verdicts": {
+                            "type": "array",
+                            "items": {
+                              "enum": [
+                                "AC",
+                                "WA",
+                                "CE",
+                                "RE",
+                                "TLE",
+                                "OLE",
+                                "SKIPPED"
+                              ]
+                            }
+                          },
+                          "blankMatches": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "boolean"
+                            }
+                          },
+                          "judgeOnHandIn": {
+                            "type": "boolean"
                           },
                           "answer": {
                             "$ref": "#/components/schemas/AnswerValue"
@@ -11461,6 +11621,29 @@
                               "properties": {
                                 "question": {
                                   "$ref": "#/components/schemas/PublicQuestion"
+                                },
+                                "verdicts": {
+                                  "type": "array",
+                                  "items": {
+                                    "enum": [
+                                      "AC",
+                                      "WA",
+                                      "CE",
+                                      "RE",
+                                      "TLE",
+                                      "OLE",
+                                      "SKIPPED"
+                                    ]
+                                  }
+                                },
+                                "blankMatches": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "judgeOnHandIn": {
+                                  "type": "boolean"
                                 },
                                 "answer": {
                                   "$ref": "#/components/schemas/AnswerValue"
@@ -11631,6 +11814,29 @@
                         "properties": {
                           "question": {
                             "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "verdicts": {
+                            "type": "array",
+                            "items": {
+                              "enum": [
+                                "AC",
+                                "WA",
+                                "CE",
+                                "RE",
+                                "TLE",
+                                "OLE",
+                                "SKIPPED"
+                              ]
+                            }
+                          },
+                          "blankMatches": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "boolean"
+                            }
+                          },
+                          "judgeOnHandIn": {
+                            "type": "boolean"
                           },
                           "answer": {
                             "$ref": "#/components/schemas/AnswerValue"
@@ -17512,6 +17718,29 @@
                 "question": {
                   "$ref": "#/components/schemas/PublicQuestion"
                 },
+                "verdicts": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "AC",
+                      "WA",
+                      "CE",
+                      "RE",
+                      "TLE",
+                      "OLE",
+                      "SKIPPED"
+                    ]
+                  }
+                },
+                "blankMatches": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  }
+                },
+                "judgeOnHandIn": {
+                  "type": "boolean"
+                },
                 "answer": {
                   "$ref": "#/components/schemas/AnswerValue"
                 },
@@ -17638,6 +17867,29 @@
               "properties": {
                 "question": {
                   "$ref": "#/components/schemas/PublicQuestion"
+                },
+                "verdicts": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "AC",
+                      "WA",
+                      "CE",
+                      "RE",
+                      "TLE",
+                      "OLE",
+                      "SKIPPED"
+                    ]
+                  }
+                },
+                "blankMatches": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  }
+                },
+                "judgeOnHandIn": {
+                  "type": "boolean"
                 },
                 "answer": {
                   "$ref": "#/components/schemas/AnswerValue"
@@ -18103,6 +18355,12 @@
               "$ref": "#/components/schemas/Option"
             }
           },
+          "classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Option"
+            }
+          },
           "rows": {
             "type": "object",
             "properties": {
@@ -18123,6 +18381,21 @@
                     },
                     "studentName": {
                       "type": "string"
+                    },
+                    "studentId": {
+                      "type": "string"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "assignmentId": {
+                      "type": "string"
+                    },
+                    "classLabel": {
+                      "type": "string"
+                    },
+                    "equivalentReview": {
+                      "type": "boolean"
                     },
                     "assignmentTitle": {
                       "type": "string"
@@ -18168,6 +18441,11 @@
                   "required": [
                     "id",
                     "studentName",
+                    "studentId",
+                    "username",
+                    "assignmentId",
+                    "classLabel",
+                    "equivalentReview",
                     "assignmentTitle",
                     "status",
                     "submittedAt",
@@ -18198,6 +18476,7 @@
         },
         "required": [
           "assignments",
+          "classes",
           "rows"
         ]
       },
@@ -18215,6 +18494,35 @@
           },
           "studentName": {
             "type": "string"
+          },
+          "studentId": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "classLabel": {
+            "type": "string"
+          },
+          "previousId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nextId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "revision": {
             "type": "integer"
@@ -18257,6 +18565,18 @@
                 "question": {
                   "$ref": "#/components/schemas/PublicQuestion"
                 },
+                "solution": {
+                  "$ref": "#/components/schemas/AnswerValue"
+                },
+                "accepted": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
                 "answer": {
                   "$ref": "#/components/schemas/AnswerValue"
                 },
@@ -18277,6 +18597,12 @@
                     {
                       "type": "object",
                       "properties": {
+                        "equivalent": {
+                          "type": "boolean"
+                        },
+                        "suggestedUnits": {
+                          "type": "integer"
+                        },
                         "blanks": {
                           "type": "object",
                           "additionalProperties": {
@@ -18288,6 +18614,15 @@
                           "items": {
                             "type": "object",
                             "properties": {
+                              "stdout": {
+                                "type": "string"
+                              },
+                              "stderr": {
+                                "type": "string"
+                              },
+                              "truncated": {
+                                "type": "boolean"
+                              },
                               "passed": {
                                 "type": "boolean"
                               },
@@ -18372,6 +18707,11 @@
           "assignmentId",
           "assignmentTitle",
           "studentName",
+          "studentId",
+          "username",
+          "classLabel",
+          "previousId",
+          "nextId",
           "revision",
           "submittedAt",
           "score",

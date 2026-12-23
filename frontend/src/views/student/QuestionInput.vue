@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent } from 'vue'
-import { blankLabel } from '../../app/format'
+import { fullWidthWarning } from '../../ui/python/trial'
+import { blankLabel, optionLabel } from '../../app/format'
 import type { Answer, Question } from '../../app/models'
 import AppChoiceGroup from '../../ui/components/AppChoiceGroup.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
@@ -21,8 +22,8 @@ const choices = computed(() => {
   const question = props.question
   if (question.type === 'true_false') return [{ value: true, label: '正确' }, { value: false, label: '错误' }]
   if (question.type === 'single_choice' || question.type === 'multiple_choice') {
-    return question.options.map(option => ({
-      value: option.id, label: option.text, format: option.textFormat ?? question.contentFormat,
+    return question.options.map((option, index) => ({
+      value: option.id, label: optionLabel(index) + '. ' + option.text, format: option.textFormat ?? question.contentFormat,
     }))
   }
   return null
@@ -43,9 +44,11 @@ function choose(option: string | boolean, checked: boolean) {
     <AppChoiceGroup v-if="choices" :options="choices" :selected="selected" :multiple="question.type === 'multiple_choice'"
       :disabled="disabled" :label-id="labelId" @select="choose" />
     <div v-else-if="question.type === 'fill_blank'" class="stack">
-      <AppTextField v-for="(blank, index) in question.blanks" :key="blank.id"
-        :label="blankLabel(blank.label, index)" :model-value="filled[blank.id] ?? ''" maxlength="20000"
-        @update:model-value="emit('change', { ...filled, [blank.id]: $event })" />
+      <div v-for="(blank, index) in question.blanks" :key="blank.id">
+        <AppTextField :label="blankLabel(blank.label, index)" :model-value="filled[blank.id] ?? ''" maxlength="20000"
+          @update:model-value="emit('change', { ...filled, [blank.id]: $event })" />
+        <p v-if="fullWidthWarning(filled[blank.id] ?? '')" role="alert">{{ fullWidthWarning(filled[blank.id] ?? '') }}</p>
+      </div>
     </div>
     <ProgramInput v-else-if="question.type === 'programming'" :code="question.code" :blanks="question.blanks"
       :samples="question.samples" :value="value" :label-id="labelId" @change="emit('change', $event)" />
