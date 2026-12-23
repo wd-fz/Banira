@@ -68,7 +68,14 @@ export type Question = QuestionBase & (
 export type Answer = string | string[] | boolean | Record<string, string> | null
 export type Answers = Record<string, Answer>
 
-export interface Assignment {
+export type SolutionPolicy = 'question' | 'submission' | 'deadline'
+export interface PublicationRules {
+  solutionPolicy: SolutionPolicy
+  allowRetry: boolean
+}
+
+export interface Assignment extends Partial<PublicationRules> {
+  stoppedAt?: string | null
   publishedAt: string
   id: string
   versionId?: string
@@ -110,13 +117,15 @@ export interface Attempt {
   editable: boolean
   draft: DraftState
   confirmed?: AnswerReview[]
+  retries?: { questionId: string; pending: boolean; unavailable: boolean }[]
   submissionRetry?: boolean
   retryQuestion?: string
   html?: HtmlResource
 }
 
 export interface Score {
-  objectiveScoreUnits: number
+  objectiveScoreUnits: number | null
+  scoresWithheld?: boolean
   objectiveMaxUnits: number
   totalScoreUnits: number | null
   maxScoreUnits: number
@@ -125,6 +134,8 @@ export interface Score {
 export type Verdict = 'AC' | 'WA' | 'CE' | 'RE' | 'TLE' | 'OLE' | 'SKIPPED'
 
 export interface AnswerReview {
+  withheld?: boolean
+  firstScoreUnits?: number | null
   blankMatches?: Record<string, boolean>
   verdicts?: Verdict[]
   judgeOnHandIn?: boolean
@@ -241,7 +252,22 @@ export interface TemplateDetail {
   sourceFiles?: SourceFiles
 }
 
-export interface Publication {
+export interface PublicationPreview extends PublicationRules {
+  title: string
+  versionTitle: string
+  versionNumber: number
+  classNames: string[]
+  audienceCount: number
+  questionCount: number
+  maxScoreUnits: number
+  deadlineAt: string | null
+}
+
+export interface Publication extends PublicationRules {
+  canWithdraw: boolean
+  stoppedAt: string | null
+  withdrawnAt: string | null
+  hideUnstarted: boolean
   id: string
   title: string
   publishedAt: string

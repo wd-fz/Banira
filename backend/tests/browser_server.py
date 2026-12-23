@@ -97,7 +97,7 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
         handlers = app.extensions["banira_job_handlers"]
         while not stopping.wait(0.25):
             with app.app_context():
-                lease = claim(("judge", "ai_request", "spreadsheet_export", "school_import"))
+                lease = claim(("judge", "first_program", "close_attempt", "practice", "ai_request", "spreadsheet_export", "school_import"))
                 if lease:
                     run_job(lease, handlers[lease.kind])
 

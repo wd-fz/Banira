@@ -97,7 +97,7 @@ function actionText(item: Assignment) {
             <div class="assignment-meta">
               <span>{{ [item.classLabel, item.renderer === 'html' ? 'HTML 交互作业' : `${item.questionCount} 题`].filter(Boolean).join(' · ') }}</span>
               <time :datetime="item.publishedAt">{{ published(item.publishedAt) }}</time>
-              <span><CalendarClock :size="16" aria-hidden="true" />{{ formatDeadline(item.deadlineAt) }}</span>
+              <span><CalendarClock :size="16" aria-hidden="true" />{{ item.stoppedAt ? '已停止收题' : formatDeadline(item.deadlineAt) }}</span>
             </div>
           </div>
           <div v-if="item.answeredCount != null && item.status === 'IN_PROGRESS'" class="assignment-progress">

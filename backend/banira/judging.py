@@ -98,7 +98,8 @@ def process(payload):
         .join(Question, Question.id == Answer.question_id)
         .join(Grade, Grade.answer_id == Answer.id)
         .join(AnswerKey, AnswerKey.question_id == Question.id)
-        .where(Answer.submission_id == task.submission_id, Question.kind == KIND, Grade.grader_id.is_(None), Grade.ops_grader_id.is_(None))
+        .where(Answer.submission_id == task.submission_id, Question.kind == KIND, Grade.units.is_(None),
+               Grade.grader_id.is_(None), Grade.ops_grader_id.is_(None))
         .order_by(Question.position)
     ).all()
     db.session.remove()

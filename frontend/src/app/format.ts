@@ -158,3 +158,12 @@ export function programParts(code: string) {
   if (last < code.length) parts.push({ text: code.slice(last) })
   return parts
 }
+
+
+export function disclosureLabel(policy: 'question' | 'submission' | 'deadline' = 'question') {
+  return { question: '逐题提交后公开答案', submission: '整份交卷后公开答案', deadline: '截止后公开答案' }[policy]
+}
+
+export function retryLabel(enabled?: boolean) {
+  return enabled ? '逐题提交时，第一次答错可再试一次，按最终得分计分。直接交卷将放弃重试。' : '逐题提交后锁定，不能再修改。'
+}

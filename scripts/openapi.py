@@ -78,13 +78,13 @@ def specification():
     )
     from banira.api.spreadsheet import CommitImport
     from banira.api.student import DraftInput, SubmitInput
-    from banira.api.teacher import Deadline, GradeSet, PublishInput
+    from banira.api.teacher import Deadline, GradeSet, PublishInput, RenameInput, StopInput
 
     from banira.mcp.account import Access, Decision
 
     schemas = {}
     for model in (Access, Decision, Appearance, Login, PasswordChange, Profile, ClassInput, ClassUpdate, StudentInput, CloudImport,
-                  CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput, KnowledgeInput,
+                  CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput, RenameInput, StopInput, KnowledgeInput,
                   CommitDraft, CreateDraft, DraftRevision, EditDraft, AddToDraft, AssemblyInput, BankEdit,
                   BankInput, ImportVersion, TagQuestions, ScheduleEdit, ScheduleInput, ScheduleRevision,
                   SupplementInput, SupplementPreview, CommitImport, Authorize, NewTeacher, SettingsInput,
@@ -103,11 +103,13 @@ def specification():
 
     status = {"type": "string", "enum": ["NOT_STARTED", "IN_PROGRESS", "PENDING_JUDGE", "PENDING_REVIEW", "GRADED", "EXPIRED"]}
     score = obj(objectiveScoreUnits=I, objectiveMaxUnits=I, totalScoreUnits=NULL_INT, maxScoreUnits=I)
+    student_score = obj(objectiveScoreUnits=NULL_INT, objectiveMaxUnits=I, totalScoreUnits=NULL_INT, maxScoreUnits=I, scoresWithheld=B)
+    policy = {"enum": ["question", "submission", "deadline"]}
     verdicts = array({"enum": ["AC", "WA", "CE", "RE", "TLE", "OLE", "SKIPPED"]})
     matches = {"type": "object", "additionalProperties": B}
-    graded = obj(("scoreUnits", "feedback", "tests", "verdicts", "blankMatches", "judgeOnHandIn",
+    graded = obj(("scoreUnits", "feedback", "withheld", "firstScoreUnits", "tests", "verdicts", "blankMatches", "judgeOnHandIn",
                   "solution", "explanation", "explanationFormat"), question=ref("PublicQuestion"),
-                 verdicts=verdicts, blankMatches=matches, judgeOnHandIn=B,
+                 verdicts=verdicts, blankMatches=matches, judgeOnHandIn=B, withheld=B, firstScoreUnits=NULL_INT,
                  answer=ref("AnswerValue"), scoreUnits=NULL_INT, feedback=S, tests=obj(passed=I, total=I),
                  solution=ref("AnswerValue"), explanation=S, explanationFormat=ref("ContentFormat"))
     sample = obj(input=S, output=S)
@@ -133,12 +135,13 @@ def specification():
                               code=S, samples=array(sample), language={"const": "python"}, starterCode=S),
         "StudentAssignment": obj(id=S, versionId=S, title=S, description=S, descriptionFormat=ref("ContentFormat"),
                                  classLabel=nullable(S), renderer=ref("Renderer"),
-                                 status=status, publishedAt=D, deadlineAt=nullable(D), questionCount=I, answeredCount=NULL_INT, maxScoreUnits=I),
+                                 status=status, publishedAt=D, deadlineAt=nullable(D), solutionPolicy=policy, allowRetry=B, stoppedAt=nullable(D), questionCount=I, answeredCount=NULL_INT, maxScoreUnits=I),
         "HtmlResource": obj(url=token, status={"enum": ["loading", "ready"]}),
-        "Draft": obj(answers=answers, revision=I, updatedAt=nullable(D), confirmed=array(graded)),
-        "Receipt": merge(score, id=S, submittedAt=D, status={"enum": ["PENDING_JUDGE", "PENDING_REVIEW", "GRADED"]}),
-        "StudentResult": merge(score, assignment=ref("StudentAssignment"), submittedAt=D, answers=array(graded)),
-        "History": merge(score, id=S, title=S, classLabel=nullable(S), submittedAt=D, status=status),
+        "Draft": obj(answers=answers, revision=I, updatedAt=nullable(D), confirmed=array(graded),
+                     retries=array(obj(questionId=S, pending=B, unavailable=B))),
+        "Receipt": merge(student_score, id=S, submittedAt=D, status={"enum": ["PENDING_JUDGE", "PENDING_REVIEW", "GRADED"]}),
+        "StudentResult": merge(student_score, assignment=ref("StudentAssignment"), submittedAt=D, answers=array(graded)),
+        "History": merge(student_score, id=S, title=S, classLabel=nullable(S), submittedAt=D, status=status),
         "Class": obj(id=S, name=S, grade=nullable(S), memberCount=I, archivedAt=nullable(D)),
         "Student": obj(id=S, username=S, displayName=S, active=B, managed=B),
         "Credentials": obj(("message",), message=S, credentials=array(obj(username=S, temporaryPassword=S))),
@@ -152,7 +155,8 @@ def specification():
                               explanationFormats={"type": "object", "additionalProperties": ref("ContentFormat")},
                               knowledge={"type": "object", "additionalProperties": array(S)}, html=nullable(ref("HtmlResource"))),
         "Publication": obj(id=S, title=S, publishedAt=D, deadlineAt=nullable(D), classLabel=S,
-                           audienceCount=I, submittedCount=I, reviewCount=I),
+                           audienceCount=I, submittedCount=I, reviewCount=I, solutionPolicy=policy, allowRetry=B,
+                           canWithdraw=B, stoppedAt=nullable(D), withdrawnAt=nullable(D), hideUnstarted=B),
         "Submissions": obj(assignments=array(ref("Option")), classes=array(ref("Option")), rows=page(obj(
             id=nullable(S), studentName=S, studentId=S, username=S, assignmentId=S, classLabel=S, equivalentReview=B, assignmentTitle=S, status=status, submittedAt=nullable(D),
             totalScoreUnits=NULL_INT, maxScoreUnits=I, confirmedCount=I, questionCount=I))),
@@ -161,7 +165,7 @@ def specification():
                       score=score, answers=array(obj(
                           ("scoreUnits", "feedback", "detail", "tests", "solution", "accepted"), question=ref("PublicQuestion"),
                           solution=ref("AnswerValue"), accepted={"type": "object", "additionalProperties": array(S)},
-                          answer=ref("AnswerValue"), scoreUnits=NULL_INT, feedback=S, editable=B,
+                          answer=ref("AnswerValue"), scoreUnits=NULL_INT, firstScoreUnits=NULL_INT, feedback=S, editable=B,
                           detail=nullable(obj(("unavailable", "blanks", "error", "autoScoreUnits", "equivalent", "suggestedUnits"),
                                               equivalent=B, suggestedUnits=I,
                                               blanks={"type": "object", "additionalProperties": B},
@@ -384,11 +388,16 @@ def specification():
     add("PUT", "/teacher/versions/{version_id}/knowledge", "标注题目知识点",
         obj(knowledge={"type": "object", "additionalProperties": array(S)}, message=S), body="KnowledgeInput", **teacher)
     add("POST", assign, "发布版本并冻结学生", obj(id=S, audienceCount=I, message=S), body="PublishInput", status=201, **teacher)
-    add("POST", assign + "/preview", "核对发布人数", obj(audienceCount=I), body="PublishInput", **teacher)
+    add("POST", assign + "/preview", "核对作业版本、名单、分值与答案公开规则",
+        obj(audienceCount=I, title=S, versionTitle=S, versionNumber=I, classNames=array(S), questionCount=I,
+            maxScoreUnits=I, deadlineAt=nullable(D), solutionPolicy=policy, allowRetry=B), body="PublishInput", **teacher)
+    add("POST", assign + "/{assignment_id}/withdraw", "撤回无人作答的发布", ref("Message"), **teacher)
+    add("POST", assign + "/{assignment_id}/stop", "停止收题并保留答卷", ref("Message"), body="StopInput", **teacher)
+    add("PATCH", assign + "/{assignment_id}/title", "修改作业显示名称", ref("Message"), body="RenameInput", **teacher)
     add("GET", assign + "/{assignment_id}", "发布详情", ref("Publication"), **teacher)
     add("PATCH", assign + "/{assignment_id}", "设置、延长或取消截止时间", obj(deadlineAt=nullable(D), message=S), body="Deadline", **teacher)
     plans = "/teacher/scheduled-publications"
-    plan = obj(id=S, title=S, versionId=S, classIds=array(S), releaseAt=D, deadlineAt=nullable(D),
+    plan = obj(id=S, title=S, versionId=S, classIds=array(S), releaseAt=D, deadlineAt=nullable(D), solutionPolicy=policy, allowRetry=B,
                state={"enum": ["SCHEDULED", "PUBLISHED", "CANCELLED", "FAILED"]},
                assignmentId=nullable(S), revision=I, errorCode=nullable(S), publishedAt=nullable(D))
     add("GET", plans, "发布计划与可用选项", obj(plans=page(plan), classes=array(ref("Option")), versions=array(ref("Option"))),
@@ -467,7 +476,7 @@ def specification():
     add("GET", work + "/{assignment_id}/draft", "恢复草稿", ref("Draft"), **student)
     add("PUT", work + "/{assignment_id}/draft", "保存带版本草稿", ref("Draft"), body="DraftInput", **student)
     single = work + "/{assignment_id}/questions/{question_id}/submit"
-    add("POST", single, "锁定本题并返回已提交题目的解析，最后一题自动交卷",
+    add("POST", single, "逐题提交，按发布规则提供重试和解析，最后一题锁定后自动交卷",
         {"oneOf": [ref("Draft"), ref("Receipt")]}, body="SubmitInput", **student)
     for code in ("201", "202"):
         paths["/api/v1" + single]["post"]["responses"][code] = {

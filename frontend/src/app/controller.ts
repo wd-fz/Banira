@@ -14,7 +14,7 @@ import type {
 } from './homeworkEditor'
 import type {
   Analytics, Answer, Answers, Appearance, Attempt, ClassDetail, ClassSummary, Grade, StudentHistory,
-  ListPage, Publication, Publications, StudentAssignments, StudentResult, Submissions,
+  ListPage, Publication, PublicationPreview, PublicationRules, Publications, StudentAssignments, StudentResult, Submissions,
   TeacherDashboard, TemplateDetail, Templates, Viewer,
 } from './models'
 
@@ -61,7 +61,8 @@ export type Resource<T> =
   | { status: 'error'; message: string }
   | { status: 'ready'; data: T }
 
-interface PublicationInput {
+export interface PublicationInput extends PublicationRules {
+  title: string
   versionId: string
   classIds: string[]
   deadlineLocal: string
@@ -147,6 +148,9 @@ export type UiAction =
   | { type: 'storage:import'; sourceId: string; fileId: string; templateId?: string }
   | ({ type: 'publish:preview' } & PublicationInput)
   | ({ type: 'publish:confirm'; expectedAudienceCount: number } & PublicationInput)
+  | { type: 'publish:withdraw'; assignmentId: string }
+  | { type: 'publish:stop'; assignmentId: string; hideUnstarted: boolean }
+  | { type: 'publish:rename'; assignmentId: string; title: string }
   | { type: 'publish:deadline'; assignmentId: string; deadlineLocal: string }
   | { type: 'knowledge:save'; versionId: string; questions: Record<string, string[]> }
   | { type: 'grade:save'; submissionId: string; revision: number; grades: {
@@ -166,7 +170,7 @@ export interface TemporaryCredential {
 }
 
 export type Outcome =
-  | { ok: true; partial?: boolean; message?: string; audienceCount?: number; credentials?: TemporaryCredential[]; draft?: TeacherDraft;
+  | { ok: true; partial?: boolean; message?: string; publicationPreview?: PublicationPreview; credentials?: TemporaryCredential[]; draft?: TeacherDraft;
       templateId?: string; versionId?: string; bankItem?: BankQuestion; assembly?: AssemblyPreview; addedCount?: number;
       spreadsheet?: SpreadsheetPreview; draftId?: string; practiceSet?: PracticeSet; practiceResult?: PracticeResult;
       quizId?: string; liveQuestions?: ListPage<{ id: string; text: string; kind: string }>; liveReceipt?: LiveReceipt;

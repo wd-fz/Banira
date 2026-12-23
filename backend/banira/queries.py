@@ -65,7 +65,7 @@ def assignment_labels(student_id=None):
 def attempt_status():
     return case(
         (Submission.id.is_not(None), submission_status()),
-        (Assignment.deadline_at <= now(), "EXPIRED"),
+        (Assignment.stopped_at.is_not(None) | (Assignment.deadline_at <= now()), "EXPIRED"),
         (Draft.revision.is_not(None), "IN_PROGRESS"),
         else_="NOT_STARTED",
     )
@@ -91,6 +91,9 @@ def public_assignment(assignment, version, label, question_count, max_units, sta
         "status": state,
         "deadlineAt": iso(assignment.deadline_at),
         "publishedAt": iso(assignment.published_at),
+        "stoppedAt": iso(assignment.stopped_at),
+        "solutionPolicy": assignment.solution_policy,
+        "allowRetry": assignment.allow_retry,
         "questionCount": question_count or 0,
         "answeredCount": answered_count,
         "maxScoreUnits": max_units or 0,

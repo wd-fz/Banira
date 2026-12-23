@@ -39,7 +39,7 @@ from ..models import (
 )
 from ..ops_permit import ops_actor_id, ordinary_actor
 from ..ops_permit import owner_id as teaching_owner_id
-from ..publications import freeze_publication, publication_material
+from ..publications import PublicationSettings, freeze_publication, publication_material, validate_settings
 from .teacher import class_options, owned_assignment
 
 bp = Blueprint("schedule", __name__)
@@ -48,10 +48,9 @@ SUPPLEMENTS = "/teacher/assignments/<assignment_id>/supplement"
 Key = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
 
-class ScheduleInput(Input):
+class ScheduleInput(PublicationSettings):
     versionId: Key
     classIds: Annotated[list[Key], Field(min_length=1, max_length=100)]
-    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)] = ""
     releaseAt: Annotated[str, StringConstraints(max_length=64)]
     deadlineAt: Annotated[str, StringConstraints(max_length=64)] | None = None
 
@@ -87,6 +86,7 @@ def parse_time(value):
 def summary(plan):
     return {
         "id": plan.id, "title": plan.title, "versionId": plan.version_id, "classIds": plan.class_ids,
+        "solutionPolicy": plan.solution_policy, "allowRetry": plan.allow_retry,
         "releaseAt": iso(plan.release_at), "deadlineAt": iso(plan.deadline_at), "state": plan.state,
         "assignmentId": plan.assignment_id, "revision": plan.revision, "errorCode": plan.last_error_code,
         "publishedAt": iso(db.session.get(Assignment, plan.assignment_id).published_at) if plan.assignment_id else None,
@@ -134,6 +134,8 @@ def update_plan(plan, body):
     version, classes, _ = publication_material(plan.owner_id, body.versionId, body.classIds)
     plan.version_id = version.id
     plan.class_ids = [classroom.id for classroom in classes]
+    validate_settings(body.solutionPolicy, deadline)
+    plan.solution_policy, plan.allow_retry = body.solutionPolicy, body.allowRetry
     plan.title = body.title or version.title
     plan.release_at = release
     plan.deadline_at = deadline
@@ -149,6 +151,7 @@ def publish_plan(plan, timestamp):
     version, classes, roster = publication_material(plan.owner_id, plan.version_id, plan.class_ids)
     assignment, _ = freeze_publication(
         plan.owner_id, version, classes, roster, plan.deadline_at, timestamp, title=plan.title,
+        solution_policy=plan.solution_policy, allow_retry=plan.allow_retry,
     )
     plan.assignment_id = assignment.id
     plan.state = "PUBLISHED"
@@ -292,6 +295,8 @@ def candidates(assignment):
 
 
 def require_supplement(assignment):
+    if assignment.stopped_at or assignment.withdrawn_at:
+        raise ApiError(409, "PUBLICATION_CLOSED", "作业已停止收题或撤回，不能再补发。")
     if assignment.solutions_released_at is not None or (assignment.deadline_at is not None and assignment.deadline_at <= now()):
         raise ApiError(409, "SUPPLEMENT_CLOSED", "答案已到公开时间，请创建新作业再发布。")
 
@@ -307,7 +312,9 @@ def supplement_summary(record):
 @role_required("teacher")
 def supplement_options(assignment_id):
     assignment = owned_assignment(assignment_id)
-    closed = (assignment.deadline_at is not None and assignment.deadline_at <= now()) or assignment.solutions_released_at is not None
+    closed = (assignment.deadline_at is not None and assignment.deadline_at <= now()) or any(
+        (assignment.solutions_released_at, assignment.stopped_at, assignment.withdrawn_at)
+    )
     results = page_of(
         candidates(assignment).order_by(User.username, User.id),
         lambda row: {"id": row[0], "displayName": row[1], "username": row[2]},

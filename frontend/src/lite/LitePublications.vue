@@ -4,7 +4,10 @@ import { RouterLink } from 'vue-router'
 import type { UiAction } from '../app/controller'
 import { useUiController } from '../app/controller'
 import { formatDeadline, formatDate, localDateTime, timeZoneLabel } from '../app/format'
-import type { Publication, Publications, TeacherDashboard } from '../app/models'
+import PublicationActions from '../views/teacher/PublicationActions.vue'
+import PublicationRules from '../views/teacher/PublicationRules.vue'
+import PublicationSummary from '../views/teacher/PublicationSummary.vue'
+import type { Publication, Publications, PublicationPreview, SolutionPolicy, TeacherDashboard } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import { useQuery } from '../app/useQuery'
 import { fields, text } from './form'
@@ -18,6 +21,10 @@ const { field } = useQuery()
 const version = field('version')
 const publication = computed(() => 'id' in props.model ? props.model : undefined)
 const countError = ref('')
+const policy = ref<SolutionPolicy>('question')
+const retry = ref(false)
+const deadlineLocal = ref('')
+const snapshot = ref<PublicationPreview>()
 const confirm = ref<Extract<UiAction, { type: 'publish:confirm' }>>()
 
 async function preview(event: Event) {
@@ -28,9 +35,13 @@ async function preview(event: Event) {
     countError.value = '请选择至少一个班级。'
     return
   }
-  const draft = { versionId: text(data, 'version'), classIds, deadlineLocal: text(data, 'deadline') }
+  const draft = { versionId: text(data, 'version'), classIds, deadlineLocal: deadlineLocal.value,
+    title: text(data, 'title').trim(), solutionPolicy: policy.value, allowRetry: retry.value }
   const result = await run({ type: 'publish:preview', ...draft })
-  if (result?.audienceCount != null) confirm.value = { type: 'publish:confirm', expectedAudienceCount: result.audienceCount, ...draft }
+  if (result?.publicationPreview) {
+    snapshot.value = result.publicationPreview
+    confirm.value = { type: 'publish:confirm', expectedAudienceCount: snapshot.value.audienceCount, ...draft }
+  }
 }
 
 async function publish() {
@@ -64,7 +75,9 @@ function deadline(event: Event) {
           <option v-for="item in model.versions" :key="item.id" :value="item.id">{{ item.text }}</option>
         </select>
       </label></p>
-      <p><label>截止时间<br><input type="datetime-local" name="deadline"></label><br>留空则无截止时间 · {{ timeZoneLabel() }}</p>
+      <p><label>作业显示名称（可留空）<br><input name="title" maxlength="160"></label></p>
+      <p><label>截止时间<br><input v-model="deadlineLocal" type="datetime-local" name="deadline"></label><br>留空则无截止时间 · {{ timeZoneLabel() }}</p>
+      <PublicationRules v-model:policy="policy" v-model:retry="retry" :deadline="deadlineLocal" :disabled="pending" lite />
       <fieldset>
         <legend>目标班级</legend>
         <p v-for="item in model.classes" :key="item.id">
@@ -75,7 +88,7 @@ function deadline(event: Event) {
     </form>
     <fieldset v-if="confirm">
       <legend>确认发布作业</legend>
-      <p>作业将发布给 {{ confirm.expectedAudienceCount }} 名学生。</p>
+      <PublicationSummary v-if="snapshot" :preview="snapshot" />
       <button type="button" :disabled="pending || !confirm.expectedAudienceCount" @click="publish">确认发布</button>
       <button type="button" :disabled="pending" @click="confirm = undefined">返回修改</button>
     </fieldset>
@@ -85,18 +98,20 @@ function deadline(event: Event) {
     <h2>{{ model.title }}</h2>
     <p>{{ model.classLabel }} · {{ formatDate(model.publishedAt) }} 发布</p>
     <p>已提交 {{ model.submittedCount }} / {{ model.audienceCount }} · 待批改 {{ model.reviewCount }}</p>
-    <form @submit.prevent="deadline">
-      <p><label>设置截止时间<br><input type="datetime-local" name="deadline" :value="localDateTime(model.deadlineAt)"></label><br>留空则无截止时间 · {{ timeZoneLabel() }}</p>
+    <PublicationActions :model="model" lite />
+    <form v-if="!model.withdrawnAt && !model.stoppedAt" @submit.prevent="deadline">
+      <p><label>设置截止时间<br><input type="datetime-local" name="deadline" :value="localDateTime(model.deadlineAt)" :required="model.solutionPolicy === 'deadline'"></label><br>{{ model.solutionPolicy === 'deadline' ? '必填，到期公开答案' : '留空则无截止时间' }} · {{ timeZoneLabel() }}</p>
       <button :disabled="pending">更新截止时间</button>
     </form>
-    <p><RouterLink :to="{ name: 'teacher-submissions', query: { assignment: model.id } }">查看提交</RouterLink>
-      · <RouterLink :to="{ name: 'teacher-supplement', params: { id: model.id } }">补发学生</RouterLink></p>
-    <p v-if="!demo"><RouterLink :to="{ name: 'teacher-exports', query: { kind: 'grades', assignment: model.id } }">导出成绩 Excel</RouterLink></p>
+    <p v-if="!model.withdrawnAt"><RouterLink :to="{ name: 'teacher-submissions', query: { assignment: model.id } }">查看提交</RouterLink>
+      <RouterLink v-if="!model.stoppedAt" :to="{ name: 'teacher-supplement', params: { id: model.id } }">补发学生</RouterLink></p>
+    <p v-if="!demo && !model.withdrawnAt"><RouterLink :to="{ name: 'teacher-exports', query: { kind: 'grades', assignment: model.id } }">导出成绩 Excel</RouterLink></p>
   </template>
   <template v-else>
     <ul v-if="('recent' in model ? model.recent : model.assignments.items).length">
       <li v-for="item in ('recent' in model ? model.recent : model.assignments.items)" :key="item.id">
         <RouterLink :to="{ name: 'teacher-publication', params: { id: item.id } }">{{ item.title }}</RouterLink>
+        <strong v-if="item.withdrawnAt">已撤回</strong><strong v-else-if="item.stoppedAt">已停止收题</strong>
         — {{ item.classLabel }}，已提交 {{ item.submittedCount }} / {{ item.audienceCount }}，{{ formatDeadline(item.deadlineAt) }}
       </li>
     </ul>

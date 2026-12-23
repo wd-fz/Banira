@@ -6747,7 +6747,7 @@
     },
     "/api/v1/teacher/assignments/preview": {
       "post": {
-        "summary": "核对发布人数",
+        "summary": "核对作业版本、名单、分值与答案公开规则",
         "tags": [
           "teacher"
         ],
@@ -6771,10 +6771,61 @@
                   "properties": {
                     "audienceCount": {
                       "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "versionTitle": {
+                      "type": "string"
+                    },
+                    "versionNumber": {
+                      "type": "integer"
+                    },
+                    "classNames": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "questionCount": {
+                      "type": "integer"
+                    },
+                    "maxScoreUnits": {
+                      "type": "integer"
+                    },
+                    "deadlineAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "solutionPolicy": {
+                      "enum": [
+                        "question",
+                        "submission",
+                        "deadline"
+                      ]
+                    },
+                    "allowRetry": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
-                    "audienceCount"
+                    "audienceCount",
+                    "title",
+                    "versionTitle",
+                    "versionNumber",
+                    "classNames",
+                    "questionCount",
+                    "maxScoreUnits",
+                    "deadlineAt",
+                    "solutionPolicy",
+                    "allowRetry"
                   ]
                 }
               }
@@ -6798,6 +6849,179 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PublishInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/assignments/{assignment_id}/withdraw": {
+      "post": {
+        "summary": "撤回无人作答的发布",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/assignments/{assignment_id}/stop": {
+      "post": {
+        "summary": "停止收题并保留答卷",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/assignments/{assignment_id}/title": {
+      "patch": {
+        "summary": "修改作业显示名称",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameInput"
               }
             }
           }
@@ -6992,6 +7216,16 @@
                                   }
                                 ]
                               },
+                              "solutionPolicy": {
+                                "enum": [
+                                  "question",
+                                  "submission",
+                                  "deadline"
+                                ]
+                              },
+                              "allowRetry": {
+                                "type": "boolean"
+                              },
                               "state": {
                                 "enum": [
                                   "SCHEDULED",
@@ -7042,6 +7276,8 @@
                               "classIds",
                               "releaseAt",
                               "deadlineAt",
+                              "solutionPolicy",
+                              "allowRetry",
                               "state",
                               "assignmentId",
                               "revision",
@@ -7173,6 +7409,16 @@
                         }
                       ]
                     },
+                    "solutionPolicy": {
+                      "enum": [
+                        "question",
+                        "submission",
+                        "deadline"
+                      ]
+                    },
+                    "allowRetry": {
+                      "type": "boolean"
+                    },
                     "state": {
                       "enum": [
                         "SCHEDULED",
@@ -7223,6 +7469,8 @@
                     "classIds",
                     "releaseAt",
                     "deadlineAt",
+                    "solutionPolicy",
+                    "allowRetry",
                     "state",
                     "assignmentId",
                     "revision",
@@ -7309,6 +7557,16 @@
                         }
                       ]
                     },
+                    "solutionPolicy": {
+                      "enum": [
+                        "question",
+                        "submission",
+                        "deadline"
+                      ]
+                    },
+                    "allowRetry": {
+                      "type": "boolean"
+                    },
                     "state": {
                       "enum": [
                         "SCHEDULED",
@@ -7359,6 +7617,8 @@
                     "classIds",
                     "releaseAt",
                     "deadlineAt",
+                    "solutionPolicy",
+                    "allowRetry",
                     "state",
                     "assignmentId",
                     "revision",
@@ -7445,6 +7705,16 @@
                         }
                       ]
                     },
+                    "solutionPolicy": {
+                      "enum": [
+                        "question",
+                        "submission",
+                        "deadline"
+                      ]
+                    },
+                    "allowRetry": {
+                      "type": "boolean"
+                    },
                     "state": {
                       "enum": [
                         "SCHEDULED",
@@ -7495,6 +7765,8 @@
                     "classIds",
                     "releaseAt",
                     "deadlineAt",
+                    "solutionPolicy",
+                    "allowRetry",
                     "state",
                     "assignmentId",
                     "revision",
@@ -7593,6 +7865,16 @@
                         }
                       ]
                     },
+                    "solutionPolicy": {
+                      "enum": [
+                        "question",
+                        "submission",
+                        "deadline"
+                      ]
+                    },
+                    "allowRetry": {
+                      "type": "boolean"
+                    },
                     "state": {
                       "enum": [
                         "SCHEDULED",
@@ -7643,6 +7925,8 @@
                     "classIds",
                     "releaseAt",
                     "deadlineAt",
+                    "solutionPolicy",
+                    "allowRetry",
                     "state",
                     "assignmentId",
                     "revision",
@@ -7741,6 +8025,16 @@
                         }
                       ]
                     },
+                    "solutionPolicy": {
+                      "enum": [
+                        "question",
+                        "submission",
+                        "deadline"
+                      ]
+                    },
+                    "allowRetry": {
+                      "type": "boolean"
+                    },
                     "state": {
                       "enum": [
                         "SCHEDULED",
@@ -7791,6 +8085,8 @@
                     "classIds",
                     "releaseAt",
                     "deadlineAt",
+                    "solutionPolicy",
+                    "allowRetry",
                     "state",
                     "assignmentId",
                     "revision",
@@ -7889,6 +8185,16 @@
                         }
                       ]
                     },
+                    "solutionPolicy": {
+                      "enum": [
+                        "question",
+                        "submission",
+                        "deadline"
+                      ]
+                    },
+                    "allowRetry": {
+                      "type": "boolean"
+                    },
                     "state": {
                       "enum": [
                         "SCHEDULED",
@@ -7939,6 +8245,8 @@
                     "classIds",
                     "releaseAt",
                     "deadlineAt",
+                    "solutionPolicy",
+                    "allowRetry",
                     "state",
                     "assignmentId",
                     "revision",
@@ -10185,7 +10493,7 @@
     },
     "/api/v1/student/assignments/{assignment_id}/questions/{question_id}/submit": {
       "post": {
-        "summary": "锁定本题并返回已提交题目的解析，最后一题自动交卷",
+        "summary": "逐题提交，按发布规则提供重试和解析，最后一题锁定后自动交卷",
         "tags": [
           "student"
         ],
@@ -11207,6 +11515,15 @@
                           "judgeOnHandIn": {
                             "type": "boolean"
                           },
+                          "withheld": {
+                            "type": "boolean"
+                          },
+                          "firstScoreUnits": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
                           "answer": {
                             "$ref": "#/components/schemas/AnswerValue"
                           },
@@ -11345,6 +11662,15 @@
                           "judgeOnHandIn": {
                             "type": "boolean"
                           },
+                          "withheld": {
+                            "type": "boolean"
+                          },
+                          "firstScoreUnits": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
                           "answer": {
                             "$ref": "#/components/schemas/AnswerValue"
                           },
@@ -11472,6 +11798,15 @@
                           },
                           "judgeOnHandIn": {
                             "type": "boolean"
+                          },
+                          "withheld": {
+                            "type": "boolean"
+                          },
+                          "firstScoreUnits": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
                           },
                           "answer": {
                             "$ref": "#/components/schemas/AnswerValue"
@@ -11644,6 +11979,15 @@
                                 },
                                 "judgeOnHandIn": {
                                   "type": "boolean"
+                                },
+                                "withheld": {
+                                  "type": "boolean"
+                                },
+                                "firstScoreUnits": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
                                 },
                                 "answer": {
                                   "$ref": "#/components/schemas/AnswerValue"
@@ -11837,6 +12181,15 @@
                           },
                           "judgeOnHandIn": {
                             "type": "boolean"
+                          },
+                          "withheld": {
+                            "type": "boolean"
+                          },
+                          "firstScoreUnits": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
                           },
                           "answer": {
                             "$ref": "#/components/schemas/AnswerValue"
@@ -15825,6 +16178,27 @@
       "PublishInput": {
         "additionalProperties": false,
         "properties": {
+          "title": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Title",
+            "type": "string"
+          },
+          "solutionPolicy": {
+            "default": "question",
+            "enum": [
+              "question",
+              "submission",
+              "deadline"
+            ],
+            "title": "Solutionpolicy",
+            "type": "string"
+          },
+          "allowRetry": {
+            "default": false,
+            "title": "Allowretry",
+            "type": "boolean"
+          },
           "versionId": {
             "maxLength": 128,
             "minLength": 1,
@@ -15874,6 +16248,34 @@
           "classIds"
         ],
         "title": "PublishInput",
+        "type": "object"
+      },
+      "RenameInput": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "RenameInput",
+        "type": "object"
+      },
+      "StopInput": {
+        "additionalProperties": false,
+        "properties": {
+          "hideUnstarted": {
+            "default": false,
+            "title": "Hideunstarted",
+            "type": "boolean"
+          }
+        },
+        "title": "StopInput",
         "type": "object"
       },
       "KnowledgeInput": {
@@ -16295,6 +16697,27 @@
       "ScheduleEdit": {
         "additionalProperties": false,
         "properties": {
+          "title": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Title",
+            "type": "string"
+          },
+          "solutionPolicy": {
+            "default": "question",
+            "enum": [
+              "question",
+              "submission",
+              "deadline"
+            ],
+            "title": "Solutionpolicy",
+            "type": "string"
+          },
+          "allowRetry": {
+            "default": false,
+            "title": "Allowretry",
+            "type": "boolean"
+          },
           "versionId": {
             "maxLength": 128,
             "minLength": 1,
@@ -16311,12 +16734,6 @@
             "minItems": 1,
             "title": "Classids",
             "type": "array"
-          },
-          "title": {
-            "default": "",
-            "maxLength": 160,
-            "title": "Title",
-            "type": "string"
           },
           "releaseAt": {
             "maxLength": 64,
@@ -16354,6 +16771,27 @@
       "ScheduleInput": {
         "additionalProperties": false,
         "properties": {
+          "title": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Title",
+            "type": "string"
+          },
+          "solutionPolicy": {
+            "default": "question",
+            "enum": [
+              "question",
+              "submission",
+              "deadline"
+            ],
+            "title": "Solutionpolicy",
+            "type": "string"
+          },
+          "allowRetry": {
+            "default": false,
+            "title": "Allowretry",
+            "type": "boolean"
+          },
           "versionId": {
             "maxLength": 128,
             "minLength": 1,
@@ -16370,12 +16808,6 @@
             "minItems": 1,
             "title": "Classids",
             "type": "array"
-          },
-          "title": {
-            "default": "",
-            "maxLength": 160,
-            "title": "Title",
-            "type": "string"
           },
           "releaseAt": {
             "maxLength": 64,
@@ -17639,6 +18071,27 @@
               }
             ]
           },
+          "solutionPolicy": {
+            "enum": [
+              "question",
+              "submission",
+              "deadline"
+            ]
+          },
+          "allowRetry": {
+            "type": "boolean"
+          },
+          "stoppedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "questionCount": {
             "type": "integer"
           },
@@ -17663,6 +18116,9 @@
           "status",
           "publishedAt",
           "deadlineAt",
+          "solutionPolicy",
+          "allowRetry",
+          "stoppedAt",
           "questionCount",
           "answeredCount",
           "maxScoreUnits"
@@ -17741,6 +18197,15 @@
                 "judgeOnHandIn": {
                   "type": "boolean"
                 },
+                "withheld": {
+                  "type": "boolean"
+                },
+                "firstScoreUnits": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
                 "answer": {
                   "$ref": "#/components/schemas/AnswerValue"
                 },
@@ -17783,20 +18248,46 @@
                 "answer"
               ]
             }
+          },
+          "retries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "questionId": {
+                  "type": "string"
+                },
+                "pending": {
+                  "type": "boolean"
+                },
+                "unavailable": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "questionId",
+                "pending",
+                "unavailable"
+              ]
+            }
           }
         },
         "required": [
           "answers",
           "revision",
           "updatedAt",
-          "confirmed"
+          "confirmed",
+          "retries"
         ]
       },
       "Receipt": {
         "type": "object",
         "properties": {
           "objectiveScoreUnits": {
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "objectiveMaxUnits": {
             "type": "integer"
@@ -17809,6 +18300,9 @@
           },
           "maxScoreUnits": {
             "type": "integer"
+          },
+          "scoresWithheld": {
+            "type": "boolean"
           },
           "id": {
             "type": "string"
@@ -17830,6 +18324,7 @@
           "objectiveMaxUnits",
           "totalScoreUnits",
           "maxScoreUnits",
+          "scoresWithheld",
           "id",
           "submittedAt",
           "status"
@@ -17839,7 +18334,10 @@
         "type": "object",
         "properties": {
           "objectiveScoreUnits": {
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "objectiveMaxUnits": {
             "type": "integer"
@@ -17852,6 +18350,9 @@
           },
           "maxScoreUnits": {
             "type": "integer"
+          },
+          "scoresWithheld": {
+            "type": "boolean"
           },
           "assignment": {
             "$ref": "#/components/schemas/StudentAssignment"
@@ -17891,6 +18392,15 @@
                 "judgeOnHandIn": {
                   "type": "boolean"
                 },
+                "withheld": {
+                  "type": "boolean"
+                },
+                "firstScoreUnits": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
                 "answer": {
                   "$ref": "#/components/schemas/AnswerValue"
                 },
@@ -17940,6 +18450,7 @@
           "objectiveMaxUnits",
           "totalScoreUnits",
           "maxScoreUnits",
+          "scoresWithheld",
           "assignment",
           "submittedAt",
           "answers"
@@ -17949,7 +18460,10 @@
         "type": "object",
         "properties": {
           "objectiveScoreUnits": {
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "objectiveMaxUnits": {
             "type": "integer"
@@ -17962,6 +18476,9 @@
           },
           "maxScoreUnits": {
             "type": "integer"
+          },
+          "scoresWithheld": {
+            "type": "boolean"
           },
           "id": {
             "type": "string"
@@ -18000,6 +18517,7 @@
           "objectiveMaxUnits",
           "totalScoreUnits",
           "maxScoreUnits",
+          "scoresWithheld",
           "id",
           "title",
           "classLabel",
@@ -18333,6 +18851,44 @@
           },
           "reviewCount": {
             "type": "integer"
+          },
+          "solutionPolicy": {
+            "enum": [
+              "question",
+              "submission",
+              "deadline"
+            ]
+          },
+          "allowRetry": {
+            "type": "boolean"
+          },
+          "canWithdraw": {
+            "type": "boolean"
+          },
+          "stoppedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "withdrawnAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hideUnstarted": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -18343,7 +18899,13 @@
           "classLabel",
           "audienceCount",
           "submittedCount",
-          "reviewCount"
+          "reviewCount",
+          "solutionPolicy",
+          "allowRetry",
+          "canWithdraw",
+          "stoppedAt",
+          "withdrawnAt",
+          "hideUnstarted"
         ]
       },
       "Submissions": {
@@ -18586,6 +19148,12 @@
                     "null"
                   ]
                 },
+                "firstScoreUnits": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
                 "feedback": {
                   "type": "string"
                 },
@@ -18697,6 +19265,7 @@
               "required": [
                 "question",
                 "answer",
+                "firstScoreUnits",
                 "editable"
               ]
             }

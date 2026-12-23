@@ -1,7 +1,7 @@
-import type { ListPage, Option } from './models'
+import type { ListPage, Option, PublicationRules } from './models'
 import type { FieldIssue } from './controller'
 
-export interface ScheduleInput {
+export interface ScheduleInput extends PublicationRules {
   title: string
   versionId: string
   classIds: string[]
