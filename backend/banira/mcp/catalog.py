@@ -104,6 +104,7 @@ list_quizzes GET live-quizzes
 quiz_questions GET live-quizzes/questions
 get_quiz GET live-quizzes/{quiz_id}
 quiz_projection GET live-quizzes/{quiz_id}/projection
+quiz_report GET live-quizzes/{quiz_id}/report
 create_quiz POST live-quizzes
 control_quiz POST live-quizzes/{quiz_id}/control
 list_generations GET ai/generations
@@ -147,6 +148,7 @@ TIPS = {
     "generate_questions": "会把选定的教学材料传给学校配置的 AI 服务，先征得教师同意。",
     "commit_import": "先 preview_import，核对行数和错误。学生账号统一使用初始密码，无需强制改密。",
     "create_student": "学生可用统一初始密码直接登录。",
+    "quiz_report": "课堂结束后读取每题正确率、分布和名单。名单只供授课教师查看，投影请使用 quiz_projection。",
     "reactivate_student": "仅可恢复本人停用的学生，检查名单 canReactivate。恢复不会修改密码，旧会话保持失效。",
     "reset_student_password": "将使学生当前会话失效。学生可用统一初始密码直接登录。",
 }

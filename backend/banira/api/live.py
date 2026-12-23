@@ -1,6 +1,6 @@
 """Authenticated classroom rounds and their role-specific projections."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import timedelta
 from hashlib import sha256
 from typing import Annotated, Any, Literal
@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from flask import Blueprint, request
 from flask_login import current_user
 from pydantic import Field, StringConstraints
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from ..common import ApiError, Input, audit, iso, not_found, now, page_of, payload, role_required, write
 from ..homework_versions import version_document
@@ -16,6 +16,8 @@ from ..hwf import canonical, read_native
 from ..models import (
     BankQuestion,
     BankRevision,
+    ClassMember,
+    ClassRoom,
     Homework,
     LiveParticipant,
     LiveQuiz,
@@ -23,6 +25,7 @@ from ..models import (
     LiveRound,
     LiveTarget,
     Question,
+    User,
     Version,
     db,
     identifier,
@@ -55,7 +58,10 @@ class LiveQuizInput(Input):
 
 class LiveQuizControl(Input):
     revision: Annotated[int, Field(ge=0)]
-    action: Literal["start", "close", "reveal", "next", "end", "cancel", "reveal-all"]
+    action: Literal[
+        "start", "close", "reveal", "next", "end", "cancel", "reveal-all",
+        "project-answer", "project-explanation", "hide-answer",
+    ]
     durationSeconds: Duration | None = None
 
 
@@ -72,11 +78,48 @@ def owned(quiz_id):
     return quiz
 
 
+def lobby_roster():
+    # Eligibility is live until start. Membership in two target classes counts once.
+    return (
+        select(LiveTarget.quiz_id, ClassMember.student_id)
+        .join(ClassRoom, ClassRoom.id == LiveTarget.class_id)
+        .join(ClassMember, ClassMember.class_id == LiveTarget.class_id)
+        .join(User, User.id == ClassMember.student_id)
+        .join(LiveQuiz, LiveQuiz.id == LiveTarget.quiz_id)
+        .where(LiveQuiz.state == "LOBBY", ClassRoom.archived_at.is_(None), ClassRoom.owner_id == LiveQuiz.owner_id,
+               User.active.is_(True), User.role == "student")
+        .distinct()
+    )
+
+
 def participation(quiz_id):
-    participant = db.session.get(LiveParticipant, (quiz_id, current_user.id))
-    if participant is None:
+    quiz = db.session.get(LiveQuiz, quiz_id)
+    if quiz is None:
         not_found()
-    return participant, db.session.get(LiveQuiz, quiz_id)
+    participant = db.session.get(LiveParticipant, (quiz_id, current_user.id))
+    if quiz.state == "LOBBY":
+        eligible = lobby_roster().where(LiveTarget.quiz_id == quiz_id, ClassMember.student_id == current_user.id)
+        if not db.session.scalar(eligible):
+            not_found()
+    elif participant is None:
+        not_found()
+    return participant, quiz
+
+
+def headcount(quiz):
+    if quiz.state == "LOBBY":
+        eligible = lobby_roster().where(LiveTarget.quiz_id == quiz.id).subquery()
+        query = (
+            select(func.count(eligible.c.student_id), func.count(LiveParticipant.joined_at))
+            .select_from(eligible).outerjoin(LiveParticipant, and_(
+                LiveParticipant.quiz_id == quiz.id, LiveParticipant.student_id == eligible.c.student_id,
+            ))
+        )
+    else:
+        query = select(func.count(LiveParticipant.student_id), func.count(LiveParticipant.joined_at)).where(
+            LiveParticipant.quiz_id == quiz.id
+        )
+    return db.session.execute(query).one()
 
 
 def summary(quiz):
@@ -100,13 +143,7 @@ def answer_data(response):
     }
 
 
-def distribution(round_):
-    rows = db.session.execute(
-        select(LiveResponse.answer, LiveResponse.score_units).where(LiveResponse.round_id == round_.id)
-    ).all()
-    if len(rows) < 5:
-        return None
-    question = round_.question
+def distribution(question, rows):
     if question["type"] == "fill_blank":
         correct = sum(units == question["maxScoreUnits"] for _, units in rows)
         return [{"id": "full", "label": "全对", "count": correct},
@@ -121,26 +158,34 @@ def distribution(round_):
     ]
 
 
-def public_round(round_, stamp):
+def released_answer(round_, *, explain=True):
+    result = {"solution": solution(question_from_public(round_.question), round_.rule)}
+    if explain and round_.explanation:
+        result.update(explanation=round_.explanation, explanationFormat=round_.explanation_format or "plain")
+    return result
+
+
+def public_round(round_, stamp, *, teacher, projecting):
     effective = "CLOSED" if round_.state == "OPEN" and round_.closes_at <= stamp else round_.state
     info = {
         "id": round_.id, "number": round_.position + 1, "state": effective,
         "question": round_.question, "closesAt": iso(round_.closes_at),
     }
     if effective == "REVEALED":
-        info.update(
-            solution=solution(question_from_public(round_.question), round_.rule),
-            distribution=distribution(round_),
-        )
+        rows = db.session.execute(
+            select(LiveResponse.answer, LiveResponse.score_units).where(LiveResponse.round_id == round_.id)
+        ).all()
+        info["distribution"] = distribution(round_.question, rows) if len(rows) >= 5 else None
+        if not projecting or round_.projection_mode in ("answer", "explanation"):
+            info.update(released_answer(round_, explain=not projecting or round_.projection_mode == "explanation"))
+        if teacher and not projecting:
+            info["projectionMode"] = round_.projection_mode
     return info
 
 
-def state(quiz, *, teacher=False, joined=False):
+def state(quiz, *, teacher=False, joined=False, projecting=False):
     stamp = now()
-    counts = db.session.execute(
-        select(func.count(LiveParticipant.student_id), func.count(LiveParticipant.joined_at))
-        .where(LiveParticipant.quiz_id == quiz.id)
-    ).one()
+    counts = headcount(quiz)
     result = {
         **summary(quiz), "round": None, "serverNow": iso(stamp),
         "joinedCount": counts[1], "audienceCount": counts[0], "allowChanges": quiz.allow_changes,
@@ -152,7 +197,7 @@ def state(quiz, *, teacher=False, joined=False):
     if not (teacher or joined) or quiz.position < 0:
         return result
     current = round_at(quiz)
-    result["round"] = live_round = public_round(current, stamp)
+    result["round"] = live_round = public_round(current, stamp, teacher=teacher, projecting=projecting)
     live_round["responseCount"] = db.session.scalar(
         select(func.count()).select_from(LiveResponse).where(LiveResponse.round_id == current.id)
     )
@@ -172,7 +217,7 @@ def state(quiz, *, teacher=False, joined=False):
         result["results"] = [
             {"number": round_.position + 1, "question": round_.question, "answer": row.answer if row else None,
              "scoreUnits": row.score_units if row else 0,
-             "solution": solution(question_from_public(round_.question), round_.rule)}
+             **released_answer(round_)}
             for round_, row in rows
         ]
     return result
@@ -264,6 +309,8 @@ def create_quiz():
         db.session.add(LiveRound(
             id=round_id, quiz_id=quiz.id, position=index, state="READY",
             question={**public, "id": round_id}, rule=question["grading"],
+            explanation=(question.get("explanation") or "").strip() or None,
+            explanation_format=question.get("explanationFormat"),
         ))
     audit("create_live_quiz", "live_quiz", quiz.id)
     return summary(quiz), 201
@@ -278,10 +325,44 @@ def teacher_state(quiz_id):
 @bp.get(TEACHER + "/<quiz_id>/projection")
 @role_required("teacher")
 def projection(quiz_id):
-    result = state(owned(quiz_id), teacher=True)
-    if result["round"]:
-        result["round"].pop("solution", None)
-    return result
+    return state(owned(quiz_id), teacher=True, projecting=True)
+
+
+@bp.get(TEACHER + "/<quiz_id>/report")
+@role_required("teacher")
+def report(quiz_id):
+    quiz = owned(quiz_id)
+    if quiz.state != "ENDED":
+        raise ApiError(409, "LIVE_REPORT_NOT_READY", "课堂结束后可查看课后报告。")
+    # Deliberately separate from the polling and projector responses. Keep the
+    # roster in account order and omit individual scores, answers and rankings.
+    people = [
+        {"id": student_id, "displayName": name, "username": username, "joined": joined_at is not None}
+        for student_id, name, username, joined_at in db.session.execute(
+            select(User.id, User.display_name, User.username, LiveParticipant.joined_at)
+            .join(LiveParticipant, LiveParticipant.student_id == User.id)
+            .where(LiveParticipant.quiz_id == quiz.id).order_by(User.username_key, User.id)
+        )
+    ]
+    responses = defaultdict(dict)
+    for key, student, answer, units in db.session.execute(
+        select(LiveResponse.round_id, LiveResponse.student_id, LiveResponse.answer, LiveResponse.score_units)
+        .join(LiveRound, LiveRound.id == LiveResponse.round_id).where(LiveRound.quiz_id == quiz.id)
+    ):
+        responses[key][student] = (answer, units)
+    rounds = []
+    for item in db.session.scalars(select(LiveRound).where(LiveRound.quiz_id == quiz.id).order_by(LiveRound.position)):
+        rows = responses[item.id]
+        opened = item.opens_at is not None
+        correct = sum(units == item.question["maxScoreUnits"] for _, units in rows.values())
+        rounds.append({
+            "number": item.position + 1, "question": item.question, "opened": opened,
+            "responseCount": len(rows), "correctCount": correct,
+            "correctRate": round(correct * 100 / len(rows), 1) if rows else None,
+            "distribution": distribution(item.question, rows.values()) if opened else [],
+            "missing": [p["id"] for p in people if p["joined"] and p["id"] not in rows] if opened else [],
+        })
+    return {"members": people, "rounds": rounds}
 
 
 def open_round(round_, duration, timestamp):
@@ -318,7 +399,14 @@ def start(quiz, duration, timestamp):
         raise ApiError(422, "NO_RECIPIENTS", "所选班级没有启用的学生。")
     if len(ids) > current_settings()["classroomLimit"]:
         raise ApiError(422, "LIVE_CAPACITY", "参加人数超过管理员设置的课堂上限。")
-    db.session.add_all(LiveParticipant(quiz_id=quiz.id, student_id=student) for student in ids)
+    waiting = {
+        entry.student_id: entry for entry in db.session.scalars(
+            select(LiveParticipant).where(LiveParticipant.quiz_id == quiz.id)
+        )
+    }
+    for removed in waiting.keys() - ids:
+        db.session.delete(waiting[removed])
+    db.session.add_all(LiveParticipant(quiz_id=quiz.id, student_id=student) for student in ids - waiting.keys())
     quiz.state, quiz.position, quiz.started_at = "ACTIVE", 0, timestamp
     open_round(round_at(quiz), duration, timestamp)
     return True
@@ -332,6 +420,15 @@ def progress(quiz, action, duration, timestamp):
         return True
     if action == "reveal-all":
         return publish_results(quiz, timestamp)
+    modes = {"project-answer": "answer", "project-explanation": "explanation", "hide-answer": "hidden"}
+    if action in modes:
+        current = round_at(quiz)
+        if current is None or current.state != "REVEALED":
+            return False
+        if action == "project-explanation" and not current.explanation:
+            return False
+        current.projection_mode = modes[action]
+        return True
     if quiz.state != "ACTIVE":
         return False
     current = round_at(quiz)
@@ -376,19 +473,22 @@ def control(quiz_id):
 @bp.get(STUDENT)
 @role_required("student")
 def student_list():
-    query = select(LiveQuiz).join(LiveParticipant, LiveParticipant.quiz_id == LiveQuiz.id).where(
-        LiveParticipant.student_id == current_user.id,
-    )
+    waiting = lobby_roster().where(ClassMember.student_id == current_user.id).subquery()
+    frozen = select(LiveParticipant.quiz_id).where(LiveParticipant.student_id == current_user.id)
+    query = select(LiveQuiz).where(or_(
+        LiveQuiz.id.in_(select(waiting.c.quiz_id)), and_(LiveQuiz.state != "LOBBY", LiveQuiz.id.in_(frozen)),
+    ))
+    ongoing = LiveQuiz.state.in_(["LOBBY", "ACTIVE"])
     if request.args.get("status") == "active":
-        query = query.where(LiveQuiz.state == "ACTIVE")
-    return page_of(query.order_by(LiveQuiz.created_at.desc(), LiveQuiz.id), summary)
+        query = query.where(ongoing)
+    return page_of(query.order_by(ongoing.desc(), LiveQuiz.created_at.desc(), LiveQuiz.id), summary)
 
 
 @bp.get(STUDENT + "/<quiz_id>/state")
 @role_required("student")
 def student_state(quiz_id):
     participant, quiz = participation(quiz_id)
-    return state(quiz, joined=participant.joined_at is not None)
+    return state(quiz, joined=participant is not None and participant.joined_at is not None)
 
 
 @bp.post(STUDENT + "/<quiz_id>/join")
@@ -396,7 +496,10 @@ def student_state(quiz_id):
 @role_required("student")
 def join(quiz_id):
     participant, quiz = participation(quiz_id)
-    if quiz.state != "ACTIVE" and participant.joined_at is None:
+    if participant is None:
+        participant = LiveParticipant(quiz_id=quiz.id, student_id=current_user.id)
+        db.session.add(participant)
+    if quiz.state not in ("LOBBY", "ACTIVE") and participant.joined_at is None:
         raise ApiError(409, "LIVE_QUIZ_ENDED", "这场课堂测验已结束。")
     if participant.joined_at is None:
         participant.joined_at = now()
@@ -414,7 +517,7 @@ def respond(quiz_id, round_id):
 def receive_answer(quiz_id, round_id, received, body):
     participant, quiz = participation(quiz_id)
     round_ = db.session.get(LiveRound, round_id)
-    if round_ is None or round_.quiz_id != quiz.id or participant.joined_at is None:
+    if participant is None or round_ is None or round_.quiz_id != quiz.id or participant.joined_at is None:
         not_found()
     response = db.session.get(LiveResponse, (round_.id, participant.student_id))
     retry = response is not None and response.request_id == body.requestId

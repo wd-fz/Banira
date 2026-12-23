@@ -121,7 +121,7 @@ async function create() {
     <ul v-else class="surface-card stack">
       <li v-for="quiz in model.quizzes.items" :key="quiz.id">
         <RouterLink :to="{ name: teacher ? 'teacher-live-room' : 'student-live-room', params: { id: quiz.id } }">{{ quiz.title }}</RouterLink>
-        · {{ quizStateName[quiz.state] }} · {{ formatDate(quiz.createdAt) }}
+        · {{ !teacher && quiz.state === 'LOBBY' ? '可提前加入候场' : quizStateName[quiz.state] }} · {{ formatDate(quiz.createdAt) }}
       </li>
     </ul>
     <LitePagination v-if="lite" :rows="model.quizzes" />

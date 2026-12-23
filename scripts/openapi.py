@@ -537,14 +537,19 @@ def specification():
     quiz_item = obj(id=S, title=S, state={"enum": ["LOBBY", "ACTIVE", "ENDED", "CANCELLED"]},
         revision=I, createdAt=D, startedAt=nullable(D), endedAt=nullable(D))
     live_receipt = obj(revision=I, answer=ref("AnswerValue"), receivedAt=D)
-    live_round = obj(("solution", "distribution", "receipt", "scoreUnits"), id=S, number=I,
+    counts = array(obj(id=S, label=S, count=I))
+    explanation = {"explanation": S, "explanationFormat": ref("ContentFormat")}
+    live_round = obj(("solution", "distribution", "receipt", "scoreUnits", "projectionMode", *explanation), id=S, number=I,
         state={"enum": ["OPEN", "CLOSED", "REVEALED"]}, question=ref("PublicQuestion"), closesAt=D,
-        responseCount=I, solution=ref("AnswerValue"), distribution=nullable(array(obj(id=S, label=S, count=I))),
-        receipt=live_receipt, scoreUnits=I)
+        responseCount=I, solution=ref("AnswerValue"), distribution=nullable(counts),
+        receipt=live_receipt, scoreUnits=I, projectionMode={"enum": ["hidden", "answer", "explanation"]}, **explanation)
     live_state = obj(("results",), **quiz_item["properties"], round=nullable(live_round), serverNow=D,
         roundCount=I, unrevealedCount=I, joinedCount=I, audienceCount=I, allowChanges=B, joined=B,
-        results=array(obj(number=I, question=ref("PublicQuestion"), answer=ref("AnswerValue"),
-                          scoreUnits=I, solution=ref("AnswerValue"))))
+        results=array(obj(tuple(explanation), number=I, question=ref("PublicQuestion"), answer=ref("AnswerValue"),
+                          scoreUnits=I, solution=ref("AnswerValue"), **explanation)))
+    live_report = obj(members=array(obj(id=S, displayName=S, username=S, joined=B)),
+        rounds=array(obj(number=I, question=ref("PublicQuestion"), opened=B, responseCount=I, correctCount=I,
+                         correctRate=nullable({"type": "number"}), distribution=counts, missing=array(S))))
     add("GET", live, "教师课堂列表", obj(quizzes=page(quiz_item), classes=array(ref("Option")), versions=array(ref("Option"))),
         parameters=pg, **teacher)
     add("GET", live + "/questions", "可用于课堂的客观题", page(obj(id=S, text=S, kind=S)),
@@ -552,9 +557,10 @@ def specification():
     add("POST", live, "从已授权题目创建课堂", quiz_item, body="LiveQuizInput", status=201, **teacher)
     add("GET", live + "/{quiz_id}", "读取课堂控制台", live_state, **teacher)
     add("GET", live + "/{quiz_id}/projection", "读取匿名投影结果", live_state, **teacher)
+    add("GET", live + "/{quiz_id}/report", "读取课后逐题报告与未参与名单", live_report, **teacher)
     add("POST", live + "/{quiz_id}/control", "变更课堂轮次状态", live_state, body="LiveQuizControl", **teacher)
     add("GET", classroom, "学生参加的课堂", page(quiz_item), parameters=pg + state, **student)
-    add("POST", classroom + "/{quiz_id}/join", "加入班级课堂", live_state, **student)
+    add("POST", classroom + "/{quiz_id}/join", "进入候场或加入已开始的课堂", live_state, **student)
     add("GET", classroom + "/{quiz_id}/state", "读取学生课堂状态", live_state, **student)
     add("PUT", classroom + "/{quiz_id}/rounds/{round_id}/response", "按修订提交课堂作答",
         live_receipt, body="LiveAnswerInput", **student)

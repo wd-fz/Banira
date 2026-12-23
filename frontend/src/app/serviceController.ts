@@ -677,6 +677,8 @@ export function createServiceController(router: Router, options: {
         const { id } = await api.change<{ id: string }>('/teacher/live-quizzes', 'POST', action.input)
         return { quizId: id }
       }
+      case 'live:report':
+        return { quizReport: await api.get<NonNullable<Payload['quizReport']>>(`/teacher/live-quizzes/${action.id}/report`) }
       case 'live:control':
         await api.change(`/teacher/live-quizzes/${action.id}/control`, 'POST', {
           revision: action.revision, durationSeconds: action.durationSeconds, action: action.action,

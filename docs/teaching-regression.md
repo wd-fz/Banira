@@ -31,3 +31,25 @@
 - 中间提交 faca33f 的推送检查通过，PR 检查在极简界面重载后出现两份“本机草稿”。查阅 CI 页面快照，并在同一窗口将 IndexedDB 还原到异步写入前的值，本地稳定复现。会话已带交卷请求，设备槽仍为前一版，或队列明确拒绝后设备槽仍带待确认请求。现在只比较同一文档、同一设备槽的写入序号，旧记录清理仍须匹配写入标识。旧格式、其他窗口及更晚的设备副本不按此规则丢弃。测试固定重现两次写入滞后，保留原有独立双窗口比较检查。
 - 使用 README 的验证顺序。定向执行 `npm --prefix frontend test -- programming.spec.ts analytics.spec.ts` 与 `uv run --directory backend pytest -q tests/test_teaching_consistency.py tests/test_judging.py tests/test_practice.py`。前端项目与 Python 测试共用 `frontend/tests/fixtures/scoring.json`。只在可销毁的 SQLite 临时文件上运行测试。
 - 断网作答依赖用户设备允许存储。未启用个人设备缓存时，关闭标签页可能清除会话副本。自动重试次数耗尽后须手动保存。代码不会自动交卷或清除其他账号的有效作答。
+
+## 2026-12-23 教学体验复测
+
+本轮对应 [#146 教学体验总览](https://github.com/wd-fz/Banira/issues/146) 和其中 26 项反馈。基线为 `677f56c`，使用临时 SQLite 与虚构师生。使用方式见[师生指南](usage.md)。下表列出定位回归时优先运行的测试，前端文件在 `frontend/tests/`，后端文件在 `backend/tests/`。
+
+| 反馈编号 | 核对重点 | 复测入口 |
+| --- | --- | --- |
+| #115、#126–#129、#140 | 浅深色单选圆点、继续作答、手机首屏和未答跳转、清空撤销、正文链接、日期控件、学情对比度与读屏名称 | `motion.spec.ts`、`analytics.spec.ts`、`test_flows.py` |
+| #116–#119、#121、#131、#132 | 逐题判定、等价填空与全角符号、公开示例差异、私有用例隔离、同名学生和连续批改 | `programming.spec.ts`、`test_feedback.py`、`test_judging.py`、`test_programs.py` |
+| #122、#130 | 发布前核对作业和班级、公开时机、重试幂等、截止收题、撤回审计、草稿冲突与离线缓存 | `test_publication_policy.py`、`test_question_submission.py`、`programming.spec.ts` |
+| #123–#125 | 练习草稿恢复和退出、复习提醒与轮换、撤销已掌握、AI 关闭与发送预览 | `test_practice.py`、`test_ai.py`、`programming.spec.ts`、`ai.spec.ts` |
+| #133、#134 | 最低作答次数、相对班均变化、长期未交、按班级和日期筛选、匿名讲评 | `test_discussion.py`、`analytics.spec.ts`、`programming.spec.ts` |
+| #135、#139 | 分数编辑、校验定位、并发保存冲突、知识点建议、入门包各课导入和程序样例 | `test_authoring.py`、`test_intro_course.py`、`authoring.spec.ts` |
+| #136 | 旧数据回填、取消归档、教师与管理员恢复权限、原会话失效和历史成绩 | `test_class_recovery.py`、`school-import.spec.ts` |
+| #120、#137、#138 | 标号一致、候场名单变化、匿名投影、分布与解析的独立控制、课后报告权限 | `test_live.py`、`test_stage_capacity.py`、`live.spec.ts`、`programming.spec.ts` |
+
+### 跨功能复测要点
+
+1. 发布时先保留默认设置，再用第二份作业选择截止后公开并允许再试一次。第一次出错后修改答案，交卷前切到极简 HTML。核对首次得分独立保存、最终得分计入成绩，截止前不发送参考答案、判分详情或解析。整份直接交卷即确认最后的作答。
+2. 在共享设备上做专项练习，刷新后检查恢复，再退出并换账号。核对上一人的练习答案已清除。选择一道已公开的错题，逐项核对 AI 发送预览，更换材料后应重新确认。测试使用受控服务，避免将学生数据发给外部模型。
+3. 建立七人模拟班，六人候场，五人作答。检查教师端报告分别列出一名未加入和一名已加入未作答的学生。投影和学生接口不含名单。投影在 1280×720 与 1920×1080 下核对字号、边距、倒计时及横向溢出。用少于五人作答的场景确认分布保持隐藏。
+4. 迁移前按[部署指南](deployment.md)完成备份。升级后复核原作业、答卷与学生状态。教师只能重新启用有本人停用记录、且没有管理端限制的学生。降级涉及已生效的公开规则、停收、撤回或锁定作答时应恢复配套备份。

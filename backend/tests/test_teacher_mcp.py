@@ -50,7 +50,8 @@ def tool(teacher, token, tool_name, **args):
 
 def test_surface(app):
     ops = catalog()
-    assert len(ops) == 95
+    assert len(ops) == 96
+    assert ops["quiz_report"].read
     assert ops["restore_class"].confirm and ops["reactivate_student"].confirm
     assert {'withdraw_assignment', 'stop_assignment', 'rename_assignment'} <= set(ops)
     assert {

@@ -3,7 +3,7 @@ import type { Outcome, UiAction } from '../app/controller'
 import { answerText } from '../app/format'
 import type { LiveQuizState, LiveReceipt, QuizInput, QuizSummary } from '../app/live'
 import type { Answer, Option, Question } from '../app/models'
-import { exampleAnswers, questions, sampleTitle } from './fixtures'
+import { exampleAnswers, questions, sampleTitle, sampleExplanations, personas, studentId } from './fixtures'
 
 interface DemoQuiz extends QuizSummary {
   input: QuizInput
@@ -12,6 +12,7 @@ interface DemoQuiz extends QuizSummary {
   closed: boolean
   revealed: boolean
   joined: boolean
+  projectionMode?: 'hidden' | 'answer' | 'explanation'
   receipt?: LiveReceipt
   completed?: Record<number, { revealed: boolean; receipt?: LiveReceipt }>
 }
@@ -29,7 +30,7 @@ export function demoLive(classOptions: () => Option[], previous?: DemoQuiz[]) {
   const missing: Outcome = { ok: false, message: '这个演示课堂不存在或已经结束。' }
 
   function list(teacher: boolean) {
-    const items = quizzes.filter(item => teacher || item.state === 'ACTIVE' || item.state === 'ENDED').map(summary)
+    const items = quizzes.filter(item => teacher || item.state !== 'CANCELLED' || item.joined).map(summary)
     return {
       quizzes: { items, page: 1, pageSize: Math.max(1, items.length), total: items.length },
       ...(teacher ? { classes: classOptions(), versions: [{ id: 'python-v1', text: sampleTitle }] } : {}),
@@ -44,7 +45,7 @@ export function demoLive(classOptions: () => Option[], previous?: DemoQuiz[]) {
     const answer = question && exampleAnswers[question.id]
     const final = Object.entries(item.completed ?? {})
     return {
-      ...summary(item), serverNow: timestamp(), audienceCount: item.state === 'LOBBY' ? 0 : 1,
+      ...summary(item), serverNow: timestamp(), audienceCount: 1,
       joinedCount: Number(item.joined), roundCount: item.input.questionIds.length, joined: item.joined,
       unrevealedCount: item.state === 'ENDED' ? final.filter(([, value]) => !value.revealed).length : 0,
       allowChanges: item.input.allowChanges,
@@ -53,7 +54,11 @@ export function demoLive(classOptions: () => Option[], previous?: DemoQuiz[]) {
         state: item.revealed ? 'REVEALED' : item.closed || Date.now() >= end ? 'CLOSED' : 'OPEN',
         responseCount: Number(Boolean(item.receipt)),
         ...(item.revealed ? { distribution: null } : {}),
-        ...(item.revealed && !projection ? { solution: answer } : {}),
+        ...(item.revealed && teacher && !projection ? { projectionMode: item.projectionMode ?? 'hidden' } : {}),
+        ...(item.revealed && (!projection || item.projectionMode === 'answer' || item.projectionMode === 'explanation')
+          ? { solution: answer } : {}),
+        ...(item.revealed && (!projection || item.projectionMode === 'explanation')
+          ? { explanation: sampleExplanations[question.id] } : {}),
         ...(!teacher ? { receipt: item.receipt } : {}),
         ...(item.revealed && !teacher && item.receipt
           ? { scoreUnits: answerText(question, item.receipt.answer) === answerText(question, answer) ? question.maxScoreUnits : 0 } : {}),
@@ -63,7 +68,7 @@ export function demoLive(classOptions: () => Option[], previous?: DemoQuiz[]) {
         if (!value.revealed || !question) return []
         const solution = exampleAnswers[question.id] ?? null
         const answer = value.receipt?.answer ?? null
-        return [{ number: Number(index) + 1, question, answer, solution,
+        return [{ number: Number(index) + 1, question, answer, solution, explanation: sampleExplanations[question.id],
           scoreUnits: value.receipt && answerText(question, answer) === answerText(question, solution) ? question.maxScoreUnits : 0 }]
       }) } : {}),
     }
@@ -86,8 +91,29 @@ export function demoLive(classOptions: () => Option[], previous?: DemoQuiz[]) {
     }
     const item = find(action.id)
     if (!item) return missing
+    if (action.type === 'live:report') {
+      if (item.state !== 'ENDED') return missing
+      const rounds = item.input.questionIds.flatMap((id, index) => {
+        const question = objective.find(q => q.id === id)
+        if (!question) return []
+        const entry = item.completed?.[index]
+        const response = entry?.receipt?.answer
+        const correct = response != null && answerText(question, response) === answerText(question, exampleAnswers[id])
+        const selected = (value: string | boolean) => Array.isArray(response) && typeof value === 'string'
+          ? response.includes(value) : response === value
+        const distribution = question.type === 'true_false'
+          ? [true, false].map(key => ({ id: String(key), label: key ? '正确' : '错误', count: Number(selected(key)) }))
+          : 'options' in question ? question.options.map(choice => ({ id: choice.id, label: choice.text, count: Number(selected(choice.id)) }))
+          : [{ id: 'full', label: '全对', count: Number(correct) }, { id: 'other', label: '其余作答', count: Number(response != null && !correct) }]
+        return [{ number: index + 1, question, opened: Boolean(entry), responseCount: Number(response != null),
+          correctCount: Number(correct), correctRate: response == null ? null : Number(correct) * 100, distribution: entry ? distribution : [],
+          missing: item.joined && entry && response == null ? [studentId] : [] }]
+      })
+      const { username, displayName } = personas.student
+      return { ok: true, quizReport: { members: [{ id: studentId, username, displayName, joined: item.joined }], rounds } }
+    }
     if (action.type === 'live:join') {
-      if (item.state !== 'ACTIVE') return missing
+      if (item.state !== 'ACTIVE' && item.state !== 'LOBBY') return missing
       item.joined = true
       return { ok: true }
     }
@@ -131,6 +157,12 @@ export function demoLive(classOptions: () => Option[], previous?: DemoQuiz[]) {
         if (item.state !== 'ACTIVE' || !closed || item.revealed) return missing
         item.closed = item.revealed = true
         break
+      case 'project-answer':
+      case 'project-explanation':
+      case 'hide-answer':
+        if (!item.revealed) return missing
+        item.projectionMode = action.action === 'project-answer' ? 'answer' : action.action === 'project-explanation' ? 'explanation' : 'hidden'
+        break
       case 'reveal-all': {
         const remaining = Object.values(item.completed ?? {}).filter(round => !round.revealed)
         if (item.state !== 'ENDED' || !remaining.length) return missing
@@ -142,6 +174,7 @@ export function demoLive(classOptions: () => Option[], previous?: DemoQuiz[]) {
         if (item.state !== 'ACTIVE' || !closed || item.position + 1 >= item.input.questionIds.length) return missing
         completeRound(item)
         item.position += 1
+        item.projectionMode = 'hidden'
         item.started = Date.now()
         item.closed = item.revealed = false
         item.receipt = undefined

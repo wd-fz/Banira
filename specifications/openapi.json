@@ -13179,6 +13179,19 @@
                             },
                             "scoreUnits": {
                               "type": "integer"
+                            },
+                            "projectionMode": {
+                              "enum": [
+                                "hidden",
+                                "answer",
+                                "explanation"
+                              ]
+                            },
+                            "explanation": {
+                              "type": "string"
+                            },
+                            "explanationFormat": {
+                              "$ref": "#/components/schemas/ContentFormat"
                             }
                           },
                           "required": [
@@ -13236,6 +13249,12 @@
                           },
                           "solution": {
                             "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "explanation": {
+                            "type": "string"
+                          },
+                          "explanationFormat": {
+                            "$ref": "#/components/schemas/ContentFormat"
                           }
                         },
                         "required": [
@@ -13440,6 +13459,19 @@
                             },
                             "scoreUnits": {
                               "type": "integer"
+                            },
+                            "projectionMode": {
+                              "enum": [
+                                "hidden",
+                                "answer",
+                                "explanation"
+                              ]
+                            },
+                            "explanation": {
+                              "type": "string"
+                            },
+                            "explanationFormat": {
+                              "$ref": "#/components/schemas/ContentFormat"
                             }
                           },
                           "required": [
@@ -13497,6 +13529,12 @@
                           },
                           "solution": {
                             "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "explanation": {
+                            "type": "string"
+                          },
+                          "explanationFormat": {
+                            "$ref": "#/components/schemas/ContentFormat"
                           }
                         },
                         "required": [
@@ -13525,6 +13563,158 @@
                     "audienceCount",
                     "allowChanges",
                     "joined"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "quiz_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/live-quizzes/{quiz_id}/report": {
+      "get": {
+        "summary": "读取课后逐题报告与未参与名单",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "joined": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "displayName",
+                          "username",
+                          "joined"
+                        ]
+                      }
+                    },
+                    "rounds": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "number": {
+                            "type": "integer"
+                          },
+                          "question": {
+                            "$ref": "#/components/schemas/PublicQuestion"
+                          },
+                          "opened": {
+                            "type": "boolean"
+                          },
+                          "responseCount": {
+                            "type": "integer"
+                          },
+                          "correctCount": {
+                            "type": "integer"
+                          },
+                          "correctRate": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "distribution": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "count": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "label",
+                                "count"
+                              ]
+                            }
+                          },
+                          "missing": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "number",
+                          "question",
+                          "opened",
+                          "responseCount",
+                          "correctCount",
+                          "correctRate",
+                          "distribution",
+                          "missing"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "members",
+                    "rounds"
                   ]
                 }
               }
@@ -13703,6 +13893,19 @@
                             },
                             "scoreUnits": {
                               "type": "integer"
+                            },
+                            "projectionMode": {
+                              "enum": [
+                                "hidden",
+                                "answer",
+                                "explanation"
+                              ]
+                            },
+                            "explanation": {
+                              "type": "string"
+                            },
+                            "explanationFormat": {
+                              "$ref": "#/components/schemas/ContentFormat"
                             }
                           },
                           "required": [
@@ -13760,6 +13963,12 @@
                           },
                           "solution": {
                             "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "explanation": {
+                            "type": "string"
+                          },
+                          "explanationFormat": {
+                            "$ref": "#/components/schemas/ContentFormat"
                           }
                         },
                         "required": [
@@ -13971,7 +14180,7 @@
     },
     "/api/v1/student/live-quizzes/{quiz_id}/join": {
       "post": {
-        "summary": "加入班级课堂",
+        "summary": "进入候场或加入已开始的课堂",
         "tags": [
           "student"
         ],
@@ -14118,6 +14327,19 @@
                             },
                             "scoreUnits": {
                               "type": "integer"
+                            },
+                            "projectionMode": {
+                              "enum": [
+                                "hidden",
+                                "answer",
+                                "explanation"
+                              ]
+                            },
+                            "explanation": {
+                              "type": "string"
+                            },
+                            "explanationFormat": {
+                              "$ref": "#/components/schemas/ContentFormat"
                             }
                           },
                           "required": [
@@ -14175,6 +14397,12 @@
                           },
                           "solution": {
                             "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "explanation": {
+                            "type": "string"
+                          },
+                          "explanationFormat": {
+                            "$ref": "#/components/schemas/ContentFormat"
                           }
                         },
                         "required": [
@@ -14379,6 +14607,19 @@
                             },
                             "scoreUnits": {
                               "type": "integer"
+                            },
+                            "projectionMode": {
+                              "enum": [
+                                "hidden",
+                                "answer",
+                                "explanation"
+                              ]
+                            },
+                            "explanation": {
+                              "type": "string"
+                            },
+                            "explanationFormat": {
+                              "$ref": "#/components/schemas/ContentFormat"
                             }
                           },
                           "required": [
@@ -14436,6 +14677,12 @@
                           },
                           "solution": {
                             "$ref": "#/components/schemas/AnswerValue"
+                          },
+                          "explanation": {
+                            "type": "string"
+                          },
+                          "explanationFormat": {
+                            "$ref": "#/components/schemas/ContentFormat"
                           }
                         },
                         "required": [
@@ -17769,7 +18016,10 @@
               "next",
               "end",
               "cancel",
-              "reveal-all"
+              "reveal-all",
+              "project-answer",
+              "project-explanation",
+              "hide-answer"
             ],
             "title": "Action",
             "type": "string"
