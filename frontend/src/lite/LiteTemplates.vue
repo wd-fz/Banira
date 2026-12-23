@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { optionLabel } from '../app/format'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useUiController } from '../app/controller'
@@ -143,7 +144,7 @@ async function copy() {
           <button v-if="version.renderer === 'native' && question.type !== 'short_answer' && question.type !== 'essay'"
             type="button" :disabled="pending" @click="run({ type: 'bank:import-version', versionId: version.id, questionIds: [question.id] })">收入题库</button>
           <ul v-if="'options' in question">
-            <li v-for="option in question.options" :key="option.id">{{ option.text }}</li>
+            <li v-for="(option, optionIndex) in question.options" :key="option.id">{{ optionLabel(optionIndex) }}. {{ option.text }}</li>
           </ul>
           <LiteProgram v-if="question.type === 'programming'" :key="version.id" :question="question"
             :value="trials[question.id] ?? reference(question.id)" editable @change="trials[question.id] = $event" />

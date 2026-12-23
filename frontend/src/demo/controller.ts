@@ -362,25 +362,30 @@ export function createDemoController(router: Router) {
     'teacher-submissions': route => {
       const assignmentId = query(route, 'assignment')
       const filter = query(route, 'status')
+      const group = query(route, 'class')
+      const term = query(route, 'q').trim().toLowerCase()
       const rows = work.filter(item => !assignmentId || item.id === assignmentId).flatMap(item =>
-        audience(item.recipients).map(student => {
+        (group ? item.recipients[group] ?? [] : audience(item.recipients)).map(student => {
           const demoStudent = student.id === studentId
           const review = demoStudent ? item.review : undefined
           return {
             confirmedCount: review ? questions.length : demoStudent ? item.confirmed?.length ?? 0 : 0, questionCount: questions.length,
             id: review?.id ?? null, studentName: demoStudent ? users.student.displayName : student.displayName,
-            assignmentTitle: item.title,
+            assignmentTitle: item.title, assignmentId: item.id, username: student.username, studentId: student.id,
+            equivalentReview: false, classLabel: classInfo.filter(c => item.recipients[c.id]?.some(s => s.id === student.id))
+              .map(c => c.name).join(' · '),
             status: demoStudent ? assignmentStatus(item) : deadlineTime(item.deadlineAt) <= Date.now() ? 'EXPIRED' as const : 'NOT_STARTED' as const,
             submittedAt: review?.submittedAt ?? null, totalScoreUnits: review?.score.totalScoreUnits ?? null,
             maxScoreUnits: questions.reduce((sum, question) => sum + question.maxScoreUnits, 0),
           }
         }),
-      ).filter(row => !filter || row.status === filter)
-      return ready({ assignments: assignmentOptions(), rows: list(rows) })
+      ).filter(row => (!filter || row.status === filter)
+        && [row.username, row.studentName].some(value => value.toLowerCase().includes(term)))
+      return ready({ assignments: assignmentOptions(), classes: classOptions.value, rows: list(rows) })
     },
     'teacher-grade': route => {
-      const review = reviewById(route.params.id)?.review
-      return review ? ready({ ...review, studentName: users.student.displayName }) : missing
+      const work = reviewById(route.params.id)
+      return work?.review ? ready({ ...work.review, studentName: users.student.displayName, classLabel: studentClass(work) }) : missing
     },
     'teacher-analytics': route => {
       const facts = demoFacts({ classes: classInfo, rosters, work, questions, knowledge, studentId })

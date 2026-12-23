@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { optionLabel } from '../../app/format'
 import { Tags, Upload } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -86,7 +87,7 @@ watch(() => props.model.versions, versions => {
           <span v-for="name in version.knowledge[question.id]" :key="name">{{ name }}</span>
         </div>
         <ul v-if="'options' in question" class="question-options">
-          <li v-for="option in question.options" :key="option.id"><RichContent :value="option.text" :format="option.textFormat ?? question.contentFormat" inline /></li>
+          <li v-for="(option, optionIndex) in question.options" :key="option.id">{{ optionLabel(optionIndex) }}. <RichContent :value="option.text" :format="option.textFormat ?? question.contentFormat" inline /></li>
         </ul>
         <details v-if="version.grading && Object.hasOwn(version.grading, question.id)" class="private-grading">
           <summary>判分规则</summary><pre>{{ JSON.stringify(version.grading[question.id], null, 2) }}</pre>

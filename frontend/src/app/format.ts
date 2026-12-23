@@ -1,9 +1,29 @@
 import { computed, ref } from 'vue'
-import type { Answer, AssignmentStatus, ProgramCheck, Question } from './models'
+import type { Answer, AnswerReview, AssignmentStatus, ProgramCheck, Question, Verdict } from './models'
+
+export const verdictLabels: Record<Verdict, string> = {
+  AC: '通过', WA: '输出不符', CE: '语法错误', RE: '运行出错', TLE: '超时', OLE: '输出超限', SKIPPED: '未运行',
+}
+
+export function optionLabel(index: number): string {
+  let label = ''
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) label = String.fromCharCode(65 + (n - 1) % 26) + label
+  return label
+}
+
+export function outcome(item: Pick<AnswerReview, 'question' | 'scoreUnits' | 'judgeOnHandIn'>) {
+  if (item.judgeOnHandIn) return { icon: '…', text: '交卷后判分' }
+  if (item.scoreUnits === undefined) return { icon: '●', text: '已提交' }
+  if (item.scoreUnits === null) return { icon: '…', text: '待批改' }
+  if (item.scoreUnits === item.question.maxScoreUnits) return { icon: '✓', text: '答对' }
+  if (item.scoreUnits === 0) return { icon: '×', text: '答错' }
+  return { icon: '◐', text: '部分正确' }
+}
 
 export function programTestLabel(check?: ProgramCheck['tests'][number]) {
   if (!check) return '未运行'
-  if (check.verdict) return { AC: '通过', WA: '输出不符', CE: '语法错误', RE: '运行出错', TLE: '超时', OLE: '输出超限' }[check.verdict]
+  if (check.status === 'skipped') return '未运行'
+  if (check.verdict) return verdictLabels[check.verdict]
   return { ok: check.passed ? '通过' : '输出不符', error: '运行出错', timeout: '超时',
     output_limit: '输出超限', skipped: '未运行（有空未填）' }[check.status]
 }
@@ -108,7 +128,7 @@ export function answerText(question: Question, answer: Answer | undefined) {
   if (answer == null) return '未作答'
   if (question.type === 'single_choice' || question.type === 'multiple_choice') {
     const chosen = Array.isArray(answer) ? answer : [answer]
-    return question.options.filter(option => chosen.includes(option.id)).map(option => option.text).join('、') || '未作答'
+    return question.options.flatMap((option, index) => chosen.includes(option.id) ? [optionLabel(index) + '. ' + option.text] : []).join('、') || '未作答'
   }
   if (typeof answer === 'boolean') return answer ? '正确' : '错误'
   if (typeof answer === 'string') return answer.trim() ? answer : '未作答'

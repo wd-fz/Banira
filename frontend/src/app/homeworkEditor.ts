@@ -31,6 +31,7 @@ export interface AuthorQuestion {
     mode?: 'exact'
     blanks?: Record<string, BlankRule>
     tests?: ProgramTest[]
+    fullCreditOnPass?: boolean
     referenceCode?: string
     releaseReference?: boolean
   }

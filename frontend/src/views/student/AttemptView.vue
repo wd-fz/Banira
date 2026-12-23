@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import AnswerFeedback from './AnswerFeedback.vue'
 import { online } from '../../app/offline'
 import { CircleCheck, CloudUpload, FileText, Send } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useUiController } from '../../app/controller'
-import { answerText, formatDeadline, formatDate, formatScore, hasAnswer, questionTypes, timeZoneLabel } from '../../app/format'
+import { answerText, formatDeadline, formatDate, formatScore, hasAnswer, outcome, questionTypes, timeZoneLabel } from '../../app/format'
 import type { Answer, Attempt } from '../../app/models'
 import { useAppearance } from '../../stores/appearance'
 import { token } from '../../ui/motion/tokens'
@@ -85,6 +86,10 @@ const submitted = ref(false)
 const target = ref<string>()
 const locked = computed(() => new Map(props.model.confirmed?.map(item => [item.question.id, item])))
 const review = computed(() => locked.value.get(question.value?.id ?? ''))
+function navStatus(id: string) {
+  const item = locked.value.get(id)
+  return item ? outcome(item) : undefined
+}
 const targetIndex = computed(() => props.model.questions.findIndex(item => item.id === target.value))
 const { pending, error, notice, run, clear } = useOperation()
 const assignment = computed(() => props.model.assignment)
@@ -292,8 +297,7 @@ function setFrame(frame: HTMLIFrameElement | null) {
           </label>
           <div v-if="review" class="section-stack" role="status">
             <strong>第 {{ questionIndex + 1 }} 题已提交，不能修改</strong>
-            <div>我的答案<p class="saved-answer">{{ answerText(question, review.answer) }}</p></div>
-            <div v-if="review.solution != null"><strong>标准答案</strong><p class="saved-answer">{{ answerText(question, review.solution) }}</p></div>
+            <AnswerFeedback :entry="review" />
             <div v-if="review.explanation"><strong>解析</strong><RichContent :value="review.explanation" :format="review.explanationFormat" /></div>
             <p v-if="!review.explanation && review.solution == null">本题未提供公开参考答案或解析。</p>
           </div>
@@ -317,8 +321,8 @@ function setFrame(frame: HTMLIFrameElement | null) {
         <nav v-if="assignment.renderer === 'native' || !editable" class="question-nav" aria-label="题号导航">
           <button v-for="(item, index) in model.questions" :key="item.id" type="button"
             :data-answered="hasAnswer(item, model.answers[item.id])" :aria-current="questionIndex === index ? 'step' : undefined"
-            :aria-label="`第 ${index + 1} 题，${locked.has(item.id) ? '已提交' : hasAnswer(item, model.answers[item.id]) ? '已作答' : '未完成'}`"
-            :disabled="pending" @click="select(index)">{{ index + 1 }}{{ locked.has(item.id) ? '✓' : '' }}</button>
+            :aria-label="`第 ${index + 1} 题，${navStatus(item.id)?.text ?? (hasAnswer(item, model.answers[item.id]) ? '已作答' : '未完成')}`"
+            :disabled="pending" @click="select(index)">{{ index + 1 }}{{ navStatus(item.id)?.icon }}</button>
         </nav>
         <p v-if="editable" class="draft-state" role="status">
           <CircleCheck v-if="draft.status === 'saved'" :size="17" aria-hidden="true" />

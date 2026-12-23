@@ -38,6 +38,7 @@ from ..scoring import (
     grade_answer,
     grade_program,
     normalize_answers,
+    public_feedback,
     public_question,
     questions_for,
     score_summary,
@@ -150,7 +151,19 @@ def confirmed_reviews(draft):
         .where(Question.version_id == assignment.version_id, Question.key.in_(draft.confirmed.keys()))
         .order_by(Question.position)
     )
-    return [review_item(question, draft.answers[question.key], rule) for question, rule in rows]
+    reviews = []
+    for question, rule in rows:
+        value = draft.answers[question.key]
+        item = review_item(question, value, rule)
+        if question.kind in {"programming", FULL_PYTHON}:
+            units, detail = draft.confirmed[question.key].get("mark", [None, None])
+            if not detail:
+                item["judgeOnHandIn"] = True
+        else:
+            units, detail = mark(question, rule, value)
+        item.update(scoreUnits=units, **public_feedback(question, rule, value, detail))
+        reviews.append(item)
+    return reviews
 
 
 def draft_data(draft):
@@ -268,11 +281,11 @@ def receipt(submission, questions):
 def mark(question, rule, value):
     """A question's score (None until a teacher marks it) and, for programs, how it was earned."""
     if question.kind == "programming":
-        return grade_program(question, rule, value)
+        return grade_program(question, rule, value, capture=True)
     return grade_answer(question, rule if question.kind not in SUBJECTIVE else None, value), None
 
 
-def evaluate(questions, answers):
+def evaluate(questions, answers, confirmed=None):
     keys = dict(
         db.session.execute(
             select(AnswerKey.question_id, AnswerKey.rule).where(
@@ -280,10 +293,18 @@ def evaluate(questions, answers):
             )
         ).all()
     )
-    return [
-        (None, None) if question.kind == FULL_PYTHON else mark(question, keys.get(question.id), answers.get(question.key))
-        for question in questions
-    ]
+    marks = []
+    for question in questions:
+        # An immutable answer was already run on confirmation. Preserve its
+        # verdict, including a request for human review, across final hand-in.
+        saved = (confirmed or {}).get(question.key, {}).get("mark")
+        if question.kind == FULL_PYTHON:
+            marks.append((None, None))
+        elif saved and not saved[1].get("unavailable"):
+            marks.append(saved)
+        else:
+            marks.append(mark(question, keys.get(question.id), answers.get(question.key)))
+    return marks
 
 
 def schedule_close(assignment_id, student_id, deadline):
@@ -304,7 +325,7 @@ def close_partial(payload):
     revision, deadline = draft.revision, assignment.deadline_at
     db.session.expunge_all()
     db.session.rollback()
-    marks = evaluate(questions, answers)
+    marks = evaluate(questions, answers, draft.confirmed)
 
     def apply():
         current = db.session.get(Assignment, pair[0])
@@ -345,7 +366,7 @@ def submit(assignment_id, question_id=None):
         if not question:
             not_found()
         if question_id in confirmed:
-            if confirmed[question_id] == {"requestId": body.requestId, "digest": hashed}:
+            if same_confirmation(confirmed[question_id], body.requestId, hashed):
                 return draft_data(draft)
             raise ApiError(409, "QUESTION_LOCKED", "这道题已提交，不能再修改。")
         if not answered(question, answers.get(question_id)):
@@ -354,12 +375,17 @@ def submit(assignment_id, question_id=None):
     enforce_locks(draft, answers)
     # Keep Python execution outside the SQLite write transaction.
     partial = question_id is not None and len(confirmed) + 1 < len(questions)
-    marks = None if partial else evaluate(questions, answers)
-    return store_submission(assignment_id, body, hashed, questions, answers, marks, received_at, question_id)
+    marks = None if partial else evaluate(questions, answers, confirmed)
+    program_mark = evaluate([question], answers)[0] if partial and question.kind == "programming" else None
+    return store_submission(assignment_id, body, hashed, questions, answers, marks, received_at, question_id, program_mark)
+
+
+def same_confirmation(token, request_id, digest):
+    return token and token.get("requestId") == request_id and token.get("digest") == digest
 
 
 @write
-def store_submission(assignment_id, body, hashed, questions, answers, marks, received_at, question_id):
+def store_submission(assignment_id, body, hashed, questions, answers, marks, received_at, question_id, program_mark):
     assignment = eligible(assignment_id)
     existing = submitted(assignment_id)
     if existing and existing.request_id == body.requestId:
@@ -369,7 +395,7 @@ def store_submission(assignment_id, body, hashed, questions, answers, marks, rec
     ensure_open(assignment, existing, received_at)
     draft = db.session.get(Draft, (assignment_id, current_user.id))
     token = {"requestId": body.requestId, "digest": hashed}
-    if draft and draft.confirmed.get(question_id) == token:
+    if draft and same_confirmation(draft.confirmed.get(question_id), body.requestId, hashed):
         return draft_data(draft)
     check_revision(draft, body.baseRevision)
     enforce_locks(draft, answers)
@@ -380,6 +406,8 @@ def store_submission(assignment_id, body, hashed, questions, answers, marks, rec
             draft = Draft(assignment_id=assignment_id, student_id=current_user.id, revision=0, confirmed={})
         if not draft.confirmed:
             schedule_close(assignment_id, current_user.id, assignment.deadline_at)
+        if program_mark:
+            token["mark"] = program_mark
         draft.confirmed = {**draft.confirmed, question_id: token}
         draft.answers = answers
         draft.answered_count = sum(answered(q, answers.get(q.key)) for q in questions)
@@ -507,9 +535,7 @@ def result(assignment_id):
     for question, answer, grade, rule in question_answers:
         entry = review_item(question, answer.value, rule)
         entry.update({"scoreUnits": grade.units, "feedback": grade.feedback})
-        if question.kind in {"programming", FULL_PYTHON} and grade.detail:
-            tests = grade.detail.get("tests", [])
-            entry["tests"] = {"passed": sum(1 for test in tests if test.get("passed")), "total": len(tests)}
+        entry.update(public_feedback(question, rule, answer.value, grade.detail))
         review.append(entry)
     return {
         "assignment": public_assignment(*row),

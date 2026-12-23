@@ -28,6 +28,7 @@ from ..models import (
     Assignment,
     AssignmentStudent,
     AssignmentStudentClass,
+    AssignmentTarget,
     ClassMember,
     ClassRoom,
     Draft,
@@ -48,10 +49,12 @@ from ..queries import (
     attempt_status,
     class_label,
     filter_status,
+    joined,
     receipt_status,
+    submission_status,
     version_stats,
 )
-from ..scoring import public_question, score_summary
+from ..scoring import public_question, score_summary, solution
 
 # A teacher may score these: legacy subjective kinds, and programs, whose
 # automatic score they can review or give when the sandbox could not run.
@@ -348,6 +351,27 @@ def extend_deadline(assignment_id):
     return {"message": "截止时间已更新。", "deadlineAt": iso(deadline)}
 
 
+def submission_classes():
+    return (
+        select(joined(AssignmentTarget.name, "、"))
+        .join(AssignmentStudentClass, and_(
+            AssignmentStudentClass.assignment_id == AssignmentTarget.assignment_id,
+            AssignmentStudentClass.class_id == AssignmentTarget.class_id,
+        ))
+        .where(AssignmentTarget.assignment_id == Assignment.id, AssignmentStudentClass.student_id == User.id)
+        .correlate(Assignment, User).scalar_subquery()
+    )
+
+
+def submission_filters(query, state):
+    if class_id := selected_class(request.args.get("class")):
+        query = query.where(snapshot_filter(class_id))
+    if term := request.args.get("q", "").strip():
+        query = query.where(User.username.icontains(term, autoescape=True)
+                            | User.display_name.icontains(term, autoescape=True))
+    return filter_status(query, state, request.args.get("status"))
+
+
 def submissions_query():
     stats = version_stats()
     state = attempt_status()
@@ -360,6 +384,11 @@ def submissions_query():
             stats.c.max_units,
             stats.c.question_count,
             Draft.confirmed,
+            User.id, User.username, Assignment.id, submission_classes(),
+            exists(select(Grade.answer_id).join(Answer, Answer.id == Grade.answer_id).where(
+                Answer.submission_id == Submission.id, Grade.units.is_(None),
+                Grade.detail["equivalent"].as_boolean().is_(True),
+            )),
         )
         .select_from(AssignmentStudent)
         .join(Assignment, Assignment.id == AssignmentStudent.assignment_id)
@@ -389,19 +418,24 @@ def submissions(assignment_id=None):
     if assignment_id:
         owned_assignment(assignment_id)
         query = query.where(Assignment.id == assignment_id)
-    query = filter_status(query, state, request.args.get("status")).order_by(
+    query = submission_filters(query, state).order_by(
         Assignment.published_at.desc(),
         User.username_key,
         Assignment.id,
     )
-    return {"assignments": assignment_options(), "rows": page_of(query, submission_row, scalars=False)}
+    return {
+        "assignments": assignment_options(), "classes": class_options(),
+        "rows": page_of(query, submission_row, scalars=False),
+    }
 
 
 def submission_row(row):
-    submission, student, title, status, maximum, question_count, confirmed = row
+    (submission, student, title, status, maximum, question_count, confirmed,
+     student_id, username, assignment_id, classes, equivalent) = row
     return {
         "id": submission.id if submission else None,
-        "studentName": student,
+        "studentName": student, "studentId": student_id, "username": username,
+        "assignmentId": assignment_id, "classLabel": classes or "", "equivalentReview": equivalent,
         "assignmentTitle": title,
         "status": status,
         "submittedAt": iso(submission.submitted_at) if submission else None,
@@ -430,20 +464,49 @@ def review_record(submission_id):
     return submission, assignment, rows
 
 
+def neighbors(assignment, student):
+    """Use the same filters as the list, crossing pages but staying in this publication."""
+    query = (
+        select(Submission.id).join(User, User.id == Submission.student_id)
+        .join(AssignmentStudent, and_(
+            AssignmentStudent.assignment_id == Submission.assignment_id,
+            AssignmentStudent.student_id == User.id,
+        )).where(Submission.assignment_id == assignment.id)
+    )
+    query = submission_filters(query, submission_status())
+    previous = query.where(User.username_key < student.username_key).order_by(User.username_key.desc())
+    following = query.where(User.username_key > student.username_key).order_by(User.username_key)
+    return db.session.scalar(previous.limit(1)), db.session.scalar(following.limit(1))
+
+
+def teacher_solution(question, rule):
+    fields = {}
+    if (standard := solution(question, rule)) is not None:
+        fields["solution"] = standard
+    if question.kind == FULL_PYTHON and rule.get("referenceCode"):
+        fields["solution"] = rule["referenceCode"]
+    if question.kind in {"programming", "fill_blank"}:
+        fields["accepted"] = {key: part["accepted"] for key, part in rule["blanks"].items()}
+    return fields
+
+
 @bp.get("/teacher/submissions/<submission_id>")
 @role_required("teacher")
 def review(submission_id):
     submission, assignment, rows = review_record(submission_id)
-    programs = [question.id for question, _, _ in rows if question.kind in {"programming", FULL_PYTHON}]
-    rules = {}
-    if programs:
-        query = select(AnswerKey.question_id, AnswerKey.rule).where(AnswerKey.question_id.in_(programs))
-        rules = dict(db.session.execute(query).all())
+    rules = dict(db.session.execute(
+        select(AnswerKey.question_id, AnswerKey.rule).where(AnswerKey.question_id.in_([q.id for q, _, _ in rows]))
+    ).all())
+    student = db.session.get(User, submission.student_id)
+    previous, following = neighbors(assignment, student)
+    labels = assignment_labels(student.id)
+    classes = db.session.scalar(select(labels.c.label).where(labels.c.assignment_id == assignment.id))
     return {
         "id": submission.id,
         "assignmentId": assignment.id,
         "assignmentTitle": assignment.title,
-        "studentName": db.session.get(User, submission.student_id).display_name,
+        "studentName": student.display_name, "studentId": student.id, "username": student.username,
+        "classLabel": classes or "", "previousId": previous, "nextId": following,
         "revision": submission.revision,
         "submittedAt": iso(submission.submitted_at),
         "score": score_summary(submission, [row[0] for row in rows]),
@@ -454,9 +517,10 @@ def review(submission_id):
                 "editable": question.kind in REVIEWABLE,
                 "scoreUnits": grade.units,
                 "feedback": grade.feedback,
+                **teacher_solution(question, rules.get(question.id, {})),
                 **(
                     {"detail": grade.detail, "tests": rules[question.id].get("tests", [])}
-                    if question.id in rules
+                    if question.kind in {"programming", FULL_PYTHON}
                     else {}
                 ),
             }
@@ -514,6 +578,9 @@ def save_scores(submission_id):
         grade.graded_at = marked if item.scoreUnits is not None else None
         grade.revision += 1
     if changed:
+        submission.objective_units = sum(
+            grade.units or 0 for question, _, grade in rows if question.kind not in SUBJECTIVE
+        )
         pending = any(grade.units is None for _, _, grade in rows)
         if not any(question.kind == FULL_PYTHON and not (grade.grader_id or grade.ops_grader_id) for question, _, grade in rows):
             submission.judge_pending = False

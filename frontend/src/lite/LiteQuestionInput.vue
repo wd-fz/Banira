@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { optionLabel } from '../app/format'
+import { fullWidthWarning } from '../ui/python/trial'
 import { computed, defineAsyncComponent } from 'vue'
 import { blankLabel } from '../app/format'
 import type { Answer, Question } from '../app/models'
@@ -18,10 +20,10 @@ function choose(id: string, event: Event) {
 <template>
   <fieldset :disabled="disabled" :aria-labelledby="labelId">
     <template v-if="question.type === 'single_choice' || question.type === 'multiple_choice'">
-      <p v-for="option in question.options" :key="option.id"><label>
+      <p v-for="(option, optionIndex) in question.options" :key="option.id"><label>
         <input :type="question.type === 'multiple_choice' ? 'checkbox' : 'radio'" :name="question.id"
           :checked="value === option.id || choices.includes(option.id)" @change="choose(option.id, $event)">
-        {{ option.text }}
+        {{ optionLabel(optionIndex) }}. {{ option.text }}
       </label></p>
     </template>
     <template v-else-if="question.type === 'true_false'">
@@ -32,7 +34,7 @@ function choose(id: string, event: Event) {
     <template v-else-if="question.type === 'fill_blank'">
       <p v-for="(blank, index) in question.blanks" :key="blank.id"><label>{{ blankLabel(blank.label, index) }}
         <input :value="filled[blank.id] ?? ''" maxlength="20000" @input="value = { ...filled, [blank.id]: ($event.target as HTMLInputElement).value }">
-      </label></p>
+      </label><span v-if="fullWidthWarning(filled[blank.id] ?? '')" role="alert">{{ fullWidthWarning(filled[blank.id] ?? '') }}</span></p>
     </template>
     <LiteProgram v-else-if="question.type === 'programming'" :question="question" :value="value" editable @change="value = $event" />
     <FullProgram v-else-if="question.type === 'programming_full'" :question="question" lite

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
-import { questionTypes } from '../../../app/format'
+import { optionLabel, questionTypes } from '../../../app/format'
 import { authorQuestionTypes, newQuestion, textFormats, type AuthorQuestion, type AuthorQuestionType, type BlankRule } from '../../../app/homeworkEditor'
 import type { ContentFormat, ProgramTest, Sample } from '../../../app/models'
 import EditorButton from './EditorButton.vue'
@@ -12,8 +12,8 @@ const AppCodeEditor = defineAsyncComponent(() => import('../../../ui/components/
 const kinds = authorQuestionTypes.map(id => ({ id, text: questionTypes[id] }))
 const truth = [{ id: 'true', text: '正确' }, { id: 'false', text: '错误' }]
 const optionFormats = [{ id: '', text: '跟随题干' }, ...textFormats]
-const answerOptions = computed(() => (question.value.options ?? []).map(option => ({
-  id: option.id, text: option.text || option.id,
+const answerOptions = computed(() => (question.value.options ?? []).map((option, index) => ({
+  id: option.id, text: optionLabel(index) + '. ' + (option.text || '未填写'),
 })))
 const selectedType = ref<string>(question.value.type)
 watch(() => question.value.type, value => { selectedType.value = value })
@@ -129,14 +129,14 @@ function trimKnowledge() {
     <div v-if="question.options" class="stack">
       <h3>选项与答案</h3>
       <div v-for="(option, index) in question.options" :key="option.id" class="stack">
-        <EditorField v-model="option.text" :lite="lite" :disabled="disabled" :label="'选项 ' + (index + 1)" :maxlength="12000" />
-        <EditorField :lite="lite" :disabled="disabled" :label="'选项 ' + (index + 1) + ' 格式'" :options="optionFormats"
+        <EditorField v-model="option.text" :lite="lite" :disabled="disabled" :label="'选项 ' + optionLabel(index)" :maxlength="12000" />
+        <EditorField :lite="lite" :disabled="disabled" :label="'选项 ' + optionLabel(index) + ' 格式'" :options="optionFormats"
           :model-value="option.textFormat ?? ''" @update:model-value="option.textFormat = ($event || undefined) as ContentFormat | undefined" />
         <label v-if="question.type === 'multiple_choice'">
           <input type="checkbox" :checked="question.grading.answers?.includes(option.id)" :disabled="disabled" @change="selectOption(option.id, $event)">
-          选项 {{ index + 1 }} 正确
+          选项 {{ optionLabel(index) }} 正确
         </label>
-        <EditorButton :lite="lite" :disabled="disabled || question.options.length <= 2" @click="removeOption(index)">删除选项 {{ index + 1 }}</EditorButton>
+        <EditorButton :lite="lite" :disabled="disabled || question.options.length <= 2" @click="removeOption(index)">删除选项 {{ optionLabel(index) }}</EditorButton>
       </div>
       <div><EditorButton :lite="lite" :disabled="disabled || question.options.length >= 100" @click="addOption">添加选项</EditorButton></div>
       <EditorField v-if="question.type === 'single_choice'" :lite="lite" :disabled="disabled" label="正确选项" :options="answerOptions"
@@ -193,6 +193,10 @@ function trimKnowledge() {
       </fieldset>
       <div><EditorButton :lite="lite" :disabled="disabled || (question.samples?.length ?? 0) >= 10" @click="addSample">添加样例</EditorButton></div>
       <h3>隐藏用例</h3>
+      <label v-if="question.type === 'programming'">
+        <input v-model="question.grading.fullCreditOnPass" type="checkbox" :disabled="disabled">
+        全部隐藏用例通过即得满分（默认由教师复核不匹配的写法）
+      </label>
       <fieldset v-for="(test, index) in question.grading.tests ?? []" :key="index" :disabled="disabled">
         <legend>隐藏用例 {{ index + 1 }}</legend>
         <EditorField :lite="lite" :model-value="test.input ?? ''" label="用例输入" :rows="2" @update:model-value="test.input = $event" />

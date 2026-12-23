@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from .common import now
 from .jobs import Handler, JobError, enqueue
 from .models import Answer, AnswerKey, Grade, JudgeRun, Question, Submission, db, identifier
-from .sandbox import isolated_batch, same_output
+from .sandbox import isolated_batch, test_result
 
 KIND = "programming_full"
 
@@ -68,7 +68,7 @@ def apply_grades(run_id, results, error=None):
     update_totals(submission)
 
 
-def grade_tests(code, tests, deadline):
+def grade_tests(code, tests, deadline, *, capture=False):
     units, checks = 0, []
     if not code or not code.strip():
         return units, [{"passed": False, "status": "skipped", "verdict": "WA"} for _ in tests]
@@ -79,21 +79,12 @@ def grade_tests(code, tests, deadline):
     except OSError:
         raise JobError("PYTHON_UNAVAILABLE") from None
     for test, result in zip(tests, results, strict=True):
-        passed = result.status == "ok" and same_output(result.stdout, test["output"])
         if result.status == "unavailable":
             raise JobError("PYTHON_UNAVAILABLE")
-        if result.status == "ok":
-            verdict = "AC" if passed else "WA"
-        elif result.status == "timeout":
-            verdict = "TLE"
-        elif result.status == "output_limit":
-            verdict = "OLE"
-        else:
-            exception = result.stderr.rstrip().split("\n")[-1]
-            verdict = "CE" if exception.startswith(("SyntaxError:", "IndentationError:")) else "RE"
-        if passed:
+        check = test_result(result, test["output"], capture=capture)
+        if check["passed"]:
             units += test["scoreUnits"]
-        checks.append({"passed": passed, "status": result.status, "verdict": verdict})
+        checks.append(check)
     return units, checks
 
 
@@ -114,7 +105,7 @@ def process(payload):
     deadline = monotonic() + current_app.config["JUDGE_SECONDS"]
     results = {}
     for answer_id, code, revision, rule in rows:
-        units, checks = grade_tests(code, rule["tests"], deadline)
+        units, checks = grade_tests(code, rule["tests"], deadline, capture=True)
         results[answer_id] = {"scoreUnits": units, "tests": checks, "revision": revision}
     return lambda: apply_grades(run_id, results)
 

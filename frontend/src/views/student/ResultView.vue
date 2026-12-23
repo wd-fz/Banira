@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import AnswerFeedback from './AnswerFeedback.vue'
 import { defineAsyncComponent } from 'vue'
-import { answerText, formatDate, formatScore, questionTypes } from '../../app/format'
+import { formatDate, questionTypes } from '../../app/format'
 import type { StudentResult } from '../../app/models'
 import { useResultPoll } from '../../app/useResultPoll'
 import AppChip from '../../ui/components/AppChip.vue'
@@ -30,31 +31,22 @@ useResultPoll(() => props.model.assignment.status)
       <article v-for="(entry, index) in model.answers" :key="entry.question.id" class="surface-card section-stack">
         <div class="section-heading">
           <AppChip tone="primary">第 {{ index + 1 }} 题 · {{ questionTypes[entry.question.type] }}</AppChip>
-          <span v-if="entry.scoreUnits != null" class="muted">{{ formatScore(entry.scoreUnits) }} / {{ formatScore(entry.question.maxScoreUnits) }} 分</span>
         </div>
         <RichContent v-if="entry.question.contentFormat === 'markdown'" :value="entry.question.content" format="markdown" role="heading" aria-level="2" />
         <h2 v-else>{{ entry.question.content }}</h2>
         <template v-if="entry.question.type === 'programming'">
           <ProgramInput :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples"
-            :value="entry.answer" disabled />
-          <p v-if="entry.tests" class="answer-review"><strong>测试用例</strong>通过 {{ entry.tests.passed }} / {{ entry.tests.total }} 组</p>
+            :value="entry.answer" :checks="entry.blankMatches" disabled />
         </template>
         <template v-else-if="entry.question.type === 'programming_full'">
           <CodeEditor v-if="typeof entry.answer === 'string'" label="已提交的 Python 代码" :model-value="entry.answer" readonly />
           <p v-else>未作答</p>
-          <p v-if="entry.tests" class="answer-review"><strong>测试用例</strong>通过 {{ entry.tests.passed }} / {{ entry.tests.total }} 组</p>
         </template>
-        <div v-else class="answer-review"><strong>我的答案</strong><p>{{ answerText(entry.question, entry.answer) }}</p></div>
-        <template v-if="entry.solution != null">
-          <div v-if="entry.question.type === 'programming'" class="answer-review answer-solution section-stack">
-            <strong>标准答案</strong>
-            <ProgramInput :code="entry.question.code" :blanks="entry.question.blanks" :value="entry.solution" disabled code-only />
-          </div>
-          <div v-else class="answer-review answer-solution">
-            <strong>标准答案</strong><pre v-if="entry.question.type === 'programming_full'">{{ entry.solution }}</pre>
-            <p v-else>{{ answerText(entry.question, entry.solution) }}</p>
-          </div>
-        </template>
+        <AnswerFeedback :entry="entry" :pending-judge="model.assignment.status === 'PENDING_JUDGE'" program-shown />
+        <div v-if="entry.solution != null && entry.question.type === 'programming'" class="answer-review answer-solution section-stack">
+          <strong>参考程序</strong>
+          <ProgramInput :code="entry.question.code" :blanks="entry.question.blanks" :value="entry.solution" disabled code-only />
+        </div>
         <div v-if="entry.explanation" class="answer-review answer-explanation">
           <strong>解析</strong><RichContent :value="entry.explanation" :format="entry.explanationFormat" />
         </div>

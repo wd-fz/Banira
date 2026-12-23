@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { optionLabel } from '../../../app/format'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import { onBeforeRouteLeave, RouterLink, useRouter } from 'vue-router'
 import { useUiController } from '../../../app/controller'
@@ -209,7 +210,7 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('作业草稿有未保�
         <template v-if="preview">
           <template v-if="lite">
             <p>{{ publicQuestion.content }}</p>
-            <ul v-if="'options' in publicQuestion"><li v-for="option in publicQuestion.options" :key="option.id">{{ option.text }}</li></ul>
+            <ul v-if="'options' in publicQuestion"><li v-for="(option, optionIndex) in publicQuestion.options" :key="option.id">{{ optionLabel(optionIndex) }}. {{ option.text }}</li></ul>
             <pre v-if="publicQuestion.type === 'programming'">{{ publicQuestion.code }}</pre>
           </template>
           <template v-else>

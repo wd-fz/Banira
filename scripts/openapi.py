@@ -103,11 +103,15 @@ def specification():
 
     status = {"type": "string", "enum": ["NOT_STARTED", "IN_PROGRESS", "PENDING_JUDGE", "PENDING_REVIEW", "GRADED", "EXPIRED"]}
     score = obj(objectiveScoreUnits=I, objectiveMaxUnits=I, totalScoreUnits=NULL_INT, maxScoreUnits=I)
-    graded = obj(("scoreUnits", "feedback", "tests", "solution", "explanation", "explanationFormat"), question=ref("PublicQuestion"),
+    verdicts = array({"enum": ["AC", "WA", "CE", "RE", "TLE", "OLE", "SKIPPED"]})
+    matches = {"type": "object", "additionalProperties": B}
+    graded = obj(("scoreUnits", "feedback", "tests", "verdicts", "blankMatches", "judgeOnHandIn",
+                  "solution", "explanation", "explanationFormat"), question=ref("PublicQuestion"),
+                 verdicts=verdicts, blankMatches=matches, judgeOnHandIn=B,
                  answer=ref("AnswerValue"), scoreUnits=NULL_INT, feedback=S, tests=obj(passed=I, total=I),
                  solution=ref("AnswerValue"), explanation=S, explanationFormat=ref("ContentFormat"))
     sample = obj(input=S, output=S)
-    check = obj(("verdict",), passed=B, status={"enum": ["ok", "error", "timeout", "output_limit", "skipped"]},
+    check = obj(("verdict", "stdout", "stderr", "truncated"), stdout=S, stderr=S, truncated=B, passed=B, status={"enum": ["ok", "error", "timeout", "output_limit", "skipped"]},
                 verdict={"enum": ["AC", "WA", "CE", "RE", "TLE", "OLE"]})
     token = {"type": "string", "format": "uri"}
     summaries = obj(id=S, title=S, renderer=ref("Renderer"), versionCount=I, updatedAt=D)
@@ -149,14 +153,17 @@ def specification():
                               knowledge={"type": "object", "additionalProperties": array(S)}, html=nullable(ref("HtmlResource"))),
         "Publication": obj(id=S, title=S, publishedAt=D, deadlineAt=nullable(D), classLabel=S,
                            audienceCount=I, submittedCount=I, reviewCount=I),
-        "Submissions": obj(assignments=array(ref("Option")), rows=page(obj(
-            id=nullable(S), studentName=S, assignmentTitle=S, status=status, submittedAt=nullable(D),
+        "Submissions": obj(assignments=array(ref("Option")), classes=array(ref("Option")), rows=page(obj(
+            id=nullable(S), studentName=S, studentId=S, username=S, assignmentId=S, classLabel=S, equivalentReview=B, assignmentTitle=S, status=status, submittedAt=nullable(D),
             totalScoreUnits=NULL_INT, maxScoreUnits=I, confirmedCount=I, questionCount=I))),
-        "Review": obj(id=S, assignmentId=S, assignmentTitle=S, studentName=S, revision=I, submittedAt=D,
+        "Review": obj(id=S, assignmentId=S, assignmentTitle=S, studentName=S, studentId=S, username=S, classLabel=S,
+                      previousId=nullable(S), nextId=nullable(S), revision=I, submittedAt=D,
                       score=score, answers=array(obj(
-                          ("scoreUnits", "feedback", "detail", "tests"), question=ref("PublicQuestion"),
+                          ("scoreUnits", "feedback", "detail", "tests", "solution", "accepted"), question=ref("PublicQuestion"),
+                          solution=ref("AnswerValue"), accepted={"type": "object", "additionalProperties": array(S)},
                           answer=ref("AnswerValue"), scoreUnits=NULL_INT, feedback=S, editable=B,
-                          detail=nullable(obj(("unavailable", "blanks", "error", "autoScoreUnits"),
+                          detail=nullable(obj(("unavailable", "blanks", "error", "autoScoreUnits", "equivalent", "suggestedUnits"),
+                                              equivalent=B, suggestedUnits=I,
                                               blanks={"type": "object", "additionalProperties": B},
                                               tests=array(check), unavailable=B, error=S, autoScoreUnits=I)),
                           tests=array(obj(input=S, output=S, scoreUnits=I))))),
@@ -441,9 +448,10 @@ def specification():
         body="ExportAuthorization", **teacher)
     add("GET", assign + "/{assignment_id}/export.xlsx", "导出作业成绩与题目得分", file_schema,
         parameters=scope, mime=xlsx, **teacher)
-    add("GET", assign + "/{assignment_id}/submissions", "本作业提交记录", ref("Submissions"), parameters=pg + state, **teacher)
-    add("GET", "/teacher/submissions", "提交记录", ref("Submissions"), parameters=pg + state + (("assignment", S, "query"),), **teacher)
-    add("GET", "/teacher/submissions/{submission_id}", "查阅答卷", ref("Review"), **teacher)
+    grading_filters = state + (("class", S, "query"), ("q", S, "query"))
+    add("GET", assign + "/{assignment_id}/submissions", "本作业提交记录", ref("Submissions"), parameters=pg + grading_filters, **teacher)
+    add("GET", "/teacher/submissions", "提交记录", ref("Submissions"), parameters=pg + grading_filters + (("assignment", S, "query"),), **teacher)
+    add("GET", "/teacher/submissions/{submission_id}", "查阅答卷与当前筛选内的相邻答卷", ref("Review"), parameters=grading_filters, **teacher)
     add("PUT", "/teacher/submissions/{submission_id}/grades", "原子保存主观评分", obj(message=S, status=status, revision=I), body="GradeSet", **teacher)
     add("POST", "/teacher/submissions/{submission_id}/rejudge", "完整程序重判", obj(message=S, status=status), status=202, **teacher)
     add("GET", "/teacher/analytics", "学情总览", ref("Analytics"), **teacher)
@@ -475,7 +483,8 @@ def specification():
     add("GET", work + "/{assignment_id}/result", "个人答卷与成绩", ref("StudentResult"), **student)
     add("GET", "/student/grades", "历史成绩与完成率", merge(page(ref("History")), metrics=array(ref("Metric"))), parameters=pg, **student)
     review_items = "/student/review-items"
-    review_item = obj(id=S, assignmentId=S, assignmentTitle=S, question=ref("PublicQuestion"), knowledge=array(S),
+    review_item = obj(("verdicts", "blankMatches", "tests"), id=S, assignmentId=S, assignmentTitle=S,
+        question=ref("PublicQuestion"), knowledge=array(S), verdicts=verdicts, blankMatches=matches, tests=obj(passed=I, total=I),
         answer=ref("AnswerValue"), scoreUnits=I, solution=ref("AnswerValue"), explanation=nullable(S),
         explanationFormat=ref("ContentFormat"), state=S, reviewCount=I, reviewedAt=nullable(D))
     add("GET", review_items, "读取已公开的个人错题", page(review_item), parameters=(

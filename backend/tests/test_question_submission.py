@@ -34,6 +34,7 @@ def test_open_ended_and_immutable(app):
     assert saved.status_code == 200, saved.json
     review, = saved.json["confirmed"]
     assert review["solution"] == "a" and review["explanation"].startswith("print()")
+    assert review["scoreUnits"] == review["question"]["maxScoreUnits"]
     assert change(pupil, "POST", url, json=first).json == saved.json
     assert pupil.get("/api/v1" + work + "/draft").json == saved.json
     assert pupil.get("/api/v1" + work + "/result").status_code == 404
