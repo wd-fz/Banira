@@ -334,7 +334,9 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   expect(await content?.evaluate(() => {
     try { void window.parent.document; return false } catch { return true }
   })).toBe(true)
-  await frame.getByRole('radio', { name: '条件不成立' }).check()
+  await expect(frame.getByRole('radio', { name: 'A. 条件成立', exact: true })).toBeVisible()
+  await expect(frame.getByText('大于号不包含相等的情况', { exact: false })).toHaveCount(0)
+  await frame.getByRole('radio', { name: 'B. 条件不成立', exact: true }).check()
   await frame.getByRole('textbox', { name: '表达式的值' }).fill('False')
   await action(student, '外观').click()
   await action(student, '浅色').click()
@@ -347,12 +349,15 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await expect(miuix).toHaveAttribute('aria-selected', 'true')
   await student.keyboard.press('Escape')
   await expect(student.getByRole('dialog', { name: '外观' })).toBeHidden()
-  await expect(frame.getByRole('radio', { name: '条件不成立' })).toBeChecked()
+  await expect(frame.getByRole('radio', { name: 'B. 条件不成立', exact: true })).toBeChecked()
   await frame.getByRole('button', { name: '打开交卷确认' }).click()
   await expect(student.getByRole('dialog', { name: '确认正式提交' })).toBeVisible()
   await action(student, '确认提交').click()
   await expect(student.getByText('100 / 100', { exact: true }).first()).toBeVisible()
   await expect(student.locator('iframe')).toHaveCount(0)
+  await expect(student.locator('.choices-review li')).toHaveText([/A\.\s*条件成立/, /B\.\s*条件不成立\s*我选的\s*正确选项/])
+  await expect(student.getByText(/大于号不包含相等的情况/)).toBeVisible()
+  await expect(student.getByText(/比较表达式的结果是布尔值/)).toBeVisible()
 
   await teacher.getByRole('link', { name: '提交与批改' }).click()
   // Programs were scored on the server; the teacher sees each blank and test, and may revise the score.

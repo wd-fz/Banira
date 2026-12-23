@@ -6,6 +6,7 @@
       "content": "条件 x > 5 在 x 为 5 时会走向哪个分支？",
       "options": [{"id": "yes", "text": "条件成立"}, {"id": "no", "text": "条件不成立"}],
       "maxScoreUnits": 4000,
+      "explanation": "大于号不包含相等的情况。把 5 代入 x > 5，条件不成立。如果有 else 分支，就执行该分支。",
       "grading": {"answer": "no"}
     },
     {
@@ -14,6 +15,7 @@
       "content": "x 为 5 时，表达式 x > 5 的值是什么？",
       "blanks": [{"id": "result", "label": "表达式的值"}],
       "maxScoreUnits": 6000,
+      "explanation": "比较表达式的结果是布尔值。5 > 5 为假，在 Python 中写作 False，首字母 F 要大写。",
       "grading": {"blanks": {"result": {"accepted": ["False"], "scoreUnits": 6000}}}
     }
   ]

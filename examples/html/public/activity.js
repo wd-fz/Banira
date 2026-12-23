@@ -13,6 +13,13 @@ function applyTheme(theme) {
   document.body.style.setProperty('--work-accent', theme.tokens.primary)
 }
 
+// Keep the display order used in Banira's results. The SDK only stores option IDs.
+function optionLabel(index) {
+  let label = ''
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) label = String.fromCharCode(65 + (n - 1) % 26) + label
+  return label
+}
+
 function render(context) {
   questions.replaceChildren()
   for (const question of context.questions) {
@@ -21,14 +28,14 @@ function render(context) {
     legend.textContent = question.content
     field.append(legend)
     if (question.type === 'single_choice') {
-      for (const option of question.options) {
+      for (const [index, option] of question.options.entries()) {
         const label = document.createElement('label')
         const input = document.createElement('input')
         input.type = 'radio'
         input.name = question.id
         input.checked = sdk.getAnswer(question.id) === option.id
         input.addEventListener('change', () => sdk.setAnswer(question.id, option.id))
-        label.append(input, option.text)
+        label.append(input, optionLabel(index) + '. ' + option.text)
         field.append(label)
       }
     } else if (question.type === 'fill_blank') {
