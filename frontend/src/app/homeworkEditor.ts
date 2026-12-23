@@ -58,6 +58,7 @@ export interface TeacherDraftSummary {
 
 export interface TeacherDraft extends TeacherDraftSummary {
   document: HomeworkDocument
+  knowledgeSuggestions?: string[]
 }
 
 export interface BankRevision {

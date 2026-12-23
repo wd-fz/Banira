@@ -5,7 +5,9 @@ import { authorQuestionTypes, type AssemblyGroup, type AssemblyPreview, type Aut
 import { formatScore, questionTypes } from '../../../app/format'
 import { useOperation } from '../../../app/useOperation'
 import EditorButton from './EditorButton.vue'
+import EditorIssues from './EditorIssues.vue'
 import EditorField from './EditorField.vue'
+import ScoreField from './ScoreField.vue'
 
 defineProps<{ lite?: boolean }>()
 const router = useRouter()
@@ -52,7 +54,7 @@ function resample() {
     <summary>随机组卷</summary>
     <EditorField v-model="title" :lite="lite" label="试卷名称" :maxlength="160" />
     <EditorField v-model="seed" :lite="lite" label="随机种子（可留空）" :maxlength="80" />
-    <fieldset v-for="(rule, index) in groups" :key="index" class="stack" :disabled="pending">
+    <fieldset v-for="(rule, index) in groups" :data-editor-group="index" :key="index" class="stack" :disabled="pending">
       <legend>抽题组 {{ index + 1 }}</legend>
       <EditorField :lite="lite" :options="kinds" label="题型" :model-value="rule.kind ?? ''"
         @update:model-value="rule.kind = ($event || null) as AuthorQuestionType | null; rule.locked = []" />
@@ -65,8 +67,7 @@ function resample() {
           @update:model-value="rule.minDifficulty = Number($event); rule.locked = []" />
         <EditorField :lite="lite" type="number" label="最高难度" :model-value="String(rule.maxDifficulty)"
           @update:model-value="rule.maxDifficulty = Number($event); rule.locked = []" />
-        <EditorField :lite="lite" type="number" label="每题分值单位（可留空）" :model-value="rule.scoreUnits?.toString() ?? ''"
-          @update:model-value="rule.scoreUnits = $event ? Number($event) : null" />
+        <ScoreField v-model="rule.scoreUnits" :lite="lite" optional label="每题分值（分，可留空）" />
       </div>
       <ul v-if="result?.groups[index]">
         <li v-for="item in result.groups[index]" :key="item.revisionId">
@@ -78,7 +79,7 @@ function resample() {
       <EditorButton :lite="lite" :disabled="groups.length === 1" @click="groups.splice(index, 1); result = undefined">删除本组</EditorButton>
     </fieldset>
     <p v-if="error" role="alert">{{ error }}</p>
-    <ul v-if="issues.length"><li v-for="(issue, index) in issues" :key="index">{{ issue.message }}</li></ul>
+    <EditorIssues :issues="issues" :lite="lite" assembly />
     <div class="button-row">
       <EditorButton :lite="lite" :disabled="pending || groups.length >= 30" @click="groups.push(group())">添加抽题组</EditorButton>
       <EditorButton :lite="lite" :disabled="pending" @click="assemble('preview')">预览组卷</EditorButton>

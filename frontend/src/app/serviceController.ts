@@ -494,7 +494,7 @@ export function createServiceController(router: Router, options: {
       case 'editor:save':
         return { draft: await api.change<TeacherDraft>(`/teacher/homework-drafts/${action.id}`, 'PUT', {
           baseRevision: action.baseRevision, document: action.document,
-        }), message: '草稿已保存。' }
+        }, undefined, document.visibilityState === 'hidden'), message: '草稿已保存。' }
       case 'editor:validate':
         return api.change(`/teacher/homework-drafts/${action.id}/validate`, 'POST', {
           baseRevision: action.baseRevision, document: action.document,

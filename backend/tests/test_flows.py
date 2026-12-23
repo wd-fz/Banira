@@ -132,7 +132,7 @@ def test_native_version_drafts_grades_and_analytics(app):
     template = local_import(teacher)
     assert template.status_code == 201, template.json
     listed = teacher.get(f"/api/v1{TEACHER}/homeworks/{template.json['templateId']}/versions").json
-    assert set(listed["versions"][0]["explanations"]) == {"output", "pass"}
+    assert set(listed["versions"][0]["explanations"]) == {q["id"] for q in json.loads(NATIVE)["questions"]}
     released = publish(teacher, template.json["versionId"], [one, two])
     assert released["audienceCount"] == 1
     assert teacher.get("/api/v1/teacher/dashboard").json["counts"] == {
@@ -238,7 +238,7 @@ def test_native_version_drafts_grades_and_analytics(app):
         {"length": "len", "text": "str"},
     ]
     assert outcome["answers"][5]["solution"] == {"compare": ">=", "other": '"不及格"'}
-    assert "explanation" not in outcome["answers"][4]
+    assert "range(1, n + 1)" in outcome["answers"][4]["explanation"]
     # Students see how many tests passed, never the hidden tests themselves.
     assert outcome["answers"][5]["tests"] == {"passed": 2, "total": 3}
     assert "code" in outcome["answers"][5]["question"] and "grading" not in outcome["answers"][5]["question"]

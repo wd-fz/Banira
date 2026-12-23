@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 2,
+  "renderer": "native",
+  "title": "Python 入门 04 · 字符串",
+  "description": "读取设备编号，练习索引、切片与统计字符。 本课 5 题共 100 分。程序从标准输入读取数据，只输出题目要求的内容，不添加提示语。",
+  "questions": [
+    {
+      "id": "04_strings_1",
+      "type": "single_choice",
+      "content": "已知 code = \"LAB-07\"，哪个表达式能保留末尾两位并得到字符串 \"07\"？",
+      "knowledgePoints": [
+        "字符串",
+        "索引与切片"
+      ],
+      "explanation": "负数索引从右边开始数，-2 指向字符 0。省略右端表示一直取到末尾。若转换为整数，开头的 0 就丢失了。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answer": "b"
+      },
+      "options": [
+        {
+          "id": "a",
+          "text": "code[4]"
+        },
+        {
+          "id": "b",
+          "text": "code[-2:]"
+        },
+        {
+          "id": "c",
+          "text": "code[3:5]"
+        },
+        {
+          "id": "d",
+          "text": "int(code[-2:])"
+        }
+      ]
+    },
+    {
+      "id": "04_strings_2",
+      "type": "true_false",
+      "content": "对 s = \"A B\" 执行 len(s)，结果为 2。",
+      "knowledgePoints": [
+        "字符串",
+        "内置函数"
+      ],
+      "explanation": "中间的空格也占一个字符，因此 A、空格、B 一共是 3 个字符。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answer": false
+      }
+    },
+    {
+      "id": "04_strings_3",
+      "type": "fill_blank",
+      "content": "已知 s = \"robot\"。填写两次输出的文字，不加引号。",
+      "knowledgePoints": [
+        "字符串",
+        "索引与切片"
+      ],
+      "explanation": "索引从 0 开始。切片 [1:4] 包含索引 1、2、3，分别是 o、b、o。",
+      "maxScoreUnits": 2000,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "r"
+            ],
+            "scoreUnits": 1000
+          },
+          "part2": {
+            "accepted": [
+              "obo"
+            ],
+            "scoreUnits": 1000
+          }
+        }
+      },
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "print(s[0])"
+        },
+        {
+          "id": "part2",
+          "label": "print(s[1:4])"
+        }
+      ]
+    },
+    {
+      "id": "04_strings_4",
+      "type": "programming",
+      "content": "文件名由 1 至 16 个英文字母和固定后缀 .txt 组成。读入文件名，去掉末尾四个字符并输出名称。补全切片的右端，使用负整数。",
+      "knowledgePoints": [
+        "字符串",
+        "索引与切片"
+      ],
+      "explanation": "后缀中的点也占一个字符。.txt 长度为 4，切片终点 -4 正好指向点，切片不包含它。",
+      "maxScoreUnits": 2500,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "-4"
+            ],
+            "scoreUnits": 1000,
+            "ignoreSpaces": true
+          }
+        },
+        "tests": [
+          {
+            "input": "x.txt\n",
+            "output": "x\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "txt.txt\n",
+            "output": "txt\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "abcdefghijklmnop.txt\n",
+            "output": "abcdefghijklmnop\n",
+            "scoreUnits": 500
+          }
+        ]
+      },
+      "code": "name = input()\nprint(name[:{{part1}}])\n",
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "从结尾往前数的切片终点"
+        }
+      ],
+      "samples": [
+        {
+          "input": "draft.txt\n",
+          "output": "draft\n"
+        },
+        {
+          "input": "Lab.txt\n",
+          "output": "Lab\n"
+        }
+      ]
+    },
+    {
+      "id": "04_strings_5",
+      "type": "programming_full",
+      "content": "用 # 表示在线设备，用 . 表示离线设备。输入一行由这两种字符组成的状态串，长度为 0 至 200。输出在线设备数。空行表示没有设备。",
+      "knowledgePoints": [
+        "字符串",
+        "循环",
+        "计数与累加"
+      ],
+      "explanation": "按顺序检查每个字符，只有遇到 # 时计数加一。空字符串没有字符可遍历，直接得到 0。也可以用 states.count(\"#\")。",
+      "maxScoreUnits": 3500,
+      "grading": {
+        "tests": [
+          {
+            "input": "\n",
+            "output": "0\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "......\n",
+            "output": "0\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "#\n",
+            "output": "1\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "##.#.##\n",
+            "output": "5\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "########################################################################################################################################################################################################\n",
+            "output": "200\n",
+            "scoreUnits": 700
+          }
+        ],
+        "referenceCode": "states = input()\nonline = 0\nfor state in states:\n    if state == \"#\":\n        online += 1\nprint(online)\n",
+        "releaseReference": true
+      },
+      "language": "python",
+      "starterCode": "",
+      "samples": [
+        {
+          "input": "##..#\n",
+          "output": "3\n"
+        },
+        {
+          "input": ".#.\n",
+          "output": "1\n"
+        }
+      ]
+    }
+  ]
+}

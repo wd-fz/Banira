@@ -1,11 +1,41 @@
 """Create immutable homework versions inside an existing transaction."""
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from .common import now
 from .hwf import knowledge_points
 from .models import AnswerKey, Asset, Homework, Question, QuestionOrigin, Version, db, identifier
 from .scoring import public_question
+
+
+def knowledge_suggestions(owner):
+    # Only inspect this teacher's material. Unfinished drafts can contain invalid
+    # fields, so never parse arbitrary string values as nested JSON.
+    rows = db.session.scalars(text("""
+        WITH recent AS (
+            SELECT document FROM homework_drafts
+            WHERE owner_id = :owner AND archived_at IS NULL AND committed_version_id IS NULL
+            ORDER BY updated_at DESC, id LIMIT 50
+        ), labels(label) AS (
+            SELECT tag.label FROM bank_questions b
+              JOIN bank_question_revisions r ON r.question_id = b.id AND r.number = b.revision_number
+              JOIN bank_question_tags tag ON tag.revision_id = r.id
+              WHERE b.owner_id = :owner AND b.archived_at IS NULL
+            UNION ALL
+            SELECT k.value FROM homeworks h
+              JOIN homework_versions v ON v.homework_id = h.id
+              JOIN questions q ON q.version_id = v.id, json_each(q.knowledge) k
+              WHERE h.owner_id = :owner AND h.archived_at IS NULL AND k.type = 'text'
+            UNION ALL
+            SELECT k.value FROM recent d, json_each(d.document, '$.questions') q,
+              json_each(q.value, '$.knowledgePoints') k
+              WHERE json_type(q.value, '$.knowledgePoints') = 'array' AND k.type = 'text'
+        )
+        SELECT trim(label) AS name FROM labels
+        WHERE length(trim(label)) BETWEEN 1 AND 40
+        GROUP BY name COLLATE NOCASE ORDER BY count(*) DESC, name LIMIT 200
+    """), {"owner": owner})
+    return list(rows)
 
 
 def add_version(package, owner_id, homework=None, *, origins=None):

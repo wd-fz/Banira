@@ -20,6 +20,7 @@
       "content": "选择 Python 的内置数据类型。",
       "options": [{"id": "a", "text": "int"}, {"id": "b", "text": "str"}, {"id": "c", "text": "integer"}],
       "maxScoreUnits": 1000,
+      "explanation": "int 表示整数，str 表示字符串。例如 int(\"15\") 得到整数 15。Python 内置类型里没有名为 integer 的类型。",
       "knowledgePoints": ["数据类型"],
       "grading": {"answers": ["a", "b"], "mode": "exact"}
     },
@@ -28,6 +29,7 @@
       "type": "true_false",
       "content": "Python 字符串可以直接修改其中一个字符。",
       "maxScoreUnits": 1000,
+      "explanation": "字符串创建后就不能原地改动。若 s = \"cat\"，可用 s = \"b\" + s[1:] 得到新字符串 \"bat\"。",
       "knowledgePoints": ["数据类型", "字符串"],
       "grading": {"answer": false}
     },
@@ -37,6 +39,7 @@
       "content": "填写获取序列长度的函数和转换为文本的函数。",
       "blanks": [{"id": "length", "label": "序列长度"}, {"id": "text", "label": "转为文本"}],
       "maxScoreUnits": 1000,
+      "explanation": "len 返回序列的长度，str 把值转成文本。例如 len(\"abc\") 是整数 3，而 str(3) 是字符串 \"3\"。",
       "knowledgePoints": ["内置函数", "字符串"],
       "grading": {"blanks": {
         "length": {"accepted": ["len", "len()"], "scoreUnits": 500},
@@ -51,6 +54,7 @@
       "blanks": [{"id": "start", "label": "起始值"}, {"id": "step", "label": "每次累加的量"}],
       "samples": [{"input": "10\n", "output": "55\n"}],
       "maxScoreUnits": 2000,
+      "explanation": "range(1, n + 1) 从 1 开始，到 n 结束。每轮把当前的 i 加到 total 中。例如 n 为 3 时，total 依次变为 1、3、6。",
       "knowledgePoints": ["循环", "输入输出"],
       "grading": {
         "blanks": {

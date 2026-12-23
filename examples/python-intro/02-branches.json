@@ -1,0 +1,200 @@
+{
+  "schemaVersion": 2,
+  "renderer": "native",
+  "title": "Python 入门 02 · 条件分支",
+  "description": "用比较判断数据所在的区间，检查等于阈值时走哪条分支。 本课 5 题共 100 分。程序从标准输入读取数据，只输出题目要求的内容，不添加提示语。",
+  "questions": [
+    {
+      "id": "02_branches_1",
+      "type": "single_choice",
+      "content": "传感器温度 t 在 18 至 26 度之间（含两端）为舒适。哪一个条件准确？",
+      "knowledgePoints": [
+        "条件分支",
+        "比较运算"
+      ],
+      "explanation": "两个边界都要取到。链式比较 18 <= t <= 26 同时检查两个条件。用 or 会让 10 度也通过。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answer": "c"
+      },
+      "options": [
+        {
+          "id": "a",
+          "text": "18 < t < 26"
+        },
+        {
+          "id": "b",
+          "text": "t >= 18 or t <= 26"
+        },
+        {
+          "id": "c",
+          "text": "18 <= t <= 26"
+        },
+        {
+          "id": "d",
+          "text": "18 >= t >= 26"
+        }
+      ]
+    },
+    {
+      "id": "02_branches_2",
+      "type": "true_false",
+      "content": "同一组 if、elif、else 中，即使多个条件都成立，也只执行最先匹配的一个分支。",
+      "knowledgePoints": [
+        "条件分支"
+      ],
+      "explanation": "Python 从上往下依次判断。某个分支匹配后，剩下的 elif 和 else 就被跳过。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answer": true
+      }
+    },
+    {
+      "id": "02_branches_3",
+      "type": "fill_blank",
+      "content": "每个空只填比较运算符。令 n 表示在线人数，limit 表示容量。",
+      "knowledgePoints": [
+        "比较运算",
+        "逻辑运算"
+      ],
+      "explanation": "有空位说明人数严格小于容量。相等比较用两个等号，单个等号用于赋值。",
+      "maxScoreUnits": 2000,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "<"
+            ],
+            "scoreUnits": 1000
+          },
+          "part2": {
+            "accepted": [
+              "=="
+            ],
+            "scoreUnits": 1000
+          }
+        }
+      },
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "还有空位时，n 与 limit 的关系"
+        },
+        {
+          "id": "part2",
+          "label": "恰好坐满时，n 与 limit 的关系"
+        }
+      ]
+    },
+    {
+      "id": "02_branches_4",
+      "type": "programming",
+      "content": "网络延迟至少 100 毫秒就提示 SLOW，其余提示 OK。读入一个 0 至 999 的整数，补全比较运算符。",
+      "knowledgePoints": [
+        "条件分支",
+        "比较运算"
+      ],
+      "explanation": "“至少”包含恰好相等。99 进入 else，100 和 101 都要进入第一条分支。",
+      "maxScoreUnits": 2500,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              ">="
+            ],
+            "scoreUnits": 1000,
+            "ignoreSpaces": true
+          }
+        },
+        "tests": [
+          {
+            "input": "99\n",
+            "output": "OK\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "100\n",
+            "output": "SLOW\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "999\n",
+            "output": "SLOW\n",
+            "scoreUnits": 500
+          }
+        ]
+      },
+      "code": "delay = int(input())\nif delay {{part1}} 100:\n    print(\"SLOW\")\nelse:\n    print(\"OK\")\n",
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "达到或超过阈值"
+        }
+      ],
+      "samples": [
+        {
+          "input": "40\n",
+          "output": "OK\n"
+        },
+        {
+          "input": "180\n",
+          "output": "SLOW\n"
+        }
+      ]
+    },
+    {
+      "id": "02_branches_5",
+      "type": "programming_full",
+      "content": "给移动设备显示电量状态。输入一个 0 至 100 的整数。低于 20 输出 LOW，20 到 79 输出 NORMAL，80 及以上输出 HIGH。",
+      "knowledgePoints": [
+        "条件分支",
+        "比较运算"
+      ],
+      "explanation": "第一个条件排除 20 以下的数。走到 elif 时电量已经不小于 20，再判断是否小于 80 即可。剩下的一定在 80 以上或等于 80。",
+      "maxScoreUnits": 3500,
+      "grading": {
+        "tests": [
+          {
+            "input": "0\n",
+            "output": "LOW\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "19\n",
+            "output": "LOW\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "20\n",
+            "output": "NORMAL\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "79\n",
+            "output": "NORMAL\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "80\n",
+            "output": "HIGH\n",
+            "scoreUnits": 700
+          }
+        ],
+        "referenceCode": "level = int(input())\nif level < 20:\n    print(\"LOW\")\nelif level < 80:\n    print(\"NORMAL\")\nelse:\n    print(\"HIGH\")\n",
+        "releaseReference": true
+      },
+      "language": "python",
+      "starterCode": "",
+      "samples": [
+        {
+          "input": "7\n",
+          "output": "LOW\n"
+        },
+        {
+          "input": "55\n",
+          "output": "NORMAL\n"
+        }
+      ]
+    }
+  ]
+}

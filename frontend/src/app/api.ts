@@ -59,12 +59,14 @@ export function createApi(options: Transport = {}) {
   }
 
   async function change<T>(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', data?: object | FormData,
-    decode?: (response: Response) => Promise<T>): Promise<T> {
+    decode?: (response: Response) => Promise<T>, keepalive = false): Promise<T> {
     const request: RequestInit = {
       method,
       headers: account && path !== '/auth/login' ? { 'X-Banira-Account': account } : undefined,
       body: data instanceof FormData ? data : data ? JSON.stringify(data) : undefined,
     }
+    // Browsers cap all outstanding keepalive requests at 64 KiB.
+    if (keepalive && typeof request.body === 'string' && new Blob([request.body]).size < 60_000) request.keepalive = true
     const current = await csrf()
     try {
       return await send(path, request, current, decode)

@@ -1,0 +1,206 @@
+{
+  "schemaVersion": 2,
+  "renderer": "native",
+  "title": "Python 入门 03 · 循环",
+  "description": "用 range 控制次数，并在循环中更新总量与计数。 本课 5 题共 100 分。程序从标准输入读取数据，只输出题目要求的内容，不添加提示语。",
+  "questions": [
+    {
+      "id": "03_loops_1",
+      "type": "multiple_choice",
+      "content": "下面哪些表达式在 for 循环中依次产生 0、2、4？",
+      "knowledgePoints": [
+        "循环"
+      ],
+      "explanation": "步长是 2，起点要为 0。range 不包含终点，所以终点写 5 或 6 都会在产生 4 后停止。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answers": [
+          "a",
+          "b"
+        ],
+        "mode": "exact"
+      },
+      "options": [
+        {
+          "id": "a",
+          "text": "range(0, 5, 2)"
+        },
+        {
+          "id": "b",
+          "text": "range(0, 6, 2)"
+        },
+        {
+          "id": "c",
+          "text": "range(2, 6, 2)"
+        },
+        {
+          "id": "d",
+          "text": "range(0, 4, 2)"
+        }
+      ]
+    },
+    {
+      "id": "03_loops_2",
+      "type": "true_false",
+      "content": "当 n = 0 时，for i in range(n) 的循环体仍然会运行一次。",
+      "knowledgePoints": [
+        "循环",
+        "计数与累加"
+      ],
+      "explanation": "range(0) 中没有元素，循环体执行零次。如果要输出总和，应在循环外先赋初值 0。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answer": false
+      }
+    },
+    {
+      "id": "03_loops_3",
+      "type": "fill_blank",
+      "content": "跟踪程序的运行过程。\ntotal = 0\nfor i in range(1, 5):\n    total += i",
+      "knowledgePoints": [
+        "循环",
+        "计数与累加"
+      ],
+      "explanation": "i 依次取 1、2、3、4。total 累加后依次变为 1、3、6、10。",
+      "maxScoreUnits": 2000,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "4"
+            ],
+            "scoreUnits": 1000
+          },
+          "part2": {
+            "accepted": [
+              "10"
+            ],
+            "scoreUnits": 1000
+          }
+        }
+      },
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "循环体执行次数"
+        },
+        {
+          "id": "part2",
+          "label": "循环结束时 total 的值"
+        }
+      ]
+    },
+    {
+      "id": "03_loops_4",
+      "type": "programming",
+      "content": "机器人每天走的格数恰好是当天的天数。输入天数 n（0 至 100），统计前 n 天共走多少格。请填 range 的终点表达式。",
+      "knowledgePoints": [
+        "循环",
+        "计数与累加"
+      ],
+      "explanation": "range(1, n + 1) 从 1 开始，到 n 为止。n 为 0 时范围为空，总量保持为 0。",
+      "maxScoreUnits": 2500,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "n + 1",
+              "1 + n"
+            ],
+            "scoreUnits": 1000,
+            "ignoreSpaces": true
+          }
+        },
+        "tests": [
+          {
+            "input": "0\n",
+            "output": "0\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "1\n",
+            "output": "1\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "100\n",
+            "output": "5050\n",
+            "scoreUnits": 500
+          }
+        ]
+      },
+      "code": "n = int(input())\ns = 0\nfor day in range(1, {{part1}}):\n    s += day\nprint(s)\n",
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "让最后一天也参与累加"
+        }
+      ],
+      "samples": [
+        {
+          "input": "3\n",
+          "output": "6\n"
+        },
+        {
+          "input": "5\n",
+          "output": "15\n"
+        }
+      ]
+    },
+    {
+      "id": "03_loops_5",
+      "type": "programming_full",
+      "content": "统计运行时间超过 30 秒的任务数。第一行是任务数 n（0 至 100），随后 n 行各有一个 0 至 3600 的整数，表示秒数。输出超过 30 秒的任务个数。",
+      "knowledgePoints": [
+        "循环",
+        "条件分支",
+        "计数与累加"
+      ],
+      "explanation": "每个任务只读一次，符合条件就给 count 加一。条件使用 > 30，刚好 30 秒不计入。输出放在循环结束之后。",
+      "maxScoreUnits": 3500,
+      "grading": {
+        "tests": [
+          {
+            "input": "0\n",
+            "output": "0\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "1\n30\n",
+            "output": "0\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "1\n31\n",
+            "output": "1\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "4\n0\n30\n29\n3600\n",
+            "output": "1\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "3\n45\n70\n80\n",
+            "output": "3\n",
+            "scoreUnits": 700
+          }
+        ],
+        "referenceCode": "n = int(input())\ncount = 0\nfor _ in range(n):\n    seconds = int(input())\n    if seconds > 30:\n        count += 1\nprint(count)\n",
+        "releaseReference": true
+      },
+      "language": "python",
+      "starterCode": "",
+      "samples": [
+        {
+          "input": "3\n25\n32\n90\n",
+          "output": "2\n"
+        },
+        {
+          "input": "2\n1\n2\n",
+          "output": "0\n"
+        }
+      ]
+    }
+  ]
+}

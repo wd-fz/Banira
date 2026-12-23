@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 2,
+  "renderer": "native",
+  "title": "Python 入门 06 · 函数",
+  "description": "把重复操作写成可复用的函数，区分参数、返回值和屏幕输出。 本课 5 题共 100 分。程序从标准输入读取数据，只输出题目要求的内容，不添加提示语。",
+  "questions": [
+    {
+      "id": "06_functions_1",
+      "type": "single_choice",
+      "content": "执行这段代码会输出哪个数？\ndef pages(sheets):\n    return sheets * 2\nprint(pages(3) + pages(4))",
+      "knowledgePoints": [
+        "函数",
+        "算术运算"
+      ],
+      "explanation": "两次调用分别把 3 和 4 传给 sheets，返回 6 和 8。相加后才由最外层的 print 打印 14。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answer": "c"
+      },
+      "options": [
+        {
+          "id": "a",
+          "text": "7"
+        },
+        {
+          "id": "b",
+          "text": "12"
+        },
+        {
+          "id": "c",
+          "text": "14"
+        },
+        {
+          "id": "d",
+          "text": "24"
+        }
+      ]
+    },
+    {
+      "id": "06_functions_2",
+      "type": "true_false",
+      "content": "函数体里只执行 print(5)，调用它时就能把整数 5 作为返回值用于加法。",
+      "knowledgePoints": [
+        "函数",
+        "输入输出"
+      ],
+      "explanation": "print 只把内容写到屏幕。函数没有执行带值的 return 时，返回值是 None。需要继续计算时可用 return 5。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answer": false
+      }
+    },
+    {
+      "id": "06_functions_3",
+      "type": "fill_blank",
+      "content": "请填写两个 Python 关键字，均使用小写英文字母。",
+      "knowledgePoints": [
+        "函数"
+      ],
+      "explanation": "def 开始函数定义。运行到 return 时，函数立即结束并把结果交给调用处。",
+      "maxScoreUnits": 2000,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "def"
+            ],
+            "scoreUnits": 1000
+          },
+          "part2": {
+            "accepted": [
+              "return"
+            ],
+            "scoreUnits": 1000
+          }
+        }
+      },
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "定义函数时，写在函数名前的关键字"
+        },
+        {
+          "id": "part2",
+          "label": "结束函数并交回一个结果的关键字"
+        }
+      ]
+    },
+    {
+      "id": "06_functions_4",
+      "type": "programming",
+      "content": "读入整数 n（-100 至 100）。函数把负值改为 0，保留其余值。补全提前返回的语句，只填关键字。",
+      "knowledgePoints": [
+        "函数",
+        "条件分支"
+      ],
+      "explanation": "value 为负数时，return 0 会立即结束函数。否则继续执行最后一行，原样返回 value。",
+      "maxScoreUnits": 2500,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "return"
+            ],
+            "scoreUnits": 1000,
+            "ignoreSpaces": true
+          }
+        },
+        "tests": [
+          {
+            "input": "-100\n",
+            "output": "0\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "0\n",
+            "output": "0\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "100\n",
+            "output": "100\n",
+            "scoreUnits": 500
+          }
+        ]
+      },
+      "code": "def nonnegative(value):\n    if value < 0:\n        {{part1}} 0\n    return value\n\nprint(nonnegative(int(input())))\n",
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "把 0 交给调用者"
+        }
+      ],
+      "samples": [
+        {
+          "input": "-8\n",
+          "output": "0\n"
+        },
+        {
+          "input": "4\n",
+          "output": "4\n"
+        }
+      ]
+    },
+    {
+      "id": "06_functions_5",
+      "type": "programming_full",
+      "content": "每台充电器可以同时给 4 台平板充电。连续两行分别给出两个教室的平板数量，各为 0 至 1000 的整数。两个教室不能共用充电器。请练习编写一个函数计算每间教室的需求，输出总共最少需要几台充电器。",
+      "knowledgePoints": [
+        "函数",
+        "算术运算",
+        "变量"
+      ],
+      "explanation": "每组 4 台平板需要一台充电器，不足 4 台的一组也需要一台。对非负整数 n 可以用 (n + 3) // 4 计算。分开调用函数后再相加，避免把两间教室的余数拼在一起。",
+      "maxScoreUnits": 3500,
+      "grading": {
+        "tests": [
+          {
+            "input": "0\n0\n",
+            "output": "0\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "0\n4\n",
+            "output": "1\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "3\n5\n",
+            "output": "3\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "999\n1000\n",
+            "output": "500\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "8\n12\n",
+            "output": "5\n",
+            "scoreUnits": 700
+          }
+        ],
+        "referenceCode": "def chargers(tablets):\n    return (tablets + 3) // 4\n\na = int(input())\nb = int(input())\nprint(chargers(a) + chargers(b))\n",
+        "releaseReference": true
+      },
+      "language": "python",
+      "starterCode": "def chargers(tablets):\n    # 在这里返回一间教室的需求\n    pass\n\n",
+      "samples": [
+        {
+          "input": "5\n4\n",
+          "output": "3\n"
+        },
+        {
+          "input": "1\n1\n",
+          "output": "2\n"
+        }
+      ]
+    }
+  ]
+}

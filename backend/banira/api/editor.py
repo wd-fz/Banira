@@ -11,7 +11,7 @@ from pydantic import Field, StringConstraints
 from sqlalchemy import select
 
 from ..common import ApiError, Input, audit, iso, not_found, now, page_of, payload, role_required, write
-from ..homework_versions import add_version, version_document
+from ..homework_versions import add_version, knowledge_suggestions, version_document
 from ..hwf import canonical, fail, read_native, read_upload, strict_json
 from ..models import Asset, HomeworkDraft, Version, db, identifier
 from ..ops_permit import owner_id as teaching_owner_id
@@ -169,7 +169,8 @@ def import_draft():
 @bp.get(PREFIX + "/<draft_id>")
 @role_required("teacher")
 def get_draft(draft_id):
-    return detail(owned(draft_id))
+    draft = owned(draft_id)
+    return {**detail(draft), "knowledgeSuggestions": knowledge_suggestions(draft.owner_id)}
 
 
 @bp.put(PREFIX + "/<draft_id>")

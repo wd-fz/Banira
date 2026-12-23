@@ -5,8 +5,9 @@ import { authorQuestionTypes, newQuestion, textFormats, type AuthorQuestion, typ
 import type { ContentFormat, ProgramTest, Sample } from '../../../app/models'
 import EditorButton from './EditorButton.vue'
 import EditorField from './EditorField.vue'
+import ScoreField from './ScoreField.vue'
 
-const props = defineProps<{ lite?: boolean; disabled?: boolean }>()
+const props = defineProps<{ lite?: boolean; disabled?: boolean; suggestions?: string[] }>()
 const question = defineModel<AuthorQuestion>({ required: true })
 const AppCodeEditor = defineAsyncComponent(() => import('../../../ui/components/AppCodeEditor.vue'))
 const kinds = authorQuestionTypes.map(id => ({ id, text: questionTypes[id] }))
@@ -34,11 +35,6 @@ async function chooseType(type: string) {
     explanation: source.explanation, explanationFormat: source.explanationFormat,
     knowledgePoints: source.knowledgePoints,
   }
-}
-
-function units(value: string) {
-  const amount = Number(value)
-  return Number.isSafeInteger(amount) ? amount : 0
 }
 
 function nextId(items: { id: string }[], prefix: string) {
@@ -109,6 +105,22 @@ function addTest() {
   tests.push({ input: '', output: '', scoreUnits: 100 })
 }
 
+const commonTags = ['输入输出', '变量', '数据类型', '条件分支', '比较运算', '循环', '字符串', '列表', '函数', '内置函数', '算术运算', '逻辑运算', '索引与切片', '计数与累加', '综合应用']
+const knowledgeHints = computed(() => {
+  const tags = question.value.knowledgePoints ?? []
+  const search = tags.at(-1)?.trim().toLowerCase() ?? ''
+  const unique = new Set([...props.suggestions ?? [], ...commonTags])
+  return [...unique].filter(tag => !tags.includes(tag) && (!search || tag.toLowerCase().includes(search))).slice(0, 8)
+})
+
+function chooseTag(tag: string) {
+  const tags = [...question.value.knowledgePoints ?? []]
+  const last = tags.at(-1)?.trim().toLowerCase()
+  if (last && tag.toLowerCase().includes(last)) tags.pop()
+  question.value.knowledgePoints = [...tags, tag]
+  trimKnowledge()
+}
+
 function trimKnowledge() {
   if (question.value.knowledgePoints) {
     question.value.knowledgePoints = [...new Set(question.value.knowledgePoints.map(value => value.trim()).filter(Boolean))]
@@ -120,8 +132,8 @@ function trimKnowledge() {
   <div class="stack">
     <div class="form-grid">
       <EditorField :lite="props.lite" :disabled="disabled" label="题型" :options="kinds" :model-value="selectedType" @update:model-value="chooseType" />
-      <EditorField :lite="lite" :disabled="disabled" label="满分（100 单位等于 1 分）" type="number"
-        :model-value="String(question.maxScoreUnits)" @update:model-value="question.maxScoreUnits = units($event)" />
+      <ScoreField :lite="lite" :disabled="disabled" label="满分（分）"
+        :model-value="question.maxScoreUnits" @update:model-value="question.maxScoreUnits = $event ?? 0" />
     </div>
     <EditorField :lite="lite" :disabled="disabled" label="题干格式" :options="textFormats" :model-value="question.contentFormat ?? 'plain'"
       @update:model-value="question.contentFormat = $event as ContentFormat" />
@@ -132,7 +144,7 @@ function trimKnowledge() {
         <EditorField v-model="option.text" :lite="lite" :disabled="disabled" :label="'选项 ' + optionLabel(index)" :maxlength="12000" />
         <EditorField :lite="lite" :disabled="disabled" :label="'选项 ' + optionLabel(index) + ' 格式'" :options="optionFormats"
           :model-value="option.textFormat ?? ''" @update:model-value="option.textFormat = ($event || undefined) as ContentFormat | undefined" />
-        <label v-if="question.type === 'multiple_choice'">
+        <label v-if="question.type === 'multiple_choice'" data-editor-field="正确选项">
           <input type="checkbox" :checked="question.grading.answers?.includes(option.id)" :disabled="disabled" @change="selectOption(option.id, $event)">
           选项 {{ optionLabel(index) }} 正确
         </label>
@@ -148,11 +160,11 @@ function trimKnowledge() {
       <h3>填空与判分</h3>
       <fieldset v-for="(blank, index) in question.blanks" :key="blank.id" class="stack" :disabled="disabled">
         <legend>第 {{ index + 1 }} 空 · {{ blank.id }}</legend>
-        <EditorField :lite="lite" label="提示文字" :model-value="blank.label ?? ''" @update:model-value="blank.label = $event" />
-        <EditorField :lite="lite" label="本空分值单位" type="number" :model-value="String(blankRule(blank.id).scoreUnits)"
-          @update:model-value="setBlankRule(blank.id, { scoreUnits: units($event) })" />
+        <EditorField :lite="lite" label="提示文字" :field="`blank-${index}-label`" :model-value="blank.label ?? ''" @update:model-value="blank.label = $event" />
+        <ScoreField :lite="lite" label="本空分值（分）" :field="`blank-${index}-score`" :model-value="blankRule(blank.id).scoreUnits"
+          @update:model-value="setBlankRule(blank.id, { scoreUnits: $event ?? 0 })" />
         <div v-for="(value, number) in blankRule(blank.id).accepted" :key="number">
-          <EditorField :lite="lite" :label="'可接受答案 ' + (number + 1)" :model-value="value" :rows="2"
+          <EditorField :lite="lite" :label="'可接受答案 ' + (number + 1)" :field="`blank-${index}-answer-${number}`" :model-value="value" :rows="2"
             @update:model-value="setAccepted(blank.id, number, $event)" />
           <EditorButton :lite="lite" :disabled="blankRule(blank.id).accepted.length <= 1" @click="setAccepted(blank.id, number)">删除此答案</EditorButton>
         </div>
@@ -178,17 +190,19 @@ function trimKnowledge() {
           :model-value="question.starterCode ?? ''" @update:model-value="question.starterCode = $event" />
         <template v-else>
           <h3>起始代码</h3>
-          <AppCodeEditor :disabled="disabled" label="起始代码" :model-value="question.starterCode ?? ''" @update:model-value="question.starterCode = $event" />
+          <div data-editor-field="起始代码">
+            <AppCodeEditor :disabled="disabled" label="起始代码" :model-value="question.starterCode ?? ''" @update:model-value="question.starterCode = $event" />
+          </div>
         </template>
         <EditorField :lite="lite" :disabled="disabled" label="参考程序（可选）" :rows="8"
           :model-value="question.grading.referenceCode ?? ''" @update:model-value="question.grading.referenceCode = $event || undefined" />
-        <label><input type="checkbox" v-model="question.grading.releaseReference" :disabled="disabled"> 本题提交后公开参考程序</label>
+        <label><input type="checkbox" v-model="question.grading.releaseReference" :disabled="disabled"> 随答案一起公开参考程序</label>
       </template>
       <h3>公开样例</h3>
       <fieldset v-for="(sample, index) in question.samples ?? []" :key="index" :disabled="disabled">
         <legend>样例 {{ index + 1 }}</legend>
-        <EditorField v-model="sample.input" :lite="lite" label="样例输入" :rows="2" />
-        <EditorField v-model="sample.output" :lite="lite" label="样例输出" :rows="2" />
+        <EditorField v-model="sample.input" :lite="lite" label="样例输入" :field="`sample-${index}-input`" :rows="2" />
+        <EditorField v-model="sample.output" :lite="lite" label="样例输出" :field="`sample-${index}-output`" :rows="2" />
         <EditorButton :lite="lite" @click="question.samples?.splice(index, 1)">删除样例</EditorButton>
       </fieldset>
       <div><EditorButton :lite="lite" :disabled="disabled || (question.samples?.length ?? 0) >= 10" @click="addSample">添加样例</EditorButton></div>
@@ -199,18 +213,22 @@ function trimKnowledge() {
       </label>
       <fieldset v-for="(test, index) in question.grading.tests ?? []" :key="index" :disabled="disabled">
         <legend>隐藏用例 {{ index + 1 }}</legend>
-        <EditorField :lite="lite" :model-value="test.input ?? ''" label="用例输入" :rows="2" @update:model-value="test.input = $event" />
-        <EditorField v-model="test.output" :lite="lite" label="期望输出" :rows="2" />
-        <EditorField :lite="lite" label="用例分值单位" type="number" :model-value="String(test.scoreUnits)" @update:model-value="test.scoreUnits = units($event)" />
+        <EditorField :lite="lite" :model-value="test.input ?? ''" label="用例输入" :field="`test-${index}-input`" :rows="2" @update:model-value="test.input = $event" />
+        <EditorField v-model="test.output" :lite="lite" label="期望输出" :field="`test-${index}-output`" :rows="2" />
+        <ScoreField :lite="lite" label="用例分值（分）" :field="`test-${index}-score`" :model-value="test.scoreUnits" @update:model-value="test.scoreUnits = $event ?? 0" />
         <EditorButton :lite="lite" @click="question.grading.tests?.splice(index, 1)">删除用例</EditorButton>
       </fieldset>
-      <div><EditorButton :lite="lite" :disabled="disabled || (question.grading.tests?.length ?? 0) >= (question.type === 'programming_full' ? 10 : 20)" @click="addTest">添加隐藏用例</EditorButton></div>
+      <div data-editor-field="添加隐藏用例"><EditorButton :lite="lite" :disabled="disabled || (question.grading.tests?.length ?? 0) >= (question.type === 'programming_full' ? 10 : 20)" @click="addTest">添加隐藏用例</EditorButton></div>
     </template>
     <EditorField :lite="lite" :disabled="disabled" label="知识点（每行一个）" :rows="3" :model-value="question.knowledgePoints?.join('\n') ?? ''"
       @update:model-value="question.knowledgePoints = $event.split('\n')" @focusout="trimKnowledge" />
+    <div v-if="!disabled && knowledgeHints.length" class="button-row" role="group" aria-label="知识点建议">
+      <span>常用知识点</span>
+      <EditorButton v-for="tag in knowledgeHints" :key="tag" :lite="lite" @pointerdown.prevent @click="chooseTag(tag)">{{ tag }}</EditorButton>
+    </div>
     <EditorField :lite="lite" :disabled="disabled" label="解析格式" :options="textFormats" :model-value="question.explanationFormat ?? 'plain'"
       @update:model-value="question.explanationFormat = $event as ContentFormat" />
-    <EditorField :lite="lite" :disabled="disabled" label="本题提交后公开的解析" :rows="4" :maxlength="20000"
+    <EditorField :lite="lite" :disabled="disabled" label="答案公开时显示的解析" :rows="4" :maxlength="20000"
       :model-value="question.explanation ?? ''" @update:model-value="question.explanation = $event" />
   </div>
 </template>

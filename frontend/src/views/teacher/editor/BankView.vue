@@ -10,6 +10,7 @@ import { useQuery } from '../../../app/useQuery'
 import LitePagination from '../../../lite/LitePagination.vue'
 import AssemblyForm from './AssemblyForm.vue'
 import EditorButton from './EditorButton.vue'
+import EditorIssues from './EditorIssues.vue'
 import EditorField from './EditorField.vue'
 import QuestionFields from './QuestionFields.vue'
 import SpreadsheetImport from '../SpreadsheetImport.vue'
@@ -67,7 +68,7 @@ async function choose(revisionId: string) {
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <ul v-if="issues.length"><li v-for="(issue, index) in issues" :key="index">{{ issue.path }} · {{ issue.message }}</li></ul>
+    <EditorIssues :issues="issues" :lite="lite" :questions="active ? [active] : []" />
     <section v-if="active" class="surface-card stack">
       <h2>新建题库题目</h2>
       <EditorField v-model="chapter" :lite="lite" label="章节" :maxlength="120" />

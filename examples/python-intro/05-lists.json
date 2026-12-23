@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 2,
+  "renderer": "native",
+  "title": "Python 入门 05 · 列表",
+  "description": "收集多次测量结果，在列表中读写元素并用循环统计。 本课 5 题共 100 分。程序从标准输入读取数据，只输出题目要求的内容，不添加提示语。",
+  "questions": [
+    {
+      "id": "05_lists_1",
+      "type": "single_choice",
+      "content": "已知 seats = [8, 5, 3]。执行 seats[1] = 6 和 seats.append(2) 后，seats 是什么？",
+      "knowledgePoints": [
+        "列表",
+        "索引与切片"
+      ],
+      "explanation": "索引 1 对应第二个元素，替换后长度不变。append 把新元素 2 放在末尾。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answer": "b"
+      },
+      "options": [
+        {
+          "id": "a",
+          "text": "[6, 5, 3, 2]"
+        },
+        {
+          "id": "b",
+          "text": "[8, 6, 3, 2]"
+        },
+        {
+          "id": "c",
+          "text": "[8, 5, 3, 6, 2]"
+        },
+        {
+          "id": "d",
+          "text": "[8, 2, 6, 3]"
+        }
+      ]
+    },
+    {
+      "id": "05_lists_2",
+      "type": "true_false",
+      "content": "执行 a = [1, 2]、b = a、b.append(3) 后，len(a) 等于 3。",
+      "knowledgePoints": [
+        "列表",
+        "变量"
+      ],
+      "explanation": "两个变量都指向同一个列表，通过 b 添加元素，a 也能看到它。需要独立列表时可写 b = a.copy()。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answer": true
+      }
+    },
+    {
+      "id": "05_lists_3",
+      "type": "fill_blank",
+      "content": "机房测得三次网速 speeds = [10, 18, 14]，请写出两个整数结果。",
+      "knowledgePoints": [
+        "列表",
+        "内置函数"
+      ],
+      "explanation": "列表有三个元素，len 计算个数。sum 把数值相加得到 10 + 18 + 14 = 42。",
+      "maxScoreUnits": 2000,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "3"
+            ],
+            "scoreUnits": 1000
+          },
+          "part2": {
+            "accepted": [
+              "42"
+            ],
+            "scoreUnits": 1000
+          }
+        }
+      },
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "len(speeds)"
+        },
+        {
+          "id": "part2",
+          "label": "sum(speeds)"
+        }
+      ]
+    },
+    {
+      "id": "05_lists_4",
+      "type": "programming",
+      "content": "第一行输入样本数 n（1 至 100），随后 n 行各一个 0 至 100 的整数。把每个样本依次加到列表末尾，输出最后一个样本。补全方法名。",
+      "knowledgePoints": [
+        "列表",
+        "循环"
+      ],
+      "explanation": "append 按输入顺序将一个数放到末尾。列表非空时，索引 -1 可以读出最后一个数。",
+      "maxScoreUnits": 2500,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "append"
+            ],
+            "scoreUnits": 1000,
+            "ignoreSpaces": true
+          }
+        },
+        "tests": [
+          {
+            "input": "1\n0\n",
+            "output": "0\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "4\n2\n2\n9\n2\n",
+            "output": "2\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "2\n0\n100\n",
+            "output": "100\n",
+            "scoreUnits": 500
+          }
+        ]
+      },
+      "code": "n = int(input())\nvalues = []\nfor i in range(n):\n    values.{{part1}}(int(input()))\nprint(values[-1])\n",
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "在末尾添加一个元素"
+        }
+      ],
+      "samples": [
+        {
+          "input": "3\n8\n5\n6\n",
+          "output": "6\n"
+        },
+        {
+          "input": "2\n14\n20\n",
+          "output": "20\n"
+        }
+      ]
+    },
+    {
+      "id": "05_lists_5",
+      "type": "programming_full",
+      "content": "机房要统计一组温度的极差。第一行是记录数 n（1 至 100），随后 n 行各一个 -50 至 50 的整数。输出最大值减去最小值的结果。",
+      "knowledgePoints": [
+        "列表",
+        "内置函数",
+        "算术运算"
+      ],
+      "explanation": "把读入的值放到列表中，再求 max 和 min。只有一条记录时，最大值和最小值是同一个数，因此极差为 0。",
+      "maxScoreUnits": 3500,
+      "grading": {
+        "tests": [
+          {
+            "input": "1\n7\n",
+            "output": "0\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "3\n-5\n-2\n-9\n",
+            "output": "7\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "4\n0\n0\n0\n0\n",
+            "output": "0\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "2\n-50\n50\n",
+            "output": "100\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "4\n12\n8\n14\n10\n",
+            "output": "6\n",
+            "scoreUnits": 700
+          }
+        ],
+        "referenceCode": "n = int(input())\ntemps = []\nfor _ in range(n):\n    temps.append(int(input()))\nprint(max(temps) - min(temps))\n",
+        "releaseReference": true
+      },
+      "language": "python",
+      "starterCode": "",
+      "samples": [
+        {
+          "input": "3\n23\n19\n21\n",
+          "output": "4\n"
+        },
+        {
+          "input": "2\n-2\n3\n",
+          "output": "5\n"
+        }
+      ]
+    }
+  ]
+}
