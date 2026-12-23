@@ -19,7 +19,7 @@ function selectTab(index: number) {
 </script>
 
 <template>
-  <div class="segmented-control">
+  <div class="segmented-control" :class="{ 'many-segments': options.length > 3 }">
     <MSegmentedButton v-if="engine.applied === 'md3e'" v-model="model" class="md3-segments"
       :options="md3Options" density="compact" :aria-label="label" />
     <component :is="engine.miuix.MiuixTabRow" v-else-if="engine.applied === 'miuix' && engine.miuix"
@@ -35,21 +35,23 @@ function selectTab(index: number) {
 
 <style scoped>
 .segmented-control { min-width: 0; max-width: 100%; overflow-x: auto; }
-/* M3UI uses equal-width columns. Cap the intrinsic width at the available
-   width: Banira imports M3 components without the upstream base stylesheet. */
+/* Keep every label intact and let the outer control scroll on narrow screens. */
 .segmented-control :deep(.md3-segments) {
   width: max-content;
   max-width: 100%;
   min-width: 0;
 }
+.many-segments :deep(.md3-segments) {
+  min-width: max-content;
+  max-width: none;
+}
+@media (max-width: 420px) {
+  .segmented-control:not(.many-segments) :deep(.md3-segments) { grid-auto-columns: minmax(0, auto); }
+}
 .segmented-control :deep(.md3-segments button) {
   min-height: 40px;
   white-space: nowrap;
   padding-inline: clamp(.35rem, 1.75vw, .9rem);
-}
-@media (max-width: 420px) {
-  /* Give longer labels a larger share instead of truncating all to equal cells. */
-  .segmented-control :deep(.md3-segments) { grid-auto-columns: minmax(0, auto); }
 }
 .konsta-segments {
   display: inline-flex;

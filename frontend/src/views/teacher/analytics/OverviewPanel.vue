@@ -47,7 +47,7 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
       <div class="an-kpi" :data-level="level(kpis.averageRate)">
         <span class="an-kpi-label">平均得分率</span>
         <span class="an-kpi-value">{{ percent(kpis.averageRate) }}</span>
-        <span class="an-kpi-detail">中位数 {{ percent(kpis.medianRate) }}<template v-if="kpis.deviation != null"> · 标准差 {{ kpis.deviation }}</template></span>
+        <span class="an-kpi-detail">中位数 {{ percent(kpis.medianRate) }}<template v-if="kpis.deviation != null"> · 标准差 {{ kpis.deviation.toFixed(1) }}</template></span>
         <span class="an-meter"><span :style="meter(kpis.averageRate)" /></span>
       </div>
       <div class="an-kpi" :data-level="level(kpis.passRate)">

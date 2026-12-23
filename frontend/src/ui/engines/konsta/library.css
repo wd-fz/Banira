@@ -41,7 +41,7 @@
   .switch-row:has(input:focus-visible) { outline: 2px solid var(--app-focus-ring); outline-offset: 3px; }
   :is(.konsta-select, .konsta-text-field) { border-radius: 13px; background: var(--app-surface-container); }
   :is(.konsta-select, .konsta-text-field):focus-within { outline: 2px solid var(--app-focus-ring); }
-  .konsta-select select { padding-inline-end: 1.4rem; color: inherit; }
+  .konsta-select select { border: 0; padding-inline-end: 1.4rem; color: inherit; }
   :is(.konsta-select, .konsta-text-field) .hairline-b::after { display: none; }
   .topbar-start { min-width: 0; }
   .konsta-topbar-title {

@@ -101,13 +101,13 @@ export function radarOption(axes: string[], series: { name: string; values: (num
 
 /** Rows × columns of score rates (classes × knowledge points). */
 export function heatmapOption(rows: string[], columns: string[], cells: (number | null)[][], palette: Palette): EChartsCoreOption {
-  const data = cells.flatMap((row, y) => row.map((value, x) => [x, y, value ?? '-']))
+  const data = cells.flatMap((row, y) => row.flatMap((value, x) => value == null ? [] : [[x, y, value]]))
   return {
     grid: { top: 8, left: 8, right: 8, bottom: 56, containLabel: true },
     tooltip: { position: 'top', confine: true, backgroundColor: palette.surface, borderColor: palette.border, textStyle: { color: palette.text },
       formatter: ({ value }: { value: [number, number, number | string] }) => `${rows[value[1]]} · ${columns[value[0]]}：${pct(value[2])}` },
-    xAxis: { type: 'category', data: columns, axisLabel: axisLabel(palette, { interval: 0, rotate: columns.length > 5 ? 30 : 0, formatter: (value: string) => shorten(value, 7) }), splitArea: { show: true }, axisTick: { show: false } },
-    yAxis: { type: 'category', data: rows, axisLabel: axisLabel(palette, { formatter: (value: string) => shorten(value, 8) }), splitArea: { show: true }, axisTick: { show: false } },
+    xAxis: { type: 'category', data: columns, axisLabel: axisLabel(palette, { interval: 0, rotate: columns.length > 5 ? 30 : 0, formatter: (value: string) => shorten(value, 7) }), splitArea: { show: false }, axisTick: { show: false } },
+    yAxis: { type: 'category', data: rows, axisLabel: axisLabel(palette, { formatter: (value: string) => shorten(value, 8) }), splitArea: { show: false }, axisTick: { show: false } },
     visualMap: { min: 0, max: 100, calculable: false, orient: 'horizontal', left: 'center', bottom: 0, itemHeight: 140, textStyle: { color: palette.muted },
       inRange: { color: [palette.error, palette.gold, palette.blue, palette.mint] }, text: ['100%', '0%'] },
     series: [{ type: 'heatmap', data, label: { show: true, color: '#fff', fontWeight: 700, formatter: ({ value }: { value: [number, number, number | string] }) => typeof value[2] === 'number' ? Math.round(value[2]) : '' },

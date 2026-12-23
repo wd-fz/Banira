@@ -129,3 +129,36 @@ def test_migration_preserves_timed_work_and_refuses_to_discard_locks(app):
     assert change(pupil, "POST", work + "/questions/output/submit", json=confirmed).status_code == 200
     assert runner.invoke(args=["db", "downgrade", "0c429ba1e7a2"]).exit_code != 0
     assert len(pupil.get("/api/v1" + work + "/draft").json["confirmed"]) == 1
+
+
+def test_student_priorities_and_roster_labels(app):
+    from conftest import account
+    from test_flows import create_class, enroll
+
+    owner, teacher, group, version = classroom(app)
+    other = create_class(teacher, "别的班")
+    enroll(app, other, account(app, "other-pupil", "student", owner))
+    pupil = sign_in(app, "schedule-student")
+    body = {"versionId": version, "classIds": [group, other], "expectedAudienceCount": 2}
+    old, new = [change(teacher, "POST", "/teacher/assignments", json=body).json["id"] for _ in range(2)]
+    due = publish(teacher, version, [group, other])["id"]
+    with app.app_context():
+        db.session.get(Assignment, old).published_at -= timedelta(days=1)
+        db.session.commit()
+    url = "/api/v1" + STUDENT
+    data = pupil.get(url).json
+    items = data["assignments"]["items"]
+    assert [item["id"] for item in items] == [due, new, old]
+    assert items[1]["publishedAt"] > items[2]["publishedAt"]
+    assert all(item["classLabel"] == "预约发布班" for item in items)
+    assert data["nextAssignment"]["id"] == due
+    assert change(pupil, "PUT", f"{STUDENT}/{old}/draft", json={
+        "baseRevision": 0, "answers": {"output": "b"},
+    }).status_code == 200
+    data = pupil.get(url).json
+    assert data["nextAssignment"]["id"] == old == data["assignments"]["items"][0]["id"]
+    assert change(pupil, "POST", f"{STUDENT}/{due}/submit", json={
+        "baseRevision": 0, "answers": {}, "requestId": "submit-priority",
+    }).status_code == 201
+    assert [item["id"] for item in pupil.get(url).json["assignments"]["items"]] == [old, new, due]
+    assert pupil.get("/api/v1/student/grades").json["items"][0]["classLabel"] == "预约发布班"

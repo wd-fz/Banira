@@ -17418,6 +17418,10 @@
               "EXPIRED"
             ]
           },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "deadlineAt": {
             "anyOf": [
               {
@@ -17451,6 +17455,7 @@
           "classLabel",
           "renderer",
           "status",
+          "publishedAt",
           "deadlineAt",
           "questionCount",
           "answeredCount",

@@ -4,6 +4,14 @@
 @source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/components/M{Alert,Button,Checkbox,Chip,Icon,IconButton,Pagination,ProgressBar,Radio,SegmentedButton,Spinner,Switch,TextField}.vue";
 @source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/composables/_fieldLayout.ts";
 
+/* MRadio ships this state rule outside the Tailwind utilities we import. */
+[data-ui-engine="md3e"] .m3-radio-dot {
+  transform: scale(0);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+[data-ui-engine="md3e"] .m3-radio-dot.is-checked { transform: scale(1); }
+
 /* Google Material Symbols subset for status, checkboxes and page navigation. */
 @font-face {
   font-family: "Material Symbols Outlined";

@@ -157,7 +157,8 @@ function exportCsv(kind: CsvKind) {
 .outline-link:hover { background: var(--app-primary-container); }
 .an-filters { display: grid; grid-template-columns: minmax(180px, 1.2fr) repeat(2, minmax(150px, 1fr)) minmax(180px, 1.3fr); gap: .9rem; align-items: end; }
 .an-filter-meta { display: flex; align-items: center; justify-content: space-between; gap: .6rem; font-size: .8rem; line-height: 1.45; min-height: 44px; }
-@media (max-width: 860px) { .an-filters { grid-template-columns: 1fr 1fr; } .an-filters > :first-child, .an-filter-meta { grid-column: 1 / -1; } }
+@media (max-width: 1100px) { .an-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .an-filters > :first-child, .an-filter-meta { grid-column: 1 / -1; } }
+@media (max-width: 540px) { .an-filters { grid-template-columns: minmax(0, 1fr); } }
 .an-tabs { justify-self: start; }
 .back-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 36px; border: 0; padding: .3rem .7rem .3rem .5rem; border-radius: 999px; background: transparent; color: var(--app-primary); font: inherit; font-size: .92rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
 .back-link:hover { background: var(--app-primary-container); }

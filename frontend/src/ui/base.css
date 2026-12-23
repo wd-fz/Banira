@@ -198,6 +198,13 @@
   .main-content:focus, .bare-main:focus, [tabindex="-1"]:focus { outline: none; }
   .bare-main { min-height: 100dvh; }
   .stack { display: grid; gap: 1rem; }
+  .main-content a:where(:not(.app-button, .assignment-icon, [data-page-motion], nav a, [role="tab"])) {
+    color: var(--app-primary);
+    text-decoration: underline;
+    text-underline-offset: .18em;
+    &:hover { text-decoration-thickness: .15em; }
+  }
+  .question-index { list-style: none; padding-inline-start: 0; }
   .page-stack { display: grid; gap: 1.55rem; min-width: 0; }
   .section-stack { display: grid; gap: .8rem; min-width: 0; }
   .muted { color: var(--app-muted); }
@@ -234,7 +241,9 @@
   .controls { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; }
   .controls > .app-field { min-width: min(100%, 165px); flex: 1 1 165px; max-width: 300px; }
   .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: .9rem; }
-  .app-field { display: grid; gap: .35rem; min-width: 0; }
+  .app-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem; min-width: 0; }
+  .app-field :is(input[type="date"], input[type="datetime-local"]) { min-width: 0; width: 100%; }
+  .controls > .app-field:has(input[type="datetime-local"]) { flex-basis: 245px; }
   .app-field-label { display: inline-flex; align-items: center; gap: .4rem; font-size: .9rem; font-weight: 720; }
   .app-input-wrap { position: relative; min-width: 0; }
   .app-field:not(.konsta-field, .library-field) :is(input, textarea, select) {

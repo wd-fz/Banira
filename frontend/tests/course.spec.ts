@@ -94,7 +94,12 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
       return route.abort()
     })
   }
-  for (const page of [teacher, student, desktop]) page.on('pageerror', error => errors.push(error.message))
+  for (const page of [teacher, student, desktop]) {
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', event => {
+      if (event.type() === 'error' && /font-src.*|data:font/i.test(event.text())) errors.push(event.text().slice(0, 200))
+    })
+  }
 
   await teacher.goto('/login')
   await expect(heading(teacher, '登录 Banira')).toBeVisible()

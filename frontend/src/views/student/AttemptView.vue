@@ -28,6 +28,9 @@ const props = defineProps<{ model: Attempt }>()
 const router = useRouter()
 const controller = useUiController()
 const questionIndex = ref(0)
+const showNavigation = ref(false)
+const cleared = ref<Record<string, Answer>>({})
+const htmlSelector = ref<HTMLSelectElement>()
 const questionEntry = ref<'move-forward' | 'move-back'>()
 const questionHeading = ref<HTMLElement>()
 const paper = ref<HTMLElement>()
@@ -89,8 +92,12 @@ const draft = computed(() => props.model.draft)
 const editable = computed(() => props.model.editable && !submitted.value)
 const choosing = computed(() => draft.value.status === 'local-conflict')
 const question = computed(() => props.model.questions[questionIndex.value])
-const answered = computed(() => props.model.questions.filter(item => hasAnswer(item, props.model.answers[item.id])).length)
-const unanswered = computed(() => Math.max(0, props.model.questions.length - answered.value))
+const missing = computed(() => props.model.questions.flatMap((item, index) =>
+  hasAnswer(item, props.model.answers[item.id]) || locked.value.has(item.id) ? [] : [index]))
+const unanswered = computed(() => missing.value.length)
+const answered = computed(() => props.model.questions.length - unanswered.value)
+const status = computed(() => assignment.value.status === 'NOT_STARTED' && (locked.value.size || draft.value.status === 'saved')
+  ? 'IN_PROGRESS' : assignment.value.status)
 const dirty = computed(() => editable.value && ['dirty', 'saving', 'error', 'conflict'].includes(draft.value.status))
 const stateLabel = computed(() => {
   switch (draft.value.status) {
@@ -133,17 +140,46 @@ function close(leave = false) {
 }
 
 async function select(index: number) {
-  if (index === questionIndex.value) { questionHeading.value?.focus(); return }
-  stepFrom = appearance.motionEnabled ? measure() : undefined
-  questionEntry.value = index > questionIndex.value ? 'move-forward' : 'move-back'
-  questionIndex.value = index
+  showNavigation.value = false
+  if (index !== questionIndex.value) {
+    stepFrom = appearance.motionEnabled ? measure() : undefined
+    questionEntry.value = index > questionIndex.value ? 'move-forward' : 'move-back'
+    questionIndex.value = index
+  }
   await nextTick()
   if (index !== questionIndex.value) return
-  questionHeading.value?.focus({ preventScroll: true })
+  const focus = questionHeading.value ?? htmlSelector.value
+  focus?.focus({ preventScroll: true })
+  if (focus && (focus.getBoundingClientRect().top < 120 || focus.getBoundingClientRect().bottom > window.innerHeight - 150))
+    focus.scrollIntoView({ block: 'start' })
+}
+
+let jumpTo: number | undefined
+function jump(index: number) {
+  jumpTo = index
+  close()
+}
+function afterSubmitDialog() {
+  if (jumpTo != null) void select(jumpTo)
+  jumpTo = undefined
+}
+
+function resetAnswer() {
+  if (!question.value) return
+  const id = question.value.id
+  const previous = props.model.answers[id]
+  if (previous != null) {
+    cleared.value[id] = previous
+    change(null)
+  } else if (cleared.value[id] != null) {
+    change(cleared.value[id])
+  }
 }
 
 function change(answer: Answer) {
-  if (question.value && editable.value && !review.value && !pending.value && !props.model.submissionRetry) controller.setAnswer?.(assignment.value.id, question.value.id, answer)
+  if (!question.value || !editable.value || review.value || pending.value || props.model.submissionRetry) return
+  if (answer != null) delete cleared.value[question.value.id]
+  controller.setAnswer?.(assignment.value.id, question.value.id, answer)
 }
 
 function askSubmit(id?: string) {
@@ -190,11 +226,15 @@ function setFrame(frame: HTMLIFrameElement | null) {
 </script>
 
 <template>
-  <div class="page-stack">
-    <PageHeading :assignment="assignment" :title="assignment.title" :description="assignment.description" :description-format="assignment.descriptionFormat"
+  <div class="page-stack attempt-page">
+    <PageHeading :assignment="assignment" :title="assignment.title"
       :back="{ to: { name: 'student-assignments' }, label: '我的作业' }">
       <template #summary>
-        <div class="attempt-meta"><AssignmentChip :status="assignment.status" /> <span>{{ formatDeadline(assignment.deadlineAt) }} · {{ timeZoneLabel() }}</span></div>
+        <details v-if="assignment.description" class="assignment-instructions">
+          <summary>作业说明</summary>
+          <RichContent :value="assignment.description" :format="assignment.descriptionFormat" />
+        </details>
+        <div class="attempt-meta"><AssignmentChip :status="status" /> <span>{{ formatDeadline(assignment.deadlineAt) }} · {{ timeZoneLabel() }}</span></div>
       </template>
       <template v-if="editable && !choosing" #actions>
         <AppButton variant="outlined" :loading="pending && !dialog" :disabled="draft.status === 'saving' || model.submissionRetry || !online"
@@ -231,16 +271,22 @@ function setFrame(frame: HTMLIFrameElement | null) {
             </div>
           </Transition>
           </div>
+          <div v-if="editable && !review && !model.submissionRetry && (model.answers[question.id] != null || cleared[question.id] != null)" class="clear-answer">
+            <AppButton variant="text" size="xs" :disabled="pending" @click="resetAnswer">
+              {{ model.answers[question.id] == null ? '撤销清空' : '清空作答' }}
+            </AppButton>
+          </div>
           <div ref="controls" class="question-controls">
             <AppButton variant="outlined" :disabled="questionIndex === 0 || pending" @click="select(questionIndex - 1)">上一题</AppButton>
-            <AppButton v-if="editable && !review && !model.submissionRetry && model.answers[question.id] != null" variant="text" :disabled="pending" @click="change(null)">清空作答</AppButton>
+            <AppButton v-if="editable && !review" :disabled="pending || !online || model.submissionRetry || !hasAnswer(question, model.answers[question.id])"
+              @click="askSubmit(question.id)">提交本题</AppButton>
             <AppButton variant="tonal" :disabled="questionIndex >= model.questions.length - 1 || pending" @click="select(questionIndex + 1)">下一题</AppButton>
           </div>
         </article>
         <div v-else class="surface-card"><AppEmpty title="暂无题目" /></div>
         <section v-if="question && !choosing && (editable || review)" class="surface-card section-stack">
           <label v-if="assignment.renderer === 'html'">选择要提交或查看的题目
-            <select v-model="questionIndex" :disabled="pending">
+            <select ref="htmlSelector" v-model="questionIndex" :disabled="pending">
               <option v-for="(item, i) in model.questions" :key="item.id" :value="i">第 {{ i + 1 }} 题 · {{ item.content }}{{ locked.has(item.id) ? '（已提交）' : '' }}</option>
             </select>
           </label>
@@ -253,12 +299,17 @@ function setFrame(frame: HTMLIFrameElement | null) {
           </div>
           <div v-else class="section-heading">
             <span>提交后可查看本题解析，其他题仍可作答。</span>
-            <AppButton :disabled="pending || !online || model.submissionRetry || !hasAnswer(question, model.answers[question.id])"
+            <AppButton v-if="assignment.renderer === 'html'" :disabled="pending || !online || model.submissionRetry || !hasAnswer(question, model.answers[question.id])"
               @click="askSubmit(question.id)">提交本题</AppButton>
           </div>
         </section>
       </div>
-      <aside class="surface-card section-stack progress-card" aria-labelledby="progress-title">
+      <aside class="surface-card section-stack progress-card" :class="{ 'show-navigation': showNavigation }" aria-label="作答进度">
+        <button type="button" class="progress-toggle" :aria-expanded="showNavigation" @click="showNavigation = !showNavigation">
+          <strong>已答 {{ answered }}/{{ model.questions.length }}</strong>
+          <span>已提交 {{ locked.size }}</span>
+          <span>{{ showNavigation ? '收起' : '展开' }}题号</span>
+        </button>
         <div class="section-heading"><h2 id="progress-title"><FileText :size="20" aria-hidden="true" /> 作答进度</h2></div>
         <p>已提交 {{ locked.size }} / {{ model.questions.length }} 题</p>
         <div class="progress-label"><strong>{{ answered }} / {{ model.questions.length }} 题</strong><span>{{ unanswered }} 题未完成</span></div>
@@ -276,9 +327,12 @@ function setFrame(frame: HTMLIFrameElement | null) {
       </aside>
     </div>
 
-    <AppDialog :open="dialog === 'submit'" :title="target ? '确认提交本题' : '确认正式提交'" :busy="pending" @close="close()">
+    <AppDialog :open="dialog === 'submit'" @closed="afterSubmitDialog" :title="target ? '确认提交本题' : '确认正式提交'" :busy="pending" @close="close()">
       <p v-if="target">第 {{ targetIndex + 1 }} 题提交后无法修改。{{ locked.size + 1 === model.questions.length ? '这是最后一题，提交后将自动交卷。' : '其他题会保存为草稿。' }}</p>
       <p v-else>{{ unanswered ? `还有 ${unanswered} 题未完成。` : '全部题目已作答。' }}正式提交后无法修改答案。</p>
+      <nav v-if="!target && unanswered && !model.submissionRetry" class="question-nav missing-nav" aria-label="跳至未完成的题目">
+        <button v-for="index in missing" :key="index" type="button" :aria-label="'跳至第 ' + (index + 1) + ' 题'" :disabled="pending" @click="jump(index)">{{ index + 1 }}</button>
+      </nav>
       <AppNotice :error="error" />
       <div class="dialog-actions">
         <AppButton variant="text" :disabled="pending" @click="close()">继续作答</AppButton>
@@ -334,5 +388,37 @@ function setFrame(frame: HTMLIFrameElement | null) {
 @media (max-width: 910px) {
   .attempt-layout { grid-template-columns: minmax(0, 1fr); }
   .progress-card { grid-row: 1; }
+}
+#question-title, select { scroll-margin-top: 130px; }
+.assignment-instructions { margin-top: .45rem; }
+.assignment-instructions summary { cursor: pointer; color: var(--app-primary); }
+.progress-toggle { display: none; }
+.clear-answer { justify-self: end; }
+.missing-nav { max-height: 32vh; overflow-y: auto; padding: .25rem; }
+@media (max-width: 720px) {
+  .banira[data-ui-engine] .attempt-page { gap: .65rem; grid-template-columns: minmax(0, 1fr); }
+  .attempt-page :deep(.page-heading) { gap: .5rem; align-items: center; }
+  .attempt-page :deep(.page-heading h1) { font-size: 1.2rem; }
+  .attempt-page :deep(.heading-symbol), .attempt-page :deep(.back-link) { display: none; }
+  .attempt-meta { font-size: .79rem; gap: .4rem; margin-top: .3rem; }
+  .attempt-layout { gap: .6rem; }
+  .banira[data-ui-engine] .question-card { gap: .6rem; padding: .75rem; grid-template-columns: minmax(0, 1fr); }
+  .question-body { gap: .7rem; }
+  .question-card h2 { font-size: 1.12rem; line-height: 1.42; }
+  .question-card :deep(.choice-list) { gap: .4rem; }
+  .question-card :deep(.choice) { min-height: 46px; padding: .48rem .7rem; }
+  .question-controls {
+    position: sticky; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 2;
+    padding: .35rem 0; margin: 0; background: var(--app-paper); gap: .25rem;
+  }
+  .question-controls :deep(.app-button) { padding-inline: .6rem; min-width: 0; width: auto; }
+  .banira[data-ui-engine] .progress-card {
+    position: sticky; top: 55px; z-index: 3; gap: .35rem; padding: .45rem .8rem;
+    max-height: 46dvh; overflow: auto; grid-template-columns: minmax(0, 1fr);
+  }
+  .progress-toggle { display: flex; align-items: center; justify-content: space-between; font-size: .86rem; min-height: 32px; }
+  .progress-toggle span:last-child { color: var(--app-primary); }
+  .progress-card > :is(.section-heading, .progress-label, p:not(.draft-state)), .progress-card:not(.show-navigation) .question-nav { display: none; }
+  .draft-state { font-size: .78rem; }
 }
 </style>

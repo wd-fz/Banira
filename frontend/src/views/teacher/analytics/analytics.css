@@ -1,5 +1,5 @@
-/* Shared by the analytics dashboard panels. Status hues match the chart palette in EChart.vue. */
-.an-page, .an { --an-low: #d1453b; --an-mid: #d18b00; --an-good: #2f6fdb; --an-high: #1f9a6e; --an-none: var(--app-muted); }
+/* Text tones on the dashboard need more contrast than chart fills. */
+.an-page, .an { --an-low: #b02f27; --an-mid: #865600; --an-good: #2259b6; --an-high: #106747; --an-none: var(--app-muted); }
 .an { display: grid; gap: 1.25rem; min-width: 0; }
 [data-color-mode="dark"] :is(.an-page, .an) { --an-low: #ff7a70; --an-mid: #f0b94a; --an-good: #6ea8ff; --an-high: #4cc59a; }
 .an [data-level="low"] { --an-tone: var(--an-low); }

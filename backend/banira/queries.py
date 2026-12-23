@@ -2,7 +2,15 @@ from sqlalchemy import case, func, select
 
 from .common import iso, now
 from .hwf import SUBJECTIVE
-from .models import Assignment, AssignmentTarget, ClassRoom, Draft, Question, Submission
+from .models import (
+    Assignment,
+    AssignmentStudentClass,
+    AssignmentTarget,
+    ClassRoom,
+    Draft,
+    Question,
+    Submission,
+)
 
 
 def version_stats():
@@ -39,15 +47,19 @@ def class_label(owner):
     ).label("name")
 
 
-def assignment_labels():
-    return (
-        select(
-            AssignmentTarget.assignment_id,
-            joined(AssignmentTarget.name, "、").label("label"),
-        )
-        .group_by(AssignmentTarget.assignment_id)
-        .subquery()
+def assignment_labels(student_id=None):
+    query = select(
+        AssignmentTarget.assignment_id,
+        joined(AssignmentTarget.name, "、").label("label"),
     )
+    if student_id is not None:
+        # Use the frozen roster even when a student later moves to another class.
+        query = query.join(
+            AssignmentStudentClass,
+            (AssignmentStudentClass.assignment_id == AssignmentTarget.assignment_id)
+            & (AssignmentStudentClass.class_id == AssignmentTarget.class_id),
+        ).where(AssignmentStudentClass.student_id == student_id)
+    return query.group_by(AssignmentTarget.assignment_id).subquery()
 
 
 def attempt_status():
@@ -78,6 +90,7 @@ def public_assignment(assignment, version, label, question_count, max_units, sta
         "renderer": version.renderer,
         "status": state,
         "deadlineAt": iso(assignment.deadline_at),
+        "publishedAt": iso(assignment.published_at),
         "questionCount": question_count or 0,
         "answeredCount": answered_count,
         "maxScoreUnits": max_units or 0,

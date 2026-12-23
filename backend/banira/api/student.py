@@ -4,7 +4,7 @@ from typing import Annotated, Any
 from flask import Blueprint, current_app, request
 from flask_login import current_user
 from pydantic import Field, StringConstraints
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 
 from ..common import ApiError, Input, audit, iso, not_found, now, page_of, payload, role_required, write
 from ..hwf import SUBJECTIVE, canonical
@@ -71,7 +71,7 @@ def validate_answer_body(schema):
 
 
 def assignment_query():
-    stats, labels = version_stats(), assignment_labels()
+    stats, labels = version_stats(), assignment_labels(current_user.id)
     state = attempt_status()
     query = (
         select(
@@ -173,7 +173,18 @@ def assignments():
     base, state = assignment_query()
     status = base.subquery()
     counts = dict(db.session.execute(select(status.c.status, func.count()).group_by(status.c.status)).all())
-    ordered = base.order_by(Assignment.deadline_at.asc().nulls_last(), Assignment.id)
+    ordered = base.order_by(
+        case(
+            (state == "IN_PROGRESS", 0),
+            (state == "NOT_STARTED", 1),
+            (state.in_(("PENDING_JUDGE", "PENDING_REVIEW")), 2),
+            (state == "GRADED", 3),
+            else_=4,
+        ),
+        case((state.in_(("IN_PROGRESS", "NOT_STARTED")), Assignment.deadline_at)).asc().nulls_last(),
+        Assignment.published_at.desc(),
+        Assignment.id,
+    )
     candidate = db.session.execute(
         ordered.where(state.in_(("NOT_STARTED", "IN_PROGRESS"))).limit(1)
     ).first()
@@ -434,7 +445,7 @@ def finish_attempt(assignment, student_id, draft, request_id, hashed, questions,
 @bp.get("/student/grades")
 @role_required("student")
 def history():
-    stats, labels = version_stats(), assignment_labels()
+    stats, labels = version_stats(), assignment_labels(current_user.id)
     query = (
         select(Submission, Assignment.title, labels.c.label, stats.c.objective_max, stats.c.max_units)
         .join(

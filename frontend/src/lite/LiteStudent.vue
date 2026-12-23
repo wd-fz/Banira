@@ -49,6 +49,7 @@ function assignmentLink(item: Assignment) {
       <li v-for="item in model.assignments.items" :key="item.id">
         <RouterLink :to="assignmentLink(item)">{{ item.title }}</RouterLink>
         — {{ assignmentStates[item.status].label }}，{{ formatDeadline(item.deadlineAt) }}
+        · {{ item.classLabel }} · {{ formatDate(item.publishedAt) }} 发布
         <span v-if="item.answeredCount != null && item.status === 'IN_PROGRESS'">，已答 {{ item.answeredCount }}/{{ item.questionCount }} 题</span>
       </li>
     </ul>

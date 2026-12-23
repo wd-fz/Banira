@@ -178,12 +178,12 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('作业草稿有未保�
     <div class="homework-editor-grid">
       <section class="surface-card stack" aria-label="题目导航">
         <h2>题目</h2>
-        <ol class="stack">
+        <ol class="stack question-index">
           <li v-for="(question, index) in document.questions" :key="question.id"
             :draggable="!lite && !closed && !pending" @dragstart="moving = question.id"
             @dragover.prevent @drop.prevent="moving && move(moving, index); moving = undefined" @dragend="moving = undefined">
             <button type="button" :aria-current="question.id === activeId ? 'step' : undefined" @click="select(question.id)">
-              {{ index + 1 }}. {{ question.content?.trim().slice(0, 26) || questionTypes[question.type] }}
+              <template v-if="!lite">{{ index + 1 }}. </template>{{ question.content?.trim().slice(0, 26) || questionTypes[question.type] }}
             </button>
           </li>
         </ol>

@@ -69,6 +69,7 @@ export type Answer = string | string[] | boolean | Record<string, string> | null
 export type Answers = Record<string, Answer>
 
 export interface Assignment {
+  publishedAt: string
   id: string
   versionId?: string
   title: string
