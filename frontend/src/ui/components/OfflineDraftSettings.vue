@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, watchEffect } from 'vue'
+import { ref, watchEffect, type Component } from 'vue'
 import { clearPersonalDrafts, personalDrafts, setPersonalDrafts } from '../../app/draftPersistence'
 import type { Viewer } from '../../app/models'
 
-const props = defineProps<{ viewer: Viewer }>()
+const props = defineProps<{ viewer: Viewer; button?: Component }>()
 const optedIn = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -41,7 +41,7 @@ async function clear() {
       <label><input type="checkbox" :checked="optedIn" :disabled="pending" @change="toggle"> 在这台个人设备上保留草稿</label>
       <p>个人设备草稿最多保留 8 小时，重新登录同一账号后可恢复。请在共享电脑上保持关闭。</p>
     </template>
-    <div><button type="button" :disabled="pending" @click="clear">清除个人设备草稿</button></div>
+    <div><component :is="button ?? 'button'" type="button" variant="outlined" :disabled="pending" @click="clear">清除个人设备草稿</component></div>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
   </section>

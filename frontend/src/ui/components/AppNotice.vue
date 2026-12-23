@@ -3,8 +3,15 @@ import { MAlert } from '@m3ui-vue/m3ui-vue'
 import { CircleAlert, CircleCheck, Info } from '@lucide/vue'
 import { useUiEngine } from '../engines'
 import type { FieldIssue } from '../../app/controller'
+import { issueText } from '../../app/format'
 
-defineProps<{ error?: string; notice?: string; issues?: FieldIssue[] }>()
+defineProps<{
+  error?: string
+  notice?: string
+  issues?: FieldIssue[]
+  /** The problems are in a file the reader edits, so show each position in it as the file has it. */
+  inFile?: boolean
+}>()
 const engine = useUiEngine()
 </script>
 
@@ -22,7 +29,10 @@ const engine = useUiEngine()
       <template v-if="error || notice">{{ error || notice }}</template>
       <slot v-else />
       <ul v-if="(error || notice) && issues?.length" class="notice-issues">
-        <li v-for="(issue, index) in issues" :key="index"><code>{{ issue.path }}</code> {{ issue.message }}</li>
+        <li v-for="(issue, index) in issues" :key="index">
+          <template v-if="inFile"><code>{{ issue.path }}</code> {{ issue.message }}</template>
+          <template v-else>{{ issueText(issue) }}</template>
+        </li>
       </ul>
     </div>
   </component>

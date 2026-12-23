@@ -9,6 +9,8 @@ declare module 'vue-router' {
     role?: Role
     section?: string
     bare?: boolean
+    /** Answering: on a phone the page's own bars replace the app's, which leaves the screen to the question. */
+    focus?: boolean
   }
 }
 
@@ -19,13 +21,13 @@ const routes = [
   { path: '/change-password', name: 'change-password', component: () => import('../views/auth/PasswordView.vue'), meta: { title: '修改初始密码', bare: true } },
   ...adminRoutes,
   { path: '/student/assignments', name: 'student-assignments', component: () => import('../views/student/AssignmentsView.vue'), meta: { title: '我的作业', role: 'student', section: 'student-assignments' } },
-  { path: '/student/assignments/:id/work', name: 'student-attempt', component: () => import('../views/student/AttemptView.vue'), meta: { title: '作答', role: 'student', section: 'student-assignments' } },
+  { path: '/student/assignments/:id/work', name: 'student-attempt', component: () => import('../views/student/AttemptView.vue'), meta: { title: '作答', role: 'student', section: 'student-assignments', focus: true } },
   { path: '/student/assignments/:id/result', name: 'student-result', component: () => import('../views/student/ResultView.vue'), meta: { title: '作业成绩', role: 'student', section: 'student-grades' } },
   { path: '/student/grades', name: 'student-grades', component: () => import('../views/student/HistoryView.vue'), meta: { title: '成绩记录', role: 'student', section: 'student-grades' } },
   { path: '/student/review', name: 'student-review', component: () => import('../views/student/practice/ReviewView.vue'), meta: { title: '复习', role: 'student', section: 'student-review' } },
   { path: '/student/learn', name: 'student-learn', component: () => import('../views/ai/LearningView.vue'), meta: { title: 'AI 学习助手', role: 'student', section: 'student-review' } },
   { path: '/student/learn/:id', name: 'student-learn-session', component: () => import('../views/ai/ConversationView.vue'), meta: { title: '学习会话', role: 'student', section: 'student-review' } },
-  { path: '/student/practice/:id', name: 'student-practice', component: () => import('../views/student/practice/PracticeView.vue'), meta: { title: '练习作答', role: 'student', section: 'student-review' } },
+  { path: '/student/practice/:id', name: 'student-practice', component: () => import('../views/student/practice/PracticeView.vue'), meta: { title: '练习作答', role: 'student', section: 'student-review', focus: true } },
   { path: '/student/practice/history', name: 'student-practice-history', component: () => import('../views/student/practice/PracticeResults.vue'), meta: { title: '练习记录', role: 'student', section: 'student-review' } },
   { path: '/student/practice/results/:id', name: 'student-practice-result', component: () => import('../views/student/practice/PracticeResults.vue'), meta: { title: '练习结果', role: 'student', section: 'student-review' } },
   { path: '/student/live', name: 'student-live', component: () => import('../views/live/ClassroomsView.vue'), meta: { title: '实时课堂', role: 'student', section: 'student-live' } },

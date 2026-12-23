@@ -42,7 +42,8 @@ function close() {
 </script>
 
 <template>
-  <AppDialog :open="open" title="外观" :busy="pending" @close="close">
+  <!-- The choice already shows and saving goes on by itself, so closing never has to wait for the server. -->
+  <AppDialog :open="open" title="外观" @close="close">
     <fieldset :disabled="pending">
       <legend class="quick-label">界面引擎</legend>
       <AppSegmented :model-value="styledEngine" :options="interfaces" label="界面引擎"

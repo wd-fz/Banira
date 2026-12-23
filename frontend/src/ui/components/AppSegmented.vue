@@ -11,6 +11,11 @@ const engine = useUiEngine()
 const md3Options = computed(() => props.options.map(({ value, label }) => ({ value, label })))
 const tabs = computed(() => props.options.map(option => option.label))
 const selected = computed(() => props.options.findIndex(option => option.value === model.value))
+// Miuix divides the width it is given and never looks at the labels, so ask for enough to give each some air.
+const tabWidth = computed(() => {
+  const letters = Math.max(0, ...tabs.value.map(label => [...label].reduce((sum, letter) => sum + (letter > '\u2e7f' ? 1 : .6), 0)))
+  return `${Math.ceil(tabs.value.length * (letters * 14 + 24))}px`
+})
 
 function selectTab(index: number) {
   const option = props.options[index]
@@ -23,7 +28,7 @@ function selectTab(index: number) {
     <MSegmentedButton v-if="engine.applied === 'md3e'" v-model="model" class="md3-segments"
       :options="md3Options" density="compact" :aria-label="label" />
     <component :is="engine.miuix.MiuixTabRow" v-else-if="engine.applied === 'miuix' && engine.miuix"
-      :tabs="tabs" :model-value="selected" contour role="tablist" :aria-label="label" @update:model-value="selectTab" />
+      :tabs="tabs" :model-value="selected" contour role="tablist" :aria-label="label" :style="{ width: tabWidth, maxWidth: '100%' }" @update:model-value="selectTab" />
     <div v-else-if="engine.applied === 'konsta'" class="konsta-segments" role="group" :aria-label="label">
       <AppButton v-for="option in options" :key="option.value" size="xs"
         :variant="model === option.value ? 'filled' : 'text'" :aria-pressed="model === option.value" @click="model = option.value">

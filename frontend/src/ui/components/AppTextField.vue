@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { MTextField } from '@m3ui-vue/m3ui-vue'
 import { Eye, EyeOff } from '@lucide/vue'
 import { computed, ref, useAttrs, useId } from 'vue'
 import { useUiEngine } from '../engines'
@@ -29,8 +28,6 @@ const reveal = ref(false)
 const description = computed(() => props.error || props.hint ? `${id}-description` : undefined)
 const password = computed(() => !props.multiline && props.type === 'password')
 const inputType = computed(() => password.value && reveal.value ? 'text' : props.type)
-// The library can copy overflowing values to a tooltip. Password fields need a masked native input.
-const md3 = computed(() => engine.applied === 'md3e' && !password.value)
 const miuix = computed(() => engine.applied === 'miuix' && (props.multiline || props.type === 'text') ? engine.miuix?.MiuixInput : undefined)
 const konsta = computed(() => engine.applied === 'konsta' ? engine.konsta?.KonstaListInput : undefined)
 const nativeProps = computed(() => ({
@@ -44,14 +41,10 @@ const nativeProps = computed(() => ({
 
 // Forward the constraints and accessibility attributes that the library leaves off its inner field.
 function applyInputAttributes(root: HTMLElement) {
-  if (!md3.value && !miuix.value && !konsta.value) return
+  if (!miuix.value && !konsta.value) return
   const input = root.querySelector('input, textarea')
   if (!input) return
-  const extra = md3.value ? {
-    min: attrs.min, max: attrs.max, step: attrs.step,
-    maxlength: attrs.maxlength, minlength: attrs.minlength, pattern: attrs.pattern, inputmode: attrs.inputmode,
-    readonly: props.readonly, placeholder: props.placeholder ?? ' ', 'aria-label': props.label,
-  } : {
+  const extra = {
     ...(miuix.value ? {
       id, name: props.name, autocomplete: props.autocomplete, required: props.required,
       maxlength: attrs.maxlength, minlength: attrs.minlength, pattern: attrs.pattern, inputmode: attrs.inputmode,
@@ -73,34 +66,28 @@ function update(event: Event) {
 </script>
 
 <template>
-  <div v-field-input class="app-field" :class="{ 'library-field': md3 || miuix || konsta }"
+  <div v-field-input class="app-field" :class="{ 'library-field': miuix || konsta }"
     :data-invalid="Boolean(error)" @input="emit('input', $event)" @change="emit('change', $event)">
-    <MTextField v-if="md3" v-model="model" class="md3-text-field"
-      :label="label" :type="type" :name="name" :autocomplete="autocomplete" :required="required" :disabled="disabled"
-      :hint="hint" :error="error" :multiline="multiline" :rows="rows" variant="outlined" />
-    <template v-else>
-      <label :for="id" class="app-field-label">{{ label }}</label>
-      <div class="app-input-wrap" :class="{ 'with-password-button': password }">
-        <component :is="miuix" v-if="miuix" v-model="model" :single-line="!multiline"
-          :placeholder="placeholder" :disabled="disabled" :readonly="readonly" />
-        <component :is="konsta" v-else-if="konsta" class="konsta-text-field" component="div" :input-id="id"
-          v-bind="{ ...$attrs, ...nativeProps }" :type="multiline ? 'textarea' : inputType"
-          :value="model" @input="update" />
-        <component :is="multiline ? 'textarea' : 'input'" v-else :id="id" v-bind="{ ...$attrs, ...nativeProps }"
-          :type="multiline ? undefined : inputType" :rows="multiline ? rows : undefined" :value="model"
-          :aria-describedby="description" :aria-invalid="Boolean(error) || undefined" @input="update" />
-        <button v-if="password" type="button" class="app-icon-button field-trailing"
-          :aria-label="reveal ? '隐藏密码' : '显示密码'" :aria-pressed="reveal" @click="reveal = !reveal">
-          <component :is="reveal ? EyeOff : Eye" :size="19" aria-hidden="true" />
-        </button>
-      </div>
-      <p v-if="description" :id="description" class="app-field-hint">{{ error || hint }}</p>
-    </template>
+    <label :for="id" class="app-field-label">{{ label }}</label>
+    <div class="app-input-wrap" :class="{ 'with-password-button': password }">
+      <component :is="miuix" v-if="miuix" v-model="model" :single-line="!multiline"
+        :placeholder="placeholder" :disabled="disabled" :readonly="readonly" />
+      <component :is="konsta" v-else-if="konsta" class="konsta-text-field" component="div" :input-id="id"
+        v-bind="{ ...$attrs, ...nativeProps }" :type="multiline ? 'textarea' : inputType"
+        :value="model" @input="update" />
+      <component :is="multiline ? 'textarea' : 'input'" v-else :id="id" v-bind="{ ...$attrs, ...nativeProps }"
+        :type="multiline ? undefined : inputType" :rows="multiline ? rows : undefined" :value="model"
+        :aria-describedby="description" :aria-invalid="Boolean(error) || undefined" @input="update" />
+      <button v-if="password" type="button" class="app-icon-button field-trailing"
+        :aria-label="reveal ? '隐藏密码' : '显示密码'" :aria-pressed="reveal" @click="reveal = !reveal">
+        <component :is="reveal ? EyeOff : Eye" :size="19" aria-hidden="true" />
+      </button>
+    </div>
+    <p v-if="description" :id="description" class="app-field-hint">{{ error || hint }}</p>
   </div>
 </template>
 
 <style scoped>
-.md3-text-field :deep(:is(input, textarea):focus::placeholder) { color: var(--app-muted); }
 .konsta-text-field :deep(textarea) { height: auto; resize: vertical; }
 .with-password-button :deep(input) { padding-inline-end: 3.35rem; }
 </style>

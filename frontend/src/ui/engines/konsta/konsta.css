@@ -26,15 +26,14 @@
   --app-on-gold: #8a5300;
   --app-blue: #dceaff;
   --app-on-blue: #0a4fb3;
-  --app-radius-card: 26px;
+  --app-radius-card: 24px;
+  --app-radius-row: 14px;
   --app-radius-button: 999px;
   --app-radius-nav: 14px;
+  --choice-bg: var(--app-surface-container);
+  --choice-border: transparent;
+  --choice-gap: .5rem;
   --app-focus-ring: var(--app-primary);
-  --app-hero-start: #e9e8ff;
-  --app-hero-end: #c9c7ff;
-  --app-hero-ink: #1c1b5e;
-  --app-hero-muted: #3c3b80;
-  --app-hero-mark: #ffffff80;
   --app-shadow: none;
   --app-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC Variable", "Microsoft YaHei", system-ui, sans-serif;
   --ios-separator: #3c3c4326;
@@ -49,19 +48,11 @@
   --app-primary: #00787f;
   --app-primary-container: #d7f3f2;
   --app-on-primary-container: #00494e;
-  --app-hero-start: #dcf6f3;
-  --app-hero-end: #b3e9e3;
-  --app-hero-ink: #00393d;
-  --app-hero-muted: #1b5c5f;
 }
 .banira[data-ui-engine="konsta"][data-accent="blue"] {
   --app-primary: #0066d6;
   --app-primary-container: #ddeaff;
   --app-on-primary-container: #00367a;
-  --app-hero-start: #e1edff;
-  --app-hero-end: #bcd6ff;
-  --app-hero-ink: #082a5c;
-  --app-hero-muted: #2c4e80;
 }
 .banira[data-ui-engine="konsta"][data-color-mode="dark"] {
   color-scheme: dark;
@@ -90,11 +81,6 @@
   --app-on-gold: #ffd479;
   --app-blue: #15335c;
   --app-on-blue: #a8cfff;
-  --app-hero-start: #2a2870;
-  --app-hero-end: #4a3f9e;
-  --app-hero-ink: #fff;
-  --app-hero-muted: #d6d5ff;
-  --app-hero-mark: #ffffff1a;
   --ios-separator: #5454588c;
 }
 .banira[data-ui-engine="konsta"][data-color-mode="dark"][data-accent="teal"] {
@@ -102,16 +88,12 @@
   --app-on-primary: #002a30;
   --app-primary-container: #0e3a40;
   --app-on-primary-container: #b5f1fb;
-  --app-hero-start: #0c3b42;
-  --app-hero-end: #146470;
 }
 .banira[data-ui-engine="konsta"][data-color-mode="dark"][data-accent="blue"] {
   --app-primary: #0a84ff;
   --app-on-primary: #fff;
   --app-primary-container: #0b2f5c;
   --app-on-primary-container: #b9d9ff;
-  --app-hero-start: #0b2a5a;
-  --app-hero-end: #1a4c96;
 }
 
 .banira[data-ui-engine="konsta"] {
@@ -136,16 +118,19 @@
   .side-nav a { min-height: 44px; padding: .4rem .75rem; border-radius: 14px; gap: .7rem; font-weight: 500; color: var(--app-on-surface); }
   .side-nav a > svg { color: var(--app-primary); }
   .side-nav a:hover:not(.nav-current) { background: var(--app-surface-container); }
-  .side-nav a.nav-current { color: var(--app-on-primary); font-weight: 600; }
+  /* White is hard to read on the lighter dark-mode accents, so what is filled keeps the brand colour, as Konsta's own buttons do. */
+  .side-nav a.nav-current { color: #fff; font-weight: 600; }
   .side-nav a.nav-current > svg { color: inherit; }
   .side-nav .nav-indicator {
     border-radius: 14px;
-    background: linear-gradient(180deg, color-mix(in srgb, var(--app-primary) 82%, #fff), var(--app-primary));
-    box-shadow: inset 0 1px 0 #ffffff59, 0 6px 16px -8px var(--app-primary);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--k-color-primary) 93%, #fff), var(--k-color-primary));
+    box-shadow: inset 0 1px 0 #ffffff59, 0 6px 16px -8px var(--k-color-primary);
   }
+  :is(.answer-bubble[data-filled], .skip-link) { border-color: var(--k-color-primary); background: var(--k-color-primary); color: #fff; }
   .sidebar-account { border-top: .5px solid var(--ios-separator); padding-top: .55rem; }
 
-  .topbar { --topbar-height: 64px; }
+  /* The sidebar floats here, so the bar beside it keeps the page's own background. */
+  .topbar { --topbar-height: 64px; background: var(--app-surface); }
   .topbar-appearance { min-height: 44px; padding: 0 1rem; color: var(--app-on-surface); font-weight: 600; font-size: .94rem; }
   .topbar-appearance > svg { color: var(--app-primary); }
   .topbar .app-icon-button { color: var(--app-on-surface); }
@@ -155,7 +140,7 @@
   .brand-name { font-size: 1.5rem; font-weight: 700; letter-spacing: -.03em; }
 
   /* ================= Typography ================= */
-  .page-heading h1 { font-size: clamp(1.95rem, 3vw, 2.15rem); font-weight: 700; letter-spacing: -.022em; line-height: 1.15; }
+  .page-heading h1 { font-size: clamp(1.7rem, 2.6vw, 2rem); font-weight: 700; letter-spacing: -.015em; line-height: 1.25; }
   .page-heading p, .muted { color: var(--app-muted); }
   .section-heading h2, .surface-card h2 { font-size: 1.25rem; font-weight: 650; letter-spacing: -.015em; }
   .back-link { padding: .3rem .8rem .3rem .45rem; border-radius: 999px; font-size: 1rem; font-weight: 500; }
@@ -164,25 +149,15 @@
 
   /* ================= Content ================= */
   .surface-card { border-radius: var(--app-radius-card); }
-  .stat-card { border-radius: 24px; }
-  .stat-icon { border-radius: 50%; background: color-mix(in srgb, var(--tile-tone) 80%, transparent); }
-  .stat-value { font-weight: 700; letter-spacing: -.03em; }
-  .hero {
-    border-radius: 32px;
-    background: linear-gradient(125deg, var(--app-hero-start), var(--app-hero-end));
-  }
-  .hero::before { border-radius: 40%; opacity: .55; }
-  .hero h1 { font-weight: 750; letter-spacing: -.03em; }
   .skeleton { border-radius: 24px; }
   .empty-icon { border-radius: 50%; background: var(--app-surface-container); color: var(--app-primary); }
   .app-notice { border-radius: 18px; font-size: .94rem; }
 
   /* Student assignment list. */
-  .assignment-row { border-radius: 24px; }
+  .assignments-list { overflow: clip; }
   .assignment-icon { border-radius: 14px; background: color-mix(in srgb, var(--app-primary) 16%, transparent); color: var(--app-primary); }
   .assignment-icon.code-icon { background: color-mix(in srgb, #0a84ff 16%, transparent); color: #0a6fd6; }
   .assignment-title h3 { font-size: 1.0625rem; font-weight: 600; }
-  .count { background: var(--app-surface-container); }
 
   /* Native fields used alongside Konsta controls. */
   .app-field:not(.konsta-field, .library-field) :is(input, textarea, select) {
@@ -202,34 +177,10 @@
 
   input:is([type="checkbox"], [type="radio"]) { accent-color: var(--app-primary); }
 
-  /* Grouped answer rows around Konsta controls. */
-  .choice-list { gap: .5rem; }
-  .choice {
-    min-height: 52px;
-    padding: .7rem .95rem;
-    border: 0;
-    border-radius: 16px;
-    background: var(--app-surface-container);
-    box-shadow: inset 0 0 0 1.5px transparent;
-    transition: transform var(--spatial-fast-micro) var(--spatial-fast);
-  }
-  .choice:hover { background: var(--app-surface-high); }
-  .choice[data-checked="true"] { background: color-mix(in srgb, var(--app-primary) 15%, transparent); color: var(--app-on-surface); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-primary) 60%, transparent); }
-  .choice:has(:focus-visible) { outline-offset: 2px; }
-
-  /* Question navigator: round pills; answered tinted, current filled. */
-  .question-nav { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: .45rem; }
-  .question-nav button { min-height: 40px; border: 0; border-radius: 999px; background: var(--app-surface-container); color: var(--app-on-surface); font-weight: 600; }
-  .question-nav button[data-answered="true"] { background: color-mix(in srgb, var(--app-primary) 18%, transparent); color: var(--app-primary); }
-  .question-nav button[aria-current] { background: var(--app-primary); color: var(--app-on-primary); box-shadow: 0 6px 14px -6px var(--app-primary); }
-  .question-card h2 { font-size: 1.2rem; font-weight: 600; }
-
   /* Teacher pages. */
-  .publish-classes label { border: 0; border-radius: 999px; background: var(--app-surface-container); padding: .5rem .9rem .5rem .6rem; }
-  .publish-classes label:has(input:checked) { background: color-mix(in srgb, var(--app-primary) 15%, transparent); }
-  :is(.review-answer, .answer-review, .chart-values > div) { border-radius: 16px; background: var(--app-surface-container); }
-  .chart-values dd { font-weight: 650; }
-  .outline-link { border: 0; background: color-mix(in srgb, var(--app-primary) 14%, transparent); font-weight: 590; }
+  .check-group label { border: 0; border-radius: 999px; background: var(--app-surface-container); padding: .5rem .9rem .5rem .6rem; }
+  .check-group label:has(input:checked) { background: color-mix(in srgb, var(--app-primary) 15%, transparent); }
+  .outline-link { border: 0; background: color-mix(in srgb, var(--app-primary) 14%, transparent); color: var(--app-on-primary-container); font-weight: 590; }
   .html-panel iframe { border: 0; border-radius: 20px; box-shadow: inset 0 0 0 .5px var(--app-border); }
   .credentials { border-radius: 16px; }
 
@@ -238,7 +189,6 @@
   .appearance-options button[aria-pressed="true"] { background: color-mix(in srgb, var(--app-primary) 15%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--app-primary) 60%, transparent); }
 
   /* Login. */
-  .auth-hero { border-radius: 40px; }
   .auth-main { padding: 28px 26px; border-radius: 32px; }
 
   /* Inset grouped table. */
@@ -269,13 +219,10 @@
 .banira[data-ui-engine="konsta"][data-motion="full"] {
   :is(.konsta-button[data-variant="outlined"], .topbar-appearance, .topbar-avatar, .back-link):active { transform: scale(.95); transition-duration: .1s; }
   :is(.topbar-appearance, .topbar-avatar, .back-link) { transition: transform var(--spatial-fast-micro) var(--spatial-fast); }
-  .assignment-row { transition: transform var(--spatial-fast-micro) var(--spatial-fast); }
-  .assignment-row:active { transform: scale(.985); transition-duration: .1s; }
+  .choice { transition: transform var(--spatial-fast-micro) var(--spatial-fast); }
   .choice:active { transform: scale(.985); transition-duration: .1s; }
-  input:is([type="checkbox"], [type="radio"]):not([role="switch"]):checked { animation: ios-mark var(--spatial-fast-micro) var(--spatial-fast); }
   .side-nav a.nav-current > svg { animation: ios-tap var(--spatial-fast-micro) var(--spatial-fast); }
 }
-@keyframes ios-mark { from { transform: scale(.6); } }
 @keyframes ios-tap { 40% { transform: scale(1.18); } }
 
 @media (max-width: 920px) {
@@ -286,9 +233,9 @@
     .app-shell { display: block; }
     .topbar { --topbar-height: 56px; padding: 0 10px; }
     .topbar-appearance { padding-inline: .8rem; }
-    .page-heading h1 { font-size: 2.125rem; }
+    .page-heading h1 { font-size: 1.75rem; }
     .main-content { padding: 4px 16px 40px; }
-    .app-shell[data-role="student"] .main-content { padding-bottom: 116px; }
+    .app-shell[data-role="student"]:not([data-focus]) .main-content { padding-bottom: 116px; }
     .bottom-nav {
       inset: auto 14px max(12px, env(safe-area-inset-bottom));
       padding: 5px;
@@ -298,7 +245,7 @@
     .bottom-nav .side-nav { --nav-gap: 0px; }
     .bottom-nav .side-nav a { min-height: 54px; gap: 0; padding-inline: 2px; border-radius: 999px; font-size: .66rem; font-weight: 600; color: var(--app-on-surface); }
     .bottom-nav .side-nav a > svg { color: inherit; width: 24px; height: 24px; }
-    .bottom-nav .side-nav a.nav-current { color: var(--app-primary); }
+    .bottom-nav .side-nav a.nav-current { color: var(--app-on-primary-container); }
     .bottom-nav .side-nav a:hover:not(.nav-current) { background: transparent; }
     .bottom-nav .nav-indicator { border-radius: 999px; background: var(--app-primary-container); box-shadow: none; }
     /* A dialog becomes a sheet floating 8px in from the screen's edges. */
@@ -311,13 +258,11 @@
     }
     .dialog-actions { flex-direction: column-reverse; align-items: stretch; }
     .dialog-actions .app-button { width: 100%; }
-    .stat-card { border-radius: 22px; }
-    .assignment-row { border-radius: 22px; }
   }
 }
 
 @media (prefers-contrast: more) {
-  .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-card, .assignment-row, .sidebar, .bottom-nav, .app-dialog, .konsta-button[data-variant="outlined"]) {
+  .banira[data-ui-engine="konsta"] :is(.surface-card, .stat-grid, .assignments-list, .sidebar, .bottom-nav, .app-dialog, .konsta-button[data-variant="outlined"]) {
     outline: 1px solid currentColor;
   }
 }
