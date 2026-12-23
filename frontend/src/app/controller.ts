@@ -8,7 +8,7 @@ import type {
 } from './ai'
 import type { ExportsPage, ImportKind, ScheduleInput, SchedulePage, SpreadsheetExportInput, SpreadsheetPreview, SupplementPage } from './publications'
 import type { PracticeResult, PracticeSet, ReviewPage, ReviewState } from './practice'
-import type { LiveQuizState, LiveReceipt, QuizAction, QuizInput, QuizList } from './live'
+import type { LiveQuizState, LiveReceipt, QuizAction, QuizInput, QuizList, QuizReport } from './live'
 import type {
   AssemblyInput, AssemblyPreview, AuthorQuestion, BankQuestion, BankRevision, HomeworkDocument, TeacherDraft, TeacherDraftSummary,
 } from './homeworkEditor'
@@ -129,6 +129,7 @@ export type UiAction =
   | { type: 'live:create'; input: QuizInput }
   | { type: 'live:control'; id: string; action: QuizAction; revision: number; durationSeconds?: number }
   | { type: 'live:join'; id: string }
+  | { type: 'live:report'; id: string }
   | { type: 'live:answer'; id: string; roundId: string; requestId: string; baseRevision: number; answer: Answer }
   | { type: 'ai:generate'; input: GenerationInput }
   | { type: 'ai:cancel-generation'; id: string }
@@ -174,7 +175,7 @@ export type Outcome =
   | { ok: true; partial?: boolean; message?: string; publicationPreview?: PublicationPreview; credentials?: TemporaryCredential[]; draft?: TeacherDraft;
       templateId?: string; versionId?: string; bankItem?: BankQuestion; assembly?: AssemblyPreview; addedCount?: number;
       spreadsheet?: SpreadsheetPreview; draftId?: string; practiceSet?: PracticeSet; practiceResult?: PracticeResult;
-      quizId?: string; liveQuestions?: ListPage<{ id: string; text: string; kind: string }>; liveReceipt?: LiveReceipt;
+      quizReport?: QuizReport; quizId?: string; liveQuestions?: ListPage<{ id: string; text: string; kind: string }>; liveReceipt?: LiveReceipt;
       generationId?: string; conversationId?: string; workbook?: Blob }
   | { ok: false; message: string; code?: string; issues?: FieldIssue[]; currentDraft?: TeacherDraft }
 

@@ -61,7 +61,7 @@ onUnmounted(() => window.removeEventListener('keydown', navigate))
           <strong v-if="current.type !== 'true_false'">{{ optionLabel(index) }}.</strong>
           <span v-if="lite">{{ choice.text }}</span>
           <RichContent v-else :value="choice.text" :format="choice.format" no-links />
-          <progress :value="choice.count" :max="current.submitted || 1" :aria-label="'选项 ' + optionLabel(index) + ' 的人数'" />
+          <progress :value="choice.count" :max="current.submitted || 1" :aria-label="(current.type === 'true_false' ? choice.text : '选项 ' + optionLabel(index)) + ' 的人数'" />
           <strong>{{ choice.count }} 人</strong>
           <strong v-if="choice.correct">✓ 正确选项</strong>
         </div>

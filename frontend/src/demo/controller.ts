@@ -452,7 +452,7 @@ export function createDemoController(router: Router) {
       switch (action.type) {
         case 'page:refresh': return { ok: true }
         case 'live:questions': case 'live:create':
-        case 'live:control': case 'live:join': case 'live:answer':
+        case 'live:control': case 'live:join': case 'live:answer': case 'live:report':
           return live.execute(action)
         case 'logout':
         case 'page:reload':

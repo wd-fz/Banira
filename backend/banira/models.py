@@ -561,6 +561,9 @@ class LiveRound(db.Model):
     position: Mapped[int]
     question: Mapped[dict[str, Any]] = mapped_column(db.JSON)
     rule: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    explanation: Mapped[str | None] = mapped_column(db.Text)
+    explanation_format: Mapped[str | None] = mapped_column(db.String(8))
+    projection_mode: Mapped[str] = mapped_column(default="hidden", server_default="hidden")
     state: Mapped[str]
     opens_at: Mapped[datetime | None]
     closes_at: Mapped[datetime | None]

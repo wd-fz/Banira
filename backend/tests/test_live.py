@@ -12,7 +12,8 @@ from banira.models import LiveResponse, Submission, db
 TEACHER = "/teacher/live-quizzes"
 STUDENT = "/student/live-quizzes"
 QUESTIONS = [
-    {"id": "one", "type": "true_false", "content": "课堂第一题", "maxScoreUnits": 100, "grading": {"answer": True}},
+    {"id": "one", "type": "true_false", "content": "课堂第一题", "maxScoreUnits": 100,
+     "explanation": "**私有讲解**", "grading": {"answer": True}},
     {"id": "two", "type": "true_false", "content": "尚未开放的第二题", "maxScoreUnits": 100, "grading": {"answer": False}},
 ]
 
@@ -25,10 +26,10 @@ def classroom(app, *, allow_changes=True, include_unopened=False):
     teacher = sign_in(app, "live-teacher")
     room = create_class(teacher, "合成课堂")
     enroll(app, room, learner)
-    questions = list(QUESTIONS)
+    questions = [{**QUESTIONS[0], "explanationFormat": "markdown"}, QUESTIONS[1]]
     if include_unopened:
         questions.append({**QUESTIONS[1], "id": "three", "content": "课堂中没有开放的第三题"})
-    document = {"schemaVersion": 1, "renderer": "native", "title": "合成课堂题目", "questions": questions}
+    document = {"schemaVersion": 2, "renderer": "native", "title": "合成课堂题目", "questions": questions}
     imported = local_import(teacher, json.dumps(document).encode())
     assert imported.status_code == 201
     version = imported.json["versionId"]
@@ -49,7 +50,8 @@ def command(teacher, quiz, revision, action):
 def test_live_round_resumes_and_reveals_only_authorized_data(app, monkeypatch):
     teacher, student, quiz, room, owner = classroom(app)
     path = f"{STUDENT}/{quiz}"
-    assert student.get(f"/api/v1{path}/state").status_code == 404
+    lobby = student.get(f"/api/v1{path}/state").json
+    assert lobby["state"] == "LOBBY" and not lobby["joined"] and not lobby["round"]
     clock = now()
     monkeypatch.setattr(live, "now", lambda: clock)
     started = command(teacher, quiz, 0, "start")
@@ -121,3 +123,104 @@ def test_teacher_can_publish_closed_rounds_after_skipping_reveal(app):
     ]
     projector = teacher.get(f"/api/v1{TEACHER}/{quiz}/projection").json
     assert "results" not in projector and "solution" not in projector["round"]
+
+
+def test_waiting_room_is_live_until_start_and_never_shows_questions(app, monkeypatch):
+    teacher, student, quiz, room, owner = classroom(app)
+    path = f"{STUDENT}/{quiz}"
+    teacher_path = f"/api/v1{TEACHER}/{quiz}"
+    clock = now()
+    monkeypatch.setattr(live, "now", lambda: clock)
+    outsider = sign_in(app, "live-stranger")
+    assert change(outsider, "POST", path + "/join").status_code == 404
+    assert outsider.get("/api/v1" + STUDENT).json["total"] == 0
+    assert student.get("/api/v1" + STUDENT + "?status=active").json["items"][0]["state"] == "LOBBY"
+    for _ in range(2):
+        joined = change(student, "POST", path + "/join")
+        assert joined.status_code == 200 and joined.json["joinedCount"] == 1 and joined.json["joined"]
+        assert not joined.json["round"] and "课堂第一题" not in joined.get_data(as_text=True)
+    clock += timedelta(minutes=5)
+    assert teacher.get(teacher_path).json["joinedCount"] == 1
+    assert teacher.get(teacher_path + "/projection").json["round"] is None
+    late = account(app, "waiting-for-start", "student", owner)
+    enroll(app, room, late)
+    waiting = sign_in(app, "waiting-for-start")
+    assert change(waiting, "POST", path + "/join").json["joinedCount"] == 2
+    assert change(teacher, "DELETE", f"/teacher/classes/{room}/students/{late}").status_code == 200
+    assert teacher.get(teacher_path).json["joinedCount"] == 1
+    assert waiting.get(f"/api/v1{path}/state").status_code == 404
+    assert waiting.get("/api/v1" + STUDENT).json["total"] == 0
+    enroll(app, room, account(app, "added-before-start", "student", owner))
+    current = command(teacher, quiz, 0, "start").json
+    assert current["audienceCount"] == 2 and current["joinedCount"] == 1
+    assert current["round"]["closesAt"] == live.iso(clock + timedelta(seconds=5))
+    assert student.get(f"/api/v1{path}/state").json["round"]["state"] == "OPEN"
+    assert change(waiting, "POST", path + "/join").status_code == 404
+    late_client = sign_in(app, "added-before-start")
+    assert change(late_client, "POST", path + "/join").json["joinedCount"] == 2
+
+
+def test_private_report_and_opt_in_projector_do_not_mix(app):
+    teacher, student, quiz, room, owner = classroom(app, include_unopened=True)
+    path = f"{STUDENT}/{quiz}"
+    console = f"/api/v1{TEACHER}/{quiz}"
+    report = console + "/report"
+    view = console + "/projection"
+    others = []
+    for index in range(6):
+        name = f"extra-live-{index}"
+        enroll(app, room, account(app, name, "student", owner))
+        others.append(sign_in(app, name))
+    assert teacher.get(report).status_code == 409
+    assert student.get(report).status_code == 403
+    assert sign_in(app, "live-other-teacher").get(report).status_code == 404
+    assert command(teacher, quiz, 0, "project-answer").status_code == 409
+    for client in [student, *others[:-1]]:
+        assert change(client, "POST", path + "/join").status_code == 200
+    active = command(teacher, quiz, 0, "start").json
+    url = path + "/rounds/" + active["round"]["id"] + "/response"
+    for i, client in enumerate([student, *others[:4]]):
+        assert change(client, "PUT", url, json={
+            "answer": i % 2 == 0, "requestId": f"report-test-{i}", "baseRevision": 0,
+        }).status_code == 200
+    hidden = {"solution", "distribution", "explanation", "explanationFormat", "scoreUnits", "receipt"}
+    for revision in (1, 2):
+        assert command(teacher, quiz, revision, "project-explanation").status_code == 409
+        before = teacher.get(view)
+        assert before.json["round"]["responseCount"] == 5
+        assert not hidden.intersection(before.json["round"])
+        assert "私有讲解" not in before.get_data(as_text=True)
+        assert "私有讲解" not in student.get(f"/api/v1{path}/state").get_data(as_text=True)
+        if revision == 1:
+            assert command(teacher, quiz, revision, "close").status_code == 200
+    revealed = command(teacher, quiz, 2, "reveal").json["round"]
+    assert revealed["projectionMode"] == "hidden"
+    assert [item["count"] for item in revealed["distribution"]] == [3, 2]
+    result = student.get(f"/api/v1{path}/state").json["round"]
+    assert result["explanation"] == "**私有讲解**" and result["explanationFormat"] == "markdown"
+    projected = teacher.get(view).json["round"]
+    assert "solution" not in projected and "explanation" not in projected
+    assert command(teacher, quiz, 3, "project-answer").status_code == 200
+    projected = teacher.get(view).json["round"]
+    assert projected["solution"] is True and "explanation" not in projected
+    assert command(teacher, quiz, 4, "project-explanation").status_code == 200
+    assert teacher.get(view).json["round"]["explanation"] == "**私有讲解**"
+    assert command(teacher, quiz, 5, "hide-answer").status_code == 200
+    assert "solution" not in teacher.get(view).json["round"]
+    assert command(teacher, quiz, 6, "next").status_code == 200
+    assert not hidden.intersection(teacher.get(view).json["round"])
+    assert command(teacher, quiz, 7, "end").status_code == 200
+    private = teacher.get(report)
+    assert private.headers["Cache-Control"] == "no-store"
+    assert [member["username"] for member in private.json["members"] if not member["joined"]] == ["extra-live-5"]
+    first, second, third = private.json["rounds"]
+    assert first["correctCount"] == 3 and first["responseCount"] == 5 and first["correctRate"] == 60
+    assert first["distribution"] == revealed["distribution"]
+    assert [m["username"] for m in private.json["members"] if m["id"] in first["missing"]] == ["extra-live-4"]
+    assert second["correctRate"] is None and len(second["missing"]) == 6
+    assert not third["opened"] and not third["missing"]
+    assert "scoreUnits" not in private.get_data(as_text=True)
+    for response in (teacher.get(view), teacher.get(console), student.get(f"/api/v1{path}/state")):
+        assert "extra-live" not in response.get_data(as_text=True)
+        assert not {"members", "missing", "report"}.intersection(response.json)
+    assert student.get(f"/api/v1{path}/state").json["results"][0]["explanation"] == "**私有讲解**"

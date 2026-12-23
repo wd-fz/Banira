@@ -1,4 +1,4 @@
-import type { Answer, ListPage, Option, Question } from './models'
+import type { Answer, ContentFormat, ListPage, Option, Question } from './models'
 
 export interface QuizSummary {
   id: string
@@ -17,6 +17,25 @@ export interface QuizList {
 }
 
 export type QuizAction = 'start' | 'close' | 'reveal' | 'next' | 'end' | 'cancel' | 'reveal-all'
+  | 'project-answer' | 'project-explanation' | 'hide-answer'
+
+export type ChoiceCount = { id: string; label: string; count: number }
+export interface QuizReport {
+  members: { id: string; username: string; displayName: string; joined: boolean }[]
+  rounds: {
+    number: number
+    question: Question
+    opened: boolean
+    responseCount: number
+    correctCount: number
+    correctRate: number | null
+    distribution: ChoiceCount[]
+    missing: string[]
+  }[]
+}
+
+interface Explanation { explanation?: string; explanationFormat?: ContentFormat }
+
 export interface QuizInput {
   title: string
   classIds: string[]
@@ -41,19 +60,20 @@ export interface LiveQuizState extends QuizSummary {
   unrevealedCount: number
   joined: boolean
   allowChanges: boolean
-  round: {
+  round: Explanation & {
     id: string
     number: number
     state: 'OPEN' | 'CLOSED' | 'REVEALED'
     question: Question
     closesAt: string
     responseCount: number
-    distribution?: { id: string; label: string; count: number }[] | null
+    distribution?: ChoiceCount[] | null
+    projectionMode?: 'hidden' | 'answer' | 'explanation'
     receipt?: LiveReceipt
     scoreUnits?: number
     solution?: Answer
   } | null
-  results?: { number: number; question: Question; answer: Answer; scoreUnits: number; solution: Answer }[]
+  results?: (Explanation & { number: number; question: Question; answer: Answer; scoreUnits: number; solution: Answer })[]
 }
 
 export const quizStateName = { LOBBY: '待开始', ACTIVE: '进行中', ENDED: '已结束', CANCELLED: '已取消' } as const

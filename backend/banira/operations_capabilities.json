@@ -84,6 +84,7 @@
     {"role": "teacher", "method": "GET", "path": "/api/v1/teacher/live-quizzes/<quiz_id>", "endpoint": "live.teacher_state", "reauth": false},
     {"role": "teacher", "method": "POST", "path": "/api/v1/teacher/live-quizzes/<quiz_id>/control", "endpoint": "live.control", "reauth": false},
     {"role": "teacher", "method": "GET", "path": "/api/v1/teacher/live-quizzes/<quiz_id>/projection", "endpoint": "live.projection", "reauth": false},
+    {"role": "teacher", "method": "GET", "path": "/api/v1/teacher/live-quizzes/<quiz_id>/report", "endpoint": "live.report", "reauth": false},
     {"role": "teacher", "method": "GET", "path": "/api/v1/teacher/live-quizzes/questions", "endpoint": "live.question_options", "reauth": false},
     {"role": "teacher", "method": "GET", "path": "/api/v1/teacher/question-bank", "endpoint": "bank.list_questions", "reauth": false},
     {"role": "teacher", "method": "POST", "path": "/api/v1/teacher/question-bank", "endpoint": "bank.new_question", "reauth": false},
