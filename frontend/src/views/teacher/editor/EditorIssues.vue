@@ -3,7 +3,6 @@ import { computed, nextTick, onUnmounted, ref } from 'vue'
 import type { FieldIssue } from '../../../app/controller'
 import { optionLabel } from '../../../app/format'
 import type { AuthorQuestion } from '../../../app/homeworkEditor'
-import EditorButton from './EditorButton.vue'
 
 const props = defineProps<{
   lite?: boolean
@@ -34,7 +33,7 @@ function describe({ path, message }: FieldIssue) {
   if (sample) {
     const test = sample[1] === 'grading.tests'
     const part = sample[3] === 'scoreUnits' ? 'score' : sample[3] === 'output' ? 'output' : 'input'
-    const name = `${test ? '隐藏用例' : '样例'} ${Number(sample[2]) + 1}`
+    const name = `${test ? '隐藏用例' : '示例'} ${Number(sample[2]) + 1}`
     const hint = part === 'score' ? '分值须大于 0，最多两位小数' : `请检查${part === 'output' ? '输出' : '输入'}文本`
     return entry(`${test ? 'test' : 'sample'}-${sample[2]}-${part}`, `${name}，${hint}`)
   }
@@ -113,7 +112,7 @@ async function locate(row: ReturnType<typeof describe>) {
 </script>
 
 <template>
-  <ul v-if="entries.length" ref="list" class="stack" aria-label="检查结果">
-    <li v-for="row in entries" :key="row.text"><EditorButton :lite="lite" @click="locate(row)">{{ row.text }}</EditorButton></li>
+  <ul v-if="entries.length" ref="list" class="problem-list" aria-label="检查结果">
+    <li v-for="row in entries" :key="row.text"><button type="button" @click="locate(row)">{{ row.text }}</button></li>
   </ul>
 </template>

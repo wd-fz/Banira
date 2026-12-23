@@ -42,33 +42,37 @@ function selectCurrentPage() {
 
 <template>
   <div class="page-stack">
-    <header class="page-heading"><div><RouterLink :to="{ name: 'teacher-publication', params: { id: String(route.params.id) } }">发布详情</RouterLink>
+    <header class="page-heading"><div><RouterLink class="back-link" :to="{ name: 'teacher-publication', params: { id: String(route.params.id) } }">发布详情</RouterLink>
       <h1 v-if="!lite" id="page-title" tabindex="-1">补发学生</h1>
     </div></header>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="success != null" role="status">已补发给 {{ success }} 名学生。</p>
     <section v-if="model.available" class="surface-card stack">
-      <p v-if="!model.students.items.length">当前没有可补发的学生。</p>
-      <fieldset v-else :disabled="pending || Boolean(preview)">
-        <legend>原班级中尚未收到作业的学生</legend>
-        <EditorButton :lite="lite" @click="selectCurrentPage">选择本页全部</EditorButton>
+      <p v-if="!model.students.items.length" class="empty-note">当前没有可补发的学生。</p>
+      <div v-else class="section-heading">
+        <h2>原班级中尚未收到作业的学生</h2>
+        <EditorButton :lite="lite" quiet :disabled="pending || Boolean(preview)" @click="selectCurrentPage">选择本页全部</EditorButton>
+      </div>
+      <fieldset v-if="model.students.items.length" class="check-group" :disabled="pending || Boolean(preview)" aria-label="补发学生">
         <p v-for="item in model.students.items" :key="item.id">
           <label><input v-model="selection" type="checkbox" :value="item.id"> {{ item.displayName }}（{{ item.username }}）</label>
         </p>
       </fieldset>
       <div v-if="preview" class="button-row">
         <p>将补发给 {{ preview.amount }} 名学生。</p>
-        <EditorButton :lite="lite" :disabled="pending" @click="preview = undefined">返回修改</EditorButton>
         <EditorButton :lite="lite" :disabled="pending || !preview.amount" primary @click="send">确认补发</EditorButton>
+        <EditorButton :lite="lite" quiet :disabled="pending" @click="preview = undefined">返回修改</EditorButton>
       </div>
-      <div v-else-if="selection.length"><EditorButton :lite="lite" :disabled="pending" @click="check">预览补发（{{ selection.length }} 人）</EditorButton></div>
+      <div v-else-if="selection.length"><EditorButton :lite="lite" primary :disabled="pending" @click="check">预览补发（{{ selection.length }} 人）</EditorButton></div>
       <LitePagination v-if="lite" :rows="model.students" />
       <Pagination v-else :total="model.students.total" :page="model.students.page" :page-size="model.students.pageSize" @page="page" />
     </section>
-    <p v-else>答案已到公开时间，需要创建新作业才能补发。</p>
+    <p v-else class="surface-card">答案已到公开时间，需要创建新作业才能补发。</p>
     <section v-if="model.history.length" class="surface-card stack">
       <h2>补发记录</h2>
-      <ul><li v-for="item in model.history" :key="item.id">{{ formatDate(item.createdAt) }} · 原名单 {{ item.previousCount }} 人 · 新增 {{ item.addedCount }} 人</li></ul>
+      <ul class="row-list"><li v-for="item in model.history" :key="item.id">
+        <span class="row-main">新增 {{ item.addedCount }} 人</span> <span class="row-meta">原名单 {{ item.previousCount }} 人 · {{ formatDate(item.createdAt) }}</span>
+      </li></ul>
     </section>
   </div>
 </template>

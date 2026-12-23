@@ -45,13 +45,13 @@ const insights = computed(() => knowledgeInsights(props.detail))
       <div class="an-hero-score"><strong>{{ percent(stat.rate) }}</strong><span>得分率 · 满分率 {{ percent(stat.fullRate) }}</span></div>
     </section>
 
-    <div class="an-kpis five">
-      <div v-for="band in (['low', 'mid', 'good', 'high'] as const)" :key="band" class="an-kpi" :data-level="band">
+    <div class="an-kpis">
+      <div v-for="band in (['low', 'mid', 'good', 'high'] as const)" :key="band" class="an-kpi">
         <span class="an-kpi-label">{{ levelNames[band] }}</span>
         <span class="an-kpi-value">{{ bands[band] }}<small>人</small></span>
         <span class="an-meter"><span :style="meter(detail.students.length ? bands[band] * 100 / detail.students.length : 0)" /></span>
       </div>
-      <div class="an-kpi" :data-level="spread != null && spread >= 20 ? 'mid' : 'good'">
+      <div class="an-kpi">
         <span class="an-kpi-label">题目间差距</span>
         <span class="an-kpi-value">{{ spread ?? '—' }}<small v-if="spread != null">个百分点</small></span>
         <span class="an-kpi-detail">最高与最低得分率之差</span>

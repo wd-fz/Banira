@@ -64,7 +64,7 @@ function browse(path = '', cursor?: string) {
         :hint="format === 'zip' ? 'ZIP 上限 20 MiB' : '文件上限 2 MiB'" />
       <AppFile v-if="format === 'html'" v-model="questions" label="私有题目定义" accept=".json,application/json" hint="选择配套的 questions.json。" :disabled="pending" required />
       <AppNotice v-if="format !== 'json'">请勿在公开 HTML、脚本或其他资源中放入标准答案、判分逻辑、凭据或真实学生资料。</AppNotice>
-      <AppNotice :error="error" :issues="issues" />
+      <AppNotice :error="error" :issues="issues" in-file />
       <div class="dialog-actions"><AppButton type="submit" :loading="pending"><Upload :size="18" aria-hidden="true" /> 校验并导入</AppButton></div>
     </form>
     <AppEmpty v-else-if="!sources.length" title="尚未配置云端导入来源" description="可以使用本地作业文件。" />
@@ -74,7 +74,7 @@ function browse(path = '', cursor?: string) {
         <AppButton variant="outlined" type="submit" :loading="pending">浏览文件</AppButton>
       </form>
       <AppNotice>请确认公开资源中只包含可下发给学生的内容。</AppNotice>
-      <AppNotice :error="error" :issues="issues" />
+      <AppNotice :error="error" :issues="issues" in-file />
       <div v-if="remote" class="section-stack">
         <div class="section-heading">
           <p class="muted">{{ remote.path || '根目录' }}</p>

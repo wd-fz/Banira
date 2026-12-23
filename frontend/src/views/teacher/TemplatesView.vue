@@ -37,8 +37,8 @@ const headers = [
     <AppTable :rows="model.templates" :headers="headers" label="作业模板列表" empty="尚未导入作业" @page="page">
       <template #default="{ row }">
         <td><RouterLink :to="{ name: 'teacher-template', params: { id: row.id } }">{{ row.title }}</RouterLink></td>
-        <td><AppChip :tone="row.renderer === 'html' ? 'secondary' : 'primary'">{{ row.renderer === 'html' ? 'HTML' : 'JSON' }}</AppChip></td>
-        <td>{{ row.versionCount }} 个</td><td>{{ formatDate(row.updatedAt) }}</td>
+        <td data-label="类型"><AppChip :tone="row.renderer === 'html' ? 'secondary' : 'primary'">{{ row.renderer === 'html' ? 'HTML' : 'JSON' }}</AppChip></td>
+        <td data-label="历史版本">{{ row.versionCount }} 个</td><td data-label="最近更新">{{ formatDate(row.updatedAt) }}</td>
       </template>
     </AppTable>
     <TemplateImport :open="open" :sources="model.sources" :source-files="model.sourceFiles" @close="open = false" @imported="notice = $event; open = false" />

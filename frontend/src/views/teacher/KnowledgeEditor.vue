@@ -14,6 +14,10 @@ export interface TaggableQuestion { id: string; type: Question['type']; content:
 
 const props = defineProps<{ versionId: string; questions: TaggableQuestion[]; suggestions: string[] }>()
 const { pending, error, notice, issues, run, clear } = useOperation()
+const problems = computed(() => issues.value.map(issue => {
+  const index = props.questions.findIndex(question => issue.path === `questions.${question.id}`)
+  return index < 0 ? issue : { path: `第 ${index + 1} 题`, message: issue.message }
+}))
 const id = useId()
 const LIMIT = 8
 const LENGTH = 40
@@ -104,7 +108,7 @@ async function save() {
         <p v-if="hint[question.id]" class="kn-hint" role="status">{{ hint[question.id] }}</p>
       </li>
     </ol>
-    <AppNotice :error="error" :issues="issues" :notice="notice" />
+    <AppNotice :error="error" :issues="problems" :notice="notice" />
     <div class="kn-actions">
       <AppButton :loading="pending" :disabled="!dirty && !Object.values(drafts).some(value => value?.trim())" @click="save"><Check :size="17" aria-hidden="true" /> 保存知识点</AppButton>
       <AppButton v-if="dirty" variant="text" :disabled="pending" @click="reset">撤销修改</AppButton>

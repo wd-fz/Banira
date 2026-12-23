@@ -43,10 +43,10 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
     </section>
 
     <div class="an-kpis">
-      <div class="an-kpi" :data-level="level(stat.submissionRate)"><span class="an-kpi-label">提交率</span><span class="an-kpi-value">{{ percent(stat.submissionRate) }}</span><span class="an-meter"><span :style="meter(stat.submissionRate)" /></span></div>
-      <div class="an-kpi" :data-level="level(stat.medianRate)"><span class="an-kpi-label">中位数</span><span class="an-kpi-value">{{ percent(stat.medianRate) }}</span><span class="an-kpi-detail">最高 {{ percent(stat.best) }} · 最低 {{ percent(stat.worst) }}</span></div>
-      <div class="an-kpi" :data-level="level(stat.passRate)"><span class="an-kpi-label">及格率</span><span class="an-kpi-value">{{ percent(stat.passRate) }}</span><span class="an-meter"><span :style="meter(stat.passRate)" /></span></div>
-      <div class="an-kpi" :data-level="stat.pending ? 'mid' : 'high'"><span class="an-kpi-label">待批改</span><span class="an-kpi-value">{{ stat.pending }}<small>份</small></span></div>
+      <div class="an-kpi"><span class="an-kpi-label">提交率</span><span class="an-kpi-value">{{ percent(stat.submissionRate) }}</span><span class="an-meter"><span :style="meter(stat.submissionRate)" /></span></div>
+      <div class="an-kpi"><span class="an-kpi-label">中位数</span><span class="an-kpi-value">{{ percent(stat.medianRate) }}</span><span class="an-kpi-detail">最高 {{ percent(stat.best) }} · 最低 {{ percent(stat.worst) }}</span></div>
+      <div class="an-kpi"><span class="an-kpi-label">及格率</span><span class="an-kpi-value">{{ percent(stat.passRate) }}</span><span class="an-meter"><span :style="meter(stat.passRate)" /></span></div>
+      <div class="an-kpi"><span class="an-kpi-label">待批改</span><span class="an-kpi-value">{{ stat.pending }}<small>份</small></span></div>
     </div>
 
     <section class="surface-card an-card" aria-labelledby="ad-insights">

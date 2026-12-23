@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { level, levelNames, percent } from '../../../app/analytics'
 import type { Dashboard } from '../../../app/analytics'
+import AppButton from '../../../ui/components/AppButton.vue'
 import type { Palette } from './charts'
 import { distributionOption, heatmapOption, radarOption, rankingOption, trendOption } from './charts'
 import EChart from './EChart.vue'
@@ -33,46 +34,46 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
 <template>
   <div class="an">
     <div class="an-kpis">
-      <div class="an-kpi" data-level="none" style="--an-tone: var(--app-primary)">
+      <div class="an-kpi">
         <span class="an-kpi-label">学生 / 作业</span>
         <span class="an-kpi-value">{{ kpis.students }}<small>人</small> · {{ kpis.assignments }}<small>份</small></span>
         <span class="an-kpi-detail">应交 {{ kpis.expected }} 份，已交 {{ kpis.submitted }} 份</span>
       </div>
-      <div class="an-kpi" :data-level="level(kpis.submissionRate)">
+      <div class="an-kpi">
         <span class="an-kpi-label">提交率</span>
         <span class="an-kpi-value">{{ percent(kpis.submissionRate) }}</span>
         <span class="an-kpi-detail">{{ kpis.expected - kpis.submitted }} 份尚未提交</span>
         <span class="an-meter"><span :style="meter(kpis.submissionRate)" /></span>
       </div>
-      <div class="an-kpi" :data-level="level(kpis.averageRate)">
+      <div class="an-kpi">
         <span class="an-kpi-label">平均得分率</span>
         <span class="an-kpi-value">{{ percent(kpis.averageRate) }}</span>
         <span class="an-kpi-detail">中位数 {{ percent(kpis.medianRate) }}<template v-if="kpis.deviation != null"> · 标准差 {{ kpis.deviation.toFixed(1) }}</template></span>
         <span class="an-meter"><span :style="meter(kpis.averageRate)" /></span>
       </div>
-      <div class="an-kpi" :data-level="level(kpis.passRate)">
+      <div class="an-kpi">
         <span class="an-kpi-label">及格率（≥60%）</span>
         <span class="an-kpi-value">{{ percent(kpis.passRate) }}</span>
         <span class="an-kpi-detail">基于 {{ kpis.graded }} 份已批改作业</span>
         <span class="an-meter"><span :style="meter(kpis.passRate)" /></span>
       </div>
-      <div class="an-kpi" data-level="high">
+      <div class="an-kpi">
         <span class="an-kpi-label">优秀率（≥85%）</span>
         <span class="an-kpi-value">{{ percent(kpis.excellentRate) }}</span>
-        <span class="an-kpi-detail">分数段分布见右侧图表</span>
+        <span class="an-kpi-detail">得分率达到 85% 的作业占比</span>
         <span class="an-meter"><span :style="meter(kpis.excellentRate)" /></span>
       </div>
-      <div class="an-kpi" :data-level="kpis.pending ? 'mid' : 'high'">
+      <div class="an-kpi">
         <span class="an-kpi-label">待批改</span>
         <span class="an-kpi-value">{{ kpis.pending }}<small>份</small></span>
         <span class="an-kpi-detail">{{ kpis.pending ? '批改后计入得分统计' : '全部批改完毕' }}</span>
       </div>
-      <button type="button" class="an-kpi an-kpi-button" :data-level="kpis.knowledgePoints ? 'good' : 'none'" @click="emit('tab', 'knowledge')">
+      <button type="button" class="an-kpi an-kpi-button" @click="emit('tab', 'knowledge')">
         <span class="an-kpi-label">知识点</span>
         <span class="an-kpi-value">{{ kpis.knowledgePoints }}<small>个</small></span>
         <span class="an-kpi-detail">{{ kpis.knowledgePoints ? `${kpis.taggedQuestions} 道题已标注` : '可选，标注后按知识点分析' }}</span>
       </button>
-      <button type="button" class="an-kpi an-kpi-button" :data-level="board.attention.length ? 'low' : 'high'" @click="emit('tab', 'students')">
+      <button type="button" class="an-kpi an-kpi-button" @click="emit('tab', 'students')">
         <span class="an-kpi-label">需要关注</span>
         <span class="an-kpi-value">{{ board.attention.length }}<small>人</small></span>
         <span class="an-kpi-detail">未交、低分或相对班均下降</span>
@@ -103,7 +104,7 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
       </section>
       <section v-if="kpis.knowledgePoints" class="surface-card an-card an-span-6" aria-labelledby="an-heat">
         <header><div><h2 id="an-heat">{{ classes.length > 1 ? '班级 × 知识点' : '知识点雷达' }}</h2>
-          <p>{{ classes.length > 1 ? '每个格子是该班在该知识点上的得分率，颜色越红越需要加强。' : '各知识点得分率一览，越靠外掌握越好。' }}</p></div></header>
+          <p>{{ classes.length > 1 ? '每个格子是该班在该知识点上的得分率，颜色越淡越需要加强。' : '各知识点得分率一览，越靠外掌握越好。' }}</p></div></header>
         <template v-if="scoredKnowledge.length">
           <EChart v-if="classes.length > 1" :option="heatmap" label="各班级在各知识点上的得分率热力图" :height="`${Math.max(240, classes.length * 48 + 110)}px`" />
           <EChart v-else-if="scoredKnowledge.length >= 3" :option="radar" label="知识点得分率雷达图" height="320px" />
@@ -135,7 +136,7 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
         </div>
         <p v-else class="an-empty">还没有班级。</p>
       </section>
-      <section class="surface-card an-card an-span-5" aria-labelledby="an-attention">
+      <section class="surface-card an-card an-span-5 an-tall" aria-labelledby="an-attention">
         <header><div><h2 id="an-attention">需要关注的学生</h2><p>按跟进优先级列出前 5 人。无截止时间的作业单独统计。</p></div></header>
         <ul v-if="board.attention.length" class="an-list">
           <li v-for="item in board.attention.slice(0, 5)" :key="item.id">
@@ -146,10 +147,9 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
           </li>
         </ul>
         <p v-else class="an-empty">没有需要特别关注的学生。</p>
-        <button v-if="board.attention.length > 5" type="button" class="an-chip" @click="emit('tab', 'students')">查看全部 {{ board.attention.length }} 人</button>
+        <div v-if="board.attention.length > 5"><AppButton variant="outlined" @click="emit('tab', 'students')">查看全部 {{ board.attention.length }} 人</AppButton></div>
       </section>
-
-      <section class="surface-card an-card an-span-5" aria-labelledby="an-types">
+      <section class="surface-card an-card an-span-7" aria-labelledby="an-types">
         <header><div><h2 id="an-types">题型表现</h2><p>不同题型的得分率与满分率。</p></div></header>
         <ul v-if="board.types.length" class="an-list">
           <li v-for="item in board.types" :key="item.type" class="an-row" style="cursor:default" :data-level="level(item.rate)">
@@ -160,7 +160,7 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
         </ul>
         <p v-else class="an-empty">暂无题目数据。</p>
       </section>
-      <section class="surface-card an-card an-span-7" aria-labelledby="an-hard">
+      <section class="surface-card an-card an-span-12" aria-labelledby="an-hard">
         <header><div><h2 id="an-hard">得分率最低的题目</h2><p>适合在讲评课上优先讲解。</p></div></header>
         <div v-if="hardest.length" class="an-list">
           <article v-for="item in hardest" :key="`${item.assignment}:${item.question}`" class="an-question" :data-level="level(item.rate)">
@@ -181,7 +181,7 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
 </template>
 
 <style scoped>
-.an-kpi-button { border: 0; font: inherit; text-align: left; color: inherit; cursor: pointer; transition: box-shadow .15s, transform .15s; }
-.an-kpi-button:hover { box-shadow: inset 0 0 0 1.5px var(--app-primary); }
-.an-kpi-button:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+.an-kpi-button { border: 0; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.an-kpi-button:hover { background: var(--app-primary-container); }
+.an-kpi-button:focus-visible { outline: 2px solid var(--app-primary); outline-offset: -3px; }
 </style>

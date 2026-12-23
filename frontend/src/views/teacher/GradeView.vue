@@ -1,21 +1,22 @@
 <script setup lang="ts">
 import { Save } from '@lucide/vue'
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { canAdoptAnswer, formatDate, formatScore, programTestLabel, questionTypes } from '../../app/format'
+import { canAdoptAnswer, formatDate, formatScore, outcome, programTestLabel, questionTypes } from '../../app/format'
 import type { Grade } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppChip from '../../ui/components/AppChip.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
 import AppSwitch from '../../ui/components/AppSwitch.vue'
-import AdoptedDraft from './AdoptedDraft.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
+import AppVerdict from '../../ui/components/AppVerdict.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import RichContent from '../../ui/components/RichContent.vue'
 import ScoreSummary from '../../ui/components/ScoreSummary.vue'
 import AnswerFeedback from '../student/AnswerFeedback.vue'
 import ProgramInput from '../student/ProgramInput.vue'
+import AdoptedDraft from './AdoptedDraft.vue'
 
 const props = defineProps<{ model: Grade }>()
 const route = useRoute()
@@ -26,6 +27,10 @@ function gradeLink(id: string) {
 const revision = ref(0)
 const entries = ref<Record<string, { score: string; feedback: string; adopt: boolean }>>({})
 const { pending, error, issues, notice, code, run } = useOperation()
+const problems = computed(() => issues.value.map(issue => {
+  const index = props.model.answers.findIndex(entry => issue.path.startsWith(`grades.${entry.question.id}.`))
+  return index < 0 ? issue : { path: `第 ${index + 1} 题`, message: issue.message }
+}))
 
 function loadEditor() {
   revision.value = props.model.revision
@@ -77,21 +82,21 @@ async function rejudge() {
     <ScoreSummary :score="model.score" />
     <form class="section-stack" @submit.prevent="save">
       <article v-for="(entry, index) in model.answers" :key="entry.question.id" class="surface-card stack">
-        <div class="section-heading">
-          <AppChip tone="primary">第 {{ index + 1 }} 题 · {{ questionTypes[entry.question.type] }}</AppChip>
-          <span class="muted">{{ entry.editable && entry.question.type !== 'programming' ? '满分 ' + formatScore(entry.question.maxScoreUnits) : formatScore(entry.scoreUnits) + ' / ' + formatScore(entry.question.maxScoreUnits) }} 分</span>
+        <div class="question-head">
+          <strong>第 {{ index + 1 }} 题</strong><span>{{ questionTypes[entry.question.type] }}</span>
+          <AppVerdict :result="outcome(entry)" />
+          <span class="question-points">{{ entry.scoreUnits == null ? '满分' : formatScore(entry.scoreUnits) + ' /' }} {{ formatScore(entry.question.maxScoreUnits) }} 分</span>
         </div>
-        <RichContent v-if="entry.question.contentFormat === 'markdown'" :value="entry.question.content" format="markdown" role="heading" aria-level="2" />
-        <h2 v-else>{{ entry.question.content }}</h2>
+        <RichContent class="question-text" :value="entry.question.content" :format="entry.question.contentFormat" role="heading" aria-level="2" />
         <template v-if="entry.question.type === 'programming' || entry.question.type === 'programming_full'">
           <ProgramInput v-if="entry.question.type === 'programming'" :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples" :ignore-input-prompts="entry.question.ignoreInputPrompts"
             :value="entry.answer" :checks="entry.detail?.blanks" disabled />
-          <pre v-else>{{ entry.answer || '未作答' }}</pre>
-          <p v-if="entry.detail?.equivalent" role="status">用例全部通过。标出的空没有匹配预设写法，请复核是否等价。按原规则为 {{ formatScore(entry.detail.suggestedUnits) }} 分。</p>
-          <p v-if="entry.detail?.unavailable" class="review-answer">判分无法完成，请人工评分或在检查运行环境后重判。</p>
+          <pre v-else class="student-code">{{ entry.answer || '未作答' }}</pre>
+          <p v-if="entry.detail?.equivalent" class="grade-warning" role="status">用例全部通过。标出的空没有匹配预设写法，请复核是否等价。按原规则为 {{ formatScore(entry.detail.suggestedUnits) }} 分。</p>
+          <p v-if="entry.detail?.unavailable" class="grade-warning">判分无法完成，请人工评分或在检查运行环境后重判。</p>
           <div v-else-if="entry.tests?.length" class="table-scroll">
             <table class="app-table program-tests">
-              <caption class="sr-only">第 {{ index + 1 }} 题测试用例</caption>
+              <caption>隐藏用例<span class="sr-only">（第 {{ index + 1 }} 题）</span></caption>
               <thead><tr><th>输入</th><th>期望输出</th><th>实际输出与错误信息</th><th>结果</th><th>分值</th></tr></thead>
               <tbody>
                 <tr v-for="(test, at) in entry.tests" :key="at">
@@ -99,7 +104,7 @@ async function rejudge() {
                   <td><pre>{{ test.output }}</pre></td>
                   <td>
                     <pre>{{ entry.detail?.tests[at]?.stdout == null ? '未记录' : entry.detail.tests[at]?.stdout || '（无输出）' }}</pre>
-                    <pre v-if="entry.detail?.tests[at]?.stderr">{{ entry.detail.tests[at]?.stderr }}</pre>
+                    <pre v-if="entry.detail?.tests[at]?.stderr" class="run-stderr">{{ entry.detail.tests[at]?.stderr }}</pre>
                     <span v-if="entry.detail?.tests[at]?.truncated">输出已截断</span>
                   </td>
                   <td><AppChip :tone="entry.detail?.tests[at]?.passed ? 'success' : 'error'">{{ programTestLabel(entry.detail?.tests[at]) }}</AppChip></td>
@@ -111,22 +116,22 @@ async function rejudge() {
         </template>
         <AnswerFeedback :entry="entry" program-shown teacher />
         <div v-if="entry.editable && entries[entry.question.id]" class="grading-fields">
-          <div v-if="canAdoptAnswer(entry)" class="stack">
+          <div v-if="canAdoptAnswer(entry)" class="grading-wide">
             <AppSwitch v-model="entries[entry.question.id]!.adopt" label="采纳本题的等价写法并重判" :disabled="pending" />
-            <p>请核对所有未匹配的空。保存时按已通过的测试重算为 {{ formatScore(entry.question.maxScoreUnits) }} 分，仅影响这份答卷。</p>
+            <p class="muted">请核对所有未匹配的空。保存时按已通过的测试重算为 {{ formatScore(entry.question.maxScoreUnits) }} 分，仅影响这份答卷。</p>
           </div>
-          <p v-if="entry.detail?.adoptedBlanks?.length">已采纳本答卷的等价写法。</p>
+          <p v-if="entry.detail?.adoptedBlanks?.length" class="grading-wide">已采纳本答卷的等价写法。</p>
           <AppTextField v-if="!entries[entry.question.id]!.adopt" v-model="entries[entry.question.id]!.score" :label="`第 ${index + 1} 题得分`" type="number" min="0"
             :max="entry.question.maxScoreUnits / 100" step="0.01" :disabled="pending"
             :hint="entry.question.type === 'programming' ? '已自动判分，可在此复核修改' : '留空表示待批改'" />
-          <AppTextField v-model="entries[entry.question.id]!.feedback" :label="`第 ${index + 1} 题评语`"
+          <AppTextField v-model="entries[entry.question.id]!.feedback" :class="{ 'grading-wide': entries[entry.question.id]!.adopt }" :label="`第 ${index + 1} 题评语`"
             multiline maxlength="4000" :disabled="pending" />
         </div>
       </article>
-      <AppNotice :error="error" :issues="issues" :notice="notice" />
+      <AppNotice :error="error" :issues="problems" :notice="notice" />
       <div v-if="Object.keys(entries).length" class="button-row">
         <AppButton v-if="code === 'GRADE_CONFLICT'" variant="outlined" :loading="pending" @click="reload">加载最新评分并放弃本次修改</AppButton>
-        <AppButton v-else type="submit" :loading="pending"><Save :size="18" aria-hidden="true" /> 保存评分</AppButton>
+        <AppButton v-else type="submit" :variant="model.nextId ? 'outlined' : 'filled'" :loading="pending"><Save :size="18" aria-hidden="true" /> 保存评分</AppButton>
         <AppButton v-if="model.nextId && code !== 'GRADE_CONFLICT'" type="submit" value="next" :loading="pending">保存并批改下一份</AppButton>
       </div>
     </form>
@@ -135,9 +140,12 @@ async function rejudge() {
 </template>
 
 <style scoped>
+.program-tests caption { padding: 0 0 .5rem; font-size: 1rem; font-weight: 680; text-align: start; }
 .program-tests pre { margin: 0; white-space: pre-wrap; font: .85rem/1.5 ui-monospace, Menlo, Consolas, monospace; }
-.review-answer { padding: .75rem .85rem; border-radius: 14px; background: var(--app-surface-low); }
-.review-answer p { color: var(--app-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.grading-fields { display: grid; grid-template-columns: minmax(145px, 1fr) minmax(0, 3fr); gap: .9rem; }
-@media (max-width: 650px) { .grading-fields { grid-template-columns: 1fr; } }
+.run-stderr { color: var(--app-error); }
+.student-code { margin: 0; padding: .85rem 1rem; overflow-x: auto; border: 1px solid var(--app-border); border-radius: var(--app-radius-row); background: var(--app-surface-low); font: .92rem/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.grade-warning { padding: .72rem .9rem; border-radius: var(--app-radius-row); background: var(--app-gold); color: var(--app-on-gold); }
+.grading-fields { display: grid; grid-template-columns: minmax(145px, 1fr) minmax(0, 3fr); align-items: start; gap: .9rem; padding-top: 1rem; border-top: 1px solid var(--app-border); }
+.grading-wide { grid-column: 1 / -1; }
+@media (max-width: 650px) { .grading-fields { grid-template-columns: minmax(0, 1fr); } }
 </style>

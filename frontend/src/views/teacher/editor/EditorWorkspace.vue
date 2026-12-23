@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { optionLabel } from '../../../app/format'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, RouterLink, useRouter } from 'vue-router'
 import { useUiController } from '../../../app/controller'
-import { formatDate, formatScore, questionTypes } from '../../../app/format'
+import { formatDate, formatScore, optionLabel, questionTypes } from '../../../app/format'
 import { newQuestion, textFormats, type AuthorQuestion, type HomeworkDocument, type TeacherDraft } from '../../../app/homeworkEditor'
 import type { Answer, ContentFormat, Question } from '../../../app/models'
 import { useOperation } from '../../../app/useOperation'
@@ -197,7 +196,7 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('作业草稿有未保�
   <div class="page-stack">
     <header class="page-heading">
       <div>
-        <RouterLink :to="{ name: 'teacher-drafts' }">作业草稿</RouterLink>
+        <RouterLink class="back-link" :to="{ name: 'teacher-drafts' }">作业草稿</RouterLink>
         <h1 v-if="!lite" id="page-title" tabindex="-1">编辑作业</h1><h2 v-else>编辑作业</h2>
         <p role="status">{{ saveStatus }} · {{ document.questions.length }} 题 · {{ formatScore(total) }} 分</p>
       </div>
@@ -205,8 +204,9 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('作业草稿有未保�
         <EditorButton :lite="lite" :disabled="busy || Boolean(currentDraft)" @click="save()">保存草稿</EditorButton>
         <EditorButton :lite="lite" :disabled="busy || Boolean(currentDraft)" @click="validate">校验作业</EditorButton>
         <EditorButton v-if="!controller.demo" :lite="lite" :disabled="busy || Boolean(currentDraft)" primary @click="commit">保存为作业版本</EditorButton>
-        <RouterLink v-if="!dirty" :to="{ name: 'teacher-bank', query: { draft: model.id, revision } }">从题库选题</RouterLink>
-        <BusinessDownload v-if="!dirty && !controller.demo" :path="'/teacher/homework-drafts/' + model.id + '/export'">导出 HWF</BusinessDownload>
+        <!-- Saved every few seconds, so what needs a saved draft waits in its place instead of coming and going. -->
+        <EditorButton v-if="dirty && !controller.demo" :lite="lite" quiet disabled>导出 HWF</EditorButton>
+        <BusinessDownload v-else-if="!controller.demo" :path="'/teacher/homework-drafts/' + model.id + '/export'">导出 HWF</BusinessDownload>
       </div>
       <RouterLink v-else-if="model.templateId || currentDraft?.templateId"
         :to="{ name: 'teacher-template', params: { id: model.templateId || currentDraft?.templateId }, query: { version: model.versionId || currentDraft?.versionId } }">查看已保存版本</RouterLink>
@@ -228,11 +228,12 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('作业草稿有未保�
       </div>
     </section>
 
-    <fieldset :disabled="closed || pending" class="surface-card stack">
-      <legend>作业信息</legend>
-      <EditorField v-model="document.title" :lite="lite" label="作业名称" :maxlength="160" />
-      <EditorField :lite="lite" label="说明格式" :options="textFormats" :model-value="document.descriptionFormat ?? 'plain'"
-        @update:model-value="document.descriptionFormat = $event as ContentFormat" />
+    <fieldset :disabled="closed || pending" class="surface-card stack" aria-label="作业信息">
+      <div class="form-grid">
+        <EditorField v-model="document.title" :lite="lite" label="作业名称" :maxlength="160" />
+        <EditorField :lite="lite" label="说明格式" :options="textFormats" :model-value="document.descriptionFormat ?? 'plain'"
+          @update:model-value="document.descriptionFormat = $event as ContentFormat" />
+      </div>
       <EditorField :lite="lite" label="作业说明" :rows="3" :maxlength="12000" :model-value="document.description ?? ''"
         @update:model-value="document.description = $event" />
     </fieldset>
@@ -249,17 +250,21 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('作业草稿有未保�
             </button>
           </li>
         </ol>
-        <div data-editor-field="添加题目"><EditorButton :lite="lite" :disabled="closed || pending || document.questions.length >= 200" @click="add">添加题目</EditorButton></div>
+        <div class="button-row" data-editor-field="添加题目">
+          <EditorButton :lite="lite" :disabled="closed || pending || document.questions.length >= 200" @click="add">添加题目</EditorButton>
+          <EditorButton v-if="!closed && lite && dirty" lite disabled>从题库选题</EditorButton>
+          <EditorButton v-else-if="!closed" :lite="lite" quiet :disabled="dirty" :to="{ name: 'teacher-bank', query: { draft: model.id, revision } }">从题库选题</EditorButton>
+        </div>
       </section>
       <section v-if="active" class="surface-card stack" aria-label="当前题目">
         <div class="section-heading">
           <h2>第 {{ activeIndex + 1 }} 题</h2>
           <div class="button-row">
-            <EditorButton :lite="lite" :disabled="closed || pending || activeIndex === 0" @click="move(active.id, activeIndex - 1)">上移</EditorButton>
-            <EditorButton :lite="lite" :disabled="closed || pending || activeIndex === document.questions.length - 1" @click="move(active.id, activeIndex + 1)">下移</EditorButton>
-            <EditorButton :lite="lite" :disabled="closed || pending || document.questions.length >= 200" @click="duplicate(active)">复制题目</EditorButton>
-            <EditorButton :lite="lite" :disabled="closed || pending" @click="remove">删除题目</EditorButton>
-            <EditorButton :lite="lite" :disabled="pending" @click="run({ type: 'bank:create', question: active, difficulty: 3, chapter: '' })">收入题库</EditorButton>
+            <EditorButton :lite="lite" quiet :disabled="closed || pending || activeIndex === 0" @click="move(active.id, activeIndex - 1)">上移</EditorButton>
+            <EditorButton :lite="lite" quiet :disabled="closed || pending || activeIndex === document.questions.length - 1" @click="move(active.id, activeIndex + 1)">下移</EditorButton>
+            <EditorButton :lite="lite" quiet :disabled="closed || pending || document.questions.length >= 200" @click="duplicate(active)">复制题目</EditorButton>
+            <EditorButton :lite="lite" quiet :disabled="closed || pending" @click="remove">删除题目</EditorButton>
+            <EditorButton :lite="lite" quiet :disabled="pending" @click="run({ type: 'bank:create', question: active, difficulty: 3, chapter: '' })">收入题库</EditorButton>
           </div>
         </div>
         <QuestionFields :key="active.id" :suggestions="suggestions" :model-value="active" :lite="lite" :disabled="closed || pending"

@@ -39,11 +39,11 @@ async function remove(id: string) {
 <template>
   <div class="page-stack">
     <header class="page-heading"><div>
-      <RouterLink :to="{ name: 'student-review' }">复习与解析</RouterLink>
+      <RouterLink class="back-link" :to="{ name: 'student-review' }">复习</RouterLink>
       <h1 v-if="!lite" id="page-title" tabindex="-1">AI 学习助手</h1>
     </div></header>
-    <p v-if="!model.enabled">学校暂未启用 AI 学习助手。已公开的解析和专项练习可继续使用。</p>
-    <p v-else-if="!model.allowed">你已关闭 AI 学习助手。</p>
+    <p v-if="!model.enabled" class="surface-card empty-note">学校暂未启用 AI 学习助手。已公开的解析和专项练习可继续使用。</p>
+    <p v-else-if="!model.allowed" class="surface-card empty-note">你已关闭 AI 学习助手。</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <section v-if="model.enabled && model.allowed" class="surface-card stack">
@@ -53,10 +53,12 @@ async function remove(id: string) {
     </section>
     <section v-if="model.items.items.length" class="surface-card stack">
       <h2>我的学习记录</h2>
-      <ul><li v-for="item in model.items.items" :key="item.id">
-        <RouterLink :to="{ name: 'student-learn-session', params: { id: item.id } }">{{ learningContexts[item.context] }}</RouterLink>
-        · {{ formatDate(item.createdAt) }}
-        <EditorButton :lite="lite" :disabled="pending" @click="remove(item.id)">清除会话</EditorButton>
+      <ul class="row-list"><li v-for="item in model.items.items" :key="item.id">
+        <span class="row-main">
+          <RouterLink :to="{ name: 'student-learn-session', params: { id: item.id } }">{{ learningContexts[item.context] }}</RouterLink>
+          <span class="row-meta">{{ formatDate(item.createdAt) }}</span>
+        </span>
+        <EditorButton :lite="lite" quiet :disabled="pending" @click="remove(item.id)">清除会话</EditorButton>
       </li></ul>
       <LitePagination v-if="lite" :rows="model.items" />
       <Pagination v-else :total="model.items.total" :page="model.items.page" :page-size="model.items.pageSize" @page="page" />
