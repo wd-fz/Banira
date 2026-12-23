@@ -1,5 +1,5 @@
 FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
-FROM python:3.13-alpine3.25@sha256:b47659d21a60135f52f162f9a9234784dcef99bdbaf6cd57c8486bfd0eddb29d AS python
+FROM python:3.15-alpine3.25@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b AS python
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
 # Install only the locked production dependencies.
@@ -76,10 +76,10 @@ ENV PATH="/opt/venv/bin:$PATH"
 RUN --mount=type=bind,from=archives,source=/verified,target=/verified \
     set -eu; \
     apk upgrade --no-cache; \
-    apk add --no-cache libgcc tzdata; \
+    apk add --no-cache libgcc libstdc++ tzdata; \
     apk add --no-network --force-non-repository /verified/sqlite.apk; \
     python -m pip uninstall -y pip; \
-    rm -rf /usr/local/lib/python3.13/ensurepip; \
+    python -c 'import pathlib, shutil, sysconfig; shutil.rmtree(pathlib.Path(sysconfig.get_path("stdlib")) / "ensurepip")'; \
     addgroup -S -g 10001 banira; \
     adduser -S -D -H -u 10001 -G banira banira; \
     adduser -S -D -H -u 10002 -G banira banira-res; \
@@ -133,3 +133,4 @@ LABEL org.opencontainers.image.source="https://github.com/wd-fz/Banira" \
 WORKDIR /opt/banira/backend
 USER 10001:10001
 RUN python -c 'import sqlite3, flask, wasmtime, banira, banira_ops; assert sqlite3.sqlite_version_info >= (3, 55, 0)'
+RUN python -c 'from importlib.util import find_spec; assert all(find_spec(name) is None for name in ("pip", "ensurepip"))'

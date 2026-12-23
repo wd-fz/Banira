@@ -11,7 +11,7 @@ dependencies = [
   "flask-wtf>=1.2,<2",
   "gunicorn>=23,<28; platform_system != 'Windows'",
   "jsonschema>=4.23,<5",
-  "pillow>=11,<14",
+  "pyvips[binary]>=3.2.0,<4",
   "pydantic>=2.10,<3",
   "tzdata>=2025; platform_system == 'Windows'",
   "waitress>=3,<4",
