@@ -8,6 +8,7 @@ import { useOperation } from '../../../app/useOperation'
 import { useQuery } from '../../../app/useQuery'
 import LitePagination from '../../../lite/LitePagination.vue'
 import EditorButton from './EditorButton.vue'
+import EditorIssues from './EditorIssues.vue'
 import EditorField from './EditorField.vue'
 import QuestionFields from './QuestionFields.vue'
 
@@ -48,7 +49,7 @@ function archive() {
     </div></header>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <ul v-if="issues.length"><li v-for="(issue, index) in issues" :key="index">{{ issue.path }} · {{ issue.message }}</li></ul>
+    <EditorIssues :issues="issues" :lite="lite" :questions="[question]" />
     <section class="surface-card stack">
       <EditorField v-model="chapter" :lite="lite" label="章节" :disabled="pending || Boolean(model.item.archivedAt)" />
       <EditorField v-model="difficulty" :lite="lite" label="难度（1 至 5）" type="number" :disabled="pending || Boolean(model.item.archivedAt)" />

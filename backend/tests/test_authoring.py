@@ -146,3 +146,44 @@ def test_private_bank_revision_matching_and_frozen_origins(app):
         assert stored.public["content"] == "派生题目"
         assert db.session.get(AnswerKey, stored.id).rule == {"answer": False}
         assert db.session.get(QuestionOrigin, stored.id).bank_revision_id == new.json["revisionId"]
+
+
+def test_draft_suggestions_stay_private_and_validation_identifies_fields(app):
+    account(app, "label-author", "teacher")
+    account(app, "label-neighbor", "teacher")
+    teacher = sign_in(app, "label-author")
+    other = sign_in(app, "label-neighbor")
+    for client, tag in [(teacher, "本人"), (other, "其他")]:
+        change(client, "POST", BANK, json={"question": question("b", "真", [tag + "题库"])})
+        draft = change(client, "POST", DRAFTS, json={
+            "document": document([question("v", "真", [tag + "版本"])]),
+        }).json
+        assert change(client, "POST", f"{DRAFTS}/{draft['id']}/commit", json={
+            "baseRevision": 0, "requestId": "label-commit",
+        }).status_code == 201
+        unsaved = document([
+            question("d", "", [tag + "草稿", tag + "题库", "  ", 123]),
+            {**question("e", "真"), "knowledgePoints": "并非列表"},
+        ])
+        change(client, "POST", DRAFTS, json={"document": unsaved})
+    new_id = change(teacher, "POST", DRAFTS, json={}).json["id"]
+    path = f"{DRAFTS}/{new_id}"
+    result = teacher.get("/api/v1" + path).json
+    assert result["knowledgeSuggestions"][0] == "本人题库"
+    assert set(result["knowledgeSuggestions"]) == {"本人题库", "本人版本", "本人草稿"}
+
+    def validate(item):
+        response = change(teacher, "POST", path + "/validate", json={
+            "baseRevision": 0, "document": document([item]),
+        })
+        assert response.status_code == 422
+        return [error["path"] for error in response.json["error"]["details"]["issues"]]
+
+    assert validate(question("empty", "")) == ["questions[0].content"]
+    blank = {
+        **question("a", "填空"), "type": "fill_blank", "blanks": [{"id": "word"}],
+        "grading": {"blanks": {"word": {"accepted": ["对", ""], "scoreUnits": 100}}},
+    }
+    assert validate(blank) == ["questions[0].grading.blanks.word.accepted[1]"]
+    blank["grading"]["blanks"]["word"] = {"accepted": ["对"], "scoreUnits": 0}
+    assert validate(blank) == ["questions[0].grading.blanks.word.scoreUnits"]

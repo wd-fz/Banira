@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 2,
+  "renderer": "native",
+  "title": "Python 入门 01 · 变量与输入输出",
+  "description": "把机房登记信息变成可以计算的数据，练习赋值、类型转换和输出。 本课 5 题共 100 分。程序从标准输入读取数据，只输出题目要求的内容，不添加提示语。",
+  "questions": [
+    {
+      "id": "01_variables_1",
+      "type": "single_choice",
+      "content": "机房原有 12 个耳机，借出 5 个又归还 2 个。执行以下程序后会输出什么？\nfree = 12\nfree = free - 5\nfree = free + 2\nprint(free)",
+      "knowledgePoints": [
+        "变量",
+        "算术运算"
+      ],
+      "explanation": "赋值语句先计算右侧，再把结果保存到左侧的名字中。free 的值依次为 12、7、9。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answer": "b"
+      },
+      "options": [
+        {
+          "id": "a",
+          "text": "7"
+        },
+        {
+          "id": "b",
+          "text": "9"
+        },
+        {
+          "id": "c",
+          "text": "10"
+        },
+        {
+          "id": "d",
+          "text": "12"
+        }
+      ]
+    },
+    {
+      "id": "01_variables_2",
+      "type": "true_false",
+      "content": "输入 08 后，执行 seat = input() 会保留开头的 0。",
+      "knowledgePoints": [
+        "输入输出",
+        "数据类型"
+      ],
+      "explanation": "input() 读取一行文字，去掉行末换行符。seat 保存字符串 \"08\"，转成 int 后才会变成整数 8。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answer": true
+      }
+    },
+    {
+      "id": "01_variables_3",
+      "type": "fill_blank",
+      "content": "已知 a = \"12\"，b = \"3\"。分别填写下列语句的输出，不加引号。",
+      "knowledgePoints": [
+        "数据类型",
+        "输入输出"
+      ],
+      "explanation": "两个字符串相加会拼接文字，先用 int 把两段文字转成整数，再相加才会得到 15。",
+      "maxScoreUnits": 2000,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "123"
+            ],
+            "scoreUnits": 1000
+          },
+          "part2": {
+            "accepted": [
+              "15"
+            ],
+            "scoreUnits": 1000
+          }
+        }
+      },
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "print(a + b)"
+        },
+        {
+          "id": "part2",
+          "label": "print(int(a) + int(b))"
+        }
+      ]
+    },
+    {
+      "id": "01_variables_4",
+      "type": "programming",
+      "content": "打印机每分钟打印 6 页。读入分钟数 m（0 至 60 的整数），输出总页数。请补入一个类型转换函数名。",
+      "knowledgePoints": [
+        "输入输出",
+        "数据类型"
+      ],
+      "explanation": "input() 得到字符串。用 int 转换后，乘以 6 就是页数。直接用字符串乘以 6 会把文字重复六次。",
+      "maxScoreUnits": 2500,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "int"
+            ],
+            "scoreUnits": 1000,
+            "ignoreSpaces": true
+          }
+        },
+        "tests": [
+          {
+            "input": "0\n",
+            "output": "0\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "1\n",
+            "output": "6\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "60\n",
+            "output": "360\n",
+            "scoreUnits": 500
+          }
+        ]
+      },
+      "code": "m = {{part1}}(input())\nprint(m * 6)\n",
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "把文字转换成整数的函数"
+        }
+      ],
+      "samples": [
+        {
+          "input": "2\n",
+          "output": "12\n"
+        },
+        {
+          "input": "10\n",
+          "output": "60\n"
+        }
+      ]
+    },
+    {
+      "id": "01_variables_5",
+      "type": "programming_full",
+      "content": "两组同学共用一块存储盘。前两行分别是两组的文件大小，第三行是总容量，均为 0 至 10000 的整数，单位为 MB。输出剩余容量，超出时输出负数。",
+      "knowledgePoints": [
+        "输入输出",
+        "变量",
+        "算术运算"
+      ],
+      "explanation": "先读入三个整数，再从总容量中依次减去两个文件的大小。相等时恰好剩 0，负号表示还缺多少空间。",
+      "maxScoreUnits": 3500,
+      "grading": {
+        "tests": [
+          {
+            "input": "0\n0\n0\n",
+            "output": "0\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "0\n3\n9\n",
+            "output": "6\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "5\n5\n10\n",
+            "output": "0\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "10000\n10000\n0\n",
+            "output": "-20000\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "42\n9\n10000\n",
+            "output": "9949\n",
+            "scoreUnits": 700
+          }
+        ],
+        "referenceCode": "a = int(input())\nb = int(input())\ncapacity = int(input())\nprint(capacity - a - b)\n",
+        "releaseReference": true
+      },
+      "language": "python",
+      "starterCode": "a = int(input())\n",
+      "samples": [
+        {
+          "input": "12\n5\n30\n",
+          "output": "13\n"
+        },
+        {
+          "input": "6\n7\n10\n",
+          "output": "-3\n"
+        }
+      ]
+    }
+  ]
+}

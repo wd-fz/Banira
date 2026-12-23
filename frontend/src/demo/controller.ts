@@ -521,7 +521,7 @@ export function createDemoController(router: Router) {
           return action.document.title.trim() && action.document.questions.length
             && action.document.questions.every(question => question.content.trim() && question.maxScoreUnits > 0)
             ? { ok: true, message: '演示检查通过。正式版还会验证完整判分规则。' }
-            : { ok: false, message: '请填写作业标题、题干和正整数分值。' }
+            : { ok: false, message: '请填写作业标题、题干和大于零的分值。' }
         case 'bank:create':
           if (!action.question.content.trim()) return { ok: false, message: '请填写题干。' }
           return { ok: true, bankItem: addBankItem(action.question, action.difficulty, action.chapter), message: '题目已收录到演示题库。' }

@@ -91,15 +91,14 @@ def issue_path(parts):
 
 def enforce_schema(validator, value, prefix=()):
     errors = []
+    seen = set()
     for item in validator.iter_errors(value):
         if len(errors) == 24:
             break
-        errors.append(
-            {
-                "path": issue_path((*prefix, *item.absolute_path)),
-                "message": "字段缺失或取值与该版本的 HWF 格式不符。",
-            }
-        )
+        path = issue_path((*prefix, *item.absolute_path))
+        if path not in seen:
+            errors.append({"path": path, "message": "字段缺失或取值与该版本的 HWF 格式不符。"})
+            seen.add(path)
     if errors:
         raise ApiError(422, "INVALID_HOMEWORK", "检查作业格式和题目定义。", {"issues": errors})
 
@@ -156,8 +155,10 @@ def validate_questions(questions):
                 fail(f"{here}.grading.tests", "测试用例分值之和须等于本题满分。")
             if rule.get("releaseReference") and not rule.get("referenceCode", "").strip():
                 fail(f"{here}.grading.referenceCode", "公开参考程序前请填写代码。")
-            if "\0" in item["starterCode"] or "\0" in rule.get("referenceCode", ""):
-                fail(here, "程序代码包含无效字符。")
+            if "\0" in item["starterCode"]:
+                fail(f"{here}.starterCode", "起始代码包含无效字符。")
+            if "\0" in rule.get("referenceCode", ""):
+                fail(f"{here}.grading.referenceCode", "参考程序包含无效字符。")
 
 
 def validate_blanks(item, here, extra=frozenset(), expected=None):
@@ -174,14 +175,15 @@ def validate_blanks(item, here, extra=frozenset(), expected=None):
             fail(at, "填空规则包含无效字段。")
         accepted = entry.get("accepted")
         units = entry.get("scoreUnits")
+        if not isinstance(accepted, list) or not 1 <= len(accepted) <= 100:
+            fail(f"{at}.accepted", "请填写 1 至 100 个可接受答案。")
+        for index, value in enumerate(accepted):
+            if not isinstance(value, str) or not value.strip() or len(value) > 20_000:
+                fail(f"{at}.accepted[{index}]", "请填写可接受答案，最多 20000 个字符。")
+        if type(units) is not int or units <= 0:
+            fail(f"{at}.scoreUnits", "本空分值须大于零，最多两位小数。")
         if (
-            not isinstance(accepted, list)
-            or not accepted
-            or len(accepted) > 100
-            or any(not isinstance(text, str) or not text.strip() or len(text) > 20_000 for text in accepted)
-            or type(units) is not int
-            or units <= 0
-            or type(entry.get("trim", True)) is not bool
+            type(entry.get("trim", True)) is not bool
             or type(entry.get("caseSensitive", True)) is not bool
             or type(entry.get("ignoreSpaces", False)) is not bool
         ):
@@ -209,10 +211,10 @@ def validate_program(item, here):
             or not isinstance(test.get("output"), str)
             or len(test.get("input", "")) > 20_000
             or len(test["output"]) > 20_000
-            or type(test.get("scoreUnits")) is not int
-            or test["scoreUnits"] <= 0
         ):
-            fail(at, "测试用例需要 input、output 文本和正整数分值。")
+            fail(at, "请检查用例的输入和期望输出，各不超过 20000 个字符。")
+        if type(test.get("scoreUnits")) is not int or test["scoreUnits"] <= 0:
+            fail(f"{at}.scoreUnits", "用例分值须大于零，最多两位小数。")
         tested += test["scoreUnits"]
     full_credit = rule.get("fullCreditOnPass", False)
     if type(full_credit) is not bool or (full_credit and not tests):

@@ -1,0 +1,214 @@
+{
+  "schemaVersion": 2,
+  "renderer": "native",
+  "title": "Python 入门 07 · 综合练习",
+  "description": "围绕机房借用记录，串联输入、条件、循环、列表、函数和边界检查。 本课 5 题共 100 分。程序从标准输入读取数据，只输出题目要求的内容，不添加提示语。",
+  "questions": [
+    {
+      "id": "07_lab_1",
+      "type": "multiple_choice",
+      "content": "一条有效借用记录需要设备编号 code 长度为 4，且借用时长 minutes 大于 0。哪些判断符合规则？",
+      "knowledgePoints": [
+        "综合应用",
+        "条件分支",
+        "逻辑运算"
+      ],
+      "explanation": "两个条件必须同时成立，因此使用 and，交换顺序结果不变。0 分钟不符合要求，需用严格的大于号。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answers": [
+          "a",
+          "c"
+        ],
+        "mode": "exact"
+      },
+      "options": [
+        {
+          "id": "a",
+          "text": "len(code) == 4 and minutes > 0"
+        },
+        {
+          "id": "b",
+          "text": "len(code) == 4 or minutes > 0"
+        },
+        {
+          "id": "c",
+          "text": "minutes > 0 and len(code) == 4"
+        },
+        {
+          "id": "d",
+          "text": "len(code) == 4 and minutes >= 0"
+        }
+      ]
+    },
+    {
+      "id": "07_lab_2",
+      "type": "true_false",
+      "content": "为统计所有借用记录的总时长，可以在每轮循环开始时都把 total 重新赋值为 0，再加本轮时长。",
+      "knowledgePoints": [
+        "综合应用",
+        "循环",
+        "计数与累加"
+      ],
+      "explanation": "反复清零会丢掉前面各条记录。应在循环前清零一次，然后在循环内持续累加。",
+      "maxScoreUnits": 1000,
+      "grading": {
+        "answer": false
+      }
+    },
+    {
+      "id": "07_lab_3",
+      "type": "fill_blank",
+      "content": "阅读函数，分别写出两个调用的返回值。\ndef overdue(times):\n    count = 0\n    for t in times:\n        if t > 60:\n            count += 1\n    return count",
+      "knowledgePoints": [
+        "综合应用",
+        "列表",
+        "函数"
+      ],
+      "explanation": "只有 61 和 90 超过了 60。传入空列表时不会进入循环，count 保持初始值 0。",
+      "maxScoreUnits": 2000,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "2"
+            ],
+            "scoreUnits": 1000
+          },
+          "part2": {
+            "accepted": [
+              "0"
+            ],
+            "scoreUnits": 1000
+          }
+        }
+      },
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "overdue([59, 60, 61, 90])"
+        },
+        {
+          "id": "part2",
+          "label": "overdue([])"
+        }
+      ]
+    },
+    {
+      "id": "07_lab_4",
+      "type": "programming",
+      "content": "第一行是使用记录数 n（0 至 100），随后 n 行是非空设备编号。以 T 开头的表示平板。补全一个比较表达式，统计平板记录数。",
+      "knowledgePoints": [
+        "综合应用",
+        "字符串",
+        "循环"
+      ],
+      "explanation": "非空字符串可以安全读取 code[0]。只比较首字符，大写 T 与小写 t 不同。用 startswith(\"T\") 也能判断前缀。",
+      "maxScoreUnits": 2500,
+      "grading": {
+        "blanks": {
+          "part1": {
+            "accepted": [
+              "code[0] == \"T\"",
+              "code[0] == 'T'",
+              "code.startswith(\"T\")",
+              "code.startswith('T')"
+            ],
+            "scoreUnits": 1000,
+            "ignoreSpaces": true
+          }
+        },
+        "tests": [
+          {
+            "input": "0\n",
+            "output": "0\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "3\nT\nTT\nT0\n",
+            "output": "3\n",
+            "scoreUnits": 500
+          },
+          {
+            "input": "4\nt01\nPT9\nT08\nP7\n",
+            "output": "1\n",
+            "scoreUnits": 500
+          }
+        ]
+      },
+      "code": "n = int(input())\ncount = 0\nfor _ in range(n):\n    code = input()\n    if {{part1}}:\n        count += 1\nprint(count)\n",
+      "blanks": [
+        {
+          "id": "part1",
+          "label": "检查首字符是否等于大写 T"
+        }
+      ],
+      "samples": [
+        {
+          "input": "3\nT002\nP009\nT012\n",
+          "output": "2\n"
+        },
+        {
+          "input": "1\nPC01\n",
+          "output": "0\n"
+        }
+      ]
+    },
+    {
+      "id": "07_lab_5",
+      "type": "programming_full",
+      "content": "机房统计超时借用。第一行是记录数 n（0 至 100），随后 n 行各给出一次借用的分钟数（0 至 1440 的整数）。每次超过 60 分钟的部分算作超时。输出一行两个整数，用一个空格分隔，依次为超时的记录数、累计超时分钟数。",
+      "knowledgePoints": [
+        "综合应用",
+        "函数",
+        "列表",
+        "计数与累加"
+      ],
+      "explanation": "把每次借用的超时部分记为 max(0, 分钟数 - 60)。只把正数加入列表，就能用 len 统计超时次数、sum 统计总分钟数。没有超时记录时，空列表的两个统计值都是 0。",
+      "maxScoreUnits": 3500,
+      "grading": {
+        "tests": [
+          {
+            "input": "0\n",
+            "output": "0 0\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "1\n60\n",
+            "output": "0 0\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "1\n61\n",
+            "output": "1 1\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "4\n0\n1440\n90\n59\n",
+            "output": "2 1410\n",
+            "scoreUnits": 700
+          },
+          {
+            "input": "3\n100\n100\n100\n",
+            "output": "3 120\n",
+            "scoreUnits": 700
+          }
+        ],
+        "referenceCode": "def extra(minutes):\n    return max(0, minutes - 60)\n\nn = int(input())\novertime = []\nfor _ in range(n):\n    value = extra(int(input()))\n    if value > 0:\n        overtime.append(value)\nprint(len(overtime), sum(overtime))\n",
+        "releaseReference": true
+      },
+      "language": "python",
+      "starterCode": "",
+      "samples": [
+        {
+          "input": "4\n55\n60\n63\n71\n",
+          "output": "2 14\n"
+        },
+        {
+          "input": "2\n10\n15\n",
+          "output": "0 0\n"
+        }
+      ]
+    }
+  ]
+}

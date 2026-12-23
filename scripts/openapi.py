@@ -337,7 +337,7 @@ def specification():
     add("POST", author, "创建作业草稿", draft_detail, body="CreateDraft", status=201, **teacher)
     add("POST", author + "/import", "导入原生作业草稿", draft_detail, upload=("file",), status=201, **teacher)
     add("POST", author + "/from-version/{version_id}", "复制原生版本为草稿", draft_detail, status=201, **teacher)
-    add("GET", draft_route, "读取作业草稿", draft_detail, **teacher)
+    add("GET", draft_route, "读取作业草稿与本人的常用知识点", merge(draft_detail, knowledgeSuggestions=array(S)), **teacher)
     add("PUT", draft_route, "按修订保存作业草稿", draft_detail, body="EditDraft", **teacher)
     add("DELETE", draft_route, "归档作业草稿", ref("Message"), body="DraftRevision", **teacher)
     add("POST", draft_route + "/validate", "验证完整作业草稿",

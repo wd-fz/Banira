@@ -19,6 +19,7 @@ from ..common import (
     role_required,
     write,
 )
+from ..homework_versions import knowledge_suggestions
 from ..hwf import SUBJECTIVE
 from ..judging import KIND as FULL_PYTHON
 from ..judging import queue as queue_judge
@@ -298,22 +299,8 @@ def publications():
         "classes": class_options(active_only=True),
         # So knowledge points can be tagged while assigning, with the teacher's earlier ones suggested.
         "versionQuestions": questions,
-        "knowledgeSuggestions": knowledge_suggestions(),
+        "knowledgeSuggestions": knowledge_suggestions(teaching_owner_id()),
     }
-
-
-def knowledge_suggestions():
-    rows = db.session.scalars(
-        select(Question.knowledge)
-        .join(Version, Version.id == Question.version_id)
-        .join(Homework, Homework.id == Version.homework_id)
-        .where(Homework.owner_id == teaching_owner_id(), Question.knowledge.is_not(None))
-    )
-    counts = {}
-    for points in rows:
-        for point in points or []:
-            counts[point] = counts.get(point, 0) + 1
-    return sorted(counts, key=lambda point: (-counts[point], point))[:200]
 
 
 @bp.post(PREFIX + "/preview")

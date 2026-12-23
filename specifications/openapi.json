@@ -4454,7 +4454,7 @@
     },
     "/api/v1/teacher/homework-drafts/{draft_id}": {
       "get": {
-        "summary": "读取作业草稿",
+        "summary": "读取作业草稿与本人的常用知识点",
         "tags": [
           "teacher"
         ],
@@ -4519,6 +4519,12 @@
                     },
                     "document": {
                       "type": "object"
+                    },
+                    "knowledgeSuggestions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "required": [
@@ -4529,7 +4535,8 @@
                     "templateId",
                     "baseVersionId",
                     "versionId",
-                    "document"
+                    "document",
+                    "knowledgeSuggestions"
                   ]
                 }
               }

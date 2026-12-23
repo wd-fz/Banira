@@ -127,6 +127,8 @@ uv run --project backend --env-file .env python scripts/dev.py
 
 ## 示例与验证
 
+初次备课可下载 [Python 入门课程包](examples/python-intro/README.md)，从输入输出到机房综合练习共 7 课、35 道原创题。每课可独立导入，包含逐题解析、知识点、公开样例和隐藏边界用例。教师在「作业模板 → 作业草稿」选择「导入 HWF 草稿」，即可预览并按班级需要改题。
+
 可在教师端直接导入 [JSON 示例](examples/native-hwf.json)，它包含单选、多选、判断、填空和两道编程题。运行 `python examples/package_html.py` 生成交互作业包 `examples/conditional-branches.zip`，并将 ZIP 上传为新模板。
 
 ```sh
