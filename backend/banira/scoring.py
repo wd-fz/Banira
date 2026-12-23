@@ -127,10 +127,41 @@ def assemble(code, value):
     return PLACEHOLDER.sub(lambda match: (value or {}).get(match.group(1), ""), code)
 
 
+def accepted_program_rule(rule, value, adopted):
+    """Extend a copy only. Never write student text into an immutable answer key."""
+    if not adopted:
+        return rule
+    return {**rule, "blanks": {
+        key: {**part, "accepted": [*part["accepted"], value[key]]} if key in adopted else part
+        for key, part in rule["blanks"].items()
+    }}
+
+
+def adopt_program_answer(question, rule, value, detail):
+    """Rescore the locked response against its original test results and newly accepted spellings."""
+    checks = (detail or {}).get("tests") or []
+    tests = rule.get("tests") or []
+    if (
+        question.kind != "programming" or not checks or len(checks) != len(tests)
+        or not all(check.get("passed") for check in checks) or detail.get("adoptedBlanks")
+        or not answered(question, value)
+    ):
+        raise ApiError(422, "INVALID_ADOPTION", "仅可采纳已通过全部测试的编程填空写法。")
+    adopted = [key for key, part in rule["blanks"].items() if not blank_matches(part, value[key])]
+    if not adopted:
+        raise ApiError(422, "INVALID_ADOPTION", "本题没有需要采纳的写法。")
+    updated = accepted_program_rule(rule, value, adopted)
+    matches = {key: blank_matches(part, value[key]) for key, part in updated["blanks"].items()}
+    score = sum(part["scoreUnits"] for key, part in updated["blanks"].items() if matches[key])
+    score += sum(test["scoreUnits"] for test in tests)
+    return score, {"blanks": matches, "tests": checks, "adoptedBlanks": adopted}
+
+
 def public_feedback(question, rule, value, detail=None):
     """Whitelist verdict categories. Never include sandbox output or hidden cases."""
     fields = {}
     if rule and question.kind in {"programming", "fill_blank"}:
+        rule = accepted_program_rule(rule, value, (detail or {}).get("adoptedBlanks"))
         fields["blankMatches"] = {
             key: blank_matches(part, (value or {}).get(key, "")) for key, part in rule["blanks"].items()
         }

@@ -493,8 +493,10 @@ export function createServiceController(router: Router, options: {
         return { draft: await api.change<TeacherDraft>('/teacher/homework-drafts', 'POST', { document: action.document }) }
       case 'editor:import':
         return { draft: await api.change<TeacherDraft>('/teacher/homework-drafts/import', 'POST', upload(action.file)) }
-      case 'editor:copy':
-        return { draft: await api.change<TeacherDraft>(`/teacher/homework-drafts/from-version/${action.versionId}`, 'POST') }
+      case 'editor:copy': {
+        const suffix = action.adoptedFrom ? '?' + new URLSearchParams({ adoptedFrom: action.adoptedFrom }) : ''
+        return { draft: await api.change<TeacherDraft>(`/teacher/homework-drafts/from-version/${action.versionId}${suffix}`, 'POST') }
+      }
       case 'editor:save':
         return { draft: await api.change<TeacherDraft>(`/teacher/homework-drafts/${action.id}`, 'PUT', {
           baseRevision: action.baseRevision, document: action.document,

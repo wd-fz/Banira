@@ -1,8 +1,14 @@
 import { computed, ref } from 'vue'
-import type { Answer, AnswerReview, AssignmentStatus, ProgramCheck, Question, Verdict } from './models'
+import type { Answer, AnswerReview, AssignmentStatus, GradeReview, ProgramCheck, Question, Verdict } from './models'
 
 export const verdictLabels: Record<Verdict, string> = {
   AC: '通过', WA: '输出不符', CE: '语法错误', RE: '运行出错', TLE: '超时', OLE: '输出超限', SKIPPED: '未运行',
+}
+
+export function canAdoptAnswer(entry: GradeReview) {
+  const checks = entry.detail?.tests
+  return entry.question.type === 'programming' && Boolean(checks?.length) && checks?.length === entry.tests?.length
+    && checks?.every(test => test.passed) && Object.values(entry.detail?.blanks ?? {}).includes(false)
 }
 
 export function optionLabel(index: number): string {

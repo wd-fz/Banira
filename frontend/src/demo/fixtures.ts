@@ -129,6 +129,7 @@ export function buildReview(id: string, title: string, answers: Answers, submitt
   }
   return {
     id: `review-${id}`,
+    draftVersionId: null,
     assignmentId: id,
     assignmentTitle: title,
     studentName: personas.student.displayName, studentId, username: personas.student.username,

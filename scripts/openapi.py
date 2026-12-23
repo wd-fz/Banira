@@ -160,14 +160,14 @@ def specification():
         "Submissions": obj(assignments=array(ref("Option")), classes=array(ref("Option")), rows=page(obj(
             id=nullable(S), studentName=S, studentId=S, username=S, assignmentId=S, classLabel=S, equivalentReview=B, assignmentTitle=S, status=status, submittedAt=nullable(D),
             totalScoreUnits=NULL_INT, maxScoreUnits=I, confirmedCount=I, questionCount=I))),
-        "Review": obj(id=S, assignmentId=S, assignmentTitle=S, studentName=S, studentId=S, username=S, classLabel=S,
+        "Review": obj(id=S, assignmentId=S, draftVersionId=nullable(S), assignmentTitle=S, studentName=S, studentId=S, username=S, classLabel=S,
                       previousId=nullable(S), nextId=nullable(S), revision=I, submittedAt=D,
                       score=score, answers=array(obj(
                           ("scoreUnits", "feedback", "detail", "tests", "solution", "accepted"), question=ref("PublicQuestion"),
                           solution=ref("AnswerValue"), accepted={"type": "object", "additionalProperties": array(S)},
                           answer=ref("AnswerValue"), scoreUnits=NULL_INT, firstScoreUnits=NULL_INT, feedback=S, editable=B,
-                          detail=nullable(obj(("unavailable", "blanks", "error", "autoScoreUnits", "equivalent", "suggestedUnits"),
-                                              equivalent=B, suggestedUnits=I,
+                          detail=nullable(obj(("unavailable", "blanks", "error", "autoScoreUnits", "equivalent", "suggestedUnits", "adoptedBlanks"),
+                                              equivalent=B, suggestedUnits=I, adoptedBlanks=array(S),
                                               blanks={"type": "object", "additionalProperties": B},
                                               tests=array(check), unavailable=B, error=S, autoScoreUnits=I)),
                           tests=array(obj(input=S, output=S, scoreUnits=I))))),
@@ -338,7 +338,8 @@ def specification():
     add("GET", author, "教师作业草稿", page(draft_summary), parameters=pg, **teacher)
     add("POST", author, "创建作业草稿", draft_detail, body="CreateDraft", status=201, **teacher)
     add("POST", author + "/import", "导入原生作业草稿", draft_detail, upload=("file",), status=201, **teacher)
-    add("POST", author + "/from-version/{version_id}", "复制原生版本为草稿", draft_detail, status=201, **teacher)
+    add("POST", author + "/from-version/{version_id}", "复制原生版本为草稿，可附带指定答卷已采纳的写法", draft_detail,
+        parameters=(("adoptedFrom", S, "query"),), status=201, **teacher)
     add("GET", draft_route, "读取作业草稿与本人的常用知识点", merge(draft_detail, knowledgeSuggestions=array(S)), **teacher)
     add("PUT", draft_route, "按修订保存作业草稿", draft_detail, body="EditDraft", **teacher)
     add("DELETE", draft_route, "归档作业草稿", ref("Message"), body="DraftRevision", **teacher)
@@ -464,7 +465,7 @@ def specification():
     add("GET", assign + "/{assignment_id}/submissions", "本作业提交记录", ref("Submissions"), parameters=pg + grading_filters, **teacher)
     add("GET", "/teacher/submissions", "提交记录", ref("Submissions"), parameters=pg + grading_filters + (("assignment", S, "query"),), **teacher)
     add("GET", "/teacher/submissions/{submission_id}", "查阅答卷与当前筛选内的相邻答卷", ref("Review"), parameters=grading_filters, **teacher)
-    add("PUT", "/teacher/submissions/{submission_id}/grades", "原子保存主观评分", obj(message=S, status=status, revision=I), body="GradeSet", **teacher)
+    add("PUT", "/teacher/submissions/{submission_id}/grades", "原子保存评分，可采纳本答卷通过全部测试的编程填空写法并重判", obj(message=S, status=status, revision=I), body="GradeSet", **teacher)
     add("POST", "/teacher/submissions/{submission_id}/rejudge", "完整程序重判", obj(message=S, status=status), status=202, **teacher)
     add("GET", "/teacher/analytics", "学情总览", ref("Analytics"), **teacher)
     add("GET", "/teacher/analytics/assignments/{assignment_id}", "作业学情", ref("Analytics"), parameters=scope, **teacher)

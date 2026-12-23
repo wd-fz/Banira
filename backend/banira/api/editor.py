@@ -13,8 +13,20 @@ from sqlalchemy import select
 from ..common import ApiError, Input, audit, iso, not_found, now, page_of, payload, role_required, write
 from ..homework_versions import add_version, knowledge_suggestions, version_document
 from ..hwf import canonical, fail, read_native, read_upload, strict_json
-from ..models import Asset, HomeworkDraft, Version, db, identifier
+from ..models import (
+    Answer,
+    Asset,
+    Assignment,
+    Grade,
+    HomeworkDraft,
+    Question,
+    Submission,
+    Version,
+    db,
+    identifier,
+)
 from ..ops_permit import owner_id as teaching_owner_id
+from ..scoring import accepted_program_rule
 from .homework import owned_homework, owned_version
 
 bp = Blueprint("editor", __name__)
@@ -136,6 +148,30 @@ def new_draft():
     return detail(create(default if body.document is None else body.document)), 201
 
 
+def add_adopted_answers(document, source, submission_id):
+    rows = db.session.execute(
+        select(Question.key, Answer.value, Grade.detail)
+        .select_from(Submission)
+        .join(Assignment, Assignment.id == Submission.assignment_id)
+        .join(Answer, Answer.submission_id == Submission.id)
+        .join(Grade, Grade.answer_id == Answer.id)
+        .join(Question, Question.id == Answer.question_id)
+        .where(Submission.id == submission_id, Assignment.owner_id == teaching_owner_id(),
+               Assignment.version_id == source.id, Question.version_id == source.id, Question.kind == "programming")
+    )
+    by_key = {q["id"]: q for q in document["questions"]}
+    changed = False
+    for key, value, result in rows:
+        if adopted := (result or {}).get("adoptedBlanks"):
+            question = by_key[key]
+            question["grading"] = accepted_program_rule(question["grading"], value, adopted)
+            changed = True
+    if not changed:
+        not_found()
+    # Enforce HWF limits (in particular, at most 100 variants per blank).
+    read_native(document)
+
+
 @bp.post(PREFIX + "/from-version/<version_id>")
 @write
 @role_required("teacher")
@@ -149,6 +185,8 @@ def from_version(version_id):
     # Historical short-answer assignments remain usable. Current authoring accepts only active types.
     if any(question["type"] in ("short_answer", "essay") for question in document["questions"]):
         raise ApiError(422, "HISTORICAL_TYPE", "该历史版本含已停用题型，请导出后另行选用题目。")
+    if "adoptedFrom" in request.args:
+        add_adopted_answers(document, source, request.args["adoptedFrom"])
     return detail(create(document, source)), 201
 
 

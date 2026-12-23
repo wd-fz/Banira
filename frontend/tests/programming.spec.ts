@@ -753,3 +753,50 @@ test('teachers project an anonymous, class-filtered discussion ordered by questi
   await screen.close()
   await teacher.close()
 })
+
+for (const lite of [false, true]) {
+  test((lite ? 'lite' : 'styled') + ' teachers can adopt a verified program spelling without changing the published key', async ({ page, baseURL, browser }) => {
+    const { teacherState, id, versionId } = await openAssignment(page, baseURL, lite ? 'adopt-lite' : 'adopt-styled', [{
+      id: 'even', type: 'programming', content: '判断输入的整数是否为偶数。', maxScoreUnits: 2000,
+      code: 'n = int(input())\nprint({{test}})', blanks: [{ id: 'test', label: '偶数条件' }],
+      grading: { blanks: { test: { accepted: ['n % 2 == 0'], scoreUnits: 500 } },
+        tests: [{ input: '74', output: 'True', scoreUnits: 750 }, { input: '-5', output: 'False', scoreUnits: 750 }] },
+    }])
+    const path = '/api/v1/student/assignments/' + id
+    const sent = await page.request.post(path + '/submit', {
+      headers: { 'X-CSRF-Token': (await (await page.request.get('/api/v1/auth/csrf')).json()).csrfToken },
+      data: { answers: { even: { test: '0 == n % 2' } }, requestId: 'sample-spelling', baseRevision: 0 },
+    })
+    expect(sent.ok(), await sent.text()).toBe(true)
+    const submission = await sent.json()
+    expect(submission.status).toBe('PENDING_REVIEW')
+    const teacher = await browser.newPage({ baseURL, storageState: teacherState, reducedMotion: 'reduce' })
+    try {
+      await teacher.goto((lite ? '/lite.html#' : '') + '/teacher/submissions/' + submission.id)
+      const score = teacher.getByLabel('第 1 题得分')
+      await expect(score).toBeVisible()
+      if (lite) {
+        await expect(teacher.locator('link[rel="stylesheet"]')).toHaveCount(0)
+        await teacher.getByLabel('采纳本题的等价写法并重判').check()
+      } else {
+        await teacher.getByText('采纳本题的等价写法并重判', { exact: true }).click()
+      }
+      await expect(score).toHaveCount(0)
+      await teacher.getByRole('button', { name: '保存评分', exact: true }).click()
+      await expect(teacher.getByText('已采纳本答卷的等价写法。')).toBeVisible()
+      await expect(score).toHaveValue('20')
+      const result = await (await page.request.get(path + '/result')).json()
+      expect(result.answers[0].blankMatches).toEqual({ test: true })
+      expect(result.answers[0].solution).toEqual({ test: 'n % 2 == 0' })
+      const copying = teacher.waitForResponse(response => response.url().includes('/from-version/' + versionId))
+      await teacher.getByRole('button', { name: '将已采纳的写法加入新草稿' }).click()
+      const copy = await copying
+      expect(copy.status(), await copy.text()).toBe(201)
+      expect((await copy.json()).document.questions[0].grading.blanks.test.accepted).toEqual(['n % 2 == 0', '0 == n % 2'])
+      await teacher.getByRole('link', { name: '查看包含已采纳写法的草稿' }).click()
+      await expect(teacher).toHaveURL(/\/teacher\/drafts\/[^/]+$/)
+    } finally {
+      await teacher.close()
+    }
+  })
+}

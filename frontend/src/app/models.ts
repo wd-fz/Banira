@@ -159,6 +159,7 @@ export interface ProgramCheck {
   tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'output_limit' | 'skipped'; verdict?: Verdict; stdout?: string; stderr?: string; truncated?: boolean }[]
   unavailable?: boolean
   equivalent?: boolean
+  adoptedBlanks?: string[]
   suggestedUnits?: number
 }
 export interface ProgramTest { input: string; output: string; scoreUnits: number }
@@ -336,6 +337,7 @@ export interface GradeReview extends Omit<AnswerReview, 'tests'> {
 }
 
 export interface Grade extends StudentIdentity {
+  draftVersionId: string | null
   previousId: string | null
   nextId: string | null
   id: string

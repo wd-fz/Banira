@@ -143,7 +143,9 @@ TIPS = {
     "publish_assignment": "先 preview_publication，将 audienceCount 原样传入 expectedAudienceCount。",
     "preview_publication": "核对版本、名称、班级、人数、分值及答案公开规则。deadlineLocal 留空默认不限时。",
     "change_deadline": "除截止后公开答案的作业外，传 null 可取消截止时间。",
-    "save_grades": "先 get_submission。100 单位为 1 分。使用最新 revision，冲突时重新核对。",
+    "save_grades": "先 get_submission。100 单位为 1 分。使用最新 revision，冲突时重新核对。"
+                   "教师认可等价写法后，传 acceptEquivalent=true、scoreUnits=null，仅重判本答卷对应题目。",
+    "copy_version_to_draft": "可选 adoptedFrom 为同一版本的答卷编号，仅把教师已采纳的写法追加到新草稿。",
     "download_export": "完整授权直接返回 Base64 工作簿。自定义授权需在网站验证密码并下载。禁止在聊天中输入密码。",
     "generate_questions": "会把选定的教学材料传给学校配置的 AI 服务，先征得教师同意。",
     "commit_import": "先 preview_import，核对行数和错误。学生账号统一使用初始密码，无需强制改密。",
