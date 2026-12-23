@@ -4,7 +4,22 @@ import type { ListPage } from './models'
 export type LearningContext = 'study' | 'review' | 'practice'
 export type LearningMode = 'hint' | 'explain' | 'code' | 'variation'
 export interface ConversationInput { context: LearningContext; contextId?: string }
-export interface LearningInput { mode: LearningMode; text: string; consent: boolean; useHistory: boolean }
+export const attachmentLabels = { question: '题干', answer: '我的作答', explanation: '已公开的解析' } as const
+export type LearningAttachment = keyof typeof attachmentLabels
+export interface LearningInput {
+  mode: LearningMode
+  text: string
+  consent: boolean
+  useHistory: boolean
+  include: LearningAttachment[]
+  previewRevision: string
+}
+export interface LearningPreview {
+  context: { topic?: string[]; questionType?: string }
+  attachments: Partial<Record<LearningAttachment, string>>
+  history: { question: string; reply: string }[]
+  revision: string
+}
 export interface GenerationInput {
   topic: string
   scope: string
@@ -44,7 +59,7 @@ export interface LearningMessage extends AiRequest {
   reply: { text: string; unverifiedExample: boolean } | null
 }
 export interface ConversationList { enabled: boolean; allowed: boolean; items: ListPage<Conversation> }
-export interface ConversationDetail extends Conversation { enabled: boolean; messages: ListPage<LearningMessage> }
+export interface ConversationDetail extends Conversation { enabled: boolean; preview: LearningPreview | null; messages: ListPage<LearningMessage> }
 
 export const aiStates = {
   PENDING: '处理中', SUCCEEDED: '已完成', FAILED: '请求失败', CANCELLED: '已取消', ACCEPTED: '已存为草稿',

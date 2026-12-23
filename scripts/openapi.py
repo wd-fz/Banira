@@ -470,7 +470,7 @@ def specification():
 
     work = "/student/assignments"
     add("GET", work, "分配给自己的作业", obj(assignments=page(ref("StudentAssignment")),
-        counts=obj(todo=I, pending=I, graded=I), nextAssignment=nullable(ref("StudentAssignment"))), parameters=pg + state + (("q", S, "query"),), **student)
+        counts=obj(todo=I, pending=I, graded=I), dueReviewCount=I, nextAssignment=nullable(ref("StudentAssignment"))), parameters=pg + state + (("q", S, "query"),), **student)
     add("GET", work + "/{assignment_id}", "作业公开题目", obj(assignment=ref("StudentAssignment"),
         questions=array(ref("PublicQuestion")), editable=B, html=nullable(ref("HtmlResource"))), **student)
     add("GET", work + "/{assignment_id}/draft", "恢复草稿", ref("Draft"), **student)
@@ -492,12 +492,12 @@ def specification():
     add("GET", work + "/{assignment_id}/result", "个人答卷与成绩", ref("StudentResult"), **student)
     add("GET", "/student/grades", "历史成绩与完成率", merge(page(ref("History")), metrics=array(ref("Metric"))), parameters=pg, **student)
     review_items = "/student/review-items"
-    review_item = obj(("verdicts", "blankMatches", "tests"), id=S, assignmentId=S, assignmentTitle=S,
+    review_item = obj(("verdicts", "blankMatches", "tests"), id=S, assignmentId=S, assignmentTitle=S, submittedAt=D,
         question=ref("PublicQuestion"), knowledge=array(S), verdicts=verdicts, blankMatches=matches, tests=obj(passed=I, total=I),
         answer=ref("AnswerValue"), scoreUnits=I, solution=ref("AnswerValue"), explanation=nullable(S),
-        explanationFormat=ref("ContentFormat"), state=S, reviewCount=I, reviewedAt=nullable(D))
+        explanationFormat=ref("ContentFormat"), state=S, reviewCount=I, reviewedAt=nullable(D), due=B)
     add("GET", review_items, "读取已公开的个人错题", page(review_item), parameters=(
-        *pg, *((field, S, "query") for field in ("knowledge", "kind", "assignment", "status")),
+        *pg, *((field, S, "query") for field in ("knowledge", "kind", "assignment", "status", "due")),
     ), **student)
     add("PATCH", review_items + "/{answer_id}", "更新个人复习状态",
         obj(message=S, state=S, reviewCount=I), body="ReviewStatus", **student)
@@ -544,12 +544,17 @@ def specification():
     add("GET", classroom + "/{quiz_id}/state", "读取学生课堂状态", live_state, **student)
     add("PUT", classroom + "/{quiz_id}/rounds/{round_id}/response", "按修订提交课堂作答",
         live_receipt, body="LiveAnswerInput", **student)
-    add("GET", "/ai/status", "当前账号的 AI 服务状态", obj(enabled=B), **account)
+    add("GET", "/ai/status", "当前账号的 AI 服务状态", obj(("canEnable",), enabled=B, canEnable=B), **account)
     generation = "/teacher/ai/generations"
     conversation = "/student/ai/conversations"
     ai_job = obj(id=S, state=S, createdAt=D, expiresAt=D, errorCode=nullable(S))
     ai_generation = merge(ai_job, topic=S, draftId=nullable(S))
     ai_conversation = obj(id=S, context=S, contextId=nullable(S), createdAt=D, expiresAt=D)
+    learning_preview = obj(
+        revision=S, context=obj(("topic", "questionType"), topic=array(S), questionType=S),
+        attachments=obj(("question", "answer", "explanation"), question=S, answer=S, explanation=S),
+        history=array(obj(question=S, reply=S)),
+    )
     ai_message = merge(ai_job, text=nullable(S), mode=nullable(S), reply=nullable(obj(text=S, unverifiedExample=B)))
     add("GET", generation, "教师私有生成任务", obj(enabled=B, items=page(ai_generation)), parameters=pg, **teacher)
     add("POST", generation, "排队生成作业候选", ai_generation, body="GenerationInput", status=202, **teacher)
@@ -562,7 +567,7 @@ def specification():
         parameters=pg, **student)
     add("POST", conversation, "开启指定上下文的学习会话", ai_conversation, body="ConversationInput", status=201, **student)
     add("GET", conversation + "/{conversation_id}", "读取本人学习会话",
-        merge(ai_conversation, enabled=B, messages=page(ai_message)), parameters=pg, **student)
+        merge(ai_conversation, enabled=B, preview=nullable(learning_preview), messages=page(ai_message)), parameters=pg, **student)
     add("DELETE", conversation + "/{conversation_id}", "清除会话内容", ref("Message"), **student)
     add("POST", conversation + "/{conversation_id}/messages", "请求学习提示", ai_message, body="LearningInput", status=202, **student)
     add("POST", conversation + "/{conversation_id}/practice-drafts", "请求未判分的变式练习", ai_message,

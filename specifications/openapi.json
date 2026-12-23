@@ -10236,6 +10236,9 @@
                         "graded"
                       ]
                     },
+                    "dueReviewCount": {
+                      "type": "integer"
+                    },
                     "nextAssignment": {
                       "anyOf": [
                         {
@@ -10250,6 +10253,7 @@
                   "required": [
                     "assignments",
                     "counts",
+                    "dueReviewCount",
                     "nextAssignment"
                   ]
                 }
@@ -10840,6 +10844,10 @@
                           "assignmentTitle": {
                             "type": "string"
                           },
+                          "submittedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
                           "question": {
                             "$ref": "#/components/schemas/PublicQuestion"
                           },
@@ -10922,12 +10930,16 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "due": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
                           "id",
                           "assignmentId",
                           "assignmentTitle",
+                          "submittedAt",
                           "question",
                           "knowledge",
                           "answer",
@@ -10937,7 +10949,8 @@
                           "explanationFormat",
                           "state",
                           "reviewCount",
-                          "reviewedAt"
+                          "reviewedAt",
+                          "due"
                         ]
                       }
                     },
@@ -11016,6 +11029,14 @@
           },
           {
             "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "due",
             "in": "query",
             "required": false,
             "schema": {
@@ -14214,6 +14235,9 @@
                   "properties": {
                     "enabled": {
                       "type": "boolean"
+                    },
+                    "canEnable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -15068,6 +15092,75 @@
                     "enabled": {
                       "type": "boolean"
                     },
+                    "preview": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "revision": {
+                              "type": "string"
+                            },
+                            "context": {
+                              "type": "object",
+                              "properties": {
+                                "topic": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "questionType": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": []
+                            },
+                            "attachments": {
+                              "type": "object",
+                              "properties": {
+                                "question": {
+                                  "type": "string"
+                                },
+                                "answer": {
+                                  "type": "string"
+                                },
+                                "explanation": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": []
+                            },
+                            "history": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "question": {
+                                    "type": "string"
+                                  },
+                                  "reply": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "question",
+                                  "reply"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "revision",
+                            "context",
+                            "attachments",
+                            "history"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "messages": {
                       "type": "object",
                       "properties": {
@@ -15180,6 +15273,7 @@
                     "createdAt",
                     "expiresAt",
                     "enabled",
+                    "preview",
                     "messages"
                   ]
                 }
@@ -17570,6 +17664,33 @@
             "default": false,
             "title": "Usehistory",
             "type": "boolean"
+          },
+          "include": {
+            "items": {
+              "enum": [
+                "question",
+                "answer",
+                "explanation"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Include",
+            "type": "array"
+          },
+          "previewRevision": {
+            "anyOf": [
+              {
+                "maxLength": 100000,
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Previewrevision"
           }
         },
         "required": [

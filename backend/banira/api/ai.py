@@ -1,6 +1,7 @@
 """Optional, expiring teaching AI requests with account and role isolation."""
 
 from datetime import timedelta
+from hashlib import sha256
 from typing import Annotated, Literal
 
 from flask import Blueprint, current_app
@@ -23,6 +24,7 @@ from ..common import (
     role_required,
     write,
 )
+from ..hwf import canonical
 from ..jobs import Handler, JobError, enqueue
 from ..models import (
     AiConversation,
@@ -73,6 +75,8 @@ class LearningInput(Input):
     mode: Literal["hint", "explain", "code", "variation"] = "hint"
     consent: bool
     useHistory: bool = False
+    include: list[Literal["question", "answer", "explanation"]] = Field(default_factory=list, max_length=3)
+    previewRevision: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
 
 
 class LearningSettings(Input):
@@ -228,7 +232,10 @@ def status():
     if delegated := ops_actor():
         return {"enabled": delegated.role == "teacher" and enabled()}
     if current_user.role == "student":
-        return {"enabled": learning_enabled() and learning_allowed(current_user.id)}
+        approved = learning_enabled()
+        if approved and not learning_allowed(current_user.id):
+            return {"enabled": False, "canEnable": True}
+        return {"enabled": approved}
     return {"enabled": current_user.role == "teacher" and enabled()}
 
 
@@ -368,12 +375,13 @@ def message(item):
 @role_required("student")
 def get_conversation(conversation_id):
     item = owned_conversation(conversation_id)
-    learning_context(item.owner_id, item.context, item.context_id)
+    preview = learning_preview(item)
+    available = learning_enabled() and learning_allowed(item.owner_id)
     query = select(AiRequest).where(
         AiRequest.conversation_id == item.id, AiRequest.expires_at > now(),
     ).order_by(AiRequest.created_at.desc(), AiRequest.id)
-    return {**conversation_summary(item), "enabled": learning_enabled() and learning_allowed(item.owner_id),
-            "messages": page_of(query, message)}
+    return {**conversation_summary(item), "enabled": available,
+            "preview": preview if available else None, "messages": page_of(query, message)}
 
 
 @bp.delete(STUDENT + "/<conversation_id>")
@@ -390,11 +398,31 @@ def delete_conversation(conversation_id):
     return {"message": "学习记录已清除。"}
 
 
-def add_learning(item, mode, text, use_history):
+def learning_preview(item, before=None):
+    context, available = learning_context(item.owner_id, item.context, item.context_id)
+    history = recent_turns(item, before or now())
+    data = {"context": context, "attachments": available, "history": history}
+    return {**data, "revision": sha256(canonical(data)).hexdigest()}
+
+
+def check_selection(preview, include, revision):
+    if (include and not revision) or (revision and revision != preview["revision"]):
+        raise ApiError(409, "AI_PREVIEW_CHANGED", "学习内容已变化，请刷新页面并重新检查。")
+    if not set(include).issubset(preview["attachments"]):
+        raise ApiError(422, "AI_CONTEXT_DENIED", "无法附上未公开或含个人信息的内容。")
+
+
+def add_learning(item, mode, body):
     require_learning()
-    learning_context(item.owner_id, item.context, item.context_id)
-    checked_learning_text(text)
-    return queue("learning", {"text": text, "mode": mode, "useHistory": use_history}, item)
+    checked_learning_text(body.text, db.session.get(User, item.owner_id))
+    preview = learning_preview(item)
+    check_selection(preview, body.include, body.previewRevision)
+    # Pin the actual preview, not an attachment supplied by the client. Keep
+    # only field names and a revision while waiting for the worker.
+    return queue("learning", {
+        "text": body.text, "mode": mode, "useHistory": body.useHistory,
+        "include": body.include, "previewRevision": preview["revision"],
+    }, item)
 
 
 @bp.post(STUDENT + "/<conversation_id>/messages")
@@ -403,7 +431,7 @@ def add_learning(item, mode, text, use_history):
 def ask(conversation_id):
     body = payload(LearningInput)
     require_consent(body.consent)
-    task = add_learning(owned_conversation(conversation_id), body.mode, body.text, body.useHistory)
+    task = add_learning(owned_conversation(conversation_id), body.mode, body)
     return message(task), 202
 
 
@@ -413,7 +441,7 @@ def ask(conversation_id):
 def practice_draft(conversation_id):
     body = payload(LearningInput)
     require_consent(body.consent)
-    task = add_learning(owned_conversation(conversation_id), "variation", body.text, body.useHistory)
+    task = add_learning(owned_conversation(conversation_id), "variation", body)
     return message(task), 202
 
 
@@ -445,21 +473,21 @@ def can_process(item):
     return available and confirm_owner(item)
 
 
-def recent_turns(item):
-    if not item.request.get("useHistory"):
-        return []
+def recent_turns(item, before):
+    student = db.session.get(User, item.owner_id)
     previous = db.session.scalars(select(AiRequest).where(
         AiRequest.owner_id == item.owner_id,
-        AiRequest.conversation_id == item.conversation_id,
+        AiRequest.conversation_id == item.id,
         AiRequest.kind == "learning",
         AiRequest.state == "SUCCEEDED",
-        AiRequest.created_at < item.created_at,
+        AiRequest.created_at < before,
         AiRequest.expires_at > now(),
     ).order_by(AiRequest.created_at.desc(), AiRequest.id).limit(2)).all()
     history = []
     for row in reversed(previous):
         try:
-            question, reply = checked_learning_text(row.request["text"]), checked_learning_text(row.result["text"])
+            question = checked_learning_text(row.request["text"], student)
+            reply = checked_learning_text(row.result["text"], student)
         except ApiError:
             continue
         history.append({"question": question[:600], "reply": reply[:600]})
@@ -484,9 +512,13 @@ def process(content):
             convo = db.session.get(AiConversation, item.conversation_id)
             if convo is None:
                 not_found()
-            context = learning_context(convo.owner_id, convo.context, convo.context_id)
-            checked_learning_text(params["text"])
-            history = recent_turns(item)
+            checked_learning_text(params["text"], db.session.get(User, convo.owner_id))
+            preview = learning_preview(convo, item.created_at)
+            include = params.get("include", [])
+            check_selection(preview, include, params.get("previewRevision"))
+            context = {**preview["context"], **{key: preview["attachments"][key] for key in include}}
+            if params.get("useHistory"):
+                history = preview["history"]
     except ApiError:
         raise JobError("AI_CONTEXT_DENIED", retryable=False) from None
     db.session.remove()

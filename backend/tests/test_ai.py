@@ -123,11 +123,11 @@ def test_student_prompt_contains_only_current_text_and_released_context(app):
     doc = {**DOCUMENT, "questions": [{**QUESTION, "content": "PRIVATE_FIXTURE_STEM", "explanation": "复习布尔运算。"}]}
     imported = local_import(teacher, json.dumps(doc).encode())
     version = imported.json["versionId"]
-    assignment = publish(teacher, version, [class_id])["id"]
+    assignment = publish(teacher, version, [class_id], solutionPolicy="deadline")["id"]
     wrong = change(student, "POST", f"{STUDENT}/{assignment}/submit", json={
         "baseRevision": 0, "requestId": "synthetic-ai-review", "answers": {"ai-logic": False},
     })
-    assert wrong.json["totalScoreUnits"] == 0
+    assert wrong.json["totalScoreUnits"] is None
     with app.app_context():
         review_id = db.session.scalar(select(Answer.id))
     context = {"context": "review", "contextId": review_id}
@@ -195,7 +195,7 @@ def test_quota_cancellation_and_expiry_keep_core_working(app, monkeypatch):
     cancelled = change(student, "POST", path + "/messages", json=request)
     assert cancelled.status_code == 202
     assert change(student, "PATCH", "/student/ai/settings", json={"allowed": False}).json == {"allowed": False}
-    assert student.get("/api/v1/ai/status").json == {"enabled": False}
+    assert student.get("/api/v1/ai/status").json == {"enabled": False, "canEnable": True}
     assert any(item["state"] == "CANCELLED" for item in student.get("/api/v1" + path).json["messages"]["items"])
     with app.app_context():
         assert claim(("ai_request",)) is None
@@ -329,3 +329,79 @@ def test_twice_invalid_generation_stays_out_of_drafts(app, output):
     assert teacher.get("/api/v1" + path).json["errorCode"] == "AI_OUTPUT_INVALID"
     assert change(teacher, "POST", path + "/accept", json={"questionIds": ["ai-logic"]}).status_code == 409
     assert len(fake.requests) == 2
+
+
+def test_review_preview_is_optional_exact_and_revalidated_before_provider(app):
+    owner = account(app, "preview-author", "teacher")
+    pupil = account(app, "preview-learner", "student", owner)
+    teacher, student = sign_in(app, "preview-author"), sign_in(app, "preview-learner")
+    fake = enable(app, "区分结果类型。", "再试另一组数。")
+    group = create_class(teacher, "预览班")
+    enroll(app, group, pupil)
+    document = {**DOCUMENT, "questions": [{
+        **QUESTION, "type": "single_choice", "content": "比较两个数会得到哪类值？",
+        "options": [{"id": "secret-key", "text": "布尔值"}, {"id": "chosen-key", "text": "字符串"}],
+        "grading": {"answer": "secret-key"}, "explanation": "比较表达式可用于条件判断。",
+    }, {**QUESTION, "id": "logic-two", "explanation": "preview-learner 的电话号码为 13800000000"}]}
+    version = local_import(teacher, json.dumps(document).encode()).json["versionId"]
+    work = f"{STUDENT}/" + publish(teacher, version, [group])["id"]
+    answers = {"ai-logic": "chosen-key"}
+    assert change(student, "POST", work + "/questions/ai-logic/submit", json={
+        "baseRevision": 0, "requestId": "preview-draft", "answers": answers,
+    }).status_code == 200
+
+    def open_review(key):
+        items = student.get("/api/v1/student/review-items").json["items"]
+        review = next(row for row in items if row["question"]["id"] == key)
+        new = change(student, "POST", CONVERSATIONS, json={"context": "review", "contextId": review["id"]})
+        return CONVERSATIONS + "/" + new.json["id"]
+
+    path = open_review("ai-logic")
+    preview = student.get("/api/v1" + path).json["preview"]
+    assert preview["attachments"] == {
+        "question": "比较两个数会得到哪类值？\nA. 布尔值\nB. 字符串",
+        "answer": "B. 字符串", "explanation": "比较表达式可用于条件判断。",
+    }
+    assert not fake.requests and not fake.moderated and "secret-key" not in str(preview)
+    ask = {"text": "帮我检查理解", "consent": True, "include": ["answer"]}
+    send = path + "/messages"
+    assert change(student, "POST", send, json=ask).status_code == 409
+    ask["previewRevision"] = preview["revision"]
+    assert change(student, "POST", send, json={**ask, "include": ["solution"]}).status_code == 422
+    assert change(student, "POST", send, json={**ask, "text": "preview-learner 的提问"}).status_code == 422
+    assert change(student, "POST", send, json={**ask, "answer": "客户端自选材料"}).status_code == 422
+    assert change(student, "POST", send, json=ask).status_code == 202
+    with app.app_context():
+        assert "字符串" not in str(db.session.scalar(select(ai.AiRequest)).request)
+    process_one(app)
+    assert fake.requests[0][1]["releasedContext"] == {**preview["context"], "answer": "B. 字符串"}
+    assert change(student, "POST", send, json=ask).status_code == 409
+    assert change(student, "POST", work + "/submit", json={
+        "baseRevision": 1, "requestId": "preview-final", "answers": {**answers, "logic-two": False},
+    }).status_code == 201
+    next_preview = student.get("/api/v1" + path).json["preview"]
+    followup = {**ask, "previewRevision": next_preview["revision"], "include": ["question", "explanation"],
+                "useHistory": True}
+    assert change(student, "POST", send, json=followup).status_code == 202
+    process_one(app)
+    assert fake.requests[-1][1] == json.loads(fake.moderated[-2]) == {
+        "request": ask["text"], "mode": "hint", "recentTurns": next_preview["history"],
+        "releasedContext": {**preview["context"], "question": preview["attachments"]["question"],
+                            "explanation": preview["attachments"]["explanation"]},
+    }
+    second = open_review("logic-two")
+    restricted = student.get("/api/v1" + second).json["preview"]
+    assert restricted["attachments"]["answer"] == "错误"
+    assert "explanation" not in restricted["attachments"] and "13800000000" not in str(restricted)
+    assert change(student, "POST", second + "/messages", json={
+        **ask, "include": ["explanation"], "previewRevision": restricted["revision"],
+    }).status_code == 422
+    current = student.get("/api/v1" + path).json["preview"]
+    assert change(student, "POST", send, json={**followup, "previewRevision": current["revision"]}).status_code == 202
+    with app.app_context():
+        from banira.models import Question
+        db.session.scalar(select(Question).where(Question.key == "ai-logic")).knowledge = ["已修改"]
+        db.session.commit()
+    process_one(app)
+    assert len(fake.requests) == 2 and len(fake.moderated) == 4
+    assert student.get("/api/v1" + path).json["messages"]["items"][0]["errorCode"] == "AI_CONTEXT_DENIED"

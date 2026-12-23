@@ -11,7 +11,7 @@ from ..common import ApiError, not_found
 from ..hwf import read_native, strict_json
 from ..jobs import JobError
 from ..judging import grade_tests
-from ..models import Answer, BankQuestion, BankRevision, PracticeSet, db
+from ..models import BankQuestion, BankRevision, PracticeSet, User, db
 from .provider import Completion
 
 PRIVATE_TEXT = re.compile(
@@ -52,8 +52,14 @@ def checked_text(value):
     return value
 
 
-def checked_learning_text(value):
+def checked_learning_text(value, *people):
     checked_text(value)
+    text = normalize("NFKC", value).casefold()
+    for person in people:
+        for field in (person.id, person.username, person.display_name):
+            token = normalize("NFKC", field).strip().casefold()
+            if token and (token in text if len(token) >= 2 else re.search(r"(?<!\w)" + re.escape(token) + r"(?!\w)", text)):
+                raise ApiError(422, "AI_PRIVATE_TEXT", "请移除姓名或账号后再试。")
     if LINKS.search(normalize("NFKC", value)):
         raise ApiError(422, "AI_PRIVATE_TEXT", "请移除链接，并只填写本次学习相关的内容。")
     return value
@@ -72,32 +78,77 @@ def materials(owner_id, revision_ids):
     return [snippets[key] for key in dict.fromkeys(revision_ids)]
 
 
+def option_label(index):
+    label = ""
+    while index >= 0:
+        index, letter = divmod(index, 26)
+        label = chr(65 + letter) + label
+        index -= 1
+    return label
+
+
+def review_excerpts(question, answer, *people):
+    # Only public task text and the student's own answer may be attached.
+    # Never serialize the stored grading rule, private cases or judge output.
+    public = question.public
+    stem = [public["content"]]
+    if options := public.get("options"):
+        choices = {item["id"]: f"{option_label(i)}. {item['text']}" for i, item in enumerate(options)}
+        stem.extend(choices.values())
+        selected = answer if isinstance(answer, list) else [answer]
+        value = "\n".join(label for key, label in choices.items() if key in selected)
+    elif blanks := public.get("blanks"):
+        if "code" in public:
+            stem.append(public["code"])
+        labels = [(part.get("label") or "").strip() or f"第 {i} 空" for i, part in enumerate(blanks, 1)]
+        stem.append("、".join(labels))
+        value = "\n".join(f"{label} · {answer[part['id']]}" for part, label in zip(blanks, labels, strict=True)
+                          if answer and answer.get(part["id"]))
+    elif isinstance(answer, bool):
+        value = "正确" if answer else "错误"
+    else:
+        if public.get("starterCode"):
+            stem.append(public["starterCode"])
+        value = answer
+    excerpts = {}
+    for field, text in (("question", "\n".join(stem)), ("answer", value), ("explanation", question.explanation)):
+        if text and text.strip():
+            try:
+                excerpts[field] = checked_learning_text(text, *people)[:3000]
+            except ApiError:
+                continue
+    return excerpts
+
+
 def learning_context(owner_id, context, context_id):
-    from ..api.practice import eligible_rows
+    from ..api.practice import answer_values, eligible_rows
 
     if context == "study":
         if context_id is not None:
             raise ApiError(422, "AI_CONTEXT_DENIED", "独立学习无需指定作业。")
-        return {}
-    eligible = eligible_rows(owner_id)
+        return {}, {}
+    student = db.session.get(User, owner_id)
+    source, eligible = eligible_rows(owner_id, with_answers=context == "review")
     if context == "review":
-        row = db.session.execute(eligible.where(Answer.id == context_id)).first()
-        if row is None or row[2].units >= row[1].max_units:
+        row = db.session.execute(eligible.where(source.source_id == context_id)).first()
+        if row is None or row.units >= row.Question.max_units:
             not_found()
-        question = row[1]
+        question = row.Question
+        answer, _ = answer_values(row)
+        people = student, db.session.get(User, row.Assignment.owner_id)
         return {
-            "topic": [checked_learning_text(value) for value in (question.knowledge or [])[:8]],
+            "topic": [checked_learning_text(value, *people) for value in (question.knowledge or [])[:8]],
             "questionType": question.kind,
-        }
+        }, review_excerpts(question, answer, *people)
     practice = db.session.get(PracticeSet, context_id)
     if practice is None or practice.student_id != owner_id:
         not_found()
     ids = {snapshot["sourceId"] for snapshot in practice.snapshots}
-    rows = db.session.execute(eligible.where(Answer.id.in_(ids))).all()
-    if {row[0].id for row in rows} != ids:
+    rows = db.session.execute(eligible.where(source.source_id.in_(ids))).all()
+    if {row.source_id for row in rows} != ids:
         raise ApiError(403, "AI_CONTEXT_DENIED", "该练习含目前暂不可使用的题目。")
-    labels = list(dict.fromkeys(value for _, question, *_ in rows for value in question.knowledge or []))
-    return {"topic": [checked_learning_text(label) for label in labels[:8]]}
+    labels = list(dict.fromkeys(value for row in rows for value in row.Question.knowledge or []))
+    return {"topic": [checked_learning_text(label, student) for label in labels[:8]]}, {}
 
 
 def validated(content, expected):

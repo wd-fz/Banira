@@ -31,6 +31,9 @@ function assignmentLink(item: Assignment) {
 
 <template>
   <template v-if="'assignments' in model">
+    <p v-if="model.dueReviewCount">
+      <RouterLink :to="{ name: 'student-review', query: { due: '1' } }">今天可以复习 {{ model.dueReviewCount }} 题</RouterLink>
+    </p>
     <p>待完成 {{ model.counts.todo }} · 待批改 {{ model.counts.pending }} · 已批改 {{ model.counts.graded }}</p>
     <form @submit.prevent="filter">
       <p><label>作业名称<br><input type="search" name="q" :value="search" maxlength="100"></label></p>
