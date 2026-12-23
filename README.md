@@ -46,7 +46,7 @@ npm --prefix frontend run build:pages
 npm --prefix frontend run preview:pages
 ```
 
-推送到 `main` 会由 GitHub Actions 构建并发布 `frontend/dist-pages/`。也可在 Actions 中手动运行 **Deploy Banira demo to Pages**。 [部署工作流](.github/workflows/pages.yml)
+`main` 上的前端、SDK 源码、`examples/native-hwf.json` 或 Pages 工作流变更时，GitHub Actions 会构建并发布 `frontend/dist-pages/`。也可在 Actions 中手动运行 **Deploy Banira demo to Pages**。 [部署工作流](.github/workflows/pages.yml)
 
 ## 部署正式服务
 
@@ -147,6 +147,20 @@ npm --prefix frontend test
 ```
 
 后端测试使用临时 SQLite 文件。Playwright 启动真实主站、独立 HTML 资源服务与临时 SQLite。可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 使用本地 Chromium。
+
+## GitHub Actions
+
+[工作流列表](https://github.com/wd-fz/Banira/actions)中，日常开发主要看 **Banira CI** 和 **Security**。同一 PR 更新后会取消过时的检查。普通开发分支推送时不重复跑 CI，未开 PR 时可以手动选择分支运行。
+
+| 工作流 | 何时运行 |
+| --- | --- |
+| [Banira CI](.github/workflows/ci.yml) | PR 和 `main` 推送按改动选择检查。普通文档变更只判断范围。手动运行可选全部、核心功能、部署、运维后台或教师 MCP。 |
+| [Security](.github/workflows/security.yml) | 每个 PR 和正式发行执行安全检查。定时及手动运行还会复扫已发布制品。 |
+| [Publish Banira release](.github/workflows/release.yml) | 发布相关 PR 或手动运行时试打包，包含双架构 DNS 镜像与运维检查。推送版本标签时执行完整 CI 和安全检查，通过后发布。 |
+| [Build standard Caddy](.github/workflows/standard-proxy.yml) | 代理相关 PR 验证两种架构。发布标准代理镜像限 `main`。 |
+| [Deploy Banira demo to Pages](.github/workflows/pages.yml) | 演示依赖更新或手动运行时构建，限 `main` 部署。 |
+
+在仓库根目录运行 `python3 -m unittest discover -s .github` 可验证[检查范围](.github/workflow_plan.py)。若 Git 无法确定改动范围，CI 会执行全部检查。
 
 ## 文档
 
