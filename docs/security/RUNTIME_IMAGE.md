@@ -1,6 +1,6 @@
 # P1 · 运行镜像清单与取舍
 
-当前业务镜像只有 `base`，使用按摘要锁定的 Python 3.13 / Alpine 3.25。主站、资源站、worker 和可选 Operations 共享同一个镜像。默认不启动 Operations。镜像仅包含 SQLite 运行依赖。
+当前业务镜像只有 `base`，使用按摘要锁定的 Python 3.15 / Alpine 3.25。主站、资源站、worker 和可选 Operations 共享同一个镜像。默认不启动 Operations。镜像仅包含 SQLite 运行依赖。
 
 | 边界 | 保留 | 不进入运行镜像 |
 | --- | --- | --- |

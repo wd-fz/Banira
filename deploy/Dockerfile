@@ -79,7 +79,7 @@ RUN --mount=type=bind,from=archives,source=/verified,target=/verified \
     apk add --no-cache libgcc tzdata; \
     apk add --no-network --force-non-repository /verified/sqlite.apk; \
     python -m pip uninstall -y pip; \
-    rm -rf /usr/local/lib/python3.13/ensurepip; \
+    python -c 'import pathlib, shutil, sysconfig; shutil.rmtree(pathlib.Path(sysconfig.get_path("stdlib")) / "ensurepip")'; \
     addgroup -S -g 10001 banira; \
     adduser -S -D -H -u 10001 -G banira banira; \
     adduser -S -D -H -u 10002 -G banira banira-res; \
@@ -133,3 +133,4 @@ LABEL org.opencontainers.image.source="https://github.com/wd-fz/Banira" \
 WORKDIR /opt/banira/backend
 USER 10001:10001
 RUN python -c 'import sqlite3, flask, wasmtime, banira, banira_ops; assert sqlite3.sqlite_version_info >= (3, 55, 0)'
+RUN python -c 'from importlib.util import find_spec; assert all(find_spec(name) is None for name in ("pip", "ensurepip"))'
