@@ -1,3 +1,4 @@
+from datetime import datetime
 from hashlib import sha256
 from time import monotonic
 from typing import Annotated, Any
@@ -21,6 +22,7 @@ from ..models import (
     Draft,
     Grade,
     Question,
+    ReviewNote,
     Submission,
     Version,
     db,
@@ -47,6 +49,7 @@ from ..scoring import (
     score_summary,
     solution,
 )
+from .practice import due_count
 
 bp = Blueprint("student", __name__)
 PREFIX = "/student/assignments"
@@ -248,6 +251,7 @@ def assignments():
             "graded": counts.get("GRADED", 0),
         },
         "nextAssignment": public_assignment(*candidate) if candidate else None,
+        "dueReviewCount": due_count(current_user.id),
     }
 
 
@@ -427,6 +431,7 @@ def apply_first_program(payload, units, checks):
     draft.revision += 1
     if units == question.max_units:
         token = {key: first[key] for key in ("requestId", "digest", "submittedAt")}
+        token["answerId"] = identifier()
         token["mark"] = [units, {"tests": checks, "autoScoreUnits": units}]
         draft.confirmed = {**draft.confirmed, question.key: token}
         questions = questions_for(assignment.version_id)
@@ -532,6 +537,7 @@ def store_submission(assignment_id, body, hashed, questions, answers, marks, rec
                 first["pending"] = True
             draft.first_attempts = {**draft.first_attempts, question_id: first}
         else:
+            token["answerId"] = identifier()
             token["mark"] = checked
             draft.confirmed = {**draft.confirmed, question_id: token}
         draft.answers = answers
@@ -574,9 +580,12 @@ def finish_attempt(assignment, student_id, draft, request_id, hashed, questions,
     )
     db.session.add(record)
     db.session.flush()
+    # Keep links to released questions and student notes stable when a
+    # confirmed answer moves from the draft to the final submission.
+    locked = draft.confirmed if draft else {}
     entries = [
         Answer(
-            id=identifier(),
+            id=locked.get(question.key, {}).get("answerId") or identifier(),
             submission_id=record.id,
             question_id=question.id,
             value=answers.get(question.key),
@@ -591,6 +600,12 @@ def finish_attempt(assignment, student_id, draft, request_id, hashed, questions,
         for entry, (score, detail) in zip(entries, marks, strict=True)
     )
     if draft:
+        for question, entry in zip(questions, entries, strict=True):
+            if note := locked.get(question.key, {}).get("note"):
+                db.session.add(ReviewNote(
+                    student_id=student_id, answer_id=entry.id, state=note["state"], review_count=note["count"],
+                    updated_at=datetime.fromisoformat(note["updatedAt"]).replace(tzinfo=None),
+                ))
         db.session.delete(draft)
     if queued:
         queue_judge(record)

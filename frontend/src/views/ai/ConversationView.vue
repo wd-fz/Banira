@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { aiStates, learningContexts, learningModes, type ConversationDetail, type LearningMode } from '../../app/ai'
-import { formatDate } from '../../app/format'
+import { aiStates, attachmentLabels, type LearningAttachment, learningContexts, learningModes, type ConversationDetail, type LearningMode } from '../../app/ai'
+import { formatDate, questionTypes } from '../../app/format'
 import { useOperation } from '../../app/useOperation'
 import { usePageRefresh } from '../../app/usePageRefresh'
 import { useQuery } from '../../app/useQuery'
@@ -16,6 +16,12 @@ const Pagination = defineAsyncComponent(() => import('../../ui/components/AppPag
 const router = useRouter()
 const { page } = useQuery()
 const mode = ref('hint')
+const modeName = computed(() => learningModes[mode.value as LearningMode])
+const include = ref<LearningAttachment[]>([])
+const preview = computed(() => props.model.preview)
+const fields = computed(() => (Object.keys(attachmentLabels) as LearningAttachment[])
+  .filter(key => Boolean(preview.value?.attachments[key])))
+const kind = computed(() => questionTypes[preview.value?.context.questionType as keyof typeof questionTypes])
 const text = ref('')
 const consent = ref(false)
 const useHistory = ref(false)
@@ -23,11 +29,22 @@ const { run, pending, error } = useOperation()
 const hasRequest = computed(() => props.model.messages.items.some(item => item.state === 'PENDING'))
 const { disconnected, refresh } = usePageRefresh(() => hasRequest.value)
 
+watch([mode, text, useHistory, include], () => { consent.value = false })
+watch(() => [props.model.id, preview.value?.revision] as const, (next, old) => {
+  if (next[0] === old[0] && next[1] === old[1]) return
+  if (next[0] !== old[0]) text.value = ''
+  consent.value = useHistory.value = false
+  include.value = []
+})
+
 async function ask() {
+  if (!consent.value || !preview.value || !text.value.trim()) return
   if (await run({ type: 'ai:ask', id: props.model.id, input: {
+    include: include.value, previewRevision: preview.value.revision,
     mode: mode.value as LearningMode, text: text.value.trim(), consent: consent.value, useHistory: useHistory.value,
   } })) {
     text.value = ''
+    include.value = []
     consent.value = false
     useHistory.value = false
     if (props.model.messages.page > 1) await page(1)
@@ -49,16 +66,37 @@ async function remove() {
     </div></header>
     <p v-if="error" role="alert">{{ error }} <RouterLink :to="{ name: 'student-review' }">返回普通解析与练习</RouterLink></p>
     <p v-if="disconnected" role="status">暂时无法获取新回复。</p>
-    <section v-if="model.enabled" class="surface-card stack">
+    <section v-if="model.enabled && preview" class="surface-card stack">
       <EditorField v-model="mode" :lite="lite" label="学习方式" :disabled="pending || hasRequest"
         :options="Object.entries(learningModes).map(([id, name]) => ({ id, text: name }))" />
       <EditorField v-model="text" :lite="lite" :label="mode === 'code' ? '代码选段和出错现象' : '本次学习问题'"
         :rows="5" :maxlength="1600" :disabled="pending || hasRequest" />
-      <p>
-        学校配置的模型和审核服务会处理本次输入。<template v-if="model.context === 'review'">错题上下文包含知识点和题型。</template>
-        <template v-if="model.context === 'practice'">专项练习上下文包含知识点。</template>
-      </p>
-      <label v-if="model.messages.total"><input v-model="useHistory" type="checkbox" :disabled="pending || hasRequest"> 附上本会话最近两轮已完成的问答，每段最多 600 字</label>
+      <p>学校配置的模型和审核服务会处理下列内容。请勿填写个人信息或凭据。</p>
+      <fieldset v-if="model.context === 'review'" :disabled="pending || hasRequest">
+        <legend>选择随问题附上的内容</legend>
+        <p>每项最多 3000 字。空白、含链接或疑似含个人信息的内容无法勾选。</p>
+        <div v-for="field in fields" :key="field">
+          <label><input v-model="include" type="checkbox" :value="field"> 附上{{ attachmentLabels[field] }}</label>
+        </div>
+        <p v-if="!fields.length">这道题没有可附上的内容。</p>
+      </fieldset>
+      <label v-if="preview.history.length"><input v-model="useHistory" type="checkbox" :disabled="pending || hasRequest"> 附上本会话最近两轮已完成的问答，每段最多 600 字</label>
+      <section aria-label="发送预览" class="stack">
+        <h2>本次将发送</h2>
+        <p>{{ modeName }}<template v-if="kind"> · {{ kind }}</template></p>
+        <p v-if="preview.context.topic?.length">知识点 · {{ preview.context.topic.join('、') }}</p>
+        <pre>{{ text.trim() || '（尚未输入问题）' }}</pre>
+        <div v-for="field in include" :key="field">
+          <strong>{{ attachmentLabels[field] }}</strong>
+          <pre>{{ preview.attachments[field] }}</pre>
+        </div>
+        <template v-if="useHistory">
+          <div v-for="(turn, i) in preview.history" :key="i">
+            <strong>历史问题和回复 {{ i + 1 }}</strong>
+            <pre>{{ turn.question }}</pre><pre>{{ turn.reply }}</pre>
+          </div>
+        </template>
+      </section>
       <label><input v-model="consent" type="checkbox" :disabled="pending || hasRequest"> 我已检查发送内容，其中没有个人信息或凭据</label>
       <div><EditorButton :lite="lite" primary :disabled="pending || hasRequest || !consent || !text.trim()" @click="ask">发送{{ mode === 'variation' ? '变式练习请求' : '学习问题' }}</EditorButton></div>
     </section>

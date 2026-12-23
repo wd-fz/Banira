@@ -197,11 +197,12 @@ export function createDemoController(router: Router) {
   }
   const visibleById = (id: unknown) => work.find(item => item.id === id && visibleWork(item))
   const reviewItems = (): ReviewItem[] => work.flatMap(item => {
-    if (!item.review || (item.deadlineAt && deadlineTime(item.deadlineAt) > Date.now())) return []
+    if (!item.review || delayed(item)) return []
+    const submittedAt = item.review.submittedAt
     return item.review.answers.filter(entry => entry.scoreUnits != null && entry.scoreUnits < entry.question.maxScoreUnits)
       .map(entry => {
         const id = item.id + ':' + entry.question.id
-        return { ...studentView(entry, true), id, assignmentId: item.id, assignmentTitle: item.title,
+        return { ...studentView(entry, true), id, assignmentId: item.id, assignmentTitle: item.title, submittedAt,
           scoreUnits: entry.scoreUnits ?? 0, state: reviewStates[id] ?? 'NEW', reviewCount: 0,
           knowledge: knowledge[entry.question.id] ?? [] }
       })
@@ -276,8 +277,8 @@ export function createDemoController(router: Router) {
       return state ? ready(state) : missing
     },
     'student-review': route => {
-      const items = reviewItems()
-      const topics = items.flatMap(item => item.knowledge)
+      const items = reviewItems().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))
+      const topics = items.filter(item => item.state !== 'MASTERED').flatMap(item => item.knowledge)
       return ready({
         items: list(items.filter(item => (!query(route, 'knowledge') || item.knowledge.includes(query(route, 'knowledge')))
           && (!query(route, 'kind') || item.question.type === query(route, 'kind'))
@@ -456,8 +457,13 @@ export function createDemoController(router: Router) {
           reviewStates[action.id] = action.state
           return { ok: true, message: '已更新演示状态。' }
         case 'practice:create': {
-          const chosen = action.reviewId ? reviewItems().filter(item => item.id === action.reviewId).map(item => item.question)
-            : questions.filter(item => !action.topic || knowledge[item.id]?.includes(action.topic)).slice(0, action.count ?? 5)
+          const reviews = reviewItems()
+          const mastered = new Set(reviews.filter(item => item.state === 'MASTERED').map(item => item.question.id))
+          const recent = new Set(practiceSets[0]?.questions.map(item => item.id))
+          const chosen = action.reviewId ? reviews.filter(item => item.id === action.reviewId).map(item => item.question)
+            : questions.filter(item => !action.topic || knowledge[item.id]?.includes(action.topic))
+              .map(item => ({ item, rank: Number(mastered.has(item.id)) * 2 + Number(recent.has(item.id)) + Math.random() }))
+              .sort((a, b) => a.rank - b.rank).slice(0, action.count ?? 5).map(entry => entry.item)
           if (!chosen.length) return { ok: false, message: '没有符合条件的演示题目。' }
           const practiceSet = { id: crypto.randomUUID(), title: action.topic ? action.topic + ' · 演示练习' : '演示错题练习',
             createdAt: day(0), questionCount: chosen.length, questions: chosen }

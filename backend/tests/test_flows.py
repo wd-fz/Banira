@@ -35,9 +35,9 @@ def local_import(client, body=NATIVE, name="homework.json", template=None, extra
     return change(client, "POST", path, data=data)
 
 
-def publish(client, version, classes):
+def publish(client, version, classes, **options):
     due = (now() + timedelta(hours=8, days=2)).isoformat(timespec="minutes")
-    body = {"versionId": version, "classIds": classes, "deadlineLocal": due}
+    body = {"versionId": version, "classIds": classes, "deadlineLocal": due, **options}
     preview = change(client, "POST", f"{TEACHER}/assignments/preview", json=body)
     assert preview.status_code == 200, preview.json
     response = change(

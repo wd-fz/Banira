@@ -95,6 +95,7 @@ export interface StudentAssignments {
   assignments: ListPage<Assignment>
   counts: { todo: number; pending: number; graded: number }
   nextAssignment?: Assignment
+  dueReviewCount?: number
 }
 
 export interface HtmlResource {

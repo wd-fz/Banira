@@ -589,3 +589,120 @@ test('whole-program retries wait for the real judge and show both scores on hand
   await expect(page.locator('.answer-feedback')).toContainText('首次得分 0 分', { timeout: 30_000 })
   await expect(page.locator('.answer-feedback')).toContainText('答对，得 1 / 1 分', { timeout: 30_000 })
 })
+
+async function prepareReview(page: Page, baseURL: string | undefined, name: string) {
+  const { id, button } = await openAssignment(page, baseURL, name, [1, 2, 3].map(i => ({
+    id: 'logic' + i, type: 'true_false', content: '布尔判断条件 ' + i, knowledgePoints: ['条件判断'],
+    maxScoreUnits: 100, grading: { answer: true }, explanation: '尝试代入具体数值 ' + i,
+  })), 'trial-teacher', true)
+  const { csrfToken } = await (await page.request.get('/api/v1/auth/csrf')).json()
+  const result = await page.request.post('/api/v1/student/assignments/' + id + '/submit', {
+    headers: { 'X-CSRF-Token': csrfToken }, data: {
+      answers: { logic1: false, logic2: false, logic3: false }, requestId: name + '-submit', baseRevision: 0,
+    },
+  })
+  expect(result.ok(), await result.text()).toBe(true)
+  return button
+}
+
+for (const mode of ['lite', 'md3e']) {
+  test(mode + ' resumes a private practice draft and flags missing questions before submitting', async ({ page, baseURL, context }) => {
+    const button = await prepareReview(page, baseURL, 'practice-' + mode)
+    const lite = mode === 'lite'
+    if (!lite) {
+      await page.goto('/settings')
+      const personal = page.getByLabel('在这台个人设备上保留草稿')
+      await personal.check()
+      await expect(personal).toBeEnabled()
+      await expect(personal).toBeChecked()
+    }
+    await page.route('**/api/v1/ai/status', route => route.fulfill({ json: { enabled: false } }))
+    await page.goto((lite ? '/lite.html#' : '') + '/student/review')
+    await expect(button('开始专项练习')).toBeVisible()
+    await expect(page.getByRole('link', { name: /AI/ })).toHaveCount(0)
+    const row = page.locator('article').first()
+    await row.getByRole('button', { name: '标为掌握' }).click()
+    await expect(row.getByRole('button', { name: '取消掌握' })).toHaveAttribute('aria-pressed', 'true')
+    await row.getByRole('button', { name: '取消掌握' }).click()
+    await expect(row.getByRole('button', { name: '标为掌握' })).toHaveAttribute('aria-pressed', 'false')
+    await button('开始专项练习').click()
+    await expect(button('提交练习')).toBeDisabled()
+    await button('第 2 题，未完成').click()
+    const wrong = page.getByRole('radio', { name: '错误' })
+    await wrong.check()
+    await expect(page.getByText('已答 1 / 3', { exact: true })).toBeVisible()
+    expect(Object.values((await readCopy(page)).answers)).toEqual([false])
+    const path = page.url()
+    page.once('dialog', dialog => dialog.accept())
+    await page.reload()
+    await expect(wrong).toBeChecked()
+    await expect(button('第 2 题，已作答')).toHaveAttribute('aria-current', 'step')
+    page.once('dialog', async dialog => {
+      expect(dialog.message()).toContain('练习尚未提交')
+      await dialog.accept()
+    })
+    await page.getByRole('link', { name: '复习', exact: true }).last().click()
+    await expect(button('开始专项练习')).toBeVisible()
+    await page.goBack()
+    await expect(wrong).toBeChecked()
+    const other = await context.newPage()
+    await other.goto(path)
+    await expect(other.getByRole('button', { name: '提交练习' })).toBeVisible()
+    if (lite) {
+      await expect(other.getByRole('button', { name: '提交练习' })).toBeDisabled()
+      expect(await readCopy(other)).toBeNull()
+    } else {
+      await expect(other.getByRole('radio', { name: '错误' })).toBeChecked()
+    }
+    await other.close()
+    let prompt = ''
+    page.once('dialog', async dialog => {
+      prompt = dialog.message()
+      await dialog.accept()
+    })
+    await button('提交练习').click()
+    await expect(button('再练一次').or(page.getByRole('link', { name: '再练一次' }))).toBeVisible()
+    expect(prompt).toContain('第 1、3 题未完成')
+    await expect(page.getByRole('link', { name: /AI/ })).toHaveCount(0)
+    expect(await readCopy(page)).toBeNull()
+    if (lite) {
+      await page.getByRole('link', { name: '再练一次' }).click()
+      await wrong.check()
+      expect(await readCopy(page)).not.toBeNull()
+      await button('退出登录').click()
+      await expect(button('登录')).toBeVisible()
+      expect(await readCopy(page)).toBeNull()
+      await expect(page.locator('link[rel="stylesheet"]')).toHaveCount(0)
+    }
+  })
+}
+
+test('a review question sends only explicitly selected fields after an exact preview', async ({ page, baseURL }) => {
+  const button = await prepareReview(page, baseURL, 'review-ai-fields')
+  await page.goto('/student/review')
+  await page.getByRole('link', { name: 'AI 错题讲解' }).first().click()
+  await button('开启错题讲解').click()
+  await page.getByLabel('本次学习问题').fill('请给我一个提示')
+  const preview = page.getByRole('region', { name: '发送预览' })
+  await expect(preview).toContainText('条件判断')
+  await expect(preview).not.toContainText('布尔判断条件 1')
+  await page.getByLabel('附上题干').check()
+  await expect(preview).toContainText('布尔判断条件 1')
+  const consent = page.getByLabel('我已检查发送内容', { exact: false })
+  await consent.check()
+  await page.getByLabel('附上我的作答').check()
+  await expect(consent).not.toBeChecked()
+  await expect(button('发送学习问题')).toBeDisabled()
+  await expect(preview).toContainText('错误')
+  await expect(preview).not.toContainText('尝试代入具体数值')
+  await consent.check()
+  const outgoing = page.waitForRequest(request => request.url().endsWith('/messages'))
+  await button('发送学习问题').click()
+  const body = (await outgoing).postDataJSON()
+  expect(body.include).toEqual(['question', 'answer'])
+  expect(body.previewRevision).toMatch(/^[a-f0-9]{64}$/)
+  await expect(page.getByText('先用两个不同的值检查条件。')).toBeVisible()
+  await page.getByLabel('附上本会话最近两轮', { exact: false }).check()
+  await expect(preview).toContainText('请给我一个提示')
+  await expect(preview).toContainText('先用两个不同的值检查条件。')
+})

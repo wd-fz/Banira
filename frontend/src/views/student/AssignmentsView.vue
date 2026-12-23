@@ -63,6 +63,11 @@ function actionText(item: Assignment) {
         {{ actionText(model.nextAssignment) }}
       </AppButton>
     </HeroBanner>
+    <div v-if="model.dueReviewCount">
+      <AppButton variant="tonal" :to="{ name: 'student-review', query: { due: '1' } }">
+        今天可以复习 {{ model.dueReviewCount }} 题
+      </AppButton>
+    </div>
 
     <section class="stat-overview" aria-label="作业概况">
       <div class="stat-grid">

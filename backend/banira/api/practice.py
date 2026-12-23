@@ -1,13 +1,14 @@
 """Private review history and immutable practice snapshots."""
 
 from hashlib import sha256
+from random import SystemRandom
 from time import monotonic
 from typing import Annotated, Any, Literal
 
 from flask import Blueprint, current_app, request
 from flask_login import current_user
 from pydantic import Field, StringConstraints
-from sqlalchemy import and_, exists, func, select
+from sqlalchemy import and_, case, exists, func, literal, select, true
 from sqlalchemy.orm import aliased
 
 from ..common import ApiError, Input, iso, not_found, now, page_of, payload, role_required, write
@@ -20,6 +21,7 @@ from ..models import (
     AnswerKey,
     Assignment,
     AssignmentStudent,
+    Draft,
     Grade,
     PracticeAttempt,
     PracticeSet,
@@ -60,9 +62,51 @@ class PracticeAnswers(Input):
     answers: dict[str, Any] = Field(max_length=20)
 
 
-def eligible_rows(student_id):
+def eligible_rows(student_id, *, with_answers=False):
+    """One paginated source for locked answers and graded submissions.
+
+    Do not duplicate private grades in a second table. The reserved answer ID
+    and any review note move to the submission together under the write lock.
+    """
+    final = (
+        select(
+            Answer.id.label("source_id"), Answer.question_id, Submission.assignment_id, Submission.student_id,
+            Grade.units.label("units"), func.strftime("%Y-%m-%dT%H:%M:%fZ", Submission.submitted_at).label("sent"),
+            func.coalesce(ReviewNote.state, "NEW").label("state"),
+            func.coalesce(ReviewNote.review_count, 0).label("reviews"),
+            func.strftime("%Y-%m-%dT%H:%M:%fZ", ReviewNote.updated_at).label("reviewed"),
+            literal(False).label("provisional"),
+        )
+        .join(Submission, Submission.id == Answer.submission_id)
+        .join(Assignment, Assignment.id == Submission.assignment_id)
+        .join(Grade, Grade.answer_id == Answer.id)
+        .outerjoin(ReviewNote, and_(ReviewNote.answer_id == Answer.id, ReviewNote.student_id == student_id))
+        .where(Submission.student_id == student_id, Grade.units.is_not(None),
+               (Assignment.solution_policy != "deadline") | (Assignment.deadline_at <= now()))
+    )
+    locks = func.json_each(Draft.confirmed).table_valued("key", "value")
+    field = func.json_extract
+    partial = (
+        select(
+            field(locks.c.value, "$.answerId"), Question.id, Draft.assignment_id, Draft.student_id,
+            field(locks.c.value, "$.mark[0]"), field(locks.c.value, "$.submittedAt"),
+            func.coalesce(field(locks.c.value, "$.note.state"), "NEW"),
+            func.coalesce(field(locks.c.value, "$.note.count"), 0), field(locks.c.value, "$.note.updatedAt"),
+            literal(True),
+        )
+        .select_from(Draft)
+        .join(Assignment, Assignment.id == Draft.assignment_id)
+        .join(locks, true())
+        .join(Question, and_(Question.version_id == Assignment.version_id, Question.key == locks.c.key))
+        .where(Draft.student_id == student_id, Assignment.solution_policy == "question",
+               field(locks.c.value, "$.answerId").is_not(None), field(locks.c.value, "$.mark[0]").is_not(None))
+    )
+    entries = final.union_all(partial).subquery()
+    source = entries.c
     active_question = aliased(Question)
     active_assignment = aliased(Assignment)
+    # A second publication can still protect the same task, even if a
+    # submission already exists there but the deadline has not been reached.
     still_assigned = (
         select(active_question.id)
         .select_from(active_assignment)
@@ -70,6 +114,7 @@ def eligible_rows(student_id):
         .join(AssignmentStudent, AssignmentStudent.assignment_id == active_assignment.id)
         .where(
             AssignmentStudent.student_id == student_id, active_assignment.withdrawn_at.is_(None),
+            active_assignment.id != source.assignment_id,
             (active_assignment.deadline_at.is_(None) | (active_assignment.deadline_at > now())),
             (active_assignment.solution_policy == "deadline") | (
                 active_assignment.stopped_at.is_(None) & ~select(Submission.id).where(
@@ -78,33 +123,57 @@ def eligible_rows(student_id):
             ),
             active_question.kind == Question.kind,
             active_question.public["content"].as_string() == Question.public["content"].as_string(),
-        ).exists()
+        ).correlate(entries, Question).exists()
     )
-    return (
-        select(Answer, Question, Grade, Assignment, AnswerKey.rule, ReviewNote)
-        .join(Question, Question.id == Answer.question_id)
-        .join(Submission, Submission.id == Answer.submission_id)
-        .join(Assignment, Assignment.id == Submission.assignment_id)
-        .join(Grade, Grade.answer_id == Answer.id)
+    query = (
+        select(entries, Question, Assignment, AnswerKey.rule)
+        .select_from(entries).join(Question, Question.id == source.question_id)
+        .join(Assignment, Assignment.id == source.assignment_id)
         .outerjoin(AnswerKey, AnswerKey.question_id == Question.id)
-        .outerjoin(ReviewNote, and_(ReviewNote.answer_id == Answer.id, ReviewNote.student_id == student_id))
-        .where(
-            Submission.student_id == student_id, Submission.status == "GRADED", ~Submission.judge_pending,
-            (Assignment.deadline_at.is_(None) | (Assignment.deadline_at <= now())), Grade.units.is_not(None), ~still_assigned,
-        )
+        .where(Assignment.withdrawn_at.is_(None), ~still_assigned)
     )
+    if with_answers:
+        query = (
+            query.add_columns(Answer.value, Grade.detail, Draft)
+            .outerjoin(Answer, Answer.id == source.source_id)
+            .outerjoin(Grade, Grade.answer_id == source.source_id)
+            .outerjoin(Draft, and_(source.provisional, Draft.assignment_id == source.assignment_id,
+                                   Draft.student_id == student_id))
+        )
+    return source, query
+
+
+def answer_values(row):
+    if row.provisional:
+        draft = row.Draft
+        key = row.Question.key
+        return draft.answers[key], draft.confirmed[key]["mark"][1]
+    return row.value, row.detail
+
+
+def due_for_review(source):
+    days = case((source.reviews == 0, 1), (source.reviews == 1, 3), else_=7)
+    last = case((source.reviews == 0, source.sent), else_=source.reviewed)
+    return (source.state != "MASTERED") & (func.julianday(last) + days <= func.julianday(now()))
+
+
+def due_count(student_id):
+    source, query = eligible_rows(student_id)
+    return db.session.scalar(query.with_only_columns(func.count()).where(
+        source.units < Question.max_units, due_for_review(source),
+    ))
 
 
 def review_data(row):
-    answer, question, grade, assignment, rule, mark = row
+    question = row.Question
+    value, detail = answer_values(row)
     return {
-        "id": answer.id, "assignmentId": assignment.id, "assignmentTitle": assignment.title,
-        "question": public_question(question), "knowledge": question.knowledge or [],
-        "answer": answer.value, "scoreUnits": grade.units, "solution": solution(question, rule),
-        **public_feedback(question, rule, answer.value, grade.detail),
+        "id": row.source_id, "assignmentId": row.assignment_id, "assignmentTitle": row.Assignment.title,
+        "submittedAt": row.sent, "question": public_question(question), "knowledge": question.knowledge or [],
+        "answer": value, "scoreUnits": row.units, "solution": solution(question, row.rule),
+        **public_feedback(question, row.rule, value, detail),
         "explanation": question.explanation, "explanationFormat": question.explanation_format or "plain",
-        "state": mark.state if mark else "NEW", "reviewCount": mark.review_count if mark else 0,
-        "reviewedAt": iso(mark.updated_at) if mark else None,
+        "state": row.state, "reviewCount": row.reviews, "reviewedAt": row.reviewed, "due": row.due,
     }
 
 
@@ -116,7 +185,11 @@ def with_topic(query, topic):
 @bp.get(REVIEW)
 @role_required("student")
 def review_list():
-    query = eligible_rows(current_user.id).where(Grade.units < Question.max_units)
+    source, query = eligible_rows(current_user.id, with_answers=True)
+    due = due_for_review(source)
+    query = query.add_columns(due.label("due")).where(source.units < Question.max_units)
+    if request.args.get("due") == "1":
+        query = query.where(due)
     if value := request.args.get("knowledge", "").strip()[:40]:
         query = with_topic(query, value)
     if assignment := request.args.get("assignment"):
@@ -124,8 +197,8 @@ def review_list():
     if kind := request.args.get("kind"):
         query = query.where(Question.kind == kind)
     if status := request.args.get("status"):
-        query = query.where(ReviewNote.state == status if status != "NEW" else ReviewNote.state.is_(None) | (ReviewNote.state == status))
-    return page_of(query.order_by(Assignment.deadline_at.desc(), Answer.id), review_data, scalars=False)
+        query = query.where(source.state == status)
+    return page_of(query.order_by(source.sent.desc(), Question.position, source.source_id), review_data, scalars=False)
 
 
 @bp.patch(REVIEW + "/<answer_id>")
@@ -133,37 +206,48 @@ def review_list():
 @role_required("student")
 def update_review(answer_id):
     body = payload(ReviewStatus)
-    row = db.session.execute(
-        eligible_rows(current_user.id).where(Answer.id == answer_id, Grade.units < Question.max_units)
-    ).first()
+    source, query = eligible_rows(current_user.id)
+    row = db.session.execute(query.add_columns(due_for_review(source).label("due")).where(
+        source.source_id == answer_id, source.units < Question.max_units,
+    )).first()
     if row is None:
         not_found()
-    mark = row[5]
-    if mark is None:
-        mark = ReviewNote(student_id=current_user.id, answer_id=answer_id, review_count=0)
-        db.session.add(mark)
-    mark.state = body.state
-    mark.updated_at = now()
-    if body.state == "REVIEWED":
-        mark.review_count += 1
-    return {"message": "复习状态已保存。", "state": mark.state, "reviewCount": mark.review_count}
+    if body.state == row.state and not (row.due and body.state == "REVIEWED"):
+        return {"message": "复习状态未变。", "state": row.state, "reviewCount": row.reviews}
+    count = row.reviews + int(body.state == "REVIEWED")
+    stamp = now()
+    if row.provisional:
+        draft = db.session.get(Draft, (row.assignment_id, current_user.id))
+        key = row.Question.key
+        note = {"state": body.state, "count": count, "updatedAt": iso(stamp)}
+        draft.confirmed = {**draft.confirmed, key: {**draft.confirmed[key], "note": note}}
+    else:
+        mark = db.session.get(ReviewNote, (current_user.id, answer_id))
+        if mark is None:
+            mark = ReviewNote(student_id=current_user.id, answer_id=answer_id)
+            db.session.add(mark)
+        mark.state, mark.review_count, mark.updated_at = body.state, count, stamp
+    return {"message": "复习状态已保存。", "state": body.state, "reviewCount": count}
 
 
 @bp.get("/student/practice/recommendations")
 @role_required("student")
 def recommendations():
-    rows = db.session.execute(eligible_rows(current_user.id).order_by(Assignment.deadline_at.desc()).limit(500))
+    source, query = eligible_rows(current_user.id)
+    rows = db.session.execute(query.where(Question.kind.not_in(SUBJECTIVE)).order_by(source.sent.desc()).limit(500))
     topics = {}
-    for _, question, grade, _, _, _ in rows:
-        if question.kind in SUBJECTIVE:
-            continue
-        for label in question.knowledge or []:
+    for row in rows:
+        for label in row.Question.knowledge or []:
             total, wrong = topics.get(label, (0, 0))
-            topics[label] = (total + 1, wrong + int(grade.units < question.max_units))
+            unresolved = row.units < row.Question.max_units and row.state != "MASTERED"
+            topics[label] = (total + 1, wrong + int(unresolved))
+    # Add two observations to the denominator to temper one-off misses.
+    rank = sorted(topics.items(), key=lambda entry: (
+        -entry[1][1] / (entry[1][0] + 2), -entry[1][1], -entry[1][0], entry[0],
+    ))
     return {"items": [
-        {"topic": topic, "sampleSize": total, "missed": wrong} for topic, (total, wrong) in sorted(
-            topics.items(), key=lambda entry: (-entry[1][1] / entry[1][0], -entry[1][0], entry[0])
-        )[:20] if wrong
+        {"topic": topic, "sampleSize": total, "missed": wrong}
+        for topic, (total, wrong) in rank[:20] if wrong
     ]}
 
 
@@ -202,32 +286,62 @@ def practice_shape(question):
 @role_required("student")
 def create_set():
     body = payload(PracticeInput)
-    query = eligible_rows(current_user.id).where(AnswerKey.rule.is_not(None), Question.kind.not_in(SUBJECTIVE))
+    source, query = eligible_rows(current_user.id)
+    query = query.where(AnswerKey.rule.is_not(None), Question.kind.not_in(SUBJECTIVE))
     if body.reviewId:
-        query = query.where(Answer.id == body.reviewId, Grade.units < Question.max_units)
+        query = query.where(source.source_id == body.reviewId, source.units < Question.max_units)
         count = 1
     else:
         count = body.count
         if body.topic:
             query = with_topic(query, body.topic)
-    rows = db.session.execute(query.order_by(
-        (Grade.units < Question.max_units).desc(), Assignment.deadline_at.desc(), Answer.id,
-    ).limit(500))
-    snapshots, seen = [], set()
-    for answer, question, _, _, rule, _ in rows:
-        shape = practice_shape(question)
-        if shape in seen:
-            continue
-        seen.add(shape)
+    rows = db.session.execute(query.order_by(source.sent.desc(), source.source_id).limit(500))
+    candidates = {}
+    for row in rows:
+        candidates.setdefault(practice_shape(row.Question), row)
+
+    title = body.topic + " · 专项练习" if body.topic else "错题练习"
+    recent, previous = {}, None
+    if not body.reviewId:
+        last_attempt = (
+            select(func.max(PracticeAttempt.submitted_at)).where(
+                PracticeAttempt.student_id == current_user.id, PracticeAttempt.set_id == PracticeSet.id,
+            ).scalar_subquery()
+        )
+        history = db.session.scalars(
+            select(PracticeSet).where(PracticeSet.student_id == current_user.id)
+            .order_by(func.coalesce(last_attempt, PracticeSet.created_at).desc(), PracticeSet.id).limit(12)
+        )
+        for index, prior in enumerate(history):
+            shapes = [practice_shape(stored_question(item)) for item in prior.snapshots]
+            if previous is None and prior.title == title:
+                previous = shapes
+            for shape in shapes:
+                recent.setdefault(shape, index)
+    random = SystemRandom()
+    pool = list(candidates)
+    random.shuffle(pool)
+    # Rotate away from the previous set, and use mastered tasks only when
+    # needed. Equal-ranked tasks are shuffled afresh on every request.
+    pool.sort(key=lambda shape: (
+        candidates[shape].state == "MASTERED", shape in (previous or ()), -recent.get(shape, 12),
+        candidates[shape].units == candidates[shape].Question.max_units,
+    ))
+    chosen = pool[:count]
+    random.shuffle(chosen)
+    if len(chosen) > 1 and chosen == previous:
+        chosen.append(chosen.pop(0))
+    snapshots = []
+    for shape in chosen:
+        row = candidates[shape]
+        question = row.Question
         snapshots.append({
-            "sourceId": answer.id, "question": {**public_question(question), "id": identifier()},
-            "rule": rule, "explanation": question.explanation, "explanationFormat": question.explanation_format or "plain",
+            "sourceId": row.source_id, "question": {**public_question(question), "id": identifier()},
+            "rule": row.rule, "explanation": question.explanation,
+            "explanationFormat": question.explanation_format or "plain",
         })
-        if len(snapshots) == count:
-            break
     if not snapshots:
         raise ApiError(422, "NO_PRACTICE_QUESTIONS", "当前缺少可用于练习的已公开题目。")
-    title = body.topic + " · 专项练习" if body.topic else "错题练习"
     item = PracticeSet(id=identifier(), student_id=current_user.id, title=title, snapshots=snapshots, created_at=now())
     db.session.add(item)
     return set_dto(item, include=True), 201
@@ -238,7 +352,8 @@ def owned_set(set_id):
     if item is None or item.student_id != current_user.id:
         not_found()
     sources = {snapshot["sourceId"] for snapshot in item.snapshots}
-    allowed = {row[0].id for row in db.session.execute(eligible_rows(item.student_id).where(Answer.id.in_(sources)))}
+    source, query = eligible_rows(item.student_id)
+    allowed = set(db.session.scalars(query.with_only_columns(source.source_id).where(source.source_id.in_(sources))))
     if allowed != sources:
         raise ApiError(409, "PRACTICE_CLOSED", "部分题目暂未公开，请重新生成练习。")
     return item
@@ -316,6 +431,14 @@ def mark_answers(snapshots, answers):
     return marks
 
 
+def has_content(value):
+    if isinstance(value, dict):
+        return any(part.strip() for part in value.values())
+    if isinstance(value, str):
+        return bool(value.strip())
+    return isinstance(value, bool) or bool(value)
+
+
 @bp.post(SETS + "/<set_id>/attempts")
 @write
 @role_required("student")
@@ -323,6 +446,8 @@ def submit_practice(set_id):
     item = owned_set(set_id)
     body = payload(PracticeAnswers)
     answers = normalize_answers([stored_question(source) for source in item.snapshots], body.answers)
+    if not any(has_content(value) for value in answers.values()):
+        raise ApiError(422, "PRACTICE_EMPTY", "请先填写至少一道题。")
     data = canonical(answers)
     if len(data) > current_app.config["MAX_JSON_BYTES"]:
         raise ApiError(413, "ANSWERS_TOO_LARGE", "答题内容超过大小限制。")

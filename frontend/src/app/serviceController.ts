@@ -45,7 +45,7 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'student-attempt': route => `/student/assignments/${param(route)}`,
   'student-grades': route => `/student/grades${query(route, ['page'])}`,
   'student-result': route => `/student/assignments/${param(route)}/result`,
-  'student-review': route => `/student/review-items${query(route, ['page', 'knowledge', 'kind', 'assignment', 'status'])}`,
+  'student-review': route => `/student/review-items${query(route, ['page', 'knowledge', 'kind', 'assignment', 'status', 'due'])}`,
   'student-practice': route => `/student/practice/sets/${param(route)}`,
   'student-practice-result': route => `/student/practice/attempts/${param(route)}`,
   'student-practice-history': route => `/student/practice/attempts${query(route, ['page'])}`,
@@ -208,6 +208,19 @@ export function createServiceController(router: Router, options: {
     return { tab: 'updates', data: { status, history } }
   }
 
+  async function learningStatus(signal?: AbortSignal) {
+    try {
+      return await api.get<{ enabled: boolean; canEnable?: boolean }>('/ai/status', { signal })
+    } catch {
+      return { enabled: false, canEnable: false }
+    }
+  }
+
+  async function practiceResult(url: string, signal?: AbortSignal) {
+    const [result, status] = await Promise.all([api.get<PracticeResult>(url, { signal }), learningStatus(signal)])
+    return { ...result, aiEnabled: status.enabled }
+  }
+
   async function readPage(route: RouteLocationNormalized, signal: AbortSignal) {
     const name = route.name as PageName
     const url = endpoint(name, route)
@@ -227,12 +240,17 @@ export function createServiceController(router: Router, options: {
         ])
         return { kind: 'page' as const, data: { item, revisions } satisfies Pages['teacher-bank-item'] }
       }
+      if (name === 'student-practice-result') {
+        return { kind: 'page' as const, data: await practiceResult(url, signal) }
+      }
       if (name === 'student-review') {
-        const [items, recommendations] = await Promise.all([
+        const [items, recommendations, status] = await Promise.all([
           api.get<ListPage<ReviewItem>>(url, { signal }),
           api.get<{ items: Recommendation[] }>('/student/practice/recommendations', { signal }),
+          learningStatus(signal),
         ])
-        return { kind: 'page' as const, data: { items, recommendations: recommendations.items } satisfies Pages['student-review'] }
+        return { kind: 'page' as const, data: { items, recommendations: recommendations.items,
+          aiEnabled: status.enabled, canEnableAI: status.canEnable } satisfies Pages['student-review'] }
       }
       if (name === 'student-live') {
         const quizzes = await api.get<Pages['student-live']['quizzes']>(url, { signal })
@@ -398,7 +416,9 @@ export function createServiceController(router: Router, options: {
         const route = router.currentRoute.value
         if ((route.name !== 'student-result' && route.name !== 'student-practice-result') || route.fullPath !== action.path) return {}
         const account = viewer.value?.id
-        const result = await api.get<StudentResult | PracticeResult>(endpoints[route.name](route))
+        const result = route.name === 'student-practice-result'
+          ? await practiceResult(endpoints[route.name](route))
+          : await api.get<StudentResult>(endpoints[route.name](route))
         if (viewer.value?.id === account && router.currentRoute.value === route && active.value?.path === action.path) {
           const current = active.value
           active.value = { ...current, resource: { status: 'ready', data: result } }
