@@ -10,7 +10,7 @@ import type {
 } from '../app/models'
 import type { Plan, SupplementReceipt } from '../app/publications'
 import type { PracticeResult, PracticeSet, ReviewItem, ReviewState } from '../app/practice'
-import { demoFacts, liteAnalytics } from './analytics'
+import { demoDiscussion, demoFacts, liteAnalytics } from './analytics'
 import { demoLive } from './live'
 import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleKnowledge, sampleTitle, score, studentId, studentView } from './fixtures'
 
@@ -412,6 +412,14 @@ export function createDemoController(router: Router) {
     'teacher-grade': route => {
       const work = reviewById(route.params.id)
       return work?.review ? ready({ ...work.review, studentName: users.student.displayName, classLabel: studentClass(work) }) : missing
+    },
+    'teacher-discussion': route => {
+      const task = byId(route.params.id)
+      if (!task) return missing
+      const facts = demoFacts({ classes: classInfo, rosters, work, questions, knowledge, studentId })
+      return ready(demoDiscussion(facts, task, {
+        classId: query(route, 'class'), from: query(route, 'from'), to: query(route, 'to'),
+      }))
     },
     'teacher-analytics': route => {
       const facts = demoFacts({ classes: classInfo, rosters, work, questions, knowledge, studentId })

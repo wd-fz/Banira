@@ -22,6 +22,7 @@ export const teacherRoutes = [
   { path: '/teacher/publish/:id/supplement', name: 'teacher-supplement', component: () => import('../views/teacher/SupplementView.vue'), meta: { title: '补发学生', role: 'teacher', section: 'teacher-publish' } },
   { path: '/teacher/submissions', name: 'teacher-submissions', component: () => import('../views/teacher/SubmissionsView.vue'), meta: { title: '提交与批改', role: 'teacher', section: 'teacher-submissions' } },
   { path: '/teacher/submissions/:id', name: 'teacher-grade', component: () => import('../views/teacher/GradeView.vue'), meta: { title: '批改答卷', role: 'teacher', section: 'teacher-submissions' } },
+  { path: '/teacher/analytics/:id/discussion', name: 'teacher-discussion', component: () => import('../views/teacher/DiscussionView.vue'), meta: { title: '匿名讲评', role: 'teacher', section: 'teacher-analytics' } },
   { path: '/teacher/analytics', name: 'teacher-analytics', component: () => import('../views/teacher/AnalyticsView.vue'), meta: { title: '学情分析', role: 'teacher', section: 'teacher-analytics' } },
   { path: '/teacher/exports', name: 'teacher-exports', component: () => import('../views/teacher/ExportsView.vue'), meta: { title: 'Excel 导出', role: 'teacher', section: 'teacher-analytics' } },
   { path: '/teacher/live', name: 'teacher-live', component: () => import('../views/live/ClassroomsView.vue'), meta: { title: '实时课堂', role: 'teacher', section: 'teacher-live' } },

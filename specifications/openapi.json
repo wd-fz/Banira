@@ -10019,6 +10019,265 @@
         ]
       }
     },
+    "/api/v1/teacher/analytics/assignments/{assignment_id}/discussion": {
+      "get": {
+        "summary": "作业匿名讲评与作答分布",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "questions": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "number": {
+                            "type": "integer"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "content": {
+                            "type": "string"
+                          },
+                          "contentFormat": {
+                            "$ref": "#/components/schemas/ContentFormat"
+                          },
+                          "code": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "explanation": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "explanationFormat": {
+                            "$ref": "#/components/schemas/ContentFormat"
+                          },
+                          "submitted": {
+                            "type": "integer"
+                          },
+                          "graded": {
+                            "type": "integer"
+                          },
+                          "empty": {
+                            "type": "integer"
+                          },
+                          "rate": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "choices": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string"
+                                },
+                                "format": {
+                                  "$ref": "#/components/schemas/ContentFormat"
+                                },
+                                "correct": {
+                                  "type": "boolean"
+                                },
+                                "count": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "text",
+                                "format",
+                                "correct",
+                                "count"
+                              ]
+                            }
+                          },
+                          "blanks": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "label": {
+                                  "type": "string"
+                                },
+                                "wrong": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "text": {
+                                        "type": "string"
+                                      },
+                                      "count": {
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "text",
+                                      "count"
+                                    ]
+                                  }
+                                },
+                                "empty": {
+                                  "type": "integer"
+                                },
+                                "other": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "label",
+                                "wrong",
+                                "empty",
+                                "other"
+                              ]
+                            }
+                          },
+                          "verdicts": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "category": {
+                                  "enum": [
+                                    "AC",
+                                    "WA",
+                                    "CE",
+                                    "RE",
+                                    "TLE",
+                                    "OLE",
+                                    "SKIPPED",
+                                    "NO_TESTS"
+                                  ]
+                                },
+                                "count": {
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "category",
+                                "count"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "number",
+                          "type",
+                          "content",
+                          "contentFormat",
+                          "code",
+                          "explanation",
+                          "explanationFormat",
+                          "submitted",
+                          "graded",
+                          "empty",
+                          "rate",
+                          "choices",
+                          "blanks",
+                          "verdicts"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "questions"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "class",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "basis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "published",
+                "submitted"
+              ]
+            }
+          },
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/teacher/analytics/students/{student_id}": {
       "get": {
         "summary": "学生学情",
@@ -19547,6 +19806,17 @@
                     }
                   ]
                 },
+                "stoppedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "questions": {
                   "type": "array",
                   "items": {
@@ -19559,8 +19829,15 @@
                 "title",
                 "publishedAt",
                 "deadlineAt",
+                "stoppedAt",
                 "questions"
               ]
+            }
+          },
+          "unanswered": {
+            "type": "array",
+            "items": {
+              "type": "integer"
             }
           },
           "recipients": {
@@ -19612,6 +19889,7 @@
           "students",
           "questions",
           "assignments",
+          "unanswered",
           "recipients",
           "members",
           "submissions",

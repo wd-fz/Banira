@@ -1,0 +1,43 @@
+.discussion-page {
+  width: min(96%, 64em);
+  margin-inline: auto;
+  padding: clamp(.7rem, 2vw, 2rem);
+  color: var(--app-on-surface);
+  font-size: clamp(1.1rem, 1.8vw, 2.15rem);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.discussion-page header, .discussion-page nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .6rem;
+  font-size: max(.75em, 1rem);
+  padding-block: .6rem;
+}
+.discussion-page :is(h1, h2, h3, p) { margin: .4em 0; }
+.discussion-page :is(h1, h3) { font-size: 1.12em; }
+.discussion-page h2 { font-size: 1.36em; }
+.discussion-page article > .rich-content, .discussion-choice .rich-content { font-size: inherit; }
+.discussion-page pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.discussion-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55em;
+  margin-block: .32em;
+  padding: .31em .7em;
+  border: 1px solid var(--app-border);
+  border-radius: .65em;
+  background: var(--app-surface);
+}
+.discussion-choice .rich-content { min-width: 0; flex: 1 1 32%; }
+.discussion-choice progress { width: 16%; accent-color: var(--app-primary); }
+.discussion-choice[data-correct="true"], .discussion-explanation {
+  background: var(--app-primary-container);
+  color: var(--app-on-primary-container);
+}
+.discussion-explanation { padding: .4em .7em; border-radius: .6em; }
+.discussion-page nav { justify-content: center; }
+.discussion-page nav .app-button { font-size: inherit; }

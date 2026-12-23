@@ -4,14 +4,31 @@ import { deadlineTime } from './format'
 // come from these functions, so switching views or filters needs no round trip, and the
 // Pages demo feeds them the same shape.
 import { localDateTime, questionTypes } from './format'
-import type { Question } from './models'
+import type { ContentFormat, Question, Verdict } from './models'
+
+export interface DiscussionQuestion {
+  number: number
+  type: Question['type']
+  content: string
+  contentFormat: ContentFormat
+  code: string | null
+  explanation: string | null
+  explanationFormat: ContentFormat
+  submitted: number
+  graded: number
+  empty: number
+  rate: number | null
+  choices: { text: string; format: ContentFormat; count: number; correct: boolean }[]
+  blanks: { label: string; wrong: { text: string; count: number }[]; empty: number; other: number }[]
+  verdicts: { category: Verdict | 'NO_TESTS'; count: number }[]
+}
 
 export interface AnalyticsFacts {
   generatedAt: string
   classes: { id: string; name: string; archived: boolean }[]
   students: { id: string; name: string; username: string; active: boolean }[]
   questions: { key: string; type: Question['type']; maxUnits: number; knowledge: string[]; content: string }[]
-  assignments: { id: string; title: string; publishedAt: string; deadlineAt: string | null; questions: number[] }[]
+  assignments: { id: string; title: string; publishedAt: string; deadlineAt: string | null; stoppedAt?: string | null; questions: number[] }[]
   /** [assignment, student, class] */
   recipients: [number, number, number][]
   /** [class, student] */
@@ -20,18 +37,26 @@ export interface AnalyticsFacts {
   submissions: [number, number, string, string, number | null][]
   /** [submission, question, units] */
   answers: [number, number, number | null][]
+  /** Indices of entirely blank answers. They cost points but aren't evidence of knowledge. */
+  unanswered?: number[]
 }
 
 /** Which slice to analyse: one class (or all), and assignments published between two school dates. */
 export interface Scope { classId?: string; from?: string; to?: string }
 
-export type Level = 'none' | 'low' | 'mid' | 'good' | 'high'
+export const defaultRules = { samples: 3, lowRate: 60, decline: 10, openDays: 7 }
+export type AttentionRules = typeof defaultRules
+export type Level = 'none' | 'limited' | 'low' | 'mid' | 'good' | 'high'
 /** The bands a score rate falls in, used for colours everywhere: below 60, 60–74, 75–84, 85 and above. */
 export function level(rate: number | null | undefined): Level {
   if (rate == null) return 'none'
   return rate >= 85 ? 'high' : rate >= 75 ? 'good' : rate >= 60 ? 'mid' : 'low'
 }
-export const levelNames: Record<Level, string> = { none: '暂无数据', low: '薄弱', mid: '待巩固', good: '良好', high: '优秀' }
+export const levelNames: Record<Level, string> = { none: '暂无数据', limited: '样本较少', low: '薄弱', mid: '待巩固', good: '良好', high: '优秀' }
+
+export function evidenceLevel(rate: number | null, answers: number, minimum: number): Level {
+  return rate != null && answers < minimum ? 'limited' : level(rate)
+}
 
 export const bands = [
   { label: '0–59', min: 0, max: 60 },
@@ -91,6 +116,7 @@ interface Submission { index: number; assignment: number; student: number; submi
 export interface Prepared {
   facts: AnalyticsFacts
   scope: Scope
+  rules: AttentionRules
   assignments: number[]
   students: number[]
   /** For each assignment in scope, the students it went to (within the class, when one is chosen). */
@@ -103,11 +129,11 @@ export interface Prepared {
   byAssignment: Map<number, Submission[]>
   byStudent: Map<number, Submission[]>
   /** Scored answers in scope: [submission, question, units]. */
-  answers: { submission: Submission; question: number; units: number }[]
+  answers: { submission: Submission; question: number; units: number; attempted: boolean }[]
   maxUnits: (assignment: number) => number
 }
 
-export function prepare(facts: AnalyticsFacts, scope: Scope = {}): Prepared {
+export function prepare(facts: AnalyticsFacts, scope: Scope = {}, rules = defaultRules): Prepared {
   const classIndex = scope.classId ? facts.classes.findIndex(item => item.id === scope.classId) : -1
   const inDates = (iso: string) => {
     const day = schoolDate(iso)
@@ -124,10 +150,10 @@ export function prepare(facts: AnalyticsFacts, scope: Scope = {}): Prepared {
     return set
   }
   for (const [classId, student] of facts.members) {
-    if (classIndex < 0 || classId === classIndex) classesOf(student).add(classId)
+    if (!scope.classId || classId === classIndex) classesOf(student).add(classId)
   }
   for (const [assignment, student, classId] of facts.recipients) {
-    if (classIndex >= 0 && classId !== classIndex) continue
+    if (scope.classId && classId !== classIndex) continue
     if (!inDates(facts.assignments[assignment]!.publishedAt)) continue
     let set = audience.get(assignment)
     if (!set) audience.set(assignment, set = new Set())
@@ -161,12 +187,13 @@ export function prepare(facts: AnalyticsFacts, scope: Scope = {}): Prepared {
     return map
   }
   const answers: Prepared['answers'] = []
-  for (const [submission, question, units] of facts.answers) {
+  const unanswered = new Set(facts.unanswered)
+  facts.answers.forEach(([submission, question, units], index) => {
     const row = bySubmission.get(submission)
-    if (row && units != null) answers.push({ submission: row, question, units })
-  }
+    if (row && units != null) answers.push({ submission: row, question, units, attempted: !unanswered.has(index) })
+  })
   return {
-    facts, scope, assignments, audience, studentClasses, assignedClasses,
+    facts, scope, rules, assignments, audience, studentClasses, assignedClasses,
     students: [...studentClasses.keys()].sort((a, b) => facts.students[a]!.name.localeCompare(facts.students[b]!.name, 'zh-CN')),
     submissions, byAssignment: group('assignment'), byStudent: group('student'), answers, maxUnits,
   }
@@ -212,10 +239,14 @@ export interface StudentStat {
   averageRate: number | null
   best: number | null
   worst: number | null
-  /** Recent average minus earlier average, in percentage points, when there are at least two scored assignments. */
+  overdueOpen: number
+  priority: '优先跟进' | '建议关注' | '继续观察' | null
+  comparisons: number
+  /** Change in the gap to the frozen class average, in percentage points. */
   trend: number | null
   knowledge: Map<string, number | null>
   weakest: string[]
+  evidence: Map<string, number>
   level: Level
   reasons: string[]
 }
@@ -256,6 +287,7 @@ export interface ClassStat {
 
 export interface Dashboard {
   prepared: Prepared
+  averages: Map<number, number>
   kpis: {
     students: number
     assignments: number
@@ -314,7 +346,7 @@ function knowledgeTallies(prepared: Prepared, keep?: (answer: Prepared['answers'
   const { facts } = prepared
   const result = new Map<string, Tally & { students: Set<number> }>()
   for (const answer of prepared.answers) {
-    if (keep && !keep(answer)) continue
+    if (!answer.attempted || (keep && !keep(answer))) continue
     const info = facts.questions[answer.question]!
     for (const name of info.knowledge) {
       let value = result.get(name)
@@ -341,40 +373,86 @@ function assignmentStat(prepared: Prepared, assignment: number): AssignmentStat 
   }
 }
 
-function studentStat(prepared: Prepared, student: number, knowledgeByStudent: Map<number, Map<string, Tally>>): StudentStat {
-  const { facts } = prepared
+/** Compute each class baseline once. A student targeted through several
+ * classes is compared with the union of their classmates, counting each once. */
+function classAverages(prepared: Prepared) {
+  const averages = new Map<number, number>()
+  for (const [assignment, rows] of prepared.byAssignment) {
+    const groups = new Map<number, Map<number, number>>()
+    for (const row of rows) {
+      if (row.rate == null) continue
+      for (const id of prepared.assignedClasses(assignment, row.student)) {
+        let scores = groups.get(id)
+        if (!scores) groups.set(id, scores = new Map())
+        scores.set(row.student, row.rate)
+      }
+    }
+    const cohort = new Map<string, number | null>()
+    for (const row of rows) {
+      const ids = prepared.assignedClasses(assignment, row.student).sort((a, b) => a - b)
+      const key = ids.join(',')
+      if (!cohort.has(key)) {
+        const scores = new Map(ids.flatMap(id => [...(groups.get(id) ?? [])]))
+        cohort.set(key, scores.size >= 2 ? mean([...scores.values()]) : null)
+      }
+      const average = cohort.get(key)
+      if (average != null) averages.set(row.index, average)
+    }
+  }
+  return averages
+}
+
+function studentStat(prepared: Prepared, student: number, knowledgeByStudent: Map<number, Map<string, Tally>>,
+  averages: Map<number, number>): StudentStat {
+  const { facts, rules } = prepared
   const info = facts.students[student]!
   const rows = prepared.byStudent.get(student) ?? []
-  const assigned = prepared.assignments.filter(assignment => prepared.audience.get(assignment)?.has(student)).length
-  const now = Date.now()
-  const missing = prepared.assignments.filter(assignment =>
-    prepared.audience.get(assignment)?.has(student)
-    && deadlineTime(facts.assignments[assignment]!.deadlineAt) <= now
-    && !rows.some(row => row.assignment === assignment)).length
+  const given = prepared.assignments.filter(assignment => prepared.audience.get(assignment)?.has(student))
+  const submitted = new Set(rows.map(row => row.assignment))
+  const outstanding = given.filter(index => !submitted.has(index)).map(index => facts.assignments[index]!)
+  const now = Date.parse(facts.generatedAt)
+  const missing = outstanding.filter(item => deadlineTime(item.deadlineAt) <= now).length
+  const overdueOpen = outstanding.filter(item => !item.deadlineAt && !item.stoppedAt
+    && now - Date.parse(item.publishedAt) >= rules.openDays * 86_400_000).length
   const ordered = rows.filter(row => row.rate != null)
     .sort((a, b) => facts.assignments[a.assignment]!.publishedAt.localeCompare(facts.assignments[b.assignment]!.publishedAt))
   const rates = ordered.map(row => row.rate!)
-  let trend: number | null = null
-  if (rates.length >= 2) {
-    const half = Math.ceil(rates.length / 2)
-    trend = mean(rates.slice(rates.length - half))! - mean(rates.slice(0, rates.length - half))!
-  }
+  const gaps = ordered.flatMap(row => averages.has(row.index) ? [row.rate! - averages.get(row.index)!] : [])
+  const split = Math.floor(gaps.length / 2)
+  const trend = split ? mean(gaps.slice(split))! - mean(gaps.slice(0, split))! : null
   const knowledge = new Map<string, number | null>()
-  for (const [name, value] of knowledgeByStudent.get(student) ?? []) knowledge.set(name, tallyRate(value))
-  const weakest = [...knowledge].filter(([, rate]) => rate != null && rate < 60)
+  const evidence = new Map<string, number>()
+  for (const [name, value] of knowledgeByStudent.get(student) ?? []) {
+    knowledge.set(name, tallyRate(value))
+    evidence.set(name, value.answers)
+  }
+  const weakest = [...knowledge].filter(([name, rate]) =>
+    evidence.get(name)! >= rules.samples && rate != null && rate < rules.lowRate)
     .sort((a, b) => a[1]! - b[1]!).map(([name]) => name)
   const averageRate = mean(rates)
   const reasons: string[] = []
-  if (averageRate != null && averageRate < 60) reasons.push(`平均得分率 ${percent(averageRate)}`)
-  if (missing) reasons.push(`${missing} 份作业逾期未交`)
-  if (trend != null && trend <= -10) reasons.push(`近期下降 ${displayRate(Math.abs(trend))} 个百分点`)
-  if (weakest.length) reasons.push(`薄弱：${weakest.slice(0, 3).join('、')}`)
+  const completion = `已交 ${rows.length} / ${given.length} 份`
+  if (missing) reasons.push(`${missing} 份逾期未交（${completion}）`)
+  if (overdueOpen) reasons.push(`${overdueOpen} 份无截止作业发布满 ${rules.openDays} 天仍未交（${completion}）`)
+  if (rates.length >= 2 && averageRate != null && averageRate < rules.lowRate) {
+    reasons.push(`${rates.length} 份已批改作业平均 ${percent(averageRate)}，低于 ${rules.lowRate}%`)
+  }
+  if (trend != null && trend <= -rules.decline) {
+    reasons.push(`相对班均近期下降 ${displayRate(-trend)} 个百分点（前 ${split} 份与后 ${gaps.length - split} 份）`)
+  }
+  if (weakest.length) reasons.push('薄弱知识点 ' + weakest.slice(0, 3).map(name =>
+    `${name}（${evidence.get(name)} 次作答，${percent(knowledge.get(name))}）`).join('、'))
+  const behind = missing + overdueOpen
+  const priority = !reasons.length ? null
+    : behind >= 3 || reasons.length >= 3 ? '优先跟进'
+    : behind >= 2 || reasons.length >= 2 || (averageRate ?? 100) < rules.lowRate - 15 ? '建议关注' : '继续观察'
   return {
     id: info.id, index: student, name: info.name, username: info.username,
     classNames: [...(prepared.studentClasses.get(student) ?? [])].map(index => facts.classes[index]!.name).join('、'),
-    assigned, submitted: rows.length, missing, pending: rows.filter(row => row.status === 'PENDING_REVIEW').length,
+    assigned: given.length, submitted: rows.length, missing, overdueOpen, priority, comparisons: gaps.length,
+    pending: rows.filter(row => row.status === 'PENDING_REVIEW').length,
     averageRate, best: rates.length ? Math.max(...rates) : null, worst: rates.length ? Math.min(...rates) : null,
-    trend: displayRate(trend), knowledge, weakest, level: level(averageRate), reasons,
+    trend: displayRate(trend), knowledge, weakest, evidence, level: evidenceLevel(averageRate, rates.length, 2), reasons,
   }
 }
 
@@ -382,7 +460,7 @@ function perStudentKnowledge(prepared: Prepared) {
   const result = new Map<number, Map<string, Tally>>()
   for (const answer of prepared.answers) {
     const info = prepared.facts.questions[answer.question]!
-    if (!info.knowledge.length) continue
+    if (!answer.attempted || !info.knowledge.length) continue
     let map = result.get(answer.submission.student)
     if (!map) result.set(answer.submission.student, map = new Map())
     for (const name of info.knowledge) {
@@ -403,18 +481,22 @@ function knowledgeList(prepared: Prepared, tallies: ReturnType<typeof knowledgeT
     const rate = value ? tallyRate(value) : null
     return {
       name, questions: tagged.length, assignments: new Set(tagged.map(question => question.assignment)).size,
-      answers: value?.answers ?? 0, students: value?.students.size ?? 0, rate, fullRate: value ? fullRate(value) : null, level: level(rate),
+      answers: value?.answers ?? 0, students: value?.students.size ?? 0, rate, fullRate: value ? fullRate(value) : null,
+      level: evidenceLevel(rate, value?.answers ?? 0, prepared.rules.samples),
     }
   }).sort((a, b) => (a.rate ?? Infinity) - (b.rate ?? Infinity) || a.name.localeCompare(b.name, 'zh-CN'))
 }
 
-export function dashboard(facts: AnalyticsFacts, scope: Scope = {}): Dashboard {
-  const prepared = prepare(facts, scope)
+const priorityOrder = { 优先跟进: 0, 建议关注: 1, 继续观察: 2 }
+
+export function dashboard(facts: AnalyticsFacts, scope: Scope = {}, rules = defaultRules): Dashboard {
+  const prepared = prepare(facts, scope, rules)
   const assignments = prepared.assignments.map(assignment => assignmentStat(prepared, assignment))
   const questions = questionStats(prepared)
   const knowledge = knowledgeList(prepared, knowledgeTallies(prepared), questions)
   const byStudentKnowledge = perStudentKnowledge(prepared)
-  const students = prepared.students.map(student => studentStat(prepared, student, byStudentKnowledge))
+  const averages = classAverages(prepared)
+  const students = prepared.students.map(student => studentStat(prepared, student, byStudentKnowledge, averages))
   const rates = prepared.submissions.map(row => row.rate).filter((rate): rate is number => rate != null)
   const expected = assignments.reduce((sum, item) => sum + item.expected, 0)
 
@@ -455,7 +537,7 @@ export function dashboard(facts: AnalyticsFacts, scope: Scope = {}): Dashboard {
 
   const tagged = questions.filter(question => question.knowledge.length).length
   return {
-    prepared,
+    prepared, averages,
     kpis: {
       students: prepared.students.length, assignments: assignments.length, expected, submitted: prepared.submissions.length,
       submissionRate: ratio(prepared.submissions.length, expected), graded: rates.length,
@@ -468,19 +550,22 @@ export function dashboard(facts: AnalyticsFacts, scope: Scope = {}): Dashboard {
     distribution: bands.map(band => ({ label: band.label, count: rates.filter(rate => rate >= band.min && rate < band.max).length })),
     assignments, knowledge, types, classes, students,
     questions: [...questions].sort((a, b) => (a.rate ?? Infinity) - (b.rate ?? Infinity)),
-    attention: students.filter(student => student.reasons.length && (student.submitted || student.missing))
-      .sort((a, b) => (a.averageRate ?? 101) - (b.averageRate ?? 101) || b.missing - a.missing),
+    attention: students.filter(student => student.priority && facts.students[student.index]!.active)
+      .sort((a, b) => priorityOrder[a.priority!] - priorityOrder[b.priority!]
+        || (b.missing + b.overdueOpen) - (a.missing + a.overdueOpen) || b.reasons.length - a.reasons.length
+        || (a.averageRate ?? 101) - (b.averageRate ?? 101)),
   }
 }
 
 export interface KnowledgeDetail {
+  minimum: number
   stat: KnowledgeStat
   questions: QuestionStat[]
   byAssignment: { id: string; title: string; date: string; rate: number | null; answers: number }[]
   byClass: { id: string; name: string; rate: number | null; answers: number }[]
   students: { id: string; name: string; classNames: string; rate: number | null; answers: number; full: number }[]
   /** Points tagged on the same questions, with how many questions they share. */
-  related: { name: string; shared: number; rate: number | null }[]
+  related: { name: string; shared: number; rate: number | null; answers: number }[]
 }
 
 export function knowledgeDetail(board: Dashboard, name: string): KnowledgeDetail | null {
@@ -490,7 +575,7 @@ export function knowledgeDetail(board: Dashboard, name: string): KnowledgeDetail
   const { facts } = prepared
   const tagged = (question: number) => facts.questions[question]!.knowledge.includes(name)
   const questions = questionStats(prepared, ({ question }) => tagged(question))
-  const answers = prepared.answers.filter(answer => tagged(answer.question))
+  const answers = prepared.answers.filter(answer => answer.attempted && tagged(answer.question))
   const group = <K>(key: (answer: Prepared['answers'][number]) => K[]) => {
     const map = new Map<K, Tally>()
     for (const answer of answers) {
@@ -510,7 +595,7 @@ export function knowledgeDetail(board: Dashboard, name: string): KnowledgeDetail
     for (const other of question.knowledge) if (other !== name) related.set(other, (related.get(other) ?? 0) + 1)
   }
   return {
-    stat, questions,
+    stat, questions, minimum: prepared.rules.samples,
     byAssignment: prepared.assignments.filter(assignment => facts.assignments[assignment]!.questions.some(tagged)).map(assignment => {
       const value = assignmentTallies.get(assignment) ?? tally()
       const item = facts.assignments[assignment]!
@@ -524,7 +609,10 @@ export function knowledgeDetail(board: Dashboard, name: string): KnowledgeDetail
       classNames: [...(prepared.studentClasses.get(index) ?? [])].map(item => facts.classes[item]!.name).join('、'),
       rate: tallyRate(value), answers: value.answers, full: value.full,
     })).sort((a, b) => (a.rate ?? 101) - (b.rate ?? 101)),
-    related: [...related].map(([other, shared]) => ({ name: other, shared, rate: board.knowledge.find(item => item.name === other)?.rate ?? null }))
+    related: [...related].map(([other, shared]) => {
+      const topic = board.knowledge.find(item => item.name === other)
+      return { name: other, shared, rate: topic?.rate ?? null, answers: topic?.answers ?? 0 }
+    })
       .sort((a, b) => b.shared - a.shared),
   }
 }
@@ -556,7 +644,7 @@ export function assignmentDetail(board: Dashboard, id: string): AssignmentDetail
   const questions = questionStats(prepared, item => item.assignment === assignment)
   const tallies = knowledgeTallies(prepared, answer => answer.submission.assignment === assignment)
   const audience = [...(prepared.audience.get(assignment) ?? [])]
-  const closed = deadlineTime(stat.deadlineAt) <= Date.now()
+  const closed = deadlineTime(stat.deadlineAt) <= Date.parse(facts.generatedAt)
   const byClass = new Map<number, { expected: number; submitted: number; rates: number[] }>()
   const submitted = new Map(rows.map(row => [row.student, row]))
   for (const student of audience) for (const classId of prepared.assignedClasses(assignment, student)) {
@@ -591,6 +679,7 @@ export function assignmentDetail(board: Dashboard, id: string): AssignmentDetail
 }
 
 export interface StudentDetail {
+  minimum: number
   stat: StudentStat
   rank: number | null
   ranked: number
@@ -610,7 +699,6 @@ export function studentDetail(board: Dashboard, id: string): StudentDetail | nul
   const position = ranked.findIndex(item => item.id === id)
   const own = knowledgeTallies(prepared, answer => answer.submission.student === student)
   const everyone = knowledgeTallies(prepared)
-  const averages = new Map(board.assignments.map(item => [item.index, item.averageRate]))
   const scored = new Map<string, Tally>()
   for (const answer of prepared.answers) {
     if (answer.submission.student !== student) continue
@@ -618,9 +706,9 @@ export function studentDetail(board: Dashboard, id: string): StudentDetail | nul
     add(value, answer.units, facts.questions[answer.question]!.maxUnits)
     scored.set(`${answer.submission.assignment}:${answer.question}`, value)
   }
-  const closedFor = (assignment: number) => deadlineTime(facts.assignments[assignment]!.deadlineAt) <= Date.now()
+  const closedFor = (assignment: number) => deadlineTime(facts.assignments[assignment]!.deadlineAt) <= Date.parse(facts.generatedAt)
   return {
-    stat,
+    stat, minimum: prepared.rules.samples,
     rank: position >= 0 ? position + 1 : null,
     ranked: ranked.length,
     timeline: prepared.assignments.filter(assignment => prepared.audience.get(assignment)?.has(student)).map(assignment => {
@@ -628,7 +716,7 @@ export function studentDetail(board: Dashboard, id: string): StudentDetail | nul
       const row = rows.find(entry => entry.assignment === assignment)
       return {
         id: item.id, title: item.title, date: schoolDate(item.publishedAt), rate: row?.rate ?? null,
-        classAverage: averages.get(assignment) ?? null,
+        classAverage: row ? board.averages.get(row.index) ?? null : null,
         status: detailStatus(row, closedFor(assignment)),
         submittedAt: row?.submittedAt ?? null,
       }
@@ -665,7 +753,7 @@ export function dashboardInsights(board: Dashboard): string[] {
   }
   const weak = board.knowledge.filter(item => item.level === 'low')
   const strong = board.knowledge.filter(item => item.level === 'high')
-  if (weak.length) lines.push(`薄弱知识点（得分率低于 60%）：${weak.slice(0, 5).map(item => `${item.name} ${percent(item.rate)}`).join('、')}，建议优先讲评。`)
+  if (weak.length) lines.push(`得分率低于 60% 的知识点有 ${weak.slice(0, 5).map(item => `${item.name}（${item.answers} 次作答，${percent(item.rate)}）`).join('、')}，建议优先讲评。`)
   if (strong.length) lines.push(`掌握较好的知识点：${strong.slice(-5).reverse().map(item => item.name).join('、')}。`)
   const classes = board.classes.filter(item => item.averageRate != null)
   if (classes.length >= 2) {
@@ -682,9 +770,10 @@ export function knowledgeInsights(detail: KnowledgeDetail): string[] {
   const { stat } = detail
   const lines: string[] = []
   const label = (item: QuestionStat) => `${item.assignmentTitle} · 第${item.number}题`
-  if (stat.rate != null) {
-    const low = detail.students.filter(item => item.rate != null && item.rate < 60).length
-    lines.push(`整体得分率 ${percent(stat.rate)}，处于「${levelNames[stat.level]}」水平；${detail.students.length} 名作答学生中 ${low} 人低于 60%。`)
+  if (stat.level === 'limited') lines.push(`仅有 ${stat.answers} 次作答，样本较少，暂不判断掌握程度。`)
+  else if (stat.rate != null) {
+    const low = detail.students.filter(item => item.answers >= detail.minimum && item.rate != null && item.rate < 60).length
+    lines.push(`整体得分率 ${percent(stat.rate)}，处于「${levelNames[stat.level]}」水平；至少作答 ${detail.minimum} 次的学生中有 ${low} 人低于 60%。`)
   }
   const scored = detail.questions.filter(item => item.rate != null).sort((a, b) => a.rate! - b.rate!)
   if (scored.length >= 2) {
@@ -701,8 +790,8 @@ export function knowledgeInsights(detail: KnowledgeDetail): string[] {
   }
   const rated = detail.byClass.filter(item => item.rate != null).sort((a, b) => a.rate! - b.rate!)
   if (rated.length >= 2) lines.push(`班级之间：${rated.at(-1)!.name} 最高（${percent(rated.at(-1)!.rate)}），${rated[0]!.name} 最低（${percent(rated[0]!.rate)}）。`)
-  const weakRelated = detail.related.filter(item => item.rate != null && item.rate < 60)
-  if (weakRelated.length) lines.push(`常与它一起考查的「${weakRelated.map(item => item.name).join('、')}」同样薄弱，可以合并讲评。`)
+  const weakRelated = detail.related.filter(item => item.answers >= detail.minimum && item.rate != null && item.rate < 60)
+  if (stat.level === 'low' && weakRelated.length) lines.push(`常与它一起考查的「${weakRelated.map(item => item.name).join('、')}」同样薄弱，可以合并讲评。`)
   return lines
 }
 
@@ -713,7 +802,7 @@ export function assignmentInsights(detail: AssignmentDetail): string[] {
   const scored = detail.questions.filter(item => item.rate != null).sort((a, b) => a.rate! - b.rate!)
   if (scored.length) lines.push(`最难的是第 ${scored[0]!.number} 题（${scored[0]!.typeLabel}，${percent(scored[0]!.rate)}）${scored.length > 1 ? `，最容易的是第 ${scored.at(-1)!.number} 题（${percent(scored.at(-1)!.rate)}）` : ''}。`)
   const weak = detail.knowledge.filter(item => item.level === 'low')
-  if (weak.length) lines.push(`本次薄弱知识点：${weak.map(item => `${item.name} ${percent(item.rate)}`).join('、')}。`)
+  if (weak.length) lines.push(`本次薄弱知识点有 ${weak.map(item => `${item.name}（${item.answers} 次作答，${percent(item.rate)}）`).join('、')}。`)
   const missing = detail.students.filter(item => item.status === 'MISSING').length
   if (missing) lines.push(`${missing} 人逾期未交。`)
   return lines
@@ -723,10 +812,11 @@ export function studentInsights(detail: StudentDetail): string[] {
   const { stat } = detail
   const lines = [`布置 ${stat.assigned} 份，提交 ${stat.submitted} 份${stat.missing ? `，${stat.missing} 份逾期未交` : ''}。`]
   if (stat.averageRate != null) lines.push(`平均得分率 ${percent(stat.averageRate)}${detail.rank ? `，在 ${detail.ranked} 名有成绩的学生中排第 ${detail.rank}` : ''}；最高 ${percent(stat.best)}，最低 ${percent(stat.worst)}。`)
-  if (stat.trend != null && Math.abs(stat.trend) >= 5) lines.push(`近期比早期${stat.trend > 0 ? '提升' : '下降'} ${Math.abs(stat.trend)} 个百分点。`)
-  const behind = detail.knowledge.filter(item => item.rate != null && item.classRate != null && item.rate - item.classRate <= -10)
+  if (stat.overdueOpen) lines.push(`${stat.overdueOpen} 份无截止时间的作业长期未交。`)
+  if (stat.trend != null && Math.abs(stat.trend) >= 5) lines.push(`按 ${stat.comparisons} 份可比较作业，相对班级平均的差距近期比早期${stat.trend > 0 ? '提升' : '下降'} ${Math.abs(stat.trend)} 个百分点。`)
+  const behind = detail.knowledge.filter(item => item.answers >= detail.minimum && item.rate != null && item.classRate != null && item.rate - item.classRate <= -10)
   if (behind.length) lines.push(`明显低于整体的知识点：${behind.map(item => `${item.name}（${percent(item.rate)}，整体 ${percent(item.classRate)}）`).join('、')}。`)
-  const ahead = detail.knowledge.filter(item => item.rate != null && item.classRate != null && item.rate - item.classRate >= 10)
+  const ahead = detail.knowledge.filter(item => item.answers >= detail.minimum && item.rate != null && item.classRate != null && item.rate - item.classRate >= 10)
   if (ahead.length) lines.push(`优于整体的知识点：${ahead.map(item => item.name).join('、')}。`)
   return lines
 }

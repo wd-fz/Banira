@@ -47,7 +47,7 @@ const nativeForms = new Set([
   'admin-home', 'student-review', 'student-practice', 'student-practice-history', 'student-practice-result',
   'student-live', 'student-live-room', 'teacher-live', 'teacher-live-room', 'teacher-live-projection',
   'student-learn', 'student-learn-session', 'teacher-ai', 'teacher-ai-generation',
-  'teacher-exports',
+  'teacher-discussion', 'teacher-exports',
 ])
 
 const props = defineProps<{ controller: UiController; choose?: (role: SchoolRole) => unknown }>()
@@ -101,6 +101,7 @@ const views: Record<string, Component> = {
   'teacher-supplement': Supplement,
   'teacher-submissions': LiteReview,
   'teacher-grade': LiteReview,
+  'teacher-discussion': lazy(() => import('../views/teacher/DiscussionView.vue')),
   'teacher-analytics': LiteReview,
   'teacher-exports': Exports,
 }
@@ -147,7 +148,7 @@ async function logout() {
 
 <template>
   <div data-ui-engine="html" data-motion="reduced">
-    <header v-if="route.name !== 'teacher-live-projection'">
+    <header v-if="route.name !== 'teacher-live-projection' && route.name !== 'teacher-discussion'">
       <p><strong>Banira</strong> · 极简 HTML</p>
       <p v-if="choose">
         前端演示（虚构数据）

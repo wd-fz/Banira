@@ -177,7 +177,8 @@ def specification():
             classes=array(obj(id=S, name=S, archived=B)),
             students=array(obj(id=S, name=S, username=S, active=B)),
             questions=array(obj(key=S, type=S, maxUnits=I, knowledge=array(S), content=S)),
-            assignments=array(obj(id=S, title=S, publishedAt=D, deadlineAt=nullable(D), questions=array(I))),
+            assignments=array(obj(id=S, title=S, publishedAt=D, deadlineAt=nullable(D), stoppedAt=nullable(D), questions=array(I))),
+            unanswered=array(I),
             recipients={"type": "array", "description": "[assignment, student, class] indexes",
                         "items": {"type": "array", "items": I, "minItems": 3, "maxItems": 3}},
             members={"type": "array", "description": "[class, student] indexes",
@@ -465,6 +466,17 @@ def specification():
     add("POST", "/teacher/submissions/{submission_id}/rejudge", "完整程序重判", obj(message=S, status=status), status=202, **teacher)
     add("GET", "/teacher/analytics", "学情总览", ref("Analytics"), **teacher)
     add("GET", "/teacher/analytics/assignments/{assignment_id}", "作业学情", ref("Analytics"), parameters=scope, **teacher)
+    discussion_question = obj(
+        number=I, type=S, content=S, contentFormat=ref("ContentFormat"), code=nullable(S),
+        explanation=nullable(S), explanationFormat=ref("ContentFormat"), submitted=I, graded=I, empty=I,
+        rate={"type": ["number", "null"]},
+        choices=array(obj(text=S, format=ref("ContentFormat"), correct=B, count=I)),
+        blanks=array(obj(label=S, wrong=array(obj(text=S, count=I)), empty=I, other=I)),
+        verdicts=array(obj(category={"enum": ["AC", "WA", "CE", "RE", "TLE", "OLE", "SKIPPED", "NO_TESTS"]}, count=I)),
+    )
+    add("GET", "/teacher/analytics/assignments/{assignment_id}/discussion", "作业匿名讲评与作答分布",
+        obj(questions=array(discussion_question)),
+        parameters=scope + (("basis", {"enum": ["published", "submitted"]}, "query"),), **teacher)
     add("GET", "/teacher/analytics/students/{student_id}", "学生学情", ref("Analytics"), parameters=scope, **teacher)
     add("GET", assign + "/{assignment_id}/export", "导出成绩", S, mime="text/csv", parameters=scope, **teacher)
 

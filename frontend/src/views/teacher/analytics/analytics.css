@@ -6,7 +6,7 @@
 .an [data-level="mid"] { --an-tone: var(--an-mid); }
 .an [data-level="good"] { --an-tone: var(--an-good); }
 .an [data-level="high"] { --an-tone: var(--an-high); }
-.an [data-level="none"] { --an-tone: var(--an-none); }
+.an :is([data-level="none"], [data-level="limited"]) { --an-tone: var(--an-none); }
 
 .an-grid { display: grid; gap: 1.1rem; grid-template-columns: repeat(12, minmax(0, 1fr)); min-width: 0; }
 .an-span-12 { grid-column: span 12; }
@@ -116,7 +116,7 @@
   padding: .65rem .75rem .7rem; border: 0; border-radius: 16px; color: var(--app-on-surface); font: inherit; text-align: left; cursor: pointer;
   background: color-mix(in srgb, var(--an-tone) 10%, var(--app-surface-low)); transition: box-shadow .15s, transform .15s;
 }
-.student-tile[data-level="none"] { background: var(--app-surface-low); }
+.student-tile:is([data-level="none"], [data-level="limited"]) { background: var(--app-surface-low); }
 .student-tile:hover { box-shadow: inset 0 0 0 1.5px var(--app-primary); }
 .student-tile:active { transform: scale(.98); }
 .student-tile:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }

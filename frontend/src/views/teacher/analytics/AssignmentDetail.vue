@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import { useUiController } from '../../../app/controller'
 import { assignmentInsights, level, levelNames, percent } from '../../../app/analytics'
 import type { AssignmentDetail } from '../../../app/analytics'
 import { formatDeadline, formatDate } from '../../../app/format'
@@ -11,6 +13,12 @@ import type { Target } from './target'
 const props = defineProps<{ detail: AssignmentDetail }>()
 const emit = defineEmits<{ open: [Target] }>()
 const stat = computed(() => props.detail.stat)
+const route = useRoute()
+const { demo } = useUiController()
+function discussion(number?: number) {
+  const { from, to, class: group } = route.query
+  return { name: 'teacher-discussion', params: { id: stat.value.id }, query: { from, to, class: group, question: number } }
+}
 const status = computed(() => (palette: Palette) => statusOption(props.detail.students, palette))
 const distribution = computed(() => (palette: Palette) => distributionOption(props.detail.distribution, palette))
 const questions = computed(() => (palette: Palette) => compareOption(props.detail.questions.map(item => ({ label: `第${item.number}题 ${item.typeLabel}`, rate: item.rate, fullRate: item.fullRate })), stat.value.averageRate, palette))
@@ -27,6 +35,9 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
         <span class="an-badge">作业 · {{ stat.questions }} 道题</span>
         <h2 id="ad-title" style="margin-top:.45rem">{{ stat.title }}</h2>
         <p>发布 {{ formatDate(stat.publishedAt) }} · {{ formatDeadline(stat.deadlineAt) }}</p>
+        <RouterLink :to="discussion()" :target="demo ? undefined : '_blank'" rel="noopener" class="an-link">
+          打开匿名讲评与作答分布
+        </RouterLink>
       </div>
       <div class="an-hero-score"><strong>{{ percent(stat.averageRate) }}</strong><span>平均得分率 · 提交 {{ stat.submitted }}/{{ stat.expected }}</span></div>
     </section>
@@ -61,6 +72,9 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
           <article v-for="item in detail.questions" :key="item.question" class="an-question" :data-level="level(item.rate)">
             <div class="an-question-head"><strong>第 {{ item.number }} 题</strong><span>{{ item.typeLabel }}</span><span>{{ item.answers }} 人作答</span><span>满分率 {{ percent(item.fullRate) }}</span><span class="an-badge">{{ percent(item.rate) }}</span></div>
             <p>{{ item.content || '（无题干文字）' }}</p>
+            <RouterLink :to="discussion(item.number)" :target="demo ? undefined : '_blank'" rel="noopener" class="an-link">
+              查看第 {{ item.number }} 题作答分布
+            </RouterLink>
             <div v-if="item.knowledge.length" class="an-chips">
               <button v-for="name in item.knowledge" :key="name" type="button" class="an-chip" @click="emit('open', { knowledge: name })">{{ name }}</button>
             </div>

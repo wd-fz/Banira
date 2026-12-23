@@ -82,3 +82,68 @@ test('the completion chart counts each hand-in once, including pending judging',
     }
   }
 })
+
+test('one miss or two blank answers are not grounds for a weak topic alert', () => {
+  const data = facts([0])
+  const once = dashboard(data)
+  expect(once.attention).toHaveLength(0)
+  expect(once.students[0]!.weakest).toEqual([])
+  expect(once.knowledge[0]!.level).toBe('limited')
+  data.assignments[0]!.questions.push(1, 2)
+  data.questions.push({ ...data.questions[0]!, key: 'q2' }, { ...data.questions[0]!, key: 'q3' })
+  data.answers.push([0, 1, 0], [0, 2, 0])
+  data.unanswered = [1, 2]
+  expect(dashboard(data).attention).toHaveLength(0)
+  data.unanswered = []
+  const weak = dashboard(data)
+  expect(weak.attention[0]!.weakest).toEqual(['计算'])
+  expect(weak.attention[0]!.reasons[0]).toContain('3 次作答')
+  expect(buildReport(weak, { title: '讲评', scope: '全部班级' })).toContain('3 次作答')
+  expect(dashboard(data, {}, { samples: 4, lowRate: 60, decline: 10, openDays: 7 }).attention).toHaveLength(0)
+})
+
+test('decline compares frozen classmates, ignoring common difficulty changes and counting overlaps only once', () => {
+  const data = facts([9500, 8500, 9800])
+  data.classes.push({ id: 'b', name: '乙班', archived: false })
+  data.members.push([1, 0], [1, 2])
+  data.recipients = [[0, 0, 0], [0, 1, 0], [0, 2, 1]]
+  const date = '2026-01-08T00:00:00Z'
+  data.generatedAt = date
+  data.assignments.push({ ...data.assignments[0]!, publishedAt: date, deadlineAt: null, id: 'difficult' })
+  data.recipients.push([1, 0, 0], [1, 1, 0], [1, 2, 1])
+  data.submissions.push([1, 0, date, 'GRADED', 6500], [1, 1, date, 'GRADED', 5500], [1, 2, date, 'GRADED', 9800])
+  const board = dashboard(data)
+  expect(board.students.map(item => item.trend)).toEqual([0, 0, null])
+  expect(board.attention).toHaveLength(0)
+  data.submissions[3]![4] = 3500
+  const focus = dashboard(data).attention
+  expect(focus.map(item => item.id)).toEqual(['0'])
+  expect(focus[0]!.trend).toBe(-15)
+  expect(focus[0]!.reasons.join(' ')).toContain('前 1 份与后 1 份')
+  expect(dashboard(data, {}, { samples: 3, lowRate: 60, decline: 20, openDays: 7 }).attention).toHaveLength(0)
+  data.recipients.push([0, 0, 1])
+  expect(dashboard(data).averages.get(0)).toBeCloseTo((95 + 85 + 98) / 3)
+  expect(dashboard(data, { classId: 'a' }).averages.get(0)).toBe(90)
+  expect(dashboard(data, { classId: 'unknown' }).students).toHaveLength(0)
+  expect(dashboard(data, { from: '2026-01-07' }).attention).toHaveLength(0)
+})
+
+test('open ended assignments surface a private, evidence-based reminder after the configured age', () => {
+  const data = facts([])
+  data.assignments[0]!.deadlineAt = null
+  data.generatedAt = '2026-01-07T23:59:59Z'
+  expect(dashboard(data).attention).toHaveLength(0)
+  data.generatedAt = '2026-01-08T00:00:00Z'
+  const row = dashboard(data).attention[0]!
+  expect(row.overdueOpen).toBe(1)
+  expect(row.missing).toBe(0)
+  expect(row.reasons[0]).toContain('7 天仍未交（已交 0 / 1 份）')
+  expect(dashboard(data, {}, { samples: 3, lowRate: 60, decline: 10, openDays: 14 }).attention).toHaveLength(0)
+  for (let i = 1; i < 3; i++) {
+    data.assignments.push({ ...data.assignments[0]!, id: String(i) })
+    data.recipients.push([i, 0, 0])
+  }
+  expect(dashboard(data).attention[0]!.priority).toBe('优先跟进')
+  for (const item of data.assignments) item.stoppedAt = data.generatedAt
+  expect(dashboard(data).attention).toHaveLength(0)
+})

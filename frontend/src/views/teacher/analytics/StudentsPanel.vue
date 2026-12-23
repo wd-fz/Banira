@@ -14,7 +14,7 @@ const emit = defineEmits<{ open: [Target] }>()
 const layout = ref<'tiles' | 'table'>('tiles')
 const layouts = [{ value: 'tiles', label: '按班级' }, { value: 'table', label: '表格' }] as const
 const submissionRate = (item: StudentStat) => item.assigned ? Math.round(item.submitted * 1000 / item.assigned) / 10 : null
-const rows = computed(() => props.board.students.map(item => ({ ...item, submissionRate: submissionRate(item), weak: item.weakest.join('、') })))
+const rows = computed(() => props.board.students.map(item => ({ ...item, submissionRate: submissionRate(item), weak: item.weakest.map(name => `${name}（${item.evidence.get(name)} 次）`).join('、') })))
 const { sorted, sortBy, sortState } = useSort(rows, 'averageRate')
 /** Students grouped by class, as on a seating chart; someone in two classes shows in both. */
 const groups = computed(() => {
@@ -27,8 +27,8 @@ const groups = computed(() => {
 const scatter = computed(() => (palette: Palette) => scatterOption(rows.value.map(item => ({ name: item.name, x: item.submissionRate, y: item.averageRate })), palette))
 const allColumns = [
   { key: 'name', label: '学生' }, { key: 'classNames', label: '班级' }, { key: 'submissionRate', label: '提交', num: true },
-  { key: 'missing', label: '缺交', num: true }, { key: 'averageRate', label: '平均', num: true }, { key: 'best', label: '最高', num: true },
-  { key: 'worst', label: '最低', num: true }, { key: 'trend', label: '趋势', num: true }, { key: 'weak', label: '薄弱知识点' },
+  { key: 'missing', label: '逾期未交', num: true }, { key: 'overdueOpen', label: '长期未交', num: true }, { key: 'averageRate', label: '平均', num: true }, { key: 'best', label: '最高', num: true },
+  { key: 'worst', label: '最低', num: true }, { key: 'trend', label: '相对班均趋势', num: true }, { key: 'weak', label: '薄弱知识点' },
 ] as const
 // The weak-points column only means something once questions carry (optional) knowledge points.
 const columns = computed(() => props.board.kpis.knowledgePoints ? allColumns : allColumns.filter(column => column.key !== 'weak'))
@@ -45,11 +45,11 @@ const trendText = (value: number | null) => value == null ? '—' : value > 0 ? 
         <p v-else class="an-empty">还没有批改完成的作业。</p>
       </section>
       <section class="surface-card an-card an-span-5" aria-labelledby="st-attention">
-        <header><div><h2 id="st-attention">需要关注（{{ board.attention.length }}）</h2><p>按平均得分率从低到高。</p></div></header>
+        <header><div><h2 id="st-attention">需要关注（{{ board.attention.length }}）</h2><p>按跟进优先级、未交数量和提醒条数排序。</p></div></header>
         <ul v-if="board.attention.length" class="an-list" style="max-height: 320px; overflow: auto">
           <li v-for="item in board.attention" :key="item.id">
             <button type="button" class="an-row" :data-level="item.level" @click="emit('open', { student: item.id })">
-              <span class="an-row-title"><strong>{{ item.name }}</strong><span>{{ item.reasons.join(' · ') }}</span></span>
+              <span class="an-row-title"><strong>{{ item.priority }} · {{ item.name }}（{{ item.username }}）</strong><span>{{ item.reasons.join(' · ') }}</span></span>
               <span class="an-rate">{{ percent(item.averageRate) }}</span>
             </button>
           </li>
@@ -72,7 +72,7 @@ const trendText = (value: number | null) => value == null ? '—' : value > 0 ? 
               <button type="button" class="student-tile" :data-level="item.level" @click="emit('open', { student: item.id })">
                 <span class="tile-name">{{ item.name }}</span>
                 <span class="tile-score">{{ percent(item.averageRate) }}</span>
-                <span class="tile-meta">提交 {{ item.submitted }} / {{ item.assigned }}<template v-if="item.missing"> · 缺交 {{ item.missing }}</template><template v-if="item.pending"> · 待批改 {{ item.pending }}</template></span>
+                <span class="tile-meta">提交 {{ item.submitted }} / {{ item.assigned }}<template v-if="item.missing"> · 缺交 {{ item.missing }}</template><template v-if="item.overdueOpen"> · 长期未交 {{ item.overdueOpen }}</template><template v-if="item.pending"> · 待批改 {{ item.pending }}</template></span>
                 <span class="an-meter"><span :style="{ width: `${submissionRate(item) ?? 0}%` }" /></span>
               </button>
             </li>
@@ -92,6 +92,7 @@ const trendText = (value: number | null) => value == null ? '—' : value > 0 ? 
               <td>{{ item.classNames }}</td>
               <td class="num">{{ item.submitted }}/{{ item.assigned }}</td>
               <td class="num" :style="item.missing ? 'color: var(--an-low); font-weight: 740' : ''">{{ item.missing }}</td>
+              <td class="num">{{ item.overdueOpen }}</td>
               <td class="num"><span class="an-rate">{{ percent(item.averageRate) }}</span></td>
               <td class="num">{{ percent(item.best) }}</td>
               <td class="num">{{ percent(item.worst) }}</td>

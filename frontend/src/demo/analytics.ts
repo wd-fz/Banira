@@ -3,7 +3,8 @@ import { deadlineTime } from '../app/format'
 // was answered in this session); classmates get repeatable made-up results, so the
 // dashboard has a class's worth of data to show.
 import { assignmentDetail, dashboard, percent, studentDetail } from '../app/analytics'
-import type { AnalyticsFacts } from '../app/analytics'
+import { questions as demoQuestions, sampleExplanations, sampleGrades } from './fixtures'
+import type { AnalyticsFacts, DiscussionQuestion, Scope } from '../app/analytics'
 import type { Analytics, Grade, Question, Student } from '../app/models'
 
 export interface DemoWork {
@@ -11,6 +12,8 @@ export interface DemoWork {
   title: string
   publishedAt: string
   deadlineAt: string | null
+  stoppedAt?: string
+  withdrawnAt?: string
   recipients: Record<string, Student[]>
   review?: Grade
 }
@@ -59,7 +62,7 @@ export function demoFacts(options: {
     ;(cohort[group.id] ?? []).forEach((name, index) => members.push([classIndex, addStudent(`${group.id}-peer-${index + 1}`, name)]))
   })
 
-  const ordered = [...work].sort((a, b) => a.publishedAt.localeCompare(b.publishedAt))
+  const ordered = work.filter(item => !item.withdrawnAt).sort((a, b) => a.publishedAt.localeCompare(b.publishedAt))
   const now = Date.now()
   const recipients: AnalyticsFacts['recipients'] = []
   const submissions: AnalyticsFacts['submissions'] = []
@@ -108,7 +111,7 @@ export function demoFacts(options: {
         for (const [index, units] of scored) answers.push([row, index, units])
       }
     }
-    return { id: item.id, title: item.title, publishedAt: item.publishedAt, deadlineAt: item.deadlineAt, questions: questions.map((_, index) => index) }
+    return { id: item.id, title: item.title, publishedAt: item.publishedAt, deadlineAt: item.deadlineAt, stoppedAt: item.stoppedAt, questions: questions.map((_, index) => index) }
   })
 
   return {
@@ -161,4 +164,46 @@ export function liteAnalytics(facts: AnalyticsFacts, query: { assignment?: strin
   ]
   result.chart = { title: '历次成绩（百分制）', unit: '%', points: detail.timeline.map(item => ({ label: item.title, value: item.rate })) }
   return result
+}
+
+
+/** Project the same fictional classmates used in the demonstration charts. */
+export function demoDiscussion(facts: AnalyticsFacts, task: DemoWork, scope: Scope) {
+  const board = dashboard(facts, scope)
+  const stat = board.assignments.find(item => item.id === task.id)
+  if (!stat) return { questions: [] }
+  const questions = board.questions.filter(row => row.assignment === stat.index).map((row): DiscussionQuestion => {
+    const item = demoQuestions[row.question]!
+    const grading = sampleGrades[item.id] as { answer?: unknown; answers?: string[] }
+    const options = 'options' in item ? item.options : item.type === 'true_false'
+      ? [{ id: true, text: '正确' }, { id: false, text: '错误' }] : []
+    const correct = (id: string | boolean) => Boolean(grading.answer === id || grading.answers?.includes(String(id)))
+    const choices = options.map(option => ({
+      text: option.text, format: item.contentFormat ?? 'plain', count: 0, correct: correct(option.id),
+    }))
+    const alternatives = choices.filter(choice => !choice.correct)
+    let full = 0
+    for (const record of board.prepared.answers) {
+      if (record.question !== row.question || record.submission.assignment !== stat.index) continue
+      const passed = record.units === item.maxScoreUnits
+      if (passed) full++
+      const own = facts.students[record.submission.student]?.id === task.review?.studentId
+        ? task.review?.answers[row.question]?.answer : undefined
+      if (own !== undefined) {
+        const picked = Array.isArray(own) ? own : [own]
+        options.forEach((option, i) => { if (picked.some(value => value === option.id)) choices[i]!.count++ })
+      } else if (passed) choices.forEach(choice => { if (choice.correct) choice.count++ })
+      else if (alternatives.length) alternatives[record.submission.index % alternatives.length]!.count++
+    }
+    return {
+      number: row.number, type: item.type, content: item.content, contentFormat: item.contentFormat ?? 'plain',
+      code: 'code' in item ? item.code : null, explanation: sampleExplanations[item.id] ?? null, explanationFormat: 'plain',
+      submitted: stat.submitted, graded: row.answers, rate: row.rate, empty: 0, choices,
+      blanks: item.type === 'fill_blank' ? item.blanks.map((blank, i) => ({
+        label: blank.label || `第 ${i + 1} 空`, wrong: [], empty: 0, other: i ? 0 : row.answers - full,
+      })) : [],
+      verdicts: item.type === 'programming' ? [{ category: 'AC', count: full }, { category: 'WA', count: row.answers - full }] : [],
+    }
+  })
+  return { questions }
 }

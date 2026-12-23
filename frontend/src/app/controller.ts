@@ -52,6 +52,7 @@ export interface Pages {
   'teacher-supplement': SupplementPage
   'teacher-submissions': Submissions
   'teacher-grade': Grade
+  'teacher-discussion': { questions: import('./analytics').DiscussionQuestion[] }
   'teacher-analytics': Analytics
   'teacher-exports': ExportsPage
 }

@@ -706,3 +706,50 @@ test('a review question sends only explicitly selected fields after an exact pre
   await expect(preview).toContainText('请给我一个提示')
   await expect(preview).toContainText('先用两个不同的值检查条件。')
 })
+
+test('teachers project an anonymous, class-filtered discussion ordered by question success', async ({ page, baseURL, browser }) => {
+  const { id, classroom, teacherState } = await openAssignment(page, baseURL, 'anonymous-discussion', [
+    { id: 'first', type: 'true_false', content: '字符串长度可用 len 计算。', grading: { answer: true }, maxScoreUnits: 100 },
+    { id: 'second', type: 'single_choice', content: '哪个是输出函数？', maxScoreUnits: 100,
+      options: [{ id: 'a', text: 'print()' }, { id: 'b', text: 'input()' }], grading: { answer: 'a' },
+      explanation: 'print 把内容写入标准输出。' },
+  ], 'trial-teacher', true)
+  const { csrfToken } = await (await page.request.get('/api/v1/auth/csrf')).json()
+  const result = await page.request.post('/api/v1/student/assignments/' + id + '/submit', {
+    headers: { 'X-CSRF-Token': csrfToken }, data: {
+      answers: { first: true, second: 'b' }, requestId: 'discussion-check', baseRevision: 0,
+    },
+  })
+  expect(result.ok(), await result.text()).toBe(true)
+  const teacher = await browser.newPage({ baseURL, storageState: teacherState, reducedMotion: 'reduce' })
+  await teacher.goto('/teacher/analytics?assignment=' + id + '&class=' + classroom + '&from=2020-01-01')
+  await teacher.getByText('关注提醒设置', { exact: true }).click()
+  await teacher.getByLabel('知识点最少作答次数').selectOption('4')
+  await expect(teacher).toHaveURL(/samples=4/)
+  const launch = teacher.getByRole('link', { name: '打开匿名讲评与作答分布' })
+  const popup = teacher.waitForEvent('popup')
+  await launch.click()
+  const screen = await popup
+  await expect(screen).toHaveURL(new RegExp('discussion.*class=' + classroom))
+  await expect(screen).toHaveURL(/from=2020-01-01/)
+  const title = screen.getByRole('heading', { name: /第 2 题/ })
+  await expect(title).toBeVisible()
+  await expect(screen.getByText('B.', { exact: true })).toBeVisible()
+  await expect(screen.locator('.discussion-choice').nth(1)).toContainText('1 人')
+  await expect(screen.locator('.discussion-choice').first()).toContainText('正确选项')
+  for (const name of ['编程验收学生', 'anonymous-discussion', 'trial-teacher', '试运行教师']) {
+    await expect(screen.locator('body')).not.toContainText(name)
+  }
+  await screen.getByRole('button', { name: '显示解析' }).click()
+  await expect(screen.getByText('print 把内容写入标准输出。')).toBeVisible()
+  await screen.keyboard.press('ArrowRight')
+  await expect(screen.getByRole('heading', { name: /第 1 题/ })).toBeVisible()
+  await screen.getByRole('button', { name: '上一题' }).click()
+  await expect(screen.getByText('print 把内容写入标准输出。')).toHaveCount(0)
+  await screen.goto('/lite.html#/teacher/analytics/' + id + '/discussion?class=' + classroom)
+  await expect(title).toBeVisible()
+  await expect(screen.locator('link[rel="stylesheet"]')).toHaveCount(0)
+  await expect(screen.locator('body')).not.toContainText('编程验收学生')
+  await screen.close()
+  await teacher.close()
+})
