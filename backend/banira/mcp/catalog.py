@@ -21,12 +21,14 @@ list_classes GET classes
 get_class GET classes/{class_id}
 create_class POST classes
 edit_class PATCH classes/{class_id}
+restore_class POST classes/{class_id}/restore
 list_students GET classes/{class_id}/students
 create_student POST classes/{class_id}/students
 import_students_csv POST classes/{class_id}/students/batch
 remove_student DELETE classes/{class_id}/students/{student_id}
 reset_student_password POST students/{student_id}/reset-password
 deactivate_student POST students/{student_id}/deactivate
+reactivate_student POST students/{student_id}/reactivate
 list_homeworks GET homeworks
 create_homework POST homeworks
 import_homework POST homeworks/import
@@ -145,6 +147,7 @@ TIPS = {
     "generate_questions": "会把选定的教学材料传给学校配置的 AI 服务，先征得教师同意。",
     "commit_import": "先 preview_import，核对行数和错误。学生账号统一使用初始密码，无需强制改密。",
     "create_student": "学生可用统一初始密码直接登录。",
+    "reactivate_student": "仅可恢复本人停用的学生，检查名单 canReactivate。恢复不会修改密码，旧会话保持失效。",
     "reset_student_password": "将使学生当前会话失效。学生可用统一初始密码直接登录。",
 }
 FIELDS = {

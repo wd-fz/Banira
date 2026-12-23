@@ -195,6 +195,7 @@ export interface Student {
   displayName: string
   active: boolean
   managed: boolean
+  canReactivate: boolean
 }
 
 export interface ClassDetail {

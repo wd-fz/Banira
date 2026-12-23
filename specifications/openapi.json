@@ -1385,7 +1385,7 @@
     },
     "/api/v1/admin/users/{user_id}/{operation}": {
       "post": {
-        "summary": "停用、重置密码或撤销会话",
+        "summary": "停用、重新启用学生、重置密码或撤销会话",
         "tags": [
           "admin"
         ],
@@ -3253,6 +3253,57 @@
         }
       }
     },
+    "/api/v1/teacher/classes/{class_id}/restore": {
+      "post": {
+        "summary": "取消归档班级",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "class_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/teacher/classes/{class_id}/students": {
       "get": {
         "summary": "学生名单",
@@ -3583,6 +3634,57 @@
     "/api/v1/teacher/students/{student_id}/deactivate": {
       "post": {
         "summary": "停用学生账号",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "student_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/students/{student_id}/reactivate": {
+      "post": {
+        "summary": "重新启用本人停用的学生账号",
         "tags": [
           "teacher"
         ],
@@ -18971,6 +19073,9 @@
           },
           "managed": {
             "type": "boolean"
+          },
+          "canReactivate": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -18978,7 +19083,8 @@
           "username",
           "displayName",
           "active",
-          "managed"
+          "managed",
+          "canReactivate"
         ]
       },
       "Credentials": {

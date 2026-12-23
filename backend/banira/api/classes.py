@@ -26,7 +26,7 @@ from ..common import (
     role_required,
     write,
 )
-from ..models import ClassMember, ClassRoom, User, db, identifier
+from ..models import ClassMember, ClassRoom, StudentSuspension, User, db, identifier
 from ..ops_permit import owner_id as teaching_owner_id
 
 bp = Blueprint("classes", __name__)
@@ -78,13 +78,15 @@ def serialize_class(classroom, member_count=None):
     }
 
 
-def serialize_student(student):
+def serialize_student(row):
+    student, suspended_by = row
     return {
         "id": student.id,
         "username": student.username,
         "displayName": student.display_name,
         "active": student.active,
         "managed": student.created_by == teaching_owner_id(),
+        "canReactivate": not student.active and suspended_by == student.created_by == teaching_owner_id(),
     }
 
 
@@ -128,11 +130,12 @@ def get_class(class_id):
 
 def roster(class_id):
     query = (
-        select(User)
+        select(User, StudentSuspension.teacher_id)
         .join(ClassMember, ClassMember.student_id == User.id)
+        .outerjoin(StudentSuspension, StudentSuspension.student_id == User.id)
         .where(ClassMember.class_id == class_id)
     )
-    return page_of(query.order_by(User.username_key), serialize_student)
+    return page_of(query.order_by(User.username_key), serialize_student, scalars=False)
 
 
 @bp.get("/teacher/classes/<class_id>/students")
@@ -156,6 +159,18 @@ def change_class(class_id):
         classroom.archived_at = now()
     audit("archive_class" if body.archive else "edit_class", "class", class_id)
     return serialize_class(classroom)
+
+
+@bp.post("/teacher/classes/<class_id>/restore")
+@write
+@role_required("teacher")
+def restore_class(class_id):
+    classroom = class_owned(class_id)
+    if classroom.archived_at is None:
+        raise ApiError(409, "CLASS_ACTIVE", "班级已在使用中。")
+    classroom.archived_at = None
+    audit("restore_class", "class", classroom.id)
+    return {"message": "班级已取消归档，原有名单和作业记录已保留。"}
 
 
 def check_names(records):
@@ -302,7 +317,27 @@ def reset_student_password(student_id):
 @role_required("teacher")
 def deactivate_student(student_id):
     student = student_owned(student_id)
+    if not student.active:
+        raise ApiError(409, "ACCOUNT_INACTIVE", "学生账号已停用。")
     student.active = False
+    db.session.add(StudentSuspension(student_id=student.id, teacher_id=teaching_owner_id()))
     revoke_sessions(student)
     audit("deactivate_student", "user", student.id)
     return {"message": "学生账号已停用。历史记录已保留。"}
+
+
+@bp.post("/teacher/students/<student_id>/reactivate")
+@write
+@role_required("teacher")
+def reactivate_student(student_id):
+    student = student_owned(student_id)
+    if student.active:
+        raise ApiError(409, "ACCOUNT_ACTIVE", "学生账号已启用。")
+    suspension = db.session.get(StudentSuspension, student.id)
+    if not suspension or suspension.teacher_id != teaching_owner_id():
+        raise ApiError(403, "ADMIN_REQUIRED", "请联系学校管理员重新启用该账号。")
+    student.active = True
+    db.session.delete(suspension)
+    revoke_sessions(student)
+    audit("reactivate_student", "user", student.id)
+    return {"message": "学生账号已重新启用，请使用原密码重新登录。"}

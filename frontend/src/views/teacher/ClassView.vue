@@ -70,7 +70,17 @@ function manage(student: Student) {
   open('manage')
 }
 
-function ask(kind: 'remove' | 'reset' | 'deactivate') {
+function restoreClass() {
+  clear()
+  editNotice.value = ''
+  confirmation.value = {
+    title: '取消归档？', description: `恢复 ${classInfo.value.name} 后，可继续管理名单和发布作业。已停用的账号将保持停用。`,
+    action: { type: 'class:restore', classId: classInfo.value.id },
+  }
+  dialog.value = 'confirm'
+}
+
+function ask(kind: 'remove' | 'reset' | 'deactivate' | 'reactivate') {
   const student = selected.value
   if (!student) return
   switch (kind) {
@@ -86,9 +96,15 @@ function ask(kind: 'remove' | 'reset' | 'deactivate') {
         action: { type: 'student:reset-password', studentId: student.id },
       }
       break
+    case 'reactivate':
+      confirmation.value = {
+        title: '重新启用账号？', description: `${student.displayName}（${student.username}）将可用原密码重新登录，历史答卷和成绩不变。`,
+        action: { type: 'student:reactivate', studentId: student.id },
+      }
+      break
     case 'deactivate':
       confirmation.value = {
-        title: '停用账号？', description: `停用后，${student.displayName} 将无法登录。历史答卷和成绩会保留。`,
+        title: '停用账号？', description: `停用后，${student.displayName}（${student.username}）将退出所有设备，无法登录。历史答卷和成绩会保留，可在此重新启用。`,
         action: { type: 'student:deactivate', studentId: student.id },
       }
   }
@@ -118,9 +134,12 @@ function batch() {
     <PageHeading :title="classInfo.name" :description="[classInfo.grade, `${classInfo.memberCount} 名学生`].filter(Boolean).join(' · ')"
       :back="{ to: { name: 'teacher-classes' }, label: '班级管理' }">
       <template #summary><AppChip v-if="classInfo.archivedAt">已归档</AppChip></template>
-      <template v-if="!classInfo.archivedAt" #actions>
-        <AppButton variant="text" @click="open('archive')">归档班级</AppButton>
-        <AppButton variant="outlined" @click="editor = true; clear(); editNotice = ''">编辑班级</AppButton>
+      <template #actions>
+        <AppButton v-if="classInfo.archivedAt" @click="restoreClass">取消归档</AppButton>
+        <template v-else>
+          <AppButton variant="text" @click="open('archive')">归档班级</AppButton>
+          <AppButton variant="outlined" @click="editor = true; clear(); editNotice = ''">编辑班级</AppButton>
+        </template>
       </template>
     </PageHeading>
     <AppNotice v-if="!dialog" :notice="editNotice || notice" />
@@ -155,7 +174,7 @@ function batch() {
         <div class="dialog-actions"><AppButton type="submit" :loading="pending">导入学生</AppButton></div>
       </form>
       <template v-else-if="dialog === 'archive'">
-        <p>归档 {{ classInfo.name }}。历史作业与成绩会保留。</p>
+        <p>归档 {{ classInfo.name }} 后将暂停名单管理与新作业发布。历史作业与成绩会保留，可在此取消归档。</p>
         <AppNotice :error="error" />
         <div class="dialog-actions">
           <AppButton variant="text" :disabled="pending" @click="close">取消</AppButton>
@@ -168,6 +187,8 @@ function batch() {
           <AppButton variant="outlined" @click="ask('remove')">移出班级</AppButton>
           <AppButton v-if="selected.managed && selected.active" variant="outlined" @click="ask('reset')">重置密码</AppButton>
           <AppButton v-if="selected.managed && selected.active" variant="text" color="error" @click="ask('deactivate')">停用账号</AppButton>
+          <AppButton v-if="selected.canReactivate" @click="ask('reactivate')">重新启用</AppButton>
+          <p v-else-if="selected.managed && !selected.active">请联系学校管理员重新启用该账号。</p>
         </div>
       </template>
       <template v-else-if="dialog === 'confirm' && confirmation">
@@ -175,7 +196,8 @@ function batch() {
         <AppNotice :error="error" />
         <div class="dialog-actions">
           <AppButton variant="text" :disabled="pending" @click="close">取消</AppButton>
-          <AppButton color="error" :loading="pending" @click="mutate(confirmation.action, '学生记录已更新。')">确认操作</AppButton>
+          <AppButton :color="confirmation.action.type === 'student:reactivate' || confirmation.action.type === 'class:restore' ? 'primary' : 'error'"
+            :loading="pending" @click="mutate(confirmation.action, '记录已更新。')">确认操作</AppButton>
         </div>
       </template>
       <template v-else-if="dialog === 'credentials'">

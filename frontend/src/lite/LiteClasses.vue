@@ -94,8 +94,10 @@ function confirm(action: UiAction, message: string) {
         </form>
       </details>
       <p><button type="button" :disabled="pending"
-        @click="confirm({ type: 'class:archive', classId: model.classInfo.id }, '归档这个班级？历史作业与成绩会保留。')">归档班级</button></p>
+        @click="confirm({ type: 'class:archive', classId: model.classInfo.id }, '归档这个班级？历史作业与成绩会保留，可在此取消归档。')">归档班级</button></p>
     </template>
+    <button v-else type="button" :disabled="pending"
+      @click="confirm({ type: 'class:restore', classId: model.classInfo.id }, '取消归档？可继续管理名单和发布作业，已停用账号仍保持停用。')">取消归档</button>
     <h2>学生名单</h2>
     <ul v-if="model.students.items.length">
       <li v-for="student in model.students.items" :key="student.id">
@@ -107,8 +109,11 @@ function confirm(action: UiAction, message: string) {
             <button type="button" :disabled="pending"
               @click="confirm({ type: 'student:reset-password', studentId: student.id }, '将该学生的密码重置为 123456？现有登录会失效，重新登录后无需强制改密。')">重置密码</button>
             <button type="button" :disabled="pending"
-              @click="confirm({ type: 'student:deactivate', studentId: student.id }, '停用该学生账号？历史答卷会保留。')">停用账号</button>
+              @click="confirm({ type: 'student:deactivate', studentId: student.id }, '停用该学生账号？所有登录将失效，历史答卷会保留，可在此重新启用。')">停用账号</button>
           </template>
+          <button v-if="student.canReactivate" type="button" :disabled="pending"
+            @click="confirm({ type: 'student:reactivate', studentId: student.id }, `重新启用 ${student.username}？学生可用原密码重新登录。`)">重新启用</button>
+          <p v-else-if="student.managed && !student.active">请联系学校管理员重新启用该账号。</p>
         </details>
         <template v-else>{{ student.displayName }}（{{ student.username }}）</template>
       </li>

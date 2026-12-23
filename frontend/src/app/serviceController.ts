@@ -470,6 +470,8 @@ export function createServiceController(router: Router, options: {
         return mutate('/teacher/classes', 'POST', { name: action.name, grade: action.grade })
       case 'class:edit':
         return mutate(`/teacher/classes/${action.classId}`, 'PATCH', { name: action.name, grade: action.grade })
+      case 'class:restore':
+        return mutate(`/teacher/classes/${action.classId}/restore`, 'POST')
       case 'class:archive':
         return mutate(`/teacher/classes/${action.classId}`, 'PATCH', { archive: true })
       case 'student:create':
@@ -480,6 +482,8 @@ export function createServiceController(router: Router, options: {
         return mutate(`/teacher/classes/${action.classId}/students/${action.studentId}`, 'DELETE')
       case 'student:reset-password':
         return mutate(`/teacher/students/${action.studentId}/reset-password`, 'POST')
+      case 'student:reactivate':
+        return mutate(`/teacher/students/${action.studentId}/reactivate`, 'POST')
       case 'student:deactivate':
         return mutate(`/teacher/students/${action.studentId}/deactivate`, 'POST')
       case 'template:import':

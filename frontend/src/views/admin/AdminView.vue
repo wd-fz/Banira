@@ -42,7 +42,7 @@ watch(() => props.model.tab, () => {
 })
 
 function account(user: AdminAccount, operation: AccountOperation) {
-  choose(actions[operation] + ' · ' + user.username, { type: 'admin:account', id: user.id, operation })
+  choose((operation === 'reactivate' ? '重新启用学生账号' : actions[operation]) + ' · ' + user.username, { type: 'admin:account', id: user.id, operation })
 }
 
 function choose(label: string, action: NonNullable<typeof selection.value>['action']) {
@@ -128,6 +128,8 @@ async function confirm() {
           <div v-if="item.active" class="button-row">
             <EditorButton v-for="(label, action) in actions" :key="action" :lite="lite" :disabled="pending" @click="account(item, action)">{{ label }}</EditorButton>
           </div>
+          <EditorButton v-else-if="item.role === 'student'" :lite="lite" :disabled="pending"
+            @click="account(item, 'reactivate')">重新启用学生账号</EditorButton>
         </li>
       </ul>
     </template>

@@ -143,7 +143,7 @@ def specification():
         "StudentResult": merge(student_score, assignment=ref("StudentAssignment"), submittedAt=D, answers=array(graded)),
         "History": merge(student_score, id=S, title=S, classLabel=nullable(S), submittedAt=D, status=status),
         "Class": obj(id=S, name=S, grade=nullable(S), memberCount=I, archivedAt=nullable(D)),
-        "Student": obj(id=S, username=S, displayName=S, active=B, managed=B),
+        "Student": obj(id=S, username=S, displayName=S, active=B, managed=B, canReactivate=B),
         "Credentials": obj(("message",), message=S, credentials=array(obj(username=S, temporaryPassword=S))),
         "Template": summaries,
         "ImportResult": obj(templateId=S, versionId=S, message=S),
@@ -277,7 +277,7 @@ def specification():
     add("GET", "/admin/users", "查询账号", page(admin_user),
         parameters=(*pg, ("q", S, "query"), ("role", S, "query")), **admin)
     add("POST", "/admin/users", "创建教师账号", ref("Credentials"), body="NewTeacher", status=201, **admin)
-    add("POST", "/admin/users/{user_id}/{operation}", "停用、重置密码或撤销会话",
+    add("POST", "/admin/users/{user_id}/{operation}", "停用、重新启用学生、重置密码或撤销会话",
         {"anyOf": [ref("Message"), ref("Credentials")]}, body="Authorize", **admin)
     add("GET", "/admin/settings", "读取非秘密系统设置", admin_settings, **admin)
     add("PATCH", "/admin/settings", "保存系统设置", merge(admin_settings, message=S), body="SettingsInput", **admin)
@@ -313,6 +313,7 @@ def specification():
     add("POST", classes, "新建班级", ref("Class"), body="ClassInput", status=201, **teacher)
     add("GET", classes + "/{class_id}", "班级与学生", obj(classInfo=ref("Class"), students=page(ref("Student"))), parameters=pg, **teacher)
     add("PATCH", classes + "/{class_id}", "编辑或归档班级", ref("Class"), body="ClassUpdate", **teacher)
+    add("POST", classes + "/{class_id}/restore", "取消归档班级", ref("Message"), **teacher)
     add("GET", roster, "学生名单", page(ref("Student")), parameters=pg, **teacher)
     add("POST", roster, "创建学生并使用统一初始密码，首次登录无需改密", ref("Credentials"), body="StudentInput", status=201, **teacher)
     add("POST", roster + "/batch", "批量创建学生并使用统一初始密码，首次登录无需改密", ref("Credentials"), upload=("file",), status=201, **teacher)
@@ -320,6 +321,7 @@ def specification():
     add("POST", "/teacher/students/{student_id}/reset-password", "重置学生为初始密码，撤销旧会话且不强制改密", ref("Credentials"), **teacher)
     add("POST", "/teacher/students/{student_id}/deactivate", "停用学生账号", ref("Message"), **teacher)
 
+    add("POST", "/teacher/students/{student_id}/reactivate", "重新启用本人停用的学生账号", ref("Message"), **teacher)
     templates = "/teacher/homeworks"
     sources = "/teacher/storage"
     add("GET", templates, "作业模板列表", obj(templates=page(ref("Template")), sources=array(ref("Source"))), parameters=pg, **teacher)
