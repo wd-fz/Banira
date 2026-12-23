@@ -119,15 +119,24 @@ def available():
         return False
 
 
-def run(code, stdin="", *, seconds=None, memory_mb=None, output_limit=None):
+# Only the guest CPython runs this fixed entry point. Keep the source in a separate
+# argument and compile it unchanged so syntax errors retain the student's line numbers.
+_QUIET_INPUT = """import builtins, sys
+builtins.input = (lambda read: lambda prompt='', /: read())(builtins.input)
+exec(compile(sys.argv.pop(), '<string>', 'exec'), {'__name__': '__main__'})
+"""
+
+
+def run(code, stdin="", *, seconds=None, memory_mb=None, output_limit=None, ignore_prompts=False):
     from flask import current_app
 
     config = current_app.config
     return execute(runtime_path(), code, stdin, seconds or config["PYTHON_TIMEOUT"],
-                   memory_mb or config["PYTHON_MEMORY_MB"], output_limit or config["PYTHON_OUTPUT_LIMIT"])
+                   memory_mb or config["PYTHON_MEMORY_MB"], output_limit or config["PYTHON_OUTPUT_LIMIT"],
+                   ignore_prompts=ignore_prompts)
 
 
-def execute(path, code, stdin, seconds, memory_mb, output_limit):
+def execute(path, code, stdin, seconds, memory_mb, output_limit, *, ignore_prompts=False):
     if (not isfinite(seconds) or not 0 < seconds <= 110
             or not 0 < memory_mb <= 1024 or not 0 < output_limit <= 1 << 20):
         return Result("unavailable")
@@ -159,7 +168,8 @@ def execute(path, code, stdin, seconds, memory_mb, output_limit):
         source = Path(folder) / "stdin"
         source.write_text(stdin, encoding="utf-8")
         wasi = wasmtime.WasiConfig()
-        wasi.argv = ["python", "-I", "-S", "-X", "utf8", "-c", code]
+        args = [_QUIET_INPUT, code] if ignore_prompts else [code]
+        wasi.argv = ["python", "-I", "-S", "-X", "utf8", "-c", *args]
         wasi.env = [("PYTHONHASHSEED", "0"), ("PYTHONIOENCODING", "utf-8")]
         wasi.stdin_file = str(source)
         wasi.stdout_custom = collect("stdout")
@@ -190,7 +200,7 @@ def _compiled(path):
     return bytes(loaded[1].serialize())
 
 
-def isolated_batch(code, inputs, deadline):
+def isolated_batch(code, inputs, deadline, *, ignore_prompts=False):
     from flask import current_app
 
     config = current_app.config
@@ -208,7 +218,7 @@ def isolated_batch(code, inputs, deadline):
     request = json.dumps({
         "code": code, "inputs": inputs, "seconds": config["PYTHON_TIMEOUT"],
         "memory": config["PYTHON_MEMORY_MB"], "output": config["PYTHON_OUTPUT_LIMIT"],
-        "cpuSeconds": ceil(remaining),
+        "cpuSeconds": ceil(remaining), "ignorePrompts": ignore_prompts,
     }).encode() + b"\n" + artifact
     # No application settings, database connection or expected test output go to the runner.
     environment = {name: os.environ[name] for name in ("SystemRoot", "WINDIR") if name in os.environ}
@@ -281,7 +291,8 @@ if __name__ == "__main__":
     runtime = Path(sys.argv[1])
     _engine(runtime, trusted_module=sys.stdin.buffer.read())
     results = [
-        asdict(execute(runtime, config["code"], data, config["seconds"], config["memory"], config["output"]))
+        asdict(execute(runtime, config["code"], data, config["seconds"], config["memory"], config["output"],
+                       ignore_prompts=config["ignorePrompts"]))
         for data in config["inputs"]
     ]
     print(json.dumps(results), flush=True)

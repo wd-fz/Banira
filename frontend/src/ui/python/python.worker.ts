@@ -6,8 +6,8 @@
 declare const __BANIRA_MICRO_WASM__: string
 
 type Engine = 'micropython' | 'pyodide'
-interface Request { id: number; engine: Engine; code: string; stdin: string }
-interface Runner { run(code: string, stdin: string, out: (text: string) => void, err: (text: string) => void): Promise<void> }
+interface Request { id: number; engine: Engine; code: string; stdin: string; ignorePrompts: boolean }
+interface Runner { run(code: string, stdin: string, ignorePrompts: boolean): Promise<void> }
 
 const OUTPUT_LIMIT = 64 * 1024
 const runners = new Map<Engine, Promise<Runner>>()
@@ -19,13 +19,13 @@ const write = (name: 'out' | 'err') => (bytes: Uint8Array) => { sink[name](decod
 // The program runs as __main__ with its own globals, and input() reads the
 // given stdin line by line, as it would from a terminal (EOFError at the end).
 const HARNESS = `
-def __banira_run(source, stdin):
+def __banira_run(source, stdin, ignore_prompts):
     lines = stdin.split("\\n")
     if lines and lines[-1] == "":
         lines.pop()
     lines.reverse()
     def input(prompt=""):
-        if prompt:
+        if prompt and not ignore_prompts:
             print(prompt, end="")
         if not lines:
             raise EOFError("EOF when reading a line")
@@ -45,10 +45,11 @@ async function micropython(): Promise<Runner> {
   mp.registerJsModule('js', Object.create(null))
   mp.runPython(HARNESS)
   return {
-    async run(code, stdin) {
+    async run(code, stdin, ignorePrompts) {
       mp.globals.set('__banira_source', code)
       mp.globals.set('__banira_stdin', stdin)
-      mp.runPython('__banira_run(__banira_source, __banira_stdin)')
+      mp.globals.set('__banira_ignore_prompts', ignorePrompts)
+      mp.runPython('__banira_run(__banira_source, __banira_stdin, __banira_ignore_prompts)')
     },
   }
 }
@@ -64,9 +65,9 @@ async function pyodide(): Promise<Runner> {
   py.setStderr({ write: (bytes: Uint8Array) => { write('err')(bytes); return bytes.length } })
   py.runPython(HARNESS)
   return {
-    async run(code, stdin) {
+    async run(code, stdin, ignorePrompts) {
       const run = py.globals.get('__banira_run')
-      try { run(code, stdin) } finally { run.destroy() }
+      try { run(code, stdin, ignorePrompts) } finally { run.destroy() }
     },
   }
 }
@@ -109,7 +110,7 @@ self.onmessage = async (event: MessageEvent<Request | { id: number; engine: Engi
     const started = performance.now()
     let status: 'ok' | 'error' = 'ok'
     try {
-      await engine.run(message.code, message.stdin, sink.out, sink.err)
+      await engine.run(message.code, message.stdin, message.ignorePrompts === true)
     } catch (error) {
       status = 'error'
       // Both runtimes raise the Python traceback as the JS error's message.

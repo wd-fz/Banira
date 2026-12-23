@@ -22,10 +22,12 @@ export interface AuthorQuestion {
   language?: 'python'
   starterCode?: string
   samples?: Sample[]
+  ignoreInputPrompts?: boolean
   explanation?: string
   explanationFormat?: ContentFormat
   knowledgePoints?: string[]
   grading: {
+    retryHint?: string
     answer?: string | boolean
     answers?: string[]
     mode?: 'exact'

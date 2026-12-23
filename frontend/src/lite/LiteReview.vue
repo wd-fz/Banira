@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import AdoptedDraft from '../views/teacher/AdoptedDraft.vue'
 import AnswerFeedback from '../views/student/AnswerFeedback.vue'
 import { ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useUiController } from '../app/controller'
-import { assignmentStates, formatDate, formatScore, programTestLabel } from '../app/format'
+import { assignmentStates, canAdoptAnswer, formatDate, formatScore, programTestLabel } from '../app/format'
 import type { Analytics, Grade, Submissions } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import { useQuery } from '../app/useQuery'
@@ -13,7 +14,7 @@ import LitePagination from './LitePagination.vue'
 import LiteProgram from './LiteProgram.vue'
 import LiteText from './LiteText.vue'
 
-defineProps<{ model: Analytics | Grade | Submissions }>()
+const props = defineProps<{ model: Analytics | Grade | Submissions }>()
 const route = useRoute()
 const router = useRouter()
 function gradeLink(id: string) { return { name: 'teacher-grade', params: { id }, query: route.query } }
@@ -31,6 +32,8 @@ const from = field('from')
 const to = field('to')
 const { run, pending, notice, error, issues, code } = useOperation()
 const editor = ref(0)
+const adopt = ref<string[]>([])
+watch(() => props.model, () => { adopt.value = [] })
 
 function percent(value: number | null) {
   return value == null ? '暂无' : `${value}%`
@@ -61,7 +64,8 @@ async function grade(event: Event, model: Grade) {
     const score = text(data, 'score-' + question.id)
     return {
       questionId: question.id,
-      scoreUnits: score === '' ? null : Math.round(Number(score) * 100),
+      acceptEquivalent: adopt.value.includes(question.id),
+      scoreUnits: adopt.value.includes(question.id) || score === '' ? null : Math.round(Number(score) * 100),
       feedback: text(data, 'feedback-' + question.id),
     }
   })
@@ -144,7 +148,12 @@ async function reload() {
           </template>
           <AnswerFeedback :entry="entry" lite teacher program-shown />
           <template v-if="entry.editable">
-            <p><label>第 {{ index + 1 }} 题得分<br>
+            <p v-if="canAdoptAnswer(entry)">
+              <label><input v-model="adopt" type="checkbox" :value="entry.question.id" :disabled="pending"> 采纳本题的等价写法并重判</label>
+              请核对所有未匹配的空。保存时按已通过的测试重算为 {{ formatScore(entry.question.maxScoreUnits) }} 分，仅影响这份答卷。
+            </p>
+            <p v-if="entry.detail?.adoptedBlanks?.length">已采纳本答卷的等价写法。</p>
+            <p v-if="!adopt.includes(entry.question.id)"><label>第 {{ index + 1 }} 题得分<br>
               <input type="number" min="0" :max="entry.question.maxScoreUnits / 100" step="0.01"
                 :name="'score-' + entry.question.id" :value="entry.scoreUnits == null ? '' : entry.scoreUnits / 100">
             </label> / {{ formatScore(entry.question.maxScoreUnits) }} 分（留空表示待批改）</p>
@@ -159,6 +168,7 @@ async function reload() {
       <button v-else-if="model.answers.some(entry => entry.editable)" :disabled="pending">保存评分</button>
       <button v-if="model.nextId && code !== 'GRADE_CONFLICT' && model.answers.some(entry => entry.editable)" value="next" :disabled="pending">保存并批改下一份</button>
     </form>
+    <AdoptedDraft v-if="model.draftVersionId" :key="model.id + ':' + model.revision" :version-id="model.draftVersionId" :submission-id="model.id" lite />
   </template>
   <template v-else-if="model.overview">
     <h2>班级总览</h2>

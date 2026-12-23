@@ -36,7 +36,7 @@ useResultPoll(() => props.model.assignment.status)
         <RichContent v-if="entry.question.contentFormat === 'markdown'" :value="entry.question.content" format="markdown" role="heading" aria-level="2" />
         <h2 v-else>{{ entry.question.content }}</h2>
         <template v-if="entry.question.type === 'programming'">
-          <ProgramInput :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples"
+          <ProgramInput :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples" :ignore-input-prompts="entry.question.ignoreInputPrompts"
             :value="entry.answer" :checks="entry.blankMatches" disabled />
         </template>
         <template v-else-if="entry.question.type === 'programming_full'">

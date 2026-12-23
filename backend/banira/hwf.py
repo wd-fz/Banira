@@ -112,7 +112,7 @@ def unique(items, path):
     return set(keys)
 
 
-def validate_questions(questions):
+def validate_questions(questions, *, version=1):
     if len(questions) > current_app.config["MAX_QUESTIONS"]:
         fail("questions", "题目数量超过限制。", status=413)
     unique(questions, "questions")
@@ -123,6 +123,12 @@ def validate_questions(questions):
         if type(item["maxScoreUnits"]) is not int:
             fail(f"{here}.maxScoreUnits", "分值必须是整数最小单位。")
         rule = item.get("grading", {})
+        if version == 2 and "retryHint" in rule:
+            if not rule["retryHint"].strip():
+                fail(f"{here}.grading.retryHint", "请填写重试提示或清空该字段。")
+            # Validate the unchanged answer rules separately from the optional private hint.
+            rule = {key: value for key, value in rule.items() if key != "retryHint"}
+            item = {**item, "grading": rule}
         kind = item["type"]
         if kind == "single_choice":
             keys = unique(item["options"], f"{here}.options")
@@ -407,7 +413,7 @@ def read_native(value):
     if type(version) is not int or version not in (1, 2):
         fail("schemaVersion", "原生作业使用整数版本号 1 或 2。")
     enforce_schema(NATIVE if version == 1 else V2_NATIVE, value)
-    validate_questions(value["questions"])
+    validate_questions(value["questions"], version=version)
     return Package(
         value["title"].strip(), value.get("description", ""), "native", value["questions"],
         schema_version=version, description_format=value.get("descriptionFormat"),

@@ -98,7 +98,7 @@ export type UiAction =
   | { type: 'template:import'; templateId?: string; file: File; questionsFile?: File }
   | { type: 'editor:create'; document?: HomeworkDocument }
   | { type: 'editor:import'; file: File }
-  | { type: 'editor:copy'; versionId: string }
+  | { type: 'editor:copy'; versionId: string; adoptedFrom?: string }
   | { type: 'editor:save' | 'editor:validate'; id: string; baseRevision: number; document: HomeworkDocument }
   | { type: 'editor:commit'; id: string; baseRevision: number; requestId: string }
   | { type: 'editor:archive'; id: string; baseRevision: number }
@@ -158,6 +158,7 @@ export type UiAction =
   | { type: 'grade:save'; submissionId: string; revision: number; grades: {
     questionId: string
     scoreUnits: number | null
+    acceptEquivalent?: boolean
     feedback: string
   }[] }
 

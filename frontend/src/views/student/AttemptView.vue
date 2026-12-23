@@ -262,7 +262,7 @@ function setFrame(frame: HTMLIFrameElement | null) {
     <div class="attempt-layout">
       <div class="section-stack">
         <p v-if="checking" class="surface-card" role="status">正在检查首次提交的 Python 程序，判分后自动更新。</p>
-        <p v-else-if="retry && editable" class="surface-card" role="status">{{ retry.unavailable ? '首次判分服务暂不可用。' : '第一次作答不正确。' }}可再试一次，按最终得分计分。</p>
+        <p v-else-if="retry && editable" class="surface-card" role="status">{{ retry.unavailable ? '首次判分服务暂不可用。' : '第一次作答不正确。' }}可再试一次，按最终得分计分。<span v-if="retry.hint"> 教师提示：{{ retry.hint }}</span></p>
         <AppNotice v-if="!dialog" :notice="notice" :error="error || (draft.status === 'error' || draft.status === 'conflict' ? draft.message : '')" />
         <AppNotice v-if="model.submissionRetry && !dialog">提交结果待核对，重试会使用同一份答卷。</AppNotice>
         <DraftRecovery v-if="draft.status === 'local-conflict'" :assignment-id="assignment.id" :draft="draft" :questions="model.questions" />

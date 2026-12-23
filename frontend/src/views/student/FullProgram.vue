@@ -15,6 +15,6 @@ const code = computed({ get: () => answer.value ?? (props.readonly ? '' : props.
       <textarea v-model="code" :readonly="readonly" rows="9" cols="36" maxlength="20000" spellcheck="false" />
     </label>
     <AppCodeEditor v-else v-model="code" label="Python 代码" :readonly="readonly" />
-    <ProgramTrial v-if="!readonly" :code="code" :samples="question.samples" :lite="lite" full />
+    <ProgramTrial v-if="!readonly" :code="code" :samples="question.samples" :ignore-input-prompts="question.ignoreInputPrompts" :lite="lite" full />
   </div>
 </template>

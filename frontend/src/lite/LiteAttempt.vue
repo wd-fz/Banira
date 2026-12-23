@@ -120,7 +120,7 @@ async function submit() {
   <p v-if="assignment.stoppedAt">教师已停止收题。</p>
   <p>{{ disclosureLabel(assignment.solutionPolicy) }}。<template v-if="assignment.allowRetry">{{ retryLabel(true) }}</template></p>
   <p v-if="checking" role="status">正在检查首次提交的 Python 程序，判分后自动更新。</p>
-  <p v-else-if="retry && editable" role="status">{{ retry.unavailable ? '首次判分服务暂不可用。' : '第一次作答不正确。' }}可再试一次，按最终得分计分。</p>
+  <p v-else-if="retry && editable" role="status">{{ retry.unavailable ? '首次判分服务暂不可用。' : '第一次作答不正确。' }}可再试一次，按最终得分计分。<span v-if="retry.hint"> 教师提示：{{ retry.hint }}</span></p>
   <p v-if="assignment.description">{{ assignment.description }}</p>
   <p>{{ assignmentStates[assignment.status === 'NOT_STARTED' && (locked.size || draft.status === 'saved') ? 'IN_PROGRESS' : assignment.status].label }} · {{ formatDeadline(assignment.deadlineAt) }} · {{ timeZoneLabel() }}</p>
   <p v-if="model.questions.length">已答 {{ answered }} / {{ model.questions.length }} 题</p>

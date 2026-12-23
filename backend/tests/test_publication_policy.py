@@ -6,6 +6,7 @@ from conftest import account, change, sign_in
 from sqlalchemy import select
 from test_flows import STUDENT, enroll, local_import
 from test_judging import FULL
+from test_programs import program
 from test_schedule import PLANS, classroom
 
 from banira.common import iso, now
@@ -25,8 +26,9 @@ def offer(app, **options):
     owner, teacher, group, version = classroom(app)
     if options.pop("extra_student", False):
         enroll(app, group, account(app, "also-enrolled", "student", owner))
-    if options.pop("full", False):
-        manifest = {"schemaVersion": 2, "renderer": "native", "title": "完整程序", "questions": [FULL]}
+    questions = options.pop("questions", [FULL] if options.pop("full", False) else None)
+    if questions is not None:
+        manifest = {"schemaVersion": 2, "renderer": "native", "title": "完整程序", "questions": questions}
         version = local_import(teacher, json.dumps(manifest).encode()).json["versionId"]
     body = {"versionId": version, "classIds": [group], "title": " 学生看到的标题 ", **options}
     preview = change(teacher, "POST", ASSIGN + "/preview", json=body)
@@ -207,3 +209,59 @@ def test_schedules_validate_and_freeze_disclosure_settings(app):
     assert published.status_code == 200, published.json
     data = get(teacher, ASSIGN + "/" + published.json["assignmentId"]).json
     assert data["solutionPolicy"] == "deadline" and data["allowRetry"]
+
+
+def test_prompts_and_private_hints_apply_in_worker_retries_and_final_grades(app):
+    hint = "把输入转换成整数后再运算。"
+    question = {
+        **FULL, "ignoreInputPrompts": True,
+        "grading": {**FULL["grading"], "retryHint": hint},
+    }
+    _, student, _, path = offer(app, questions=[question], allowRetry=True)
+    work = get(student, path)
+    assert work.json["questions"][0]["ignoreInputPrompts"] is True
+    assert "retryHint" not in work.get_data(as_text=True)
+    url = path + "/questions/program/submit"
+    bad = "print('额外输出')\nprint(int(input('数字：')) * 2)"
+    first = change(student, "POST", url, json=attempt(0, {"program": bad}))
+    assert first.json["retries"][0]["pending"] and "hint" not in first.json["retries"][0]
+    run(app, "first_program")
+    draft = get(student, path + "/draft")
+    assert draft.json["retries"][0]["hint"] == hint
+    assert_hidden(draft)
+    code = "print(int(input('数字：')) * 2)"
+    final = change(student, "POST", url, json=attempt(draft.json["revision"], {"program": code}))
+    assert final.status_code == 202
+    run(app, "judge")
+    result = get(student, path + "/result")
+    assert result.json["totalScoreUnits"] == 500 and result.json["answers"][0]["firstScoreUnits"] == 0
+    assert b"retryHint" not in result.data and b"HIDDEN_REFERENCE" not in result.data
+
+
+def test_opt_in_is_frozen_for_each_program_and_does_not_change_output_matching(app):
+    item = program("print(int(input('请输入：')) + {{x}})", tests=[{"input": "3", "output": "4", "scoreUnits": 100}])
+    quiet = {**item, "id": "quiet", "ignoreInputPrompts": True}
+    _, student, _, path = offer(app, questions=[item, quiet])
+    final = change(student, "POST", path + "/submit", json=attempt(0, {"p": {"x": "1"}, "quiet": {"x": "1"}}))
+    assert final.status_code == 201
+    strict, ignored = get(student, path + "/result").json["answers"]
+    assert strict["scoreUnits"] == 100 and strict["verdicts"] == ["WA"]
+    assert ignored["scoreUnits"] == 200 and ignored["verdicts"] == ["AC"]
+
+
+def test_retry_hint_never_sent_before_the_first_miss_or_in_place_of_a_solution(app):
+    q = {"id": "check", "type": "true_false", "content": "1 < 2", "maxScoreUnits": 100,
+         "grading": {"answer": True, "retryHint": "看比较符号。"}, "explanation": "小于"}
+    teacher, student, _, path = offer(app, questions=[q], allowRetry=True, solutionPolicy="deadline", deadlineLocal=due())
+    assert "看比较符号" not in str(get(student, path).json)
+    url = path + "/questions/check/submit"
+    first = change(student, "POST", url, json=attempt(0, {"check": False}))
+    assert first.json["retries"][0]["hint"] == "看比较符号。"
+    assert_hidden(first)
+    final = change(student, "POST", url, json=attempt(1, {"check": True}))
+    assert final.json["scoresWithheld"]
+    assert_hidden(get(student, path + "/result"))
+    for bad in [{**q, "ignoreInputPrompts": True}, {**q, "grading": {"answer": True, "retryHint": " "}},
+                {**q, "grading": {"answer": True, "retryHint": "a" * 501}}, {**FULL, "ignoreInputPrompts": "yes"}]:
+        payload = {"schemaVersion": 2, "renderer": "native", "title": "校验", "questions": [bad]}
+        assert local_import(teacher, json.dumps(payload).encode()).status_code == 422

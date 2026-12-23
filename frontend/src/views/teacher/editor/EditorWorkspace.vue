@@ -53,12 +53,13 @@ let commitId: string | undefined
 
 const publicQuestion = computed(() => {
   if (!active.value) return undefined
-  const { id, type, content, contentFormat, maxScoreUnits, options, blanks, code, samples, language, starterCode } = active.value
+  const { id, type, content, contentFormat, maxScoreUnits, options, blanks, code, samples, language, starterCode, ignoreInputPrompts } = active.value
   return {
     id, type, content, contentFormat, maxScoreUnits,
     ...(options ? { options } : {}), ...(blanks ? { blanks } : {}),
     ...(code === undefined ? {} : { code }), ...(samples ? { samples } : {}),
     ...(type === 'programming_full' ? { language, starterCode } : {}),
+    ...(type === 'programming' || type === 'programming_full' ? { ignoreInputPrompts } : {}),
   } as Question
 })
 

@@ -24,7 +24,7 @@ const hint = computed(() => {
   const checks = props.entry.verdicts
   if (!checks?.length || !checks.every(verdict => verdict === 'WA')) return ''
   const code = answerText(question.value, props.entry.answer)
-  return /\binput\s*\(\s*[^)\s]/.test(code)
+  return !('ignoreInputPrompts' in question.value && question.value.ignoreInputPrompts) && /\binput\s*\(\s*[^)\s]/.test(code)
     ? 'input() 里的提示文字也会算作输出，请去掉提示文字。'
     : '请对照公开示例检查结果、换行和格式，输出中不要加额外说明。'
 })

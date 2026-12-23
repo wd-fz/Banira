@@ -176,7 +176,7 @@ def validated(content, expected):
             tests = [*rule["tests"], *[{**sample, "scoreUnits": 1} for sample in question.get("samples", [])]]
             if not reference.strip():
                 raise ApiError(422, "AI_REFERENCE_MISSING", "完整程序需要可校验的参考程序。")
-            _, checks = grade_tests(reference, tests, deadline)
+            _, checks = grade_tests(reference, tests, deadline, ignore_prompts=question.get("ignoreInputPrompts", False))
             if not all(check["passed"] for check in checks):
                 raise ApiError(422, "AI_REFERENCE_MISMATCH", "参考程序未通过候选用例。")
     return document

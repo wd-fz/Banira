@@ -93,11 +93,11 @@ watch(() => props.model.versions, versions => {
           <summary>判分规则</summary><pre>{{ JSON.stringify(version.grading[question.id], null, 2) }}</pre>
         </details>
         <div v-if="version.explanations?.[question.id]" class="template-explanation">
-          <strong>解析</strong><span class="muted">（学生提交本题后可见）</span>
+          <strong>解析</strong><span class="muted">（按发布时选择的公开时机显示）</span>
           <RichContent :value="version.explanations[question.id]!" :format="version.explanationFormats?.[question.id]" />
         </div>
         <ProgramInput v-if="question.type === 'programming'" :code="question.code" :blanks="question.blanks"
-          :samples="question.samples" :value="trials[question.id] ?? reference(question.id)"
+          :samples="question.samples" :ignore-input-prompts="question.ignoreInputPrompts" :value="trials[question.id] ?? reference(question.id)"
           @change="trials[question.id] = $event as Record<string, string>" />
         <p v-else-if="'blanks' in question" class="muted">{{ question.blanks.length }} 个填空</p>
       </article>

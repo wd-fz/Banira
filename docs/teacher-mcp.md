@@ -53,6 +53,10 @@ Banira 把教师工具放在学校教学主站的 `/mcp`。教师用自己的 AI
 | 课堂 | `quiz_questions`、`create_quiz`、`get_quiz`、`control_quiz` | 从题库选三道客观题，先让学生加入候场，等我确认人数后开始。 |
 | 课后 | `quiz_projection`、`quiz_report` | 课堂结束后，读取逐题正确率和未作答名单，私下给我一份跟进清单。 |
 
+原生作业的 `grading.retryHint` 用于重试前的独立提示，最多 500 字。此提示可能在截止前显示，请避免包含答案。编程题可以按题设置 `ignoreInputPrompts`，开启后仅忽略 `input()` 的提示文字，默认仍严格判分。
+
+采纳等价编程填空写法时，先用 `get_submission` 核对代码、所有未匹配的空和测试。经教师决定，在 `save_grades` 的对应题目传 `acceptEquivalent: true` 和 `scoreUnits: null`，保留评语，并使用最新的 `revision`。只重算该份答卷。需要在后续作业中复用时，再读答卷的 `draftVersionId`，使用 `copy_version_to_draft` 的 `version_id` 和 `adoptedFrom`（答卷 ID）创建含已采纳写法的私人草稿。
+
 `quiz_projection` 只提供匿名投影数据。教师公布当前题后，可用 `control_quiz` 的 `project-answer`、`project-explanation` 和 `hide-answer` 切换投影公开范围。`quiz_report` 仅在课堂结束后可用，含学生姓名和账号，请确认学校允许客户端及所用模型处理名单。
 
 工具清单由当前连接的授权决定，最多 96 个教师业务操作和 1 个出题指南。另有 4 个教学提示词。开放出题指南后可读取 HWF v1、v2 规范和示例。教师账号只能操作本人管理的教学内容。

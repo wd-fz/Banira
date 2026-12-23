@@ -55,7 +55,7 @@ from ..queries import (
     submission_status,
     version_stats,
 )
-from ..scoring import public_question, score_summary, solution
+from ..scoring import accepted_program_rule, adopt_program_answer, public_question, score_summary, solution
 
 # A teacher may score these: legacy subjective kinds, and programs, whose
 # automatic score they can review or give when the sandbox could not run.
@@ -88,6 +88,7 @@ class Deadline(Input):
 class GradeInput(Input):
     questionId: Identifier
     scoreUnits: Annotated[int, Field(ge=0)] | None
+    acceptEquivalent: bool = False
     feedback: Annotated[str, StringConstraints(max_length=4000)] = ""
 
 
@@ -546,8 +547,10 @@ def neighbors(assignment, student):
     return db.session.scalar(previous.limit(1)), db.session.scalar(following.limit(1))
 
 
-def teacher_solution(question, rule):
+def teacher_solution(question, rule, answer, grade):
     fields = {}
+    if question.kind == "programming":
+        rule = accepted_program_rule(rule, answer.value, (grade.detail or {}).get("adoptedBlanks"))
     if (standard := solution(question, rule)) is not None:
         fields["solution"] = standard
     if question.kind == FULL_PYTHON and rule.get("referenceCode"):
@@ -564,6 +567,14 @@ def review(submission_id):
     rules = dict(db.session.execute(
         select(AnswerKey.question_id, AnswerKey.rule).where(AnswerKey.question_id.in_([q.id for q, _, _ in rows]))
     ).all())
+    draft_source = None
+    if any((grade.detail or {}).get("adoptedBlanks") for _, _, grade in rows) and not any(
+        question.kind in SUBJECTIVE for question, _, _ in rows
+    ):
+        draft_source = db.session.scalar(
+            select(Version.id).join(Homework, Homework.id == Version.homework_id)
+            .where(Version.id == assignment.version_id, Version.renderer == "native", Homework.archived_at.is_(None))
+        )
     student = db.session.get(User, submission.student_id)
     previous, following = neighbors(assignment, student)
     labels = assignment_labels(student.id)
@@ -571,7 +582,7 @@ def review(submission_id):
     return {
         "id": submission.id,
         "assignmentId": assignment.id,
-        "assignmentTitle": assignment.title,
+        "assignmentTitle": assignment.title, "draftVersionId": draft_source,
         "studentName": student.display_name, "studentId": student.id, "username": student.username,
         "classLabel": classes or "", "previousId": previous, "nextId": following,
         "revision": submission.revision,
@@ -585,7 +596,7 @@ def review(submission_id):
                 "scoreUnits": grade.units,
                 "feedback": grade.feedback,
                 "firstScoreUnits": answer.first_units,
-                **teacher_solution(question, rules.get(question.id, {})),
+                **teacher_solution(question, rules.get(question.id, {}), answer, grade),
                 **(
                     {"detail": grade.detail, "tests": rules[question.id].get("tests", [])}
                     if question.kind in {"programming", FULL_PYTHON}
@@ -606,7 +617,7 @@ def save_scores(submission_id):
     if submission.revision != body.revision:
         raise ApiError(409, "GRADE_CONFLICT", "评分已在其他窗口更新。请加载最新评分。")
     editable = {
-        question.key: (question, grade) for question, _, grade in rows if question.kind in REVIEWABLE
+        question.key: (question, answer, grade) for question, answer, grade in rows if question.kind in REVIEWABLE
     }
     submitted = {item.questionId: item for item in body.grades}
     if len(submitted) != len(body.grades) or not set(submitted) <= set(editable):
@@ -614,7 +625,14 @@ def save_scores(submission_id):
     changed = False
     marked = now()
     for key, item in submitted.items():
-        question, grade = editable[key]
+        question, answer, grade = editable[key]
+        if item.acceptEquivalent:
+            if item.scoreUnits is not None or question.kind != "programming":
+                raise ApiError(422, "INVALID_ADOPTION", "采纳后由系统重判编程填空题，不能同时手动填写分数。")
+            rule = db.session.get(AnswerKey, question.id).rule
+            item.scoreUnits, grade.detail = adopt_program_answer(question, rule, answer.value, grade.detail)
+            audit("accept_program_answer", "submission", submission.id,
+                  detail={"questionId": key, "blanks": grade.detail["adoptedBlanks"]})
         if item.scoreUnits is not None and item.scoreUnits > question.max_units:
             raise ApiError(
                 422,
@@ -626,7 +644,7 @@ def save_scores(submission_id):
                     ]
                 },
             )
-        if grade.units == item.scoreUnits and grade.feedback == item.feedback:
+        if not item.acceptEquivalent and grade.units == item.scoreUnits and grade.feedback == item.feedback:
             continue
         changed = True
         db.session.add(

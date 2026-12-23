@@ -50,12 +50,20 @@
         "samples": { "$ref": "urn:banira:hwf:1#/$defs/samples" },
         "language": { "const": "python" },
         "starterCode": { "type": "string", "maxLength": 20000 },
+        "ignoreInputPrompts": { "type": "boolean" },
         "explanation": { "$ref": "urn:banira:hwf:1#/$defs/question/properties/explanation" },
         "explanationFormat": { "$ref": "#/$defs/format" },
         "knowledgePoints": { "$ref": "urn:banira:hwf:1#/$defs/question/properties/knowledgePoints" },
-        "grading": { "type": "object" }
+        "grading": {
+          "type": "object",
+          "properties": { "retryHint": { "type": "string", "minLength": 1, "maxLength": 500 } }
+        }
       },
       "allOf": [
+        {
+          "if": { "required": ["ignoreInputPrompts"] },
+          "then": { "properties": { "type": { "enum": ["programming", "programming_full"] } } }
+        },
         { "$ref": "urn:banira:hwf:1#/$defs/question/allOf/0" },
         { "$ref": "urn:banira:hwf:1#/$defs/question/allOf/1" },
         {
@@ -79,7 +87,8 @@
                     }
                   },
                   "referenceCode": { "type": "string", "minLength": 1, "maxLength": 20000 },
-                  "releaseReference": { "type": "boolean" }
+                  "releaseReference": { "type": "boolean" },
+                  "retryHint": { "$ref": "#/$defs/question/properties/grading/properties/retryHint" }
                 }
               }
             }

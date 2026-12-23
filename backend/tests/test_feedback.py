@@ -4,7 +4,7 @@ from test_flows import STUDENT, create_class, enroll, local_import, publish
 from test_programs import homework, program
 from test_schedule import classroom
 
-from banira.models import User, db
+from banira.models import GradingLog, User, db
 from banira.sandbox import Result
 from banira.sandbox import test_result as classify
 from banira.scoring import public_feedback
@@ -27,7 +27,9 @@ def test_hidden_test_diagnostics_never_cross_student_boundary():
 
 
 def test_equivalent_program_flagged_in_teacher_queue_and_output_is_private(app, monkeypatch):
-    _, teacher, group, _ = classroom(app)
+    owner, teacher, group, other_version = classroom(app)
+    account(app, "unrelated", "teacher")
+    enroll(app, group, account(app, "wrong-code", "student", owner))
     pupil = sign_in(app, "schedule-student")
     definition = program(
         "n = int(input())\nprint({{test}})",
@@ -64,14 +66,51 @@ def test_equivalent_program_flagged_in_teacher_queue_and_output_is_private(app, 
     detail = teacher.get("/api/v1" + url).json["answers"]
     assert detail[0]["detail"]["tests"][0]["stdout"].strip() == "True"
     assert detail[1]["accepted"] == {"len": ["len", "len()"]}
-    saved = change(teacher, "PUT", url + "/grades", json={
-        "revision": 0, "grades": [{"questionId": "p", "scoreUnits": 2000}],
-    })
+    adoption = {"questionId": "p", "scoreUnits": None, "acceptEquivalent": True}
+    update = {"revision": 0, "grades": [adoption]}
+    draft = "/teacher/homework-drafts/from-version/" + version
+    copy = draft + "?adoptedFrom=" + receipt["id"]
+    assert change(teacher, "POST", copy).status_code == 404
+    assert change(teacher, "PUT", url + "/grades", json={
+        "revision": 0, "grades": [{**adoption, "scoreUnits": 2000}],
+    }).status_code == 422
+    assert change(pupil, "PUT", url + "/grades", json=update).status_code == 403
+    saved = change(teacher, "PUT", url + "/grades", json=update)
+    assert saved.status_code == 200, saved.json
     assert saved.json["status"] == "GRADED"
+    assert change(teacher, "PUT", url + "/grades", json=update).status_code == 409
+    assert change(teacher, "PUT", url + "/grades", json={**update, "revision": 1}).status_code == 422
+    assert teacher.get("/api/v1" + url).json["draftVersionId"] == version
+    after = teacher.get("/api/v1" + url).json["answers"][0]
+    assert after["detail"]["adoptedBlanks"] == ["test"] and after["detail"]["blanks"] == {"test": True}
+    assert after["detail"]["tests"] == detail[0]["detail"]["tests"]
+    assert after["accepted"]["test"] == ["n % 2 == 0", "0 == n % 2"]
+    assert after["scoreUnits"] == 2000
+    with app.app_context():
+        assert db.session.scalar(select(GradingLog)).after["scoreUnits"] == 2000
+    assert change(sign_in(app, "unrelated"), "POST", copy).status_code == 404
+    assert change(teacher, "POST", copy.replace(version, other_version)).status_code == 404
+    assert change(pupil, "POST", copy).status_code == 403
+    copied = change(teacher, "POST", copy)
+    assert copied.status_code == 201, copied.json
+    assert copied.json["document"]["questions"][0]["grading"]["blanks"]["test"]["accepted"] == after["accepted"]["test"]
+    base = change(teacher, "POST", draft)
+    assert base.json["document"]["questions"][0]["grading"]["blanks"]["test"]["accepted"] == ["n % 2 == 0"]
     response = pupil.get("/api/v1" + path + "/result")
     assert b"stdout" not in response.data and b"stderr" not in response.data
     assert response.json["answers"][1]["blankMatches"] == {"len": True}
+    assert response.json["answers"][0]["blankMatches"] == {"test": True}
+    assert response.json["answers"][0]["solution"] == {"test": "n % 2 == 0"}
+    assert b"accepted" not in response.data and b"adoptedBlanks" not in response.data
     assert response.json["objectiveScoreUnits"] == response.json["totalScoreUnits"] == 2100
+    monkeypatch.undo()
+    failed = change(sign_in(app, "wrong-code"), "POST", path + "/submit", json={
+        "baseRevision": 0, "requestId": "another-student", "answers": {"p": {"test": "False"}},
+    }).json
+    failed_url = "/teacher/submissions/" + failed["id"]
+    assert change(teacher, "PUT", failed_url + "/grades", json=update).status_code == 422
+    other = teacher.get("/api/v1" + failed_url).json["answers"][0]
+    assert other["accepted"] == {"test": ["n % 2 == 0"]} and other["scoreUnits"] < 2000
 
 
 def test_submission_identity_and_neighbors_follow_frozen_class_and_search(app):
