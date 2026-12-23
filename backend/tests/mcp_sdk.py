@@ -13,6 +13,8 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.auth import OAuthClientMetadata
 from werkzeug.serving import make_server
 
+from banira.mcp.catalog import catalog
+
 
 class Memory:
     tokens = info = None
@@ -91,7 +93,8 @@ async def connect(site, full):
             async with streamable_http_client(url, http_client=http) as (read, write, _):
                 async with ClientSession(read, write) as client:
                     assert (await client.initialize()).serverInfo.name == "banira-teacher"
-                    assert len((await client.list_tools()).tools) == 90
+                    tools = (await client.list_tools()).tools
+                    assert sorted(tool.name for tool in tools) == sorted(["authoring_guide", *catalog()])
                     assert len((await client.list_prompts()).prompts) == 4
                     assert (await client.get_prompt("prepare_homework")).messages
                     resource = (await client.list_resources()).resources[0]
