@@ -1,3 +1,4 @@
+import { errorHint } from './hints'
 import type { RunResult } from './index'
 
 // Match the server's line-by-line comparison, including trailing spaces and CRLF.
@@ -40,19 +41,33 @@ export function fullWidthWarning(code: string) {
   return ''
 }
 
-export function explainRun(result: RunResult, code: string, different: boolean, ignorePrompts = false) {
-  if (different && !ignorePrompts && /\binput\s*\(\s*[^)\s]/.test(code)) return 'input() 的提示文字也会算作输出，请去掉提示文字。'
-  if (result.status === 'timeout') return '请检查循环是否能结束，或尝试更小的输入。'
-  if (result.status !== 'error') return ''
-  const message = result.stderr
-  if (fullWidthWarning(code)) return '代码里的全角标点可能导致语法错误或变量名不匹配。'
-  if (/IndentationError|TabError/.test(message)) return '请检查缩进，避免混用空格和 Tab。'
-  if (/NameError/.test(message)) return '变量或函数尚未定义，请检查拼写、大小写和赋值顺序。'
-  if (/TypeError/.test(message)) return '操作两边的类型可能不同。input() 返回字符串，计算整数前可用 int() 转换。'
-  if (/ValueError/.test(message)) return '请检查输入格式，确认输入能转换成所需类型。'
-  if (/EOFError/.test(message)) return '输入已经读完，请核对 input() 的次数和输入行数。'
-  if (/SyntaxError/.test(message)) return '请检查括号、引号是否成对，语句末尾是否漏写冒号。'
-  if (/ZeroDivisionError/.test(message)) return '除数为零，请检查边界情况。'
-  if (/IndexError/.test(message)) return '下标越界，请检查序列长度。第一个元素的下标是 0。'
+/** Any prompt but an empty string is printed before the program's own output. */
+export function promptHint(code: string) {
+  return /\binput\s*\(\s*(?!(?:""|'')\s*\))[^)\s]/.test(code) ? 'input() 的提示文字也会算作输出，请去掉提示文字。' : ''
+}
+
+/** Why output that differs from the sample may differ, when the comparison shows a cause. */
+function outputHint(actual: string, expected: string, code: string) {
+  const prompt = promptHint(code)
+  if (prompt) return prompt
+  const mine = normalize(actual).split('\n'), wanted = normalize(expected).split('\n')
+  if (mine.join('') === '') return '检查有没有用 print() 输出结果。'
+  let row = 0
+  while (row < mine.length && row < wanted.length && mine[row] === wanted[row]) row++
+  const left = mine[row], right = wanted[row]
+  if (left === undefined) return `比示例少了第 ${row + 1} 行及以后的内容。`
+  if (right === undefined) return `比示例多了第 ${row + 1} 行及以后的内容。`
+  const alike = (change: (text: string) => string) => change(left) === change(right)
+  if (alike(text => text.replace(/\s+/g, ''))) return `第 ${row + 1} 行只有空格不同。`
+  if (alike(text => text.toLowerCase())) return `第 ${row + 1} 行只有大小写不同。`
+  if (alike(text => text.normalize('NFKC'))) return `第 ${row + 1} 行的标点或数字有全角和半角的差别。`
   return ''
+}
+
+/** What to try next after a run, for the sample it was compared with. */
+export function explainRun(result: RunResult, code: string, expected?: string, ignorePrompts = false) {
+  if (result.status === 'timeout') return '请检查循环是否能结束，或尝试更小的输入。'
+  if (result.status === 'error') return errorHint(result.stderr, code)
+  if (result.status !== 'ok' || expected === undefined || !firstDifference(result.stdout, expected)) return ''
+  return outputHint(result.stdout, expected, ignorePrompts ? '' : code)
 }

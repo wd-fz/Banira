@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import ProgramTrial from '../views/student/ProgramTrial.vue'
 import { computed } from 'vue'
 import { assemble, blankLabel } from '../app/format'
 import type { Answer, Question } from '../app/models'
+import ProgramTrial from '../views/student/ProgramTrial.vue'
 
 const props = defineProps<{
   question: Extract<Question, { type: 'programming' }>
@@ -16,6 +16,7 @@ const filled = computed(() => props.value && typeof props.value === 'object' && 
 const blanks = computed(() => props.question.blanks.map(({ id, label }, index) => ({
   id, label: blankLabel(label, index), number: '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳'[index] ?? `[${index + 1}]`,
 })))
+const unfilled = computed(() => blanks.value.filter(({ id }) => !filled.value[id]?.trim()).length)
 const preview = computed(() => assemble(props.question.code, Object.fromEntries(blanks.value.map(({ id, number }) => [id, filled.value[id] || number]))))
 
 function edit(id: string, event: Event) {
@@ -23,7 +24,6 @@ function edit(id: string, event: Event) {
   const value = (event.target as HTMLInputElement).value
   emit('change', { ...filled.value, [id]: value })
 }
-
 </script>
 
 <template>
@@ -40,5 +40,5 @@ function edit(id: string, event: Event) {
   <ul v-if="checks">
     <li v-for="blank in blanks" :key="blank.id">{{ blank.label }}：{{ checks[blank.id] ? '正确' : '未得分' }}</li>
   </ul>
-  <ProgramTrial :code="assemble(question.code, filled)" :samples="question.samples" :ignore-input-prompts="question.ignoreInputPrompts" :readonly="!editable" lite />
+  <ProgramTrial :code="assemble(question.code, filled)" :samples="question.samples" :ignore-input-prompts="question.ignoreInputPrompts" :unfilled="unfilled" :readonly="!editable" lite />
 </template>

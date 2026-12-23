@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { Check, X } from '@lucide/vue'
-import ProgramTrial from './ProgramTrial.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { assemble, blankLabel, programParts } from '../../app/format'
 import type { Answer, Blank, Sample } from '../../app/models'
 import AppButton from '../../ui/components/AppButton.vue'
-import { python } from '../../ui/python'
-
-import { preloadPython } from '../../ui/python/programRunner'
+import ProgramTrial from './ProgramTrial.vue'
 
 const props = defineProps<{
   code: string
@@ -16,8 +13,8 @@ const props = defineProps<{
   ignoreInputPrompts?: boolean
   value?: Answer
   disabled?: boolean
-  /** Read-only views can mark each blank right or wrong. */
-  checks?: Record<string, boolean>
+  /** Read-only views can mark each blank right or wrong; null waits for a teacher and stays unmarked. */
+  checks?: Record<string, boolean | null>
   labelId?: string
   /** Only the code, as a reference answer: no blank legend, samples or run box. */
   codeOnly?: boolean
@@ -41,17 +38,11 @@ function width(text = '') {
   const columns = [...text].reduce((sum, char) => sum + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(char) ? 2 : 1), 0)
   return Math.max(text ? 4 : 10, columns + 1) + 'ch'
 }
+const unfilled = computed(() => props.blanks.filter(({ id }) => !filled.value[id]?.trim()).length)
+
 function update(id: string, text: string) {
   emit('change', { ...filled.value, [id]: text })
 }
-
-// MicroPython is half a megabyte: fetch it while the student reads the question,
-// once the page is idle, so the first run starts at once. Pyodide waits to be chosen.
-onMounted(() => {
-  if (props.codeOnly || python.preferred !== 'micropython') return
-  const idle = window.requestIdleCallback ?? ((job: () => void) => window.setTimeout(job, 600))
-  idle(() => preloadPython('micropython'))
-})
 </script>
 
 <template>
@@ -66,19 +57,21 @@ onMounted(() => {
         :data-blank="part.blank" :placeholder="numbers[part.blank] + ' 填这里'" :style="{ width: width(filled[part.blank]) }"
         spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="2000"
         @input="update(part.blank, ($event.target as HTMLInputElement).value)" /><span
-        v-else class="code-blank code-fill" :data-check="checks ? String(Boolean(checks[part.blank])) : undefined"
+        v-else class="code-blank code-fill" :data-check="checks && checks[part.blank] !== null ? String(Boolean(checks[part.blank])) : undefined"
         :aria-label="labels[part.blank] + '：' + (filled[part.blank] || '未填写')">{{ filled[part.blank] || numbers[part.blank] }}<Check
           v-if="checks?.[part.blank]" class="fill-mark" :size="12" aria-hidden="true" /><X
-          v-else-if="checks" class="fill-mark" :size="12" aria-hidden="true" /></span></template></code></pre>
+          v-else-if="checks && checks[part.blank] !== null" class="fill-mark" :size="12" aria-hidden="true" /></span></template></code></pre>
     </div>
     <template v-if="!codeOnly">
-    <ol class="program-blanks" aria-label="需要补全的空">
-      <li v-for="blank in blanks" :key="blank.id"><button v-if="!disabled" type="button" @click="focusBlank(blank.id)">
-        <span class="blank-number">{{ numbers[blank.id] }}</span> {{ labels[blank.id] }} · {{ filled[blank.id]?.trim() ? '已填' : '去填写' }}
-      </button><template v-else>{{ numbers[blank.id] }} {{ labels[blank.id] }}</template></li>
-    </ol>
-
-    <ProgramTrial :code="assemble(code, filled)" :samples="samples" :ignore-input-prompts="ignoreInputPrompts" :readonly="disabled" />
+      <ol class="program-blanks" aria-label="需要补全的空">
+        <li v-for="blank in blanks" :key="blank.id">
+          <button v-if="!disabled" type="button" @click="focusBlank(blank.id)">
+            <span class="blank-number">{{ numbers[blank.id] }}</span> {{ labels[blank.id] }} · {{ filled[blank.id]?.trim() ? '已填' : '去填写' }}
+          </button>
+          <template v-else>{{ numbers[blank.id] }} {{ labels[blank.id] }}</template>
+        </li>
+      </ol>
+      <ProgramTrial :code="assemble(code, filled)" :samples="samples" :ignore-input-prompts="ignoreInputPrompts" :unfilled="unfilled" :readonly="disabled" />
     </template>
   </div>
 </template>
@@ -86,8 +79,8 @@ onMounted(() => {
 <style scoped>
 .program { display: grid; gap: .9rem; min-width: 0; }
 .program-code {
-  min-width: 0; overflow-x: auto; border-radius: 16px; padding: .9rem 1rem;
-  background: color-mix(in srgb, var(--app-on-surface) 6%, var(--app-paper));
+  min-width: 0; overflow-x: auto; border-radius: var(--app-radius-row); padding: .9rem 1rem;
+  background: var(--app-surface-low);
   box-shadow: inset 0 0 0 1px var(--app-border);
 }
 .program pre {
@@ -99,7 +92,7 @@ onMounted(() => {
 .program-code code { font: inherit; }
 /* A blank sits in the code line as a token of the same font, size and line height. */
 .code-blank {
-  box-sizing: content-box; display: inline-block; height: 1.45em; margin: 0 .15ch; padding: 0 .45ch;
+  box-sizing: content-box; display: inline-block; height: 1.45em; min-height: 24px; margin: 0 .15ch; padding: 0 .45ch;
   border: 0; border-radius: 6px; outline: 0; vertical-align: baseline;
   font: inherit; font-variant-ligatures: none; line-height: 1.45em; color: var(--app-on-surface); text-align: center;
   background: color-mix(in srgb, var(--app-primary) 12%, transparent);

@@ -185,7 +185,7 @@ async function submit() {
     <p v-if="html"><LiteText :value="question.content" /></p>
     <div v-if="review" role="status">
       <strong>第 {{ index + 1 }} 题已提交，不能修改</strong>
-      <AnswerFeedback :entry="review" lite />
+      <AnswerFeedback :entry="review" lite :program-shown="!html && question.type === 'programming'" />
       <p v-if="review.explanation">解析　<LiteText :value="review.explanation" /></p>
       <p v-if="!review.withheld && !review.explanation && review.solution == null">本题未提供公开参考答案或解析。</p>
     </div>
