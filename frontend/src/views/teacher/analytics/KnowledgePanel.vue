@@ -37,7 +37,7 @@ const columns = [
     <section class="surface-card an-card" aria-labelledby="kn-cards">
       <header><div><h2 id="kn-cards">全部知识点</h2><p>按得分率从低到高排列。点开一个知识点，可以比较标注了它的所有题目、各班和每位学生的掌握情况。</p></div>
         <div class="an-legend">
-          <span data-level="low"><i />薄弱 &lt;60%</span><span data-level="mid"><i />待巩固 60–74%</span><span data-level="good"><i />良好 75–84%</span><span data-level="high"><i />优秀 ≥85%</span>
+          <span data-level="limited"><i />不足 {{ board.prepared.rules.samples }} 次不定级</span><span data-level="low"><i />薄弱 &lt;60%</span><span data-level="mid"><i />待巩固 60–74%</span><span data-level="good"><i />良好 75–84%</span><span data-level="high"><i />优秀 ≥85%</span>
         </div>
       </header>
       <div v-if="items.length" class="an-cards">

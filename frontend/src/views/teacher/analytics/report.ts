@@ -7,13 +7,13 @@ import { downloadBlob } from '../../../app/download'
 import { formatDate } from '../../../app/format'
 
 const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
-const tones: Record<Level, string> = { none: '#8a8494', low: '#d1453b', mid: '#d18b00', good: '#2f6fdb', high: '#1f9a6e' }
+const tones: Record<Level, string> = { none: '#8a8494', limited: '#6c6871', low: '#d1453b', mid: '#d18b00', good: '#2f6fdb', high: '#1f9a6e' }
 
 function bar(value: number | null) {
   const tone = tones[level(value)]
   return `<span class="bar"><span class="fill" style="width:${value ?? 0}%;background:${tone}"></span></span><b style="color:${tone}">${percent(value)}</b>`
 }
-const badge = (value: number | null) => `<span class="badge" style="color:${tones[level(value)]};background:${tones[level(value)]}1a">${levelNames[level(value)]}</span>`
+const badge = (value: Level) => `<span class="badge" style="color:${tones[value]};background:${tones[value]}1a">${levelNames[value]}</span>`
 const list = (lines: string[]) => lines.length ? `<ul class="insights">${lines.map(line => `<li>${escape(line)}</li>`).join('')}</ul>` : ''
 function table(headers: string[], rows: (string | number)[][], numeric: number[] = []) {
   if (!rows.length) return '<p class="muted">暂无数据。</p>'
@@ -53,9 +53,9 @@ export function buildReport(board: Dashboard, options: ReportOptions) {
       percent(item.medianRate), percent(item.passRate), percent(item.best), percent(item.worst), item.pending]), [2, 3, 5, 6, 7, 8, 9]))
 
   if (board.knowledge.length) section('knowledge', `${number()}、知识点掌握情况`, `
-    <p class="muted">按得分率从低到高排列；得分率为标注该知识点的所有题目的得分之和 ÷ 满分之和，满分率为拿满分的作答占比。</p>
+    <p class="muted">知识点按有作答的题目汇总。作答少于 ${board.prepared.rules.samples} 次时暂不判断掌握程度。</p>
     ${table(['知识点', '题数', '作业数', '作答', '学生', '得分率', '满分率', '水平'],
-      board.knowledge.map(item => [escape(item.name), item.questions, item.assignments, item.answers, item.students, bar(item.rate), percent(item.fullRate), badge(item.rate)]), [1, 2, 3, 4, 6])}`)
+      board.knowledge.map(item => [escape(item.name), item.questions, item.assignments, item.answers, item.students, bar(item.rate), percent(item.fullRate), badge(item.level)]), [1, 2, 3, 4, 6])}`)
 
   const classes = board.classes.filter(item => item.submitted)
   const scoredKnowledge = board.knowledge.filter(item => item.rate != null)
@@ -70,27 +70,27 @@ export function buildReport(board: Dashboard, options: ReportOptions) {
   const details = board.knowledge.map(item => knowledgeDetail(board, item.name)).filter(item => item !== null)
   if (details.length) section('compare', `${number()}、同知识点题目对比`, details.length ? details.map(detail => `
     <article class="block">
-      <h3>${escape(detail.stat.name)} <small>${percent(detail.stat.rate)} · ${detail.stat.questions} 道题</small> ${badge(detail.stat.rate)}</h3>
+      <h3>${escape(detail.stat.name)} <small>${percent(detail.stat.rate)} · ${detail.stat.questions} 道题</small> ${badge(detail.stat.level)}</h3>
       ${list(knowledgeInsights(detail))}
       ${table(['作业 · 题号', '题型', '题干', '作答', '得分率', '满分率', '与该知识点相比'], detail.questions.map(question => [
         `${escape(question.assignmentTitle)} · 第${question.number}题`, question.typeLabel, `<span class="clip">${escape(question.content)}</span>`, question.answers, bar(question.rate), percent(question.fullRate),
         question.rate == null || detail.stat.rate == null ? '—' : `${question.rate >= detail.stat.rate ? '+' : ''}${Math.round((question.rate - detail.stat.rate) * 10) / 10}`,
       ]), [3, 5, 6])}
       ${detail.byClass.length > 1 ? `<p class="muted">各班：${detail.byClass.map(item => `${escape(item.name)} ${percent(item.rate)}`).join('；')}</p>` : ''}
-      ${detail.students.some(item => item.rate != null && item.rate < 60) ? `<p class="muted">低于 60% 的学生：${detail.students.filter(item => item.rate != null && item.rate < 60).map(item => `${escape(item.name)}（${percent(item.rate)}）`).join('、')}</p>` : ''}
+      ${detail.students.some(item => item.answers >= detail.minimum && item.rate != null && item.rate < 60) ? `<p class="muted">低于 60% 的学生：${detail.students.filter(item => item.answers >= detail.minimum && item.rate != null && item.rate < 60).map(item => `${escape(item.name)}（${percent(item.rate)}）`).join('、')}</p>` : ''}
     </article>`).join('') : '<p class="muted">还没有标注知识点的题目。</p>')
 
   section('classes', `${number()}、班级对比`, table(['班级', '学生', '应交', '已交', '提交率', '平均得分率', '及格率', '优秀率'],
     board.classes.map(item => [escape(item.name), item.students, item.expected, item.submitted, percent(item.submissionRate), bar(item.averageRate), percent(item.passRate), percent(item.excellentRate)]), [1, 2, 3, 4, 6, 7]))
 
-  section('students', `${number()}、学生成绩`, table(['学生', '班级', '提交', '缺交', '平均得分率', '最高', '最低', '趋势', '薄弱知识点'],
+  section('students', `${number()}、学生成绩`, table(['学生', '班级', '提交', '逾期未交', '长期未交', '平均得分率', '最高', '最低', '相对班均趋势', '薄弱知识点'],
     [...board.students].sort((a, b) => (b.averageRate ?? -1) - (a.averageRate ?? -1)).map(item => [
-      escape(item.name), escape(item.classNames), `${item.submitted}/${item.assigned}`, item.missing, bar(item.averageRate), percent(item.best), percent(item.worst),
-      item.trend == null ? '—' : `${item.trend > 0 ? '+' : ''}${item.trend}`, escape(item.weakest.join('、') || '—'),
-    ]), [2, 3, 5, 6, 7]))
+      escape(item.name), escape(item.classNames), `${item.submitted}/${item.assigned}`, item.missing, item.overdueOpen, bar(item.averageRate), percent(item.best), percent(item.worst),
+      item.trend == null ? '—' : `${item.trend > 0 ? '+' : ''}${item.trend}`, escape(item.weakest.map(name => `${name}（${item.evidence.get(name)} 次）`).join('、') || '—'),
+    ]), [2, 3, 4, 6, 7, 8]))
 
-  section('attention', `${number()}、需要关注的学生`, table(['学生', '班级', '平均得分率', '原因'],
-    board.attention.map(item => [escape(item.name), escape(item.classNames), bar(item.averageRate), escape(item.reasons.join('；'))])))
+  section('attention', `${number()}、需要关注的学生`, table(['学生', '班级', '平均得分率', '优先级', '依据'],
+    board.attention.map(item => [escape(item.name), escape(item.classNames), bar(item.averageRate), escape(item.priority ?? ''), escape(item.reasons.join(' · '))])))
 
   section('questions', `${number()}、逐题分析`, board.assignments.map(item => {
     const detail = assignmentDetail(board, item.id)!
@@ -171,8 +171,8 @@ export function buildCsv(board: Dashboard, kind: CsvKind) {
   if (kind === 'students') {
     const names = board.knowledge.map(item => item.name)
     return csv([
-      ['学生', '用户名', '班级', '布置', '提交', '缺交', '待批改', '平均得分率', '最高', '最低', '趋势', ...names.map(name => `知识点:${name}`)],
-      ...board.students.map(item => [item.name, item.username, item.classNames, item.assigned, item.submitted, item.missing, item.pending,
+      ['学生', '用户名', '班级', '布置', '提交', '逾期未交', '长期未交', '待批改', '平均得分率', '最高', '最低', '相对班均趋势', ...names.map(name => `知识点:${name}`)],
+      ...board.students.map(item => [item.name, item.username, item.classNames, item.assigned, item.submitted, item.missing, item.overdueOpen, item.pending,
         displayRate(item.averageRate), displayRate(item.best), displayRate(item.worst), item.trend,
         ...names.map(name => displayRate(item.knowledge.get(name)))]),
     ])

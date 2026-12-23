@@ -75,7 +75,7 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
       <button type="button" class="an-kpi an-kpi-button" :data-level="board.attention.length ? 'low' : 'high'" @click="emit('tab', 'students')">
         <span class="an-kpi-label">需要关注</span>
         <span class="an-kpi-value">{{ board.attention.length }}<small>人</small></span>
-        <span class="an-kpi-detail">低分、缺交或成绩下降</span>
+        <span class="an-kpi-detail">未交、低分或相对班均下降</span>
       </button>
     </div>
 
@@ -136,17 +136,17 @@ const meter = (value: number | null) => ({ width: `${value ?? 0}%` })
         <p v-else class="an-empty">还没有班级。</p>
       </section>
       <section class="surface-card an-card an-span-5" aria-labelledby="an-attention">
-        <header><div><h2 id="an-attention">需要关注的学生</h2><p>平均低于 60%、逾期未交、近期明显下降{{ kpis.knowledgePoints ? '或有薄弱知识点' : '' }}。</p></div></header>
+        <header><div><h2 id="an-attention">需要关注的学生</h2><p>按跟进优先级列出前 5 人。无截止时间的作业单独统计。</p></div></header>
         <ul v-if="board.attention.length" class="an-list">
-          <li v-for="item in board.attention.slice(0, 8)" :key="item.id">
+          <li v-for="item in board.attention.slice(0, 5)" :key="item.id">
             <button type="button" class="an-row" :data-level="item.level" @click="emit('open', { student: item.id })">
-              <span class="an-row-title"><strong>{{ item.name }}</strong><span>{{ item.reasons.join(' · ') }}</span></span>
+              <span class="an-row-title"><strong>{{ item.priority }} · {{ item.name }}（{{ item.username }}）</strong><span>{{ item.reasons.join(' · ') }}</span></span>
               <span class="an-rate">{{ percent(item.averageRate) }}</span>
             </button>
           </li>
         </ul>
         <p v-else class="an-empty">没有需要特别关注的学生。</p>
-        <button v-if="board.attention.length > 8" type="button" class="an-chip" @click="emit('tab', 'students')">查看全部 {{ board.attention.length }} 人</button>
+        <button v-if="board.attention.length > 5" type="button" class="an-chip" @click="emit('tab', 'students')">查看全部 {{ board.attention.length }} 人</button>
       </section>
 
       <section class="surface-card an-card an-span-5" aria-labelledby="an-types">

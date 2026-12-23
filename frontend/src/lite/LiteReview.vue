@@ -213,6 +213,11 @@ async function reload() {
       <p><label>结束日期<br><input type="date" name="to" :value="to" :min="from || undefined"></label></p>
       <button>查看统计</button>
     </form>
+    <p v-if="queryMode === 'assignment' && assignment">
+      <RouterLink :to="{ name: 'teacher-discussion', params: { id: assignment },
+        query: { class: group || undefined, from: from || undefined, to: to || undefined, basis: 'submitted' } }"
+        :target="demo ? undefined : '_blank'" rel="noopener">打开匿名讲评与作答分布</RouterLink>
+    </p>
     <p v-if="model.exportUrl"><a :href="model.exportUrl" download>导出成绩 CSV</a></p>
     <dl v-if="model.metrics.length">
       <template v-for="item in model.metrics" :key="item.label">

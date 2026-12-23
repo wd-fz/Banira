@@ -13,6 +13,7 @@ from .api.teacher import (
     snapshot_filter,
 )
 from .common import ApiError, iso, not_found, now, role_required, time_range
+from .discussion import discussion_rows
 from .hwf import SUBJECTIVE
 from .models import (
     Answer,
@@ -225,7 +226,8 @@ def facts(teacher_id=None, *, class_id=None, start=None, end=None, max_rows=None
         return page
 
     assignments = rows(
-        select(Assignment.id, Assignment.title, Assignment.version_id, Assignment.published_at, Assignment.deadline_at)
+        select(Assignment.id, Assignment.title, Assignment.version_id, Assignment.published_at,
+               Assignment.deadline_at, Assignment.stopped_at)
         .where(*conditions).order_by(Assignment.published_at, Assignment.id)
     )
     assignment_index = {row.id: index for index, row in enumerate(assignments)}
@@ -282,13 +284,17 @@ def facts(teacher_id=None, *, class_id=None, start=None, end=None, max_rows=None
     student_index = {row.id: index for index, row in enumerate(students)}
     submissions = [row for row in submissions if row.student_id in student_index]
     submission_index = {row.id: index for index, row in enumerate(submissions)}
+    # Use SQLite's JSON projection rather than including answer text in the dashboard.
+    parts = func.json_each(Answer.value).table_valued("value")
+    attempted = select(parts.c.value).where(func.trim(parts.c.value, " \t\r\n　") != "").exists()
     answers = rows(
-        select(Answer.submission_id, Answer.question_id, Grade.units)
+        select(Answer.submission_id, Answer.question_id, Grade.units, attempted.label("attempted"))
         .join(Grade, Grade.answer_id == Answer.id)
         .join(Submission, Submission.id == Answer.submission_id)
         .join(Assignment, Assignment.id == Submission.assignment_id)
         .where(*conditions)
     )
+    answers = [row for row in answers if row.submission_id in submission_index and row.question_id in question_index]
     return {
         "generatedAt": iso(now()),
         "classes": [{"id": row.id, "name": row.name, "archived": row.archived_at is not None} for row in classes],
@@ -303,7 +309,7 @@ def facts(teacher_id=None, *, class_id=None, start=None, end=None, max_rows=None
                 "title": row.title,
                 "publishedAt": iso(row.published_at),
                 "deadlineAt": iso(row.deadline_at),
-                "questions": by_version.get(row.version_id, []),
+                "questions": by_version.get(row.version_id, []), "stoppedAt": iso(row.stopped_at),
             }
             for row in assignments
         ],
@@ -320,8 +326,8 @@ def facts(teacher_id=None, *, class_id=None, start=None, end=None, max_rows=None
         "answers": [
             [submission_index[row.submission_id], question_index[row.question_id], row.units]
             for row in answers
-            if row.submission_id in submission_index and row.question_id in question_index
         ],
+        "unanswered": [index for index, row in enumerate(answers) if not row.attempted],
     }
 
 
@@ -333,6 +339,31 @@ def filters():
         # Each assignment's grade CSV; the page fills in the id and its class filter.
         "exportPath": "/api/v1/teacher/assignments/{id}/export",
     }
+
+
+@bp.get("/teacher/analytics/assignments/<assignment_id>/discussion")
+@role_required("teacher")
+def discussion(assignment_id):
+    assignment = owned_assignment(assignment_id)
+    if assignment.withdrawn_at:
+        not_found()
+    class_id = selected_class(request.args.get("class"))
+    start, end = time_range()
+    basis = request.args.get("basis", "published")
+    if basis not in {"published", "submitted"}:
+        raise ApiError(422, "INVALID_BASIS", "请选择发布日期或提交日期。")
+    roster = frozen_roster(assignment.id, class_id)
+    if not db.session.scalar(roster.limit(1)):
+        not_found()
+    included = [Submission.assignment_id == assignment.id, Submission.student_id.in_(roster)]
+    if basis == "submitted":
+        if start:
+            included.append(Submission.submitted_at >= start)
+        if end:
+            included.append(Submission.submitted_at <= end)
+    elif (start and assignment.published_at < start) or (end and assignment.published_at > end):
+        return {"questions": []}
+    return {"questions": discussion_rows(assignment, included)}
 
 
 @bp.get("/teacher/analytics/assignments/<assignment_id>")

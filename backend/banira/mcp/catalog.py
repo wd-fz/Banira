@@ -95,6 +95,7 @@ save_grades PUT submissions/{submission_id}/grades
 rejudge_submission POST submissions/{submission_id}/rejudge
 analytics GET analytics
 assignment_analytics GET analytics/assignments/{assignment_id}
+assignment_discussion GET analytics/assignments/{assignment_id}/discussion
 student_analytics GET analytics/students/{student_id}
 export_grades_csv GET assignments/{assignment_id}/export
 list_quizzes GET live-quizzes
@@ -131,6 +132,7 @@ DOWNLOAD = {
 TIPS = {
     "analytics": "默认仅给出班级和作业汇总。可用 select 读取 /overview/classes、/overview/assignments 或 /facts。",
     "assignment_analytics": "默认只给出指标、图表和每题统计，班级筛选填 class。",
+    "assignment_discussion": "按得分率升序列出选项人数、重复错答、程序判定和解析。可用 select=/questions 配合 window 分页。",
     "list_submissions": "用 assignment 指定发布编号，class 筛选班级，q 搜索姓名或账号。select=/rows/items 可只取当前页。",
     "create_draft": "可留空创建空草稿。document 使用 HWF v2，可先调用 authoring_guide。",
     "save_draft": "传完整 HWF v2 document 和 get_draft 最新修订，保留原有题目。",
@@ -239,6 +241,7 @@ def catalog():
         if name in {
             "analytics",
             "assignment_analytics",
+            "assignment_discussion",
             "student_analytics",
             "get_submission",
             "list_versions",

@@ -2,7 +2,7 @@
 import { ArrowLeft, ChevronDown, Download, FileText, RotateCcw } from '@lucide/vue'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { assignmentDetail, dashboard, knowledgeDetail, studentDetail } from '../../app/analytics'
+import { assignmentDetail, dashboard, defaultRules, knowledgeDetail, studentDetail } from '../../app/analytics'
 import { useUiController } from '../../app/controller'
 import { formatDate } from '../../app/format'
 import type { Analytics } from '../../app/models'
@@ -43,7 +43,24 @@ const tabs = [
 
 const facts = computed(() => props.model.facts)
 const classOptions = computed(() => (facts.value?.classes ?? []).map(item => ({ id: item.id, text: item.archived ? `${item.name}（已归档）` : item.name })))
-const board = computed(() => facts.value && dashboard(facts.value, { classId: group.value || undefined, from: from.value || undefined, to: to.value || undefined }))
+const thresholds = [
+  { key: 'samples', label: '知识点最少作答次数', options: [3, 4, 5, 8] },
+  { key: 'lowRate', label: '低分提醒线（%）', options: [40, 50, 60, 70] },
+  { key: 'decline', label: '相对班均下降（百分点）', options: [5, 10, 15, 20] },
+  { key: 'openDays', label: '无截止作业提醒天数', options: [3, 7, 14, 30] },
+] as const
+const settings = thresholds.map(item => ({ ...item, value: field(item.key) }))
+const rules = computed(() => {
+  const result = { ...defaultRules }
+  for (const item of settings) {
+    const value = Number(item.value.value)
+    if (item.options.some(option => option === value)) result[item.key] = value
+  }
+  return result
+})
+const board = computed(() => facts.value && dashboard(facts.value, {
+  classId: group.value || undefined, from: from.value || undefined, to: to.value || undefined,
+}, rules.value))
 const knowledgeView = computed(() => board.value && knowledge.value ? knowledgeDetail(board.value, knowledge.value) : null)
 const assignmentView = computed(() => board.value && assignment.value ? assignmentDetail(board.value, assignment.value) : null)
 const studentView = computed(() => board.value && student.value ? studentDetail(board.value, student.value) : null)
@@ -111,6 +128,18 @@ function exportCsv(kind: CsvKind) {
           <button v-if="filtered" type="button" class="back-link" @click="update({ class: undefined, from: undefined, to: undefined })"><RotateCcw :size="15" aria-hidden="true" /> 清除筛选</button>
         </div>
       </section>
+
+      <details class="surface-card stack">
+        <summary>关注提醒设置</summary>
+        <p>至少 2 份已批改作业才提醒平均低分。每份成绩先减去同次班级平均，再比较前后两段的平均差值。班级以发布时名单为准，同一次作业至少有 2 人出分。完全空白的作答不计入知识点样本。</p>
+        <div class="form-grid">
+          <AppSelect v-for="item in thresholds" :key="item.key" :label="item.label" :model-value="String(rules[item.key])"
+            :options="item.options.map(value => ({ id: String(value), text: String(value) }))"
+            @update:model-value="update({ [item.key]: $event })" />
+        </div>
+        <p>设置随当前页面地址保留，只影响本次分析与报告。无截止时间的作业仍可提交，单独列为长期未交。</p>
+        <button type="button" class="back-link" @click="update({ samples: undefined, lowRate: undefined, decline: undefined, openDays: undefined })">恢复默认提醒</button>
+      </details>
 
       <template v-if="detailOpen">
         <div><button type="button" class="back-link" @click="back()"><ArrowLeft :size="16" aria-hidden="true" /> 返回总览</button></div>

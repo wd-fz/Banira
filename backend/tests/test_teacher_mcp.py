@@ -50,7 +50,7 @@ def tool(teacher, token, tool_name, **args):
 
 def test_surface(app):
     ops = catalog()
-    assert len(ops) == 92
+    assert len(ops) == 93
     assert {'withdraw_assignment', 'stop_assignment', 'rename_assignment'} <= set(ops)
     assert {
         (path, verb.upper())

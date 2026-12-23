@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { knowledgeInsights, level, levelNames, percent } from '../../../app/analytics'
+import { evidenceLevel, knowledgeInsights, level, levelNames, percent } from '../../../app/analytics'
 import type { Dashboard, KnowledgeDetail } from '../../../app/analytics'
 import type { Palette } from './charts'
 import { compareOption, rankingOption, versusOption } from './charts'
@@ -25,8 +25,8 @@ const classes = computed(() => (palette: Palette) => rankingOption(props.detail.
 const bands = computed(() => {
   const counts = { low: 0, mid: 0, good: 0, high: 0 }
   for (const student of props.detail.students) {
-    const band = level(student.rate)
-    if (band !== 'none') counts[band] += 1
+    const band = evidenceLevel(student.rate, student.answers, props.detail.minimum)
+    if (band !== 'none' && band !== 'limited') counts[band] += 1
   }
   return counts
 })
@@ -107,18 +107,18 @@ const insights = computed(() => knowledgeInsights(props.detail))
     </div>
 
     <section class="surface-card an-card" aria-labelledby="kd-students">
-      <header><div><h2 id="kd-students">学生掌握情况</h2><p>从最薄弱的学生开始排列，可据此安排分层辅导。</p></div></header>
+      <header><div><h2 id="kd-students">学生掌握情况</h2><p>按得分率排列。少于 {{ detail.minimum }} 次作答时显示样本较少，不计入各掌握等级。</p></div></header>
       <div v-if="detail.students.length" class="an-table-wrap">
         <table class="an-table">
           <thead><tr><th scope="col">学生</th><th scope="col">班级</th><th scope="col" class="num">作答</th><th scope="col" class="num">满分题</th><th scope="col">得分率</th><th scope="col">水平</th></tr></thead>
           <tbody>
-            <tr v-for="item in detail.students" :key="item.id" class="clickable" :data-level="level(item.rate)" @click="emit('open', { student: item.id })">
+            <tr v-for="item in detail.students" :key="item.id" class="clickable" :data-level="evidenceLevel(item.rate, item.answers, detail.minimum)" @click="emit('open', { student: item.id })">
               <td><button type="button" class="an-link" @click.stop="emit('open', { student: item.id })">{{ item.name }}</button></td>
               <td>{{ item.classNames }}</td>
               <td class="num">{{ item.answers }}</td>
               <td class="num">{{ item.full }}</td>
               <td><span class="an-cell-bar"><span class="an-rate">{{ percent(item.rate) }}</span><span class="an-meter"><span :style="meter(item.rate)" /></span></span></td>
-              <td><span class="an-badge">{{ levelNames[level(item.rate)] }}</span></td>
+              <td><span class="an-badge">{{ levelNames[evidenceLevel(item.rate, item.answers, detail.minimum)] }}</span></td>
             </tr>
           </tbody>
         </table>

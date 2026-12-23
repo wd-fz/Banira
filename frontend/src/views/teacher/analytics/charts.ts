@@ -7,7 +7,7 @@ import type { AssignmentDetail, AssignmentStat, Level } from '../../../app/analy
 export interface Palette { primary: string; mint: string; gold: string; blue: string; error: string; text: string; muted: string; border: string; surface: string }
 
 export function levelColor(value: Level, palette: Palette) {
-  return { none: palette.border, low: palette.error, mid: palette.gold, good: palette.blue, high: palette.mint }[value]
+  return { none: palette.border, limited: palette.muted, low: palette.error, mid: palette.gold, good: palette.blue, high: palette.mint }[value]
 }
 
 const pct = (value: unknown) => typeof value === 'number' ? percent(value) : '暂无数据'
