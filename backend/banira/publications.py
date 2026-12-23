@@ -1,8 +1,11 @@
 """Shared roster and version freezing for immediate and scheduled publication."""
 
+from typing import Annotated, Literal
+
+from pydantic import StringConstraints
 from sqlalchemy import select
 
-from .common import ApiError, audit, not_found
+from .common import ApiError, Input, audit, not_found, now
 from .models import (
     Assignment,
     AssignmentStudent,
@@ -17,6 +20,24 @@ from .models import (
     identifier,
 )
 from .queries import class_label
+
+
+class PublicationSettings(Input):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)] = ""
+    solutionPolicy: Literal["question", "submission", "deadline"] = "question"
+    allowRetry: bool = False
+
+
+def validate_settings(policy, deadline):
+    if policy == "deadline" and not deadline:
+        raise ApiError(422, "DEADLINE_REQUIRED", "选择截止后公开答案时，必须填写截止时间。")
+
+
+def released(assignment, *, submitted=False):
+    """Only for a student's own confirmed question or submitted work."""
+    if assignment.solution_policy == "deadline":
+        return assignment.deadline_at is not None and assignment.deadline_at <= now()
+    return submitted or assignment.solution_policy == "question"
 
 
 def publication_material(owner, version_id, class_ids):
@@ -61,7 +82,9 @@ def active_class_roster(owner, class_ids):
     return classes, roster
 
 
-def freeze_publication(owner_id, version, classes, roster, deadline, published_at, *, title=None, expected_count=None):
+def freeze_publication(owner_id, version, classes, roster, deadline, published_at, *, title=None, expected_count=None,
+                       solution_policy="question", allow_retry=False):
+    validate_settings(solution_policy, deadline)
     students = {row.student_id for row in roster}
     if not students:
         raise ApiError(422, "NO_RECIPIENTS", "所选班级没有启用的学生。")
@@ -74,6 +97,8 @@ def freeze_publication(owner_id, version, classes, roster, deadline, published_a
         title=title or version.title,
         published_at=published_at,
         deadline_at=deadline,
+        solution_policy=solution_policy,
+        allow_retry=allow_retry,
     )
     db.session.add(assignment)
     db.session.flush()

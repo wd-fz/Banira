@@ -7,7 +7,7 @@ const program = [{
 }]
 
 async function openAssignment(page: Page, baseURL: string | undefined, username: string, questions: object[] = program,
-  teacherName = 'trial-teacher', openEnded = false, partner?: string) {
+  teacherName = 'trial-teacher', openEnded = false, partner?: string, rules: object = {}) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const teacher = await request.newContext({ baseURL })
   async function post(path: string, data: object) {
@@ -32,7 +32,7 @@ async function openAssignment(page: Page, baseURL: string | undefined, username:
   expect(imported.status(), await imported.text()).toBe(201)
   const { versionId } = await imported.json()
   const { id } = await post('/teacher/assignments', {
-    versionId, classIds: [classroom], expectedAudienceCount: partner ? 2 : 1,
+    ...rules, versionId, classIds: [classroom], expectedAudienceCount: partner ? 2 : 1,
     deadlineLocal: openEnded ? undefined : new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 16),
   })
   const teacherState = await teacher.storageState()
@@ -46,7 +46,7 @@ async function openAssignment(page: Page, baseURL: string | undefined, username:
   expect(credentials[0].temporaryPassword).toBe('123456')
   await expect(page).toHaveURL(/\/student\/assignments$/)
   const path = `/student/assignments/${id}/work`
-  return { id, path, button, teacherState, classroom }
+  return { id, path, button, teacherState, classroom, versionId }
 }
 
 test('full Python work survives the four interfaces and receives a server grade', async ({ page, context, baseURL }) => {
@@ -501,4 +501,91 @@ test('teacher saves and continues through the chosen class without confusing dup
   await expect(teacher.getByText(/^账号 parallel-a/)).toBeVisible()
   await expect(teacher.getByLabel('第 1 题得分')).toHaveValue('0.5')
   await teacher.close()
+})
+
+
+const policyQuestions = [
+  { id: 'first', type: 'single_choice', content: '选择内置函数。', maxScoreUnits: 200, explanation: '公开后才能看到的讲解',
+    options: [{ id: 'x', text: 'len' }, { id: 'y', text: 'length' }], grading: { answer: 'x' } },
+  { id: 'last', type: 'true_false', content: '列表可修改。', maxScoreUnits: 300, grading: { answer: true } },
+]
+
+test('publication preview identifies the material and classes, and withdrawal hides unstarted work', async ({ page, browser, baseURL }) => {
+  const { teacherState, versionId } = await openAssignment(page, baseURL, 'preview-student', policyQuestions)
+  const teacher = await browser.newPage({ baseURL, storageState: teacherState, reducedMotion: 'reduce' })
+  const action = (name: string) => teacher.getByRole('button', { name, exact: true })
+  await teacher.goto('/teacher/publish?version=' + versionId)
+  await teacher.getByLabel('作业显示名称（可留空）').fill('第 2 课 · 练习')
+  await teacher.getByRole('checkbox', { name: 'preview-student' }).check()
+  const policy = teacher.getByLabel('答案公开时机')
+  await expect(policy.locator('option')).toHaveCount(2)
+  await teacher.getByLabel('截止时间', { exact: true }).fill(new Date(Date.now() + 86400000).toISOString().slice(0, 16))
+  await policy.selectOption('deadline')
+  await teacher.getByRole('checkbox', { name: /答错允许再试一次/ }).check()
+  await action('预览发布').click()
+  const confirm = teacher.getByRole('dialog', { name: '确认发布作业' })
+  for (const text of ['第 2 课 · 练习', '完整编程验收 · 版本 1', 'preview-student', '2 题', '总分 5 分', '1 名学生', '截止后公开答案', '再试一次']) {
+    await expect(confirm).toContainText(text)
+  }
+  await action('确认发布').click()
+  await teacher.getByRole('link', { name: '第 2 课 · 练习' }).click()
+  await action('修改显示名称').click()
+  await teacher.getByLabel('作业显示名称', { exact: true }).fill('订正第 3 课')
+  await action('保存显示名称').click()
+  await expect(teacher.getByRole('heading', { name: '订正第 3 课' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('订正第 3 课', { exact: true }).first()).toBeVisible()
+  await action('撤回作业').click()
+  await action('确认撤回').click()
+  await expect(teacher.getByText(/撤回，学生不可见/)).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('完整编程验收', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('订正第 3 课', { exact: true })).toHaveCount(0)
+  await teacher.close()
+})
+
+test('answer embargo survives a retry, lite restoration, final submission and local draft caching', async ({ page, baseURL }) => {
+  const { path, button } = await openAssignment(page, baseURL, 'embargo-student', policyQuestions, 'trial-teacher', false, undefined,
+    { solutionPolicy: 'deadline', allowRetry: true })
+  await page.goto(path)
+  await expect(page.getByText(/截止后公开答案/).first()).toBeVisible()
+  await page.getByRole('radio', { name: 'B. length' }).check()
+  await button('提交本题').click()
+  await button('确认提交本题').click()
+  await expect(page.getByText(/第一次作答不正确/)).toBeVisible()
+  await expect(page.getByText('公开后才能看到的讲解')).toHaveCount(0)
+  await page.goto('/lite.html#' + path)
+  await expect(page.getByText(/第一次作答不正确/)).toBeVisible()
+  await page.getByRole('radio', { name: 'A. len' }).check()
+  await button('再次提交本题').click()
+  await button('确认提交本题').click()
+  await expect(page.locator('.answer-feedback')).toContainText('公开后显示')
+  await expect(page.locator('link[rel="stylesheet"]')).toHaveCount(0)
+  await page.goto(path)
+  await expect(page.locator('.answer-feedback')).not.toContainText('正确选项')
+  await button('正式提交').click()
+  await button('确认提交').click()
+  await expect(page).toHaveURL(/\/result$/)
+  await expect(page.getByText(/截止后公开答案和成绩/)).toBeVisible()
+  await expect(page.getByText('公开后才能看到的讲解')).toHaveCount(0)
+  await expect(page.getByText('正确选项')).toHaveCount(0)
+  const storage = await page.evaluate(() => JSON.stringify([sessionStorage, localStorage]))
+  expect(storage).not.toContain('公开后才能看到的讲解')
+  expect(storage).not.toContain('solution"')
+})
+
+test('whole-program retries wait for the real judge and show both scores on hand-in', async ({ page, baseURL }) => {
+  const { path, button } = await openAssignment(page, baseURL, 'first-py-student', program, 'trial-teacher', true, undefined,
+    { allowRetry: true })
+  await page.goto(path)
+  await page.locator('.cm-content').fill('print(0)')
+  await button('提交本题').click()
+  await button('确认提交本题').click()
+  await expect(page.getByText(/第一次作答不正确/)).toBeVisible({ timeout: 30_000 })
+  await page.locator('.cm-content').fill(submittedCode)
+  await button('再次提交本题').click()
+  await button('确认提交本题').click()
+  await expect(page).toHaveURL(/\/result$/)
+  await expect(page.locator('.answer-feedback')).toContainText('首次得分 0 分', { timeout: 30_000 })
+  await expect(page.locator('.answer-feedback')).toContainText('答对，得 1 / 1 分', { timeout: 30_000 })
 })

@@ -5,7 +5,8 @@ import { CircleCheck, CloudUpload, FileText, Send } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useUiController } from '../../app/controller'
-import { answerText, formatDeadline, formatDate, formatScore, hasAnswer, outcome, questionTypes, timeZoneLabel } from '../../app/format'
+import { useResultPoll } from '../../app/useResultPoll'
+import { disclosureLabel, retryLabel, answerText, formatDeadline, formatDate, formatScore, hasAnswer, outcome, questionTypes, timeZoneLabel } from '../../app/format'
 import type { Answer, Attempt } from '../../app/models'
 import { useAppearance } from '../../stores/appearance'
 import { token } from '../../ui/motion/tokens'
@@ -88,13 +89,19 @@ const locked = computed(() => new Map(props.model.confirmed?.map(item => [item.q
 const review = computed(() => locked.value.get(question.value?.id ?? ''))
 function navStatus(id: string) {
   const item = locked.value.get(id)
+  if (retries.value.has(id)) return retries.value.get(id)?.pending ? { icon: '…', text: '判分中' } : { icon: '↻', text: '可再试一次' }
   return item ? outcome(item) : undefined
 }
 const targetIndex = computed(() => props.model.questions.findIndex(item => item.id === target.value))
 const { pending, error, notice, run, clear } = useOperation()
 const assignment = computed(() => props.model.assignment)
 const draft = computed(() => props.model.draft)
-const editable = computed(() => props.model.editable && !submitted.value)
+const retries = computed(() => new Map(props.model.retries?.map(entry => [entry.questionId, entry])))
+const checking = computed(() => Boolean(props.model.retries?.some(entry => entry.pending)))
+const retry = computed(() => retries.value.get(question.value?.id ?? ''))
+useResultPoll(() => checking.value && props.model.editable && !props.model.submissionRetry
+  && draft.value.status === 'saved' ? 'PENDING_JUDGE' : undefined)
+const editable = computed(() => props.model.editable && !submitted.value && (!checking.value || props.model.submissionRetry))
 const choosing = computed(() => draft.value.status === 'local-conflict')
 const question = computed(() => props.model.questions[questionIndex.value])
 const missing = computed(() => props.model.questions.flatMap((item, index) =>
@@ -239,6 +246,8 @@ function setFrame(frame: HTMLIFrameElement | null) {
           <summary>作业说明</summary>
           <RichContent :value="assignment.description" :format="assignment.descriptionFormat" />
         </details>
+        <p v-if="assignment.stoppedAt">教师已停止收题。</p>
+        <p v-else>{{ disclosureLabel(assignment.solutionPolicy) }}。<template v-if="assignment.allowRetry">{{ retryLabel(true) }}</template></p>
         <div class="attempt-meta"><AssignmentChip :status="status" /> <span>{{ formatDeadline(assignment.deadlineAt) }} · {{ timeZoneLabel() }}</span></div>
       </template>
       <template v-if="editable && !choosing" #actions>
@@ -252,6 +261,8 @@ function setFrame(frame: HTMLIFrameElement | null) {
 
     <div class="attempt-layout">
       <div class="section-stack">
+        <p v-if="checking" class="surface-card" role="status">正在检查首次提交的 Python 程序，判分后自动更新。</p>
+        <p v-else-if="retry && editable" class="surface-card" role="status">{{ retry.unavailable ? '首次判分服务暂不可用。' : '第一次作答不正确。' }}可再试一次，按最终得分计分。</p>
         <AppNotice v-if="!dialog" :notice="notice" :error="error || (draft.status === 'error' || draft.status === 'conflict' ? draft.message : '')" />
         <AppNotice v-if="model.submissionRetry && !dialog">提交结果待核对，重试会使用同一份答卷。</AppNotice>
         <DraftRecovery v-if="draft.status === 'local-conflict'" :assignment-id="assignment.id" :draft="draft" :questions="model.questions" />
@@ -284,7 +295,7 @@ function setFrame(frame: HTMLIFrameElement | null) {
           <div ref="controls" class="question-controls">
             <AppButton variant="outlined" :disabled="questionIndex === 0 || pending" @click="select(questionIndex - 1)">上一题</AppButton>
             <AppButton v-if="editable && !review" :disabled="pending || !online || model.submissionRetry || !hasAnswer(question, model.answers[question.id])"
-              @click="askSubmit(question.id)">提交本题</AppButton>
+              @click="askSubmit(question.id)">{{ retry ? '再次提交本题' : '提交本题' }}</AppButton>
             <AppButton variant="tonal" :disabled="questionIndex >= model.questions.length - 1 || pending" @click="select(questionIndex + 1)">下一题</AppButton>
           </div>
         </article>
@@ -299,12 +310,12 @@ function setFrame(frame: HTMLIFrameElement | null) {
             <strong>第 {{ questionIndex + 1 }} 题已提交，不能修改</strong>
             <AnswerFeedback :entry="review" />
             <div v-if="review.explanation"><strong>解析</strong><RichContent :value="review.explanation" :format="review.explanationFormat" /></div>
-            <p v-if="!review.explanation && review.solution == null">本题未提供公开参考答案或解析。</p>
+            <p v-if="!review.withheld && !review.explanation && review.solution == null">本题未提供公开参考答案或解析。</p>
           </div>
           <div v-else class="section-heading">
-            <span>提交后可查看本题解析，其他题仍可作答。</span>
+            <span>{{ retry ? '再次提交后将锁定本题。' : disclosureLabel(assignment.solutionPolicy) + '。其他题仍可作答。' }}</span>
             <AppButton v-if="assignment.renderer === 'html'" :disabled="pending || !online || model.submissionRetry || !hasAnswer(question, model.answers[question.id])"
-              @click="askSubmit(question.id)">提交本题</AppButton>
+              @click="askSubmit(question.id)">{{ retry ? '再次提交本题' : '提交本题' }}</AppButton>
           </div>
         </section>
       </div>
@@ -332,8 +343,9 @@ function setFrame(frame: HTMLIFrameElement | null) {
     </div>
 
     <AppDialog :open="dialog === 'submit'" @closed="afterSubmitDialog" :title="target ? '确认提交本题' : '确认正式提交'" :busy="pending" @close="close()">
-      <p v-if="target">第 {{ targetIndex + 1 }} 题提交后无法修改。{{ locked.size + 1 === model.questions.length ? '这是最后一题，提交后将自动交卷。' : '其他题会保存为草稿。' }}</p>
+      <p v-if="target">第 {{ targetIndex + 1 }} 题{{ assignment.allowRetry && !retries.has(target) ? '首次答错可再试一次。' : '提交后无法修改。' }}{{ locked.size + 1 === model.questions.length ? '这是最后一题，锁定后将自动交卷。'  : '其他题会保存为草稿。' }}</p>
       <p v-else>{{ unanswered ? `还有 ${unanswered} 题未完成。` : '全部题目已作答。' }}正式提交后无法修改答案。</p>
+      <p>{{ disclosureLabel(assignment.solutionPolicy) }}。<template v-if="!target && assignment.allowRetry">交卷后将放弃剩余的重试机会。</template></p>
       <nav v-if="!target && unanswered && !model.submissionRetry" class="question-nav missing-nav" aria-label="跳至未完成的题目">
         <button v-for="index in missing" :key="index" type="button" :aria-label="'跳至第 ' + (index + 1) + ' 题'" :disabled="pending" @click="jump(index)">{{ index + 1 }}</button>
       </nav>

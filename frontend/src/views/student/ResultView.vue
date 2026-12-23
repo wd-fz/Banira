@@ -23,7 +23,8 @@ useResultPoll(() => props.model.assignment.status)
       :back="{ to: { name: 'student-grades' }, label: '成绩记录' }">
       <template #actions><AssignmentChip :status="model.assignment.status" /></template>
     </PageHeading>
-    <ScoreSummary :score="model" />
+    <p v-if="model.scoresWithheld" class="surface-card" role="status">已交卷。{{ formatDate(model.assignment.deadlineAt) }} 截止后公开答案和成绩。</p>
+    <ScoreSummary v-else :score="model" />
     <p v-if="model.assignment.status === 'PENDING_JUDGE'" role="status">已交卷。服务器正在判分，成绩会自动更新。</p>
     <section class="section-stack">
       <div class="section-heading"><h2>我的答卷</h2></div>

@@ -171,6 +171,11 @@ class Assignment(db.Model):
     published_at: Mapped[datetime] = mapped_column(index=True)
     deadline_at: Mapped[datetime | None]
     solutions_released_at: Mapped[datetime | None]
+    solution_policy: Mapped[str] = mapped_column(default="question", server_default="question")
+    allow_retry: Mapped[bool] = mapped_column(default=False, server_default=db.false())
+    stopped_at: Mapped[datetime | None]
+    withdrawn_at: Mapped[datetime | None]
+    hide_unstarted: Mapped[bool] = mapped_column(default=False, server_default=db.false())
 
 
 class AssignmentTarget(db.Model):
@@ -223,6 +228,8 @@ class ScheduledPublication(db.Model):
     version_id: Mapped[str] = mapped_column(ForeignKey("homework_versions.id"))
     title: Mapped[str]
     class_ids: Mapped[list[str]] = mapped_column(db.JSON)
+    solution_policy: Mapped[str] = mapped_column(default="question", server_default="question")
+    allow_retry: Mapped[bool] = mapped_column(default=False, server_default=db.false())
     release_at: Mapped[datetime]
     deadline_at: Mapped[datetime | None]
     state: Mapped[str]
@@ -245,6 +252,7 @@ class Draft(db.Model):
     answers: Mapped[dict[str, Any]] = mapped_column(db.JSON)
     revision: Mapped[int]
     confirmed: Mapped[dict] = mapped_column(db.JSON, default=dict, server_default="{}")
+    first_attempts: Mapped[dict] = mapped_column(db.JSON, default=dict, server_default="{}")
     answered_count: Mapped[int] = mapped_column(default=0)
     updated_at: Mapped[datetime]
     __table_args__ = (
@@ -285,6 +293,7 @@ class Answer(db.Model):
     submission_id: Mapped[str] = mapped_column(ForeignKey("submissions.id"), index=True)
     question_id: Mapped[str] = mapped_column(ForeignKey("questions.id"), index=True)
     value: Mapped[Any] = mapped_column(db.JSON)
+    first_units: Mapped[int | None]
     __table_args__ = (UniqueConstraint("submission_id", "question_id", name="uq_submission_question"),)
 
 

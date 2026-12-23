@@ -6,7 +6,7 @@ import { deadlineTime, formatScore, hasAnswer } from '../app/format'
 import type { AuthorQuestion, BankQuestion, BankRevision, HomeworkDocument, TeacherDraft } from '../app/homeworkEditor'
 import type {
   Answers, Assignment, AssignmentStatus, DraftState, Grade, HomeworkVersion, ListPage,
-  ClassSummary, Metric, Publication, SchoolRole, Student, StudentResult, TemplateSummary, Viewer,
+  ClassSummary, Metric, Publication, PublicationRules, SchoolRole, Student, StudentResult, TemplateSummary, Viewer,
 } from '../app/models'
 import type { Plan, SupplementReceipt } from '../app/publications'
 import type { PracticeResult, PracticeSet, ReviewItem, ReviewState } from '../app/practice'
@@ -14,7 +14,11 @@ import { demoFacts, liteAnalytics } from './analytics'
 import { demoLive } from './live'
 import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleKnowledge, sampleTitle, score, studentId, studentView } from './fixtures'
 
-interface DemoAssignment {
+interface DemoAssignment extends Partial<PublicationRules> {
+  stoppedAt?: string
+  withdrawnAt?: string
+  hideUnstarted?: boolean
+  first?: Record<string, { units: number; answer: Answers[string] }>
   id: string
   title: string
   classIds: string[]
@@ -77,15 +81,29 @@ function audience(groups: Record<string, Student[]>) {
   return [...new Map(Object.values(groups).flat().map(student => [student.id, student])).values()]
 }
 
+function delayed(item: DemoAssignment) {
+  return item.solutionPolicy === 'deadline' && deadlineTime(item.deadlineAt) > Date.now()
+}
+
+function studentEntry(item: DemoAssignment, entry: Grade['answers'][number], submitted: boolean) {
+  if (delayed(item) || (!submitted && item.solutionPolicy === 'submission')) {
+    return { question: entry.question, answer: entry.answer, withheld: true }
+  }
+  return { ...studentView(entry, true), firstScoreUnits: item.first?.[entry.question.id]?.units }
+}
+
 function assignmentStatus(item: DemoAssignment): AssignmentStatus {
   if (item.review) return item.review.score.totalScoreUnits === null ? 'PENDING_REVIEW' : 'GRADED'
-  if (deadlineTime(item.deadlineAt) <= Date.now()) return 'EXPIRED'
+  if (item.stoppedAt || item.withdrawnAt || deadlineTime(item.deadlineAt) <= Date.now()) return 'EXPIRED'
   return Object.keys(item.answers).length ? 'IN_PROGRESS' : 'NOT_STARTED'
 }
 
 function publication(item: DemoAssignment): Publication {
   return {
     id: item.id, title: item.title, classLabel: item.classLabel, publishedAt: item.publishedAt, deadlineAt: item.deadlineAt,
+    solutionPolicy: item.solutionPolicy ?? 'question', allowRetry: Boolean(item.allowRetry),
+    stoppedAt: item.stoppedAt ?? null, withdrawnAt: item.withdrawnAt ?? null, hideUnstarted: Boolean(item.hideUnstarted),
+    canWithdraw: !item.withdrawnAt && !item.stoppedAt && !item.review && !Object.keys(item.answers).length,
     audienceCount: audience(item.recipients).length, submittedCount: item.review ? 1 : 0,
     reviewCount: assignmentStatus(item) === 'PENDING_REVIEW' ? 1 : 0,
   }
@@ -163,11 +181,14 @@ export function createDemoController(router: Router) {
   function assignment(item: DemoAssignment): Assignment {
     return {
       id: item.id, title: item.title, description: sampleDescription, renderer: 'native',
+      solutionPolicy: item.solutionPolicy, allowRetry: item.allowRetry, stoppedAt: item.stoppedAt,
       classLabel: studentClass(item), publishedAt: item.publishedAt, deadlineAt: item.deadlineAt, status: assignmentStatus(item),
       questionCount: questions.length, answeredCount: questions.filter(question => hasAnswer(question, item.answers[question.id])).length,
     }
   }
-  const visibleWork = (item: DemoAssignment) => audience(item.recipients).some(student => student.id === studentId)
+  const visibleWork = (item: DemoAssignment) => !item.withdrawnAt
+    && (!item.hideUnstarted || Boolean(item.review) || Object.keys(item.answers).length > 0)
+    && audience(item.recipients).some(student => student.id === studentId)
   const byId = (id: unknown) => work.find(item => item.id === id)
   const availableStudents = (item: DemoAssignment) => {
     const used = new Set(audience(item.recipients).map(student => student.id))
@@ -207,7 +228,7 @@ export function createDemoController(router: Router) {
     const submitted = work.flatMap(item => item.review && visibleWork(item) ? [{
       id: item.id, title: item.title, classLabel: studentClass(item), submittedAt: item.review.submittedAt,
       status: item.review.score.totalScoreUnits === null ? 'PENDING_REVIEW' as const : 'GRADED' as const,
-      ...item.review.score,
+      ...item.review.score, ...(delayed(item) ? { scoresWithheld: true, totalScoreUnits: null, objectiveScoreUnits: null } : {}),
     }] : [])
     submitted.sort((left, right) => right.submittedAt.localeCompare(left.submittedAt))
     return submitted
@@ -302,14 +323,18 @@ export function createDemoController(router: Router) {
         assignment: assignment(item), questions, answers: item.answers,
         editable: unfinished(assignmentStatus(item)), draft: item.draft,
         confirmed: item.confirmed?.length ? buildReview(item.id, item.title, item.answers, day(0)).answers
-          .filter(entry => item.confirmed!.includes(entry.question.id)).map(entry => studentView(entry, true)) : [],
+          .filter(entry => item.confirmed!.includes(entry.question.id)).map(entry => studentEntry(item, entry, false)) : [],
+        retries: Object.keys(item.first ?? {}).filter(id => !item.confirmed?.includes(id))
+          .map(questionId => ({ questionId, pending: false, unavailable: false })),
       }) : missing
     },
     'student-grades': () => ready({ ...list(history()), metrics: metrics() }),
     'student-result': route => {
       const item = visibleById(route.params.id)
       return item?.review ? ready<StudentResult>({
-        assignment: assignment(item), submittedAt: item.review.submittedAt, ...item.review.score, answers: item.review.answers.map(entry => studentView(entry, true)),
+        assignment: assignment(item), submittedAt: item.review.submittedAt, ...item.review.score,
+        ...(delayed(item) ? { scoresWithheld: true, totalScoreUnits: null, objectiveScoreUnits: null } : {}),
+        answers: item.review.answers.map(entry => studentEntry(item, entry, true)),
       }) : missing
     },
     'teacher-home': () => ready({
@@ -528,11 +553,20 @@ export function createDemoController(router: Router) {
             if (!q || item.confirmed?.includes(q.id) || !hasAnswer(q, item.answers[q.id])) {
               return { ok: false, message: '请先完成尚未提交的题目。' }
             }
+            if (item.allowRetry && !item.first?.[q.id]) {
+              const points = buildReview(item.id, item.title, item.answers, day(0)).answers.find(entry => entry.question.id === q.id)?.scoreUnits
+              if (points != null && points < q.maxScoreUnits) {
+                item.first = { ...item.first, [q.id]: { units: points, answer: JSON.parse(JSON.stringify(item.answers[q.id])) } }
+                item.draft = { status: 'saved', savedAt: day(0) }
+                return { ok: true, partial: true }
+              }
+            }
             item.confirmed = [...(item.confirmed ?? []), q.id]
             item.draft = { status: 'saved', savedAt: day(0) }
             if (item.confirmed.length < questions.length) return { ok: true, partial: true }
           }
           item.review = buildReview(item.id, item.title, item.answers, day(0))
+          for (const entry of item.review.answers) entry.firstScoreUnits = item.first?.[entry.question.id]?.units
           return { ok: true }
         }
         case 'class:create': {
@@ -564,18 +598,47 @@ export function createDemoController(router: Router) {
           if (action.versionId !== version.id || !count || !(deadline > Date.now())) {
             return { ok: false, message: '请选择样例作业、班级和未来的截止时间。' }
           }
-          if (action.type === 'publish:preview') return { ok: true, audienceCount: count }
+          if (action.solutionPolicy === 'deadline' && deadline === Infinity) return { ok: false, message: '必须填写截止时间。' }
+          if (action.type === 'publish:preview') return { ok: true, publicationPreview: {
+            title: action.title || sampleTitle, versionTitle: sampleTitle, versionNumber: 1,
+            classNames: classOptions.value.filter(group => action.classIds.includes(group.id)).map(group => group.text),
+            solutionPolicy: action.solutionPolicy, allowRetry: action.allowRetry, audienceCount: count,
+            deadlineAt: deadline === Infinity ? null : new Date(deadline).toISOString(),
+            questionCount: questions.length, maxScoreUnits: questions.reduce((sum, q) => sum + q.maxScoreUnits, 0),
+          } }
           if (count !== action.expectedAudienceCount) return { ok: false, message: '请重新确认发布人数。' }
           work.unshift({
-            id: crypto.randomUUID(), title: `${sampleTitle} · 新发布`, classIds: [...action.classIds], recipients,
+            id: crypto.randomUUID(), title: action.title || sampleTitle, solutionPolicy: action.solutionPolicy, allowRetry: action.allowRetry,
+            classIds: [...action.classIds], recipients,
             classLabel: classOptions.value.filter(item => action.classIds.includes(item.id)).map(item => item.text).join(' · '),
             publishedAt: day(0), deadlineAt: deadline === Infinity ? null : new Date(deadline).toISOString(), answers: {}, draft: { status: 'idle' },
           })
           return { ok: true, message: '已发布演示作业。' }
         }
+        case 'publish:stop':
+        case 'publish:withdraw':
+        case 'publish:rename': {
+          const item = byId(action.assignmentId)
+          if (!item || item.withdrawnAt) return { ok: false, message: '当前作业不可操作。' }
+          if (action.type === 'publish:rename') item.title = action.title
+          else if (action.type === 'publish:withdraw') {
+            if (!publication(item).canWithdraw) return { ok: false, message: '作业已有学生作答。' }
+            item.withdrawnAt = day(0)
+          } else {
+            item.hideUnstarted = action.hideUnstarted
+            item.stoppedAt = day(0)
+            if (!item.review && (item.confirmed?.length || item.first)) {
+              const submitted = Object.fromEntries(Object.entries(item.first ?? {}).map(([id, value]) => [id, value.answer]))
+              for (const id of item.confirmed ?? []) submitted[id] = item.answers[id]!
+              item.review = buildReview(item.id, item.title, submitted, day(0))
+            }
+          }
+          return { ok: true, message: '演示作业已更新。' }
+        }
         case 'publish:deadline': {
           const item = byId(action.assignmentId)
           const deadline = action.deadlineLocal ? schoolTime(action.deadlineLocal) : Infinity
+          if (item?.solutionPolicy === 'deadline' && (deadline === Infinity || !delayed(item))) return { ok: false, message: '不能取消或重新开放截止后公布答案的作业。' }
           if (!item || !(deadline > Date.now()) || (item.deadlineAt && deadline < deadlineTime(item.deadlineAt))) return { ok: false, message: '请选择更晚的截止时间。' }
           item.deadlineAt = deadline === Infinity ? null : new Date(deadline).toISOString()
           return { ok: true, message: '已更新演示作业的截止时间。' }
@@ -619,6 +682,7 @@ export function createDemoController(router: Router) {
           record.publishedAt = day(0)
           record.state = 'PUBLISHED'
           work.unshift({
+            solutionPolicy: record.solutionPolicy, allowRetry: record.allowRetry,
             id: record.assignmentId, title: record.title, classIds: record.classIds, recipients,
             classLabel: classOptions.value.filter(item => record.classIds.includes(item.id)).map(item => item.text).join(' · '),
             publishedAt: record.publishedAt, deadlineAt: record.deadlineAt, answers: {}, draft: { status: 'idle' },

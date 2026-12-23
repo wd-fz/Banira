@@ -197,7 +197,7 @@ def create_app(overrides=None):
     register_operations_cli(app)
     app.extensions["banira_job_handlers"] = {
         "close_attempt": student.close_handler, "judge": judge_handler, "publication": schedule.handler, "backup": admin.backup_handler,
-        "practice": practice.handler,
+        "practice": practice.handler, "first_program": student.first_program_handler,
         "ai_request": ai.handler, "ai_expiry": ai.expiry_handler,
         "school_import": school.handler,
         "spreadsheet_export": exports.handler, "spreadsheet_expiry": exports.expiry_handler,

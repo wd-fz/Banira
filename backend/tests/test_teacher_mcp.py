@@ -50,7 +50,8 @@ def tool(teacher, token, tool_name, **args):
 
 def test_surface(app):
     ops = catalog()
-    assert len(ops) == 89
+    assert len(ops) == 92
+    assert {'withdraw_assignment', 'stop_assignment', 'rename_assignment'} <= set(ops)
     assert {
         (path, verb.upper())
         for path, methods in resource("openapi.json")["paths"].items()
@@ -70,7 +71,7 @@ def test_surface(app):
 def test_lesson(app, teacher):
     token = issue(teacher, [*catalog(), "authoring_guide"])["token"]
     client = app.test_client()
-    assert len(rpc(client, token).json["result"]["tools"]) == 90
+    assert len(rpc(client, token).json["result"]["tools"]) == len(catalog()) + 1
     group = tool(client, token, "create_class", name="信息技术")
     student = tool(
         client, token, "create_student", class_id=group["id"], username="lin", displayName="示例学生"
@@ -95,15 +96,24 @@ def test_lesson(app, teacher):
     imported = tool(client, token, "import_draft", file={"filename": "demo.json", "base64": file["base64"]})
     assert imported["document"] == example
     version = approve(tool(client, token, "commit_draft", requestId="lesson-version", **base))
-    publish = {"versionId": version["versionId"], "classIds": [group["id"]]}
+    publish = {"versionId": version["versionId"], "classIds": [group["id"]],
+               "title": "课堂热身", "solutionPolicy": "submission", "allowRetry": True}
     assert tool(client, token, "preview_publication", **publish)["audienceCount"] == 1
     publication = tool(client, token, "publish_assignment", expectedAudienceCount=1, **publish)
     targets = teacher.get("/api/v1/me/mcp").json["pending"][0]["targets"]
     assert "信息技术" in str(targets) and "预计 1 人" in str(targets)
+    assert all(value in str(targets) for value in ("课堂热身", "整份交卷后", "再试一次", "题，共"))
     published = approve(publication)
     receipt = rpc(client, token, "resources/read", uri=publication["receipt"]).json
     assert published["id"] in receipt["result"]["contents"][0]["text"]
     assert tool(client, token, "get_assignment", assignment_id=published["id"])["deadlineAt"] is None
+    rename = tool(client, token, "rename_assignment", assignment_id=published["id"], title="课堂回顾")
+    assert "课堂热身" in str(teacher.get("/api/v1/me/mcp").json["pending"][0]["targets"])
+    approve(rename)
+    withdraw = tool(client, token, "withdraw_assignment", assignment_id=published["id"])
+    assert "课堂回顾" in str(teacher.get("/api/v1/me/mcp").json["pending"][0]["targets"])
+    approve(withdraw)
+    assert tool(client, token, "get_assignment", assignment_id=published["id"])["withdrawnAt"]
     status = teacher.get("/api/v1/me/mcp")
     assert not status.json["pending"] and password not in status.text and token not in status.text
     assert "mcp_success" in status.text
@@ -358,7 +368,7 @@ def test_full_access_ownership_reset_export_and_downgrade(app, teacher):
     assert change(teacher, "POST", PATH, json={"name": "no", "fullAccess": True}).status_code == 403
     grant = full_grant(teacher)
     token = grant["token"]
-    assert len(rpc(client, token).json["result"]["tools"]) == 90
+    assert len(rpc(client, token).json["result"]["tools"]) == len(catalog()) + 1
     group = tool(client, token, "create_class", name="测试班")
     added = tool(client, token, "create_student", class_id=group["id"], username="amy", displayName="同学")
     assert added["accounts"] == ["amy"] and added["mustChangePassword"] is False

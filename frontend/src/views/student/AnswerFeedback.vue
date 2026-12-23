@@ -32,11 +32,13 @@ const hint = computed(() => {
 
 <template>
   <div class="answer-feedback stack">
-    <p v-if="!teacher" class="result-status">
+    <p v-if="entry.withheld">已提交，得分、参考答案和解析将在公开后显示。</p>
+    <p v-else-if="!teacher" class="result-status">
       <strong v-if="pendingJudge && question.type === 'programming_full' && entry.scoreUnits == null">判分中</strong>
       <strong v-else><span aria-hidden="true">{{ decision.icon }}</span> {{ decision.text }}</strong>
       <span v-if="entry.scoreUnits != null">，得 {{ formatScore(entry.scoreUnits) }} / {{ formatScore(question.maxScoreUnits) }} 分</span>
     </p>
+    <p v-if="entry.firstScoreUnits != null">首次得分 {{ formatScore(entry.firstScoreUnits) }} 分，按最终得分计入成绩。</p>
     <div v-if="question.type === 'single_choice' || question.type === 'multiple_choice'" class="answer-review choices-review">
       <strong>{{ teacher ? '学生作答' : '我的答案' }}{{ entry.solution != null ? '与标准答案' : '' }}</strong>
       <p v-if="entry.answer == null || (Array.isArray(entry.answer) && entry.answer.length === 0)">未作答</p>

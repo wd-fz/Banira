@@ -49,7 +49,7 @@ function assignmentLink(item: Assignment) {
     <ul v-if="model.assignments.items.length">
       <li v-for="item in model.assignments.items" :key="item.id">
         <RouterLink :to="assignmentLink(item)">{{ item.title }}</RouterLink>
-        — {{ assignmentStates[item.status].label }}，{{ formatDeadline(item.deadlineAt) }}
+        — {{ assignmentStates[item.status].label }}，{{ item.stoppedAt ? '已停止收题' : formatDeadline(item.deadlineAt) }}
         · {{ item.classLabel }} · {{ formatDate(item.publishedAt) }} 发布
         <span v-if="item.answeredCount != null && item.status === 'IN_PROGRESS'">，已答 {{ item.answeredCount }}/{{ item.questionCount }} 题</span>
       </li>
@@ -66,7 +66,7 @@ function assignmentLink(item: Assignment) {
     <ul v-if="model.items.length">
       <li v-for="item in model.items" :key="item.id">
         <RouterLink :to="{ name: 'student-result', params: { id: item.id } }">{{ item.title }}</RouterLink>
-        — {{ assignmentStates[item.status].label }}，{{ formatScore(item.totalScoreUnits) }} / {{ formatScore(item.maxScoreUnits) }} 分
+        — {{ assignmentStates[item.status].label }}，<span v-if="item.scoresWithheld">截止后公开</span><span v-else>{{ formatScore(item.totalScoreUnits) }} / {{ formatScore(item.maxScoreUnits) }} 分</span>
       </li>
     </ul>
     <p v-else>暂无成绩记录。</p>
@@ -76,7 +76,8 @@ function assignmentLink(item: Assignment) {
     <h2>{{ model.assignment.title }}</h2>
     <p>{{ formatDate(model.submittedAt) }} 提交 · {{ assignmentStates[model.assignment.status].label }}</p>
     <p v-if="model.assignment.status === 'PENDING_JUDGE'" role="status">已交卷。服务器正在判分。</p>
-    <dl>
+    <p v-if="model.scoresWithheld" role="status">{{ formatDate(model.assignment.deadlineAt) }} 截止后公开答案和成绩。</p>
+    <dl v-else>
       <dt>客观题</dt><dd>{{ formatScore(model.objectiveScoreUnits) }} / {{ formatScore(model.objectiveMaxUnits) }} 分</dd>
       <dt>总分</dt><dd>{{ formatScore(model.totalScoreUnits) }} / {{ formatScore(model.maxScoreUnits) }} 分</dd>
     </dl>

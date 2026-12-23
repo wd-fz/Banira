@@ -26,7 +26,7 @@ const headers = [
         <td data-label="提交时间">{{ formatDate(row.submittedAt) }}</td>
         <td data-label="状态"><AssignmentChip :status="row.status" /></td>
         <td data-label="客观题">{{ formatScore(row.objectiveScoreUnits) }} / {{ formatScore(row.objectiveMaxUnits) }}</td>
-        <td data-label="最终成绩">{{ row.totalScoreUnits == null ? '待批改' : `${formatScore(row.totalScoreUnits)} / ${formatScore(row.maxScoreUnits)}` }}</td>
+        <td data-label="最终成绩">{{ row.scoresWithheld ? '截止后公开' : row.totalScoreUnits == null ? '待批改' : `${formatScore(row.totalScoreUnits)} / ${formatScore(row.maxScoreUnits)}` }}</td>
       </template>
     </AppTable>
   </div>

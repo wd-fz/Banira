@@ -3,10 +3,11 @@ import { ApiFailure } from './api'
 import type { BaniraApi } from './api'
 import { clearPersonalDrafts, draftPersistence, editedTime, sessionDraftKey } from './draftPersistence'
 import type { CachedCopy, SubmitSnapshot } from './draftPersistence'
-import type { Answer, AnswerReview, Answers, DraftState } from './models'
+import type { Answer, AnswerReview, Answers, Attempt, DraftState } from './models'
 
 export interface ServerDraft {
   confirmed?: AnswerReview[]
+  retries?: Attempt['retries']
   revision: number
   answers: Answers
   updatedAt?: string
@@ -27,7 +28,7 @@ export async function createDraftSession(
   assignmentId: string,
   options: { versionId: string; allowPersonal: boolean; recheck: () => Promise<boolean> },
   server: ServerDraft,
-  update: (answers: Answers, state: DraftState, retry: boolean, confirmed: AnswerReview[], retryQuestion?: string) => void,
+  update: (answers: Answers, state: DraftState, retry: boolean, confirmed: AnswerReview[], attempts: Attempt['retries'], retryQuestion?: string) => void,
 ) {
   const store = draftPersistence(userId, assignmentId, options.versionId, options.allowPersonal)
   const path = `/student/assignments/${encodeURIComponent(assignmentId)}`
@@ -35,6 +36,7 @@ export async function createDraftSession(
   let revision = server.revision
   let answers = server.answers
   let confirmed = server.confirmed ?? []
+  let attempts = server.retries ?? []
   function preserveConfirmed(values: Answers) {
     return { ...values, ...Object.fromEntries(confirmed.map(item => [item.question.id, item.answer])) }
   }
@@ -51,7 +53,7 @@ export async function createDraftSession(
   let retries = 0
 
   function report() {
-    if (!disposed) update(answers, state, Boolean(submission), confirmed, submission?.questionId)
+    if (!disposed) update(answers, state, Boolean(submission), confirmed, attempts, submission?.questionId)
   }
 
   function cache() {
@@ -176,7 +178,7 @@ export async function createDraftSession(
   }
 
   function edit(questionId: string, value: Answer) {
-    if (submission || submitting || disposed || state.status === 'local-conflict' || confirmed.some(item => item.question.id === questionId)) return
+    if (submission || submitting || disposed || attempts.some(item => item.pending) || state.status === 'local-conflict' || confirmed.some(item => item.question.id === questionId)) return
     const edited = { ...answers, [questionId]: value }
     if (!bounded(edited, maxAnswerBytes)) {
       state = { status: 'error', message: '答卷超过大小限制，请缩短答案。' }
@@ -204,6 +206,7 @@ export async function createDraftSession(
       retries = 0
       revision = result.revision
       confirmed = result.confirmed ?? []
+      attempts = result.retries ?? []
       dirty = snapshot !== answers
       if (confirmed.length) answers = preserveConfirmed(answers)
       state = dirty ? { status: 'dirty' } : { status: 'saved', savedAt: result.updatedAt }
@@ -229,6 +232,7 @@ export async function createDraftSession(
     if (!remote || disposed) return
     revision = remote.revision
     confirmed = remote.confirmed ?? []
+    attempts = remote.retries ?? []
     answers = preserveConfirmed(answers)
     retries = 0
     if (choice === 'server') {
@@ -273,6 +277,7 @@ export async function createDraftSession(
         revision = result.revision
         answers = result.answers
         confirmed = result.confirmed ?? []
+        attempts = result.retries ?? []
         state = { status: 'saved', savedAt: result.updatedAt }
         cache()
         report()

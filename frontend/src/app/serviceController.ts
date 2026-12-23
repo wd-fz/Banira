@@ -319,9 +319,9 @@ export function createServiceController(router: Router, options: {
               if (!identity.personalDraftsAllowed) await setPersonalDrafts(account.id, false).catch(() => undefined)
               return true
             },
-          }, server, (answers, state, submissionRetry, confirmed, retryQuestion) => {
+          }, server, (answers, state, submissionRetry, confirmed, retries, retryQuestion) => {
             if (attemptId !== id) return
-            patchAttempt({ answers, draft: state, submissionRetry, confirmed, retryQuestion })
+            patchAttempt({ answers, draft: state, submissionRetry, confirmed, retries, retryQuestion })
             bridge.send('DRAFT_STATUS', { status: state.status === 'local-conflict' ? 'conflict' : state.status })
           })
           : undefined
@@ -329,7 +329,7 @@ export function createServiceController(router: Router, options: {
           nextDraft?.dispose()
           return
         }
-        storePage(name, path, { ...data, confirmed: server.confirmed, answers: server.answers, draft: { status: 'idle' } })
+        storePage(name, path, { ...data, confirmed: server.confirmed, retries: server.retries, answers: server.answers, draft: { status: 'idle' } })
         attemptId = id
         draft = nextDraft
         draft?.report()
@@ -524,12 +524,18 @@ export function createServiceController(router: Router, options: {
         return mutate(`/teacher/storage/${action.sourceId}/import`, 'POST', { fileId: action.fileId, templateId: action.templateId })
       case 'publish:preview': {
         const { type: _type, ...body } = action
-        return api.change('/teacher/assignments/preview', 'POST', body)
+        return { publicationPreview: await api.change<import('./models').PublicationPreview>('/teacher/assignments/preview', 'POST', body) }
       }
       case 'publish:confirm': {
         const { type: _type, ...body } = action
         return mutate('/teacher/assignments', 'POST', body)
       }
+      case 'publish:withdraw':
+        return mutate('/teacher/assignments/' + action.assignmentId + '/withdraw', 'POST')
+      case 'publish:stop':
+        return mutate('/teacher/assignments/' + action.assignmentId + '/stop', 'POST', { hideUnstarted: action.hideUnstarted })
+      case 'publish:rename':
+        return mutate('/teacher/assignments/' + action.assignmentId + '/title', 'PATCH', { title: action.title })
       case 'publish:deadline':
         return mutate(`/teacher/assignments/${action.assignmentId}`, 'PATCH', { deadlineLocal: action.deadlineLocal })
       case 'knowledge:save':

@@ -2,7 +2,10 @@
 import { Send, Tags } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { timeZoneLabel } from '../../app/format'
-import type { Publications } from '../../app/models'
+import type { PublicationInput } from '../../app/controller'
+import PublicationRules from './PublicationRules.vue'
+import PublicationSummary from './PublicationSummary.vue'
+import type { Publications, PublicationPreview, SolutionPolicy } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import { useQuery } from '../../app/useQuery'
 import AppButton from '../../ui/components/AppButton.vue'
@@ -20,7 +23,10 @@ const versionId = ref(field('version').value)
 const classIds = ref<string[]>([])
 const deadlineLocal = ref('')
 const validation = ref('')
-const question = ref<{ versionId: string; classIds: string[]; deadlineLocal: string; count: number }>()
+const title = ref('')
+const policy = ref<SolutionPolicy>('question')
+const retry = ref(false)
+const question = ref<{ input: PublicationInput; preview: PublicationPreview }>()
 const { pending, error, notice, issues, run, clear } = useOperation()
 const taggable = computed(() => props.model.versionQuestions?.[versionId.value] ?? [])
 // Optional: knowledge points only add a breakdown to 学情分析, so the editor stays folded until asked for.
@@ -29,9 +35,10 @@ const tagging = ref(false)
 async function preview() {
   validation.value = classIds.value.length ? '' : '请选择至少一个班级。'
   if (validation.value) return
-  const input = { versionId: versionId.value, classIds: [...classIds.value], deadlineLocal: deadlineLocal.value }
+  const input = { versionId: versionId.value, classIds: [...classIds.value], deadlineLocal: deadlineLocal.value,
+    title: title.value.trim(), solutionPolicy: policy.value, allowRetry: retry.value }
   const result = await run({ type: 'publish:preview', ...input })
-  if (result?.audienceCount != null) question.value = { ...input, count: result.audienceCount }
+  if (result?.publicationPreview) question.value = { input, preview: result.publicationPreview }
 }
 
 function dismiss() {
@@ -41,8 +48,8 @@ function dismiss() {
 
 async function publish() {
   if (!question.value) return
-  const { versionId, classIds, deadlineLocal, count } = question.value
-  if (await run({ type: 'publish:confirm', versionId, classIds, deadlineLocal, expectedAudienceCount: count })) {
+  const { input, preview } = question.value
+  if (await run({ type: 'publish:confirm', ...input, expectedAudienceCount: preview.audienceCount })) {
     question.value = undefined
   }
 }
@@ -60,6 +67,8 @@ async function publish() {
           <AppSelect v-model="versionId" label="作业版本" placeholder="选择版本" :options="model.versions" required :disabled="pending" />
           <AppTextField v-model="deadlineLocal" label="截止时间" type="datetime-local" :hint="'留空则无截止时间 · ' + timeZoneLabel()" :disabled="pending" />
         </div>
+        <AppTextField v-model="title" label="作业显示名称（可留空）" hint="留空使用版本名称" maxlength="160" :disabled="pending" />
+        <PublicationRules v-model:policy="policy" v-model:retry="retry" :deadline="deadlineLocal" :disabled="pending" />
         <fieldset class="publish-classes" :disabled="pending">
           <legend class="app-field-label">目标班级</legend>
           <p v-if="!model.classes.length" class="muted">暂无可发布的班级。</p>
@@ -81,11 +90,11 @@ async function publish() {
       <PublicationTable :rows="model.assignments" @page="page" />
     </section>
     <AppDialog :open="Boolean(question)" title="确认发布作业" :busy="pending" @close="dismiss">
-      <p v-if="question">作业将发布给 <strong>{{ question.count }}</strong> 名学生。{{ question.deadlineLocal ? question.deadlineLocal.replace('T', ' ') + ' 截止' : '无截止时间' }}。发布时将保存作业版本和学生名单。</p>
+      <PublicationSummary v-if="question" :preview="question.preview" />
       <AppNotice :error="error" :issues="issues" />
       <div class="dialog-actions">
         <AppButton variant="text" :disabled="pending" @click="dismiss">返回修改</AppButton>
-        <AppButton :loading="pending" :disabled="question?.count === 0" @click="publish">确认发布</AppButton>
+        <AppButton :loading="pending" :disabled="question?.preview.audienceCount === 0" @click="publish">确认发布</AppButton>
       </div>
     </AppDialog>
   </div>

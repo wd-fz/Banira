@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from flask import Blueprint, request
 from flask_login import current_user
 from pydantic import Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from ..auth import verify_reauthentication
 from ..common import ApiError, Input, begin_write, digest, iso, not_found, now, payload, role_required
@@ -21,6 +21,7 @@ from ..models import (
     McpFlow,
     McpGrant,
     McpPending,
+    Question,
     Submission,
     User,
     Version,
@@ -91,7 +92,14 @@ def review(item):
             select(Version).join(Homework).where(Version.id == key, Homework.owner_id == owner)
         )
         if version:
-            targets.append(f"作业《{version.title}》第 {version.number} 版")
+            count, total = db.session.execute(
+                select(func.count(), func.sum(Question.max_units)).where(Question.version_id == version.id)
+            ).one()
+            targets.append(f"作业《{version.title}》第 {version.number} 版，{count} 题，共 {(total or 0) / 100:g} 分")
+    if key := args.get("assignment_id"):
+        assignment = db.session.scalar(select(Assignment).where(Assignment.id == key, Assignment.owner_id == owner))
+        if assignment:
+            targets.append(f"已发布作业《{assignment.title}》")
     classes = args.get("classIds") or [args.get("class_id") or args.get("classId")]
     if classes[0]:
         groups = db.session.scalars(
@@ -116,6 +124,13 @@ def review(item):
         )
         if pupil:
             targets.append(f"学生 {pupil.display_name}（{pupil.username}）")
+    if item.tool in {"publish_assignment", "schedule_assignment", "edit_schedule", "retry_schedule"}:
+        if args.get("title"):
+            targets.append(f"显示名称《{args['title']}》")
+        labels = {"question": "逐题提交后", "submission": "整份交卷后", "deadline": "截止后"}
+        timing = labels.get(args.get("solutionPolicy", "question"), "按发布规则")
+        retry = "答错可再试一次，按最终得分计分" if args.get("allowRetry") else "不允许重试"
+        targets.append(f"{timing}公开答案，{retry}")
     if item.tool == "publish_assignment":
         targets.append(
             f"预计 {args['expectedAudienceCount']} 人，截止时间 " + (args.get("deadlineLocal") or "不限")

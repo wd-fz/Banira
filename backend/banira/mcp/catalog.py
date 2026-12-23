@@ -64,6 +64,9 @@ preview_publication POST assignments/preview
 publish_assignment POST assignments
 get_assignment GET assignments/{assignment_id}
 change_deadline PATCH assignments/{assignment_id}
+withdraw_assignment POST assignments/{assignment_id}/withdraw
+stop_assignment POST assignments/{assignment_id}/stop
+rename_assignment PATCH assignments/{assignment_id}/title
 list_schedules GET scheduled-publications
 schedule_assignment POST scheduled-publications
 get_schedule GET scheduled-publications/{plan_id}
@@ -133,8 +136,8 @@ TIPS = {
     "save_draft": "传完整 HWF v2 document 和 get_draft 最新修订，保留原有题目。",
     "commit_draft": "先校验，成功后用 versionId 预览发布。此步不发给学生。",
     "publish_assignment": "先 preview_publication，将 audienceCount 原样传入 expectedAudienceCount。",
-    "preview_publication": "返回去重人数。deadlineLocal 留空默认不限时。",
-    "change_deadline": "传 null 取消截止时间。",
+    "preview_publication": "核对版本、名称、班级、人数、分值及答案公开规则。deadlineLocal 留空默认不限时。",
+    "change_deadline": "除截止后公开答案的作业外，传 null 可取消截止时间。",
     "save_grades": "先 get_submission。100 单位为 1 分。使用最新 revision，冲突时重新核对。",
     "download_export": "完整授权直接返回 Base64 工作簿。自定义授权需在网站验证密码并下载。禁止在聊天中输入密码。",
     "generate_questions": "会把选定的教学材料传给学校配置的 AI 服务，先征得教师同意。",

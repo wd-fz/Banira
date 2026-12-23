@@ -69,10 +69,13 @@ def eligible_rows(student_id):
         .join(active_question, active_question.version_id == active_assignment.version_id)
         .join(AssignmentStudent, AssignmentStudent.assignment_id == active_assignment.id)
         .where(
-            AssignmentStudent.student_id == student_id, (active_assignment.deadline_at.is_(None) | (active_assignment.deadline_at > now())),
-            ~select(Submission.id).where(
-                Submission.assignment_id == active_assignment.id, Submission.student_id == student_id,
-            ).correlate(active_assignment).exists(),
+            AssignmentStudent.student_id == student_id, active_assignment.withdrawn_at.is_(None),
+            (active_assignment.deadline_at.is_(None) | (active_assignment.deadline_at > now())),
+            (active_assignment.solution_policy == "deadline") | (
+                active_assignment.stopped_at.is_(None) & ~select(Submission.id).where(
+                    Submission.assignment_id == active_assignment.id, Submission.student_id == student_id,
+                ).correlate(active_assignment).exists()
+            ),
             active_question.kind == Question.kind,
             active_question.public["content"].as_string() == Question.public["content"].as_string(),
         ).exists()

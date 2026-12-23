@@ -43,7 +43,7 @@ from ..models import (
 )
 from ..ops_permit import ops_actor_id, ordinary_actor
 from ..ops_permit import owner_id as teaching_owner_id
-from ..publications import freeze_publication, publication_material
+from ..publications import PublicationSettings, freeze_publication, publication_material, validate_settings
 from ..queries import (
     assignment_labels,
     attempt_status,
@@ -65,11 +65,19 @@ PREFIX = "/teacher/assignments"
 Identifier = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
 
-class PublishInput(Input):
+class PublishInput(PublicationSettings):
     versionId: Identifier
     classIds: Annotated[list[Identifier], Field(min_length=1, max_length=100)]
     deadlineLocal: Annotated[str, StringConstraints(max_length=64)] | None = None
     expectedAudienceCount: Annotated[int, Field(ge=0)] | None = None
+
+
+class StopInput(Input):
+    hideUnstarted: bool = False
+
+
+class RenameInput(Input):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
 
 
 class Deadline(Input):
@@ -136,7 +144,7 @@ def assignment_options():
         for key, title in db.session.execute(
             select(Assignment.id, Assignment.title)
             .where(
-                Assignment.owner_id == teaching_owner_id(),
+                Assignment.owner_id == teaching_owner_id(), Assignment.withdrawn_at.is_(None),
             )
             .order_by(Assignment.published_at.desc(), Assignment.id)
         )
@@ -166,6 +174,7 @@ def publication_query():
             roster.c.count,
             submissions.c.count,
             submissions.c.pending,
+            exists(select(Draft.student_id).where(Draft.assignment_id == Assignment.id)),
         )
         .outerjoin(labels, labels.c.assignment_id == Assignment.id)
         .outerjoin(
@@ -181,7 +190,7 @@ def publication_query():
 
 
 def publication_data(row):
-    assignment, label, audience, submitted, review = row
+    assignment, label, audience, submitted, review, started = row
     return {
         "id": assignment.id,
         "title": assignment.title,
@@ -191,6 +200,12 @@ def publication_data(row):
         "audienceCount": audience or 0,
         "submittedCount": submitted or 0,
         "reviewCount": review or 0,
+        "solutionPolicy": assignment.solution_policy,
+        "allowRetry": assignment.allow_retry,
+        "canWithdraw": not (started or submitted or assignment.stopped_at or assignment.withdrawn_at),
+        "stoppedAt": iso(assignment.stopped_at),
+        "withdrawnAt": iso(assignment.withdrawn_at),
+        "hideUnstarted": assignment.hide_unstarted,
     }
 
 
@@ -198,6 +213,7 @@ def publication_draft(body):
     deadline = from_local(body.deadlineLocal) if body.deadlineLocal else None
     if deadline and deadline <= now():
         raise ApiError(422, "INVALID_DATE", "截止时间须晚于现在。")
+    validate_settings(body.solutionPolicy, deadline)
     version, classes, roster = publication_material(teaching_owner_id(), body.versionId, body.classIds)
     return version, classes, deadline, roster
 
@@ -303,8 +319,17 @@ def knowledge_suggestions():
 @bp.post(PREFIX + "/preview")
 @role_required("teacher")
 def preview():
-    _, _, _, roster = publication_draft(payload(PublishInput))
-    return {"audienceCount": len({row.student_id for row in roster})}
+    body = payload(PublishInput)
+    version, classes, deadline, roster = publication_draft(body)
+    count, maximum = db.session.execute(
+        select(func.count(), func.sum(Question.max_units)).where(Question.version_id == version.id)
+    ).one()
+    return {
+        "audienceCount": len({row.student_id for row in roster}),
+        "title": body.title or version.title, "versionTitle": version.title, "versionNumber": version.number,
+        "classNames": [item.name for item in classes], "questionCount": count, "maxScoreUnits": maximum or 0,
+        "deadlineAt": iso(deadline), "solutionPolicy": body.solutionPolicy, "allowRetry": body.allowRetry,
+    }
 
 
 @bp.post(PREFIX)
@@ -315,6 +340,7 @@ def publish():
     version, classes, deadline, roster = publication_draft(body)
     assignment, count = freeze_publication(
         teaching_owner_id(), version, classes, roster, deadline, now(), expected_count=body.expectedAudienceCount,
+        title=body.title, solution_policy=body.solutionPolicy, allow_retry=body.allowRetry,
     )
     return {"id": assignment.id, "audienceCount": count, "message": f"已发布给 {count} 名学生。"}, 201
 
@@ -328,13 +354,67 @@ def publication(assignment_id):
     return publication_data(row)
 
 
+def open_publication(assignment_id):
+    assignment = owned_assignment(assignment_id)
+    if assignment.withdrawn_at or assignment.stopped_at:
+        raise ApiError(409, "PUBLICATION_CLOSED", "作业已停止收题或撤回，请刷新。")
+    return assignment
+
+
+@bp.post(PREFIX + "/<assignment_id>/withdraw")
+@write
+@role_required("teacher")
+def withdraw(assignment_id):
+    assignment = open_publication(assignment_id)
+    # Check under the same write lock as the change, even after a clean preview.
+    if any(db.session.scalar(select(model.student_id).where(model.assignment_id == assignment_id).limit(1))
+           for model in (Draft, Submission)):
+        raise ApiError(409, "ALREADY_STARTED", "已有学生保存草稿或交卷，请改用停止收题。")
+    assignment.withdrawn_at = now()
+    audit("withdraw_assignment", "assignment", assignment_id)
+    return {"message": "已撤回，学生将看不到这份作业。"}
+
+
+@bp.post(PREFIX + "/<assignment_id>/stop")
+@write
+@role_required("teacher")
+def stop(assignment_id):
+    from .student import schedule_close
+
+    assignment = open_publication(assignment_id)
+    assignment.hide_unstarted = payload(StopInput).hideUnstarted
+    assignment.stopped_at = now()
+    # Keep the original solution release time even when collection ends early.
+    for student_id in db.session.scalars(select(Draft.student_id).where(
+        Draft.assignment_id == assignment_id, (Draft.confirmed != {}) | (Draft.first_attempts != {}),
+    )):
+        schedule_close(assignment_id, student_id, assignment.stopped_at)
+    audit("stop_assignment", "assignment", assignment_id, detail={"hideUnstarted": assignment.hide_unstarted})
+    return {"message": "已停止收题，已有答卷和成绩已保留。"}
+
+
+@bp.patch(PREFIX + "/<assignment_id>/title")
+@write
+@role_required("teacher")
+def rename(assignment_id):
+    assignment = owned_assignment(assignment_id)
+    if assignment.withdrawn_at:
+        raise ApiError(409, "PUBLICATION_CLOSED", "作业已撤回。")
+    assignment.title = payload(RenameInput).title
+    audit("rename_assignment", "assignment", assignment_id)
+    return {"message": "已更新作业显示名称。"}
+
+
 @bp.patch(PREFIX + "/<assignment_id>")
 @write
 @role_required("teacher")
 def extend_deadline(assignment_id):
-    assignment = owned_assignment(assignment_id)
+    assignment = open_publication(assignment_id)
     value = payload(Deadline).deadlineLocal
     deadline = from_local(value) if value else None
+    validate_settings(assignment.solution_policy, deadline)
+    if assignment.solution_policy == "deadline" and assignment.deadline_at <= now():
+        raise ApiError(409, "ANSWERS_RELEASED", "答案已按截止时间公开，不能重新开放作答。")
     if deadline and ((assignment.deadline_at and deadline < assignment.deadline_at) or deadline <= now()):
         raise ApiError(422, "INVALID_DATE", "请选择晚于当前截止时间和现在的时间。")
     if assignment.deadline_at and assignment.deadline_at <= now() and assignment.solutions_released_at is None:
@@ -343,7 +423,7 @@ def extend_deadline(assignment_id):
         from .student import schedule_close
 
         for student_id in db.session.scalars(select(Draft.student_id).where(
-            Draft.assignment_id == assignment_id, Draft.confirmed != {},
+            Draft.assignment_id == assignment_id, (Draft.confirmed != {}) | (Draft.first_attempts != {}),
         )):
             schedule_close(assignment_id, student_id, deadline)
     assignment.deadline_at = deadline
@@ -403,7 +483,7 @@ def submissions_query():
         )
         .outerjoin(Draft, and_(Draft.assignment_id == Assignment.id, Draft.student_id == User.id))
         .where(
-            Assignment.owner_id == teaching_owner_id(),
+            Assignment.owner_id == teaching_owner_id(), Assignment.withdrawn_at.is_(None),
         )
     )
     return query, state
@@ -517,6 +597,7 @@ def review(submission_id):
                 "editable": question.kind in REVIEWABLE,
                 "scoreUnits": grade.units,
                 "feedback": grade.feedback,
+                "firstScoreUnits": answer.first_units,
                 **teacher_solution(question, rules.get(question.id, {})),
                 **(
                     {"detail": grade.detail, "tests": rules[question.id].get("tests", [])}

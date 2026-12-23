@@ -58,7 +58,7 @@ def options():
     historic = exists().where(
         AssignmentStudent.student_id == User.id,
         Assignment.id == AssignmentStudent.assignment_id,
-        Assignment.owner_id == teaching_owner_id(),
+        Assignment.owner_id == teaching_owner_id(), Assignment.withdrawn_at.is_(None),
     )
     students = db.session.execute(
         select(User.id, User.display_name)
@@ -76,7 +76,7 @@ def overview():
     """Every class with its students, and every assignment, each with its numbers: one click to the detail."""
     teacher = teaching_owner_id()
     stats = version_stats()
-    mine = Assignment.owner_id == teacher
+    mine = (Assignment.owner_id == teacher) & Assignment.withdrawn_at.is_(None)
     graded = Submission.total_units.is_not(None)
     share = case((graded & (stats.c.max_units > 0), Submission.total_units * 100.0 / stats.c.max_units))
     pending = func.coalesce(func.sum(case((submission_status() == "PENDING_REVIEW", 1), else_=0)), 0)
@@ -208,7 +208,7 @@ def facts(teacher_id=None, *, class_id=None, start=None, end=None, max_rows=None
     [submission, question, units] where units is null until graded.
     """
     teacher = teaching_owner_id() if teacher_id is None else teacher_id
-    conditions = [Assignment.owner_id == teacher]
+    conditions = [Assignment.owner_id == teacher, Assignment.withdrawn_at.is_(None)]
     if start:
         conditions.append(Assignment.published_at >= start)
     if end:
@@ -427,7 +427,7 @@ def student_view(student_id, teacher_id=None, class_id=None, start=None, end=Non
         select(AssignmentStudent.assignment_id)
         .join(Assignment, Assignment.id == AssignmentStudent.assignment_id)
         .where(
-            AssignmentStudent.student_id == student_id,
+            AssignmentStudent.student_id == student_id, Assignment.withdrawn_at.is_(None),
         )
     )
     if teacher_id:
@@ -457,6 +457,9 @@ def student_view(student_id, teacher_id=None, class_id=None, start=None, end=Non
         .where(*criteria)
         .order_by(Submission.submitted_at, Submission.id)
     ).all()
+    disclosed = select(Assignment.id).where(
+        (Assignment.solution_policy != "deadline") | (Assignment.deadline_at <= now())
+    )
     correct, total = db.session.execute(
         select(
             func.coalesce(func.sum(case((Grade.units == Question.max_units, 1), else_=0)), 0),
@@ -469,7 +472,8 @@ def student_view(student_id, teacher_id=None, class_id=None, start=None, end=Non
             Question.id == Answer.question_id,
         )
         .join(Submission, Submission.id == Answer.submission_id)
-        .where(*criteria, Question.kind.not_in(SUBJECTIVE))
+        .where(*criteria, Question.kind.not_in(SUBJECTIVE),
+               True if teacher_id else Submission.assignment_id.in_(disclosed))
     ).one()
     metrics = [
         {
