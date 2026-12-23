@@ -43,7 +43,7 @@
 | #122、#130 | 发布前核对作业和班级、公开时机、重试幂等、截止收题、撤回审计、草稿冲突与离线缓存 | `test_publication_policy.py`、`test_question_submission.py`、`programming.spec.ts` |
 | #123–#125 | 练习草稿恢复和退出、复习提醒与轮换、撤销已掌握、AI 关闭与发送预览 | `test_practice.py`、`test_ai.py`、`programming.spec.ts`、`ai.spec.ts` |
 | #133、#134 | 最低作答次数、相对班均变化、长期未交、按班级和日期筛选、匿名讲评 | `test_discussion.py`、`analytics.spec.ts`、`programming.spec.ts` |
-| #135、#139 | 分数编辑、校验定位、并发保存冲突、知识点建议、入门包各课导入和程序样例 | `test_authoring.py`、`test_intro_course.py`、`authoring.spec.ts` |
+| #135、#139 | 分数编辑、校验定位、并发保存冲突、知识点建议、原生示例与 HTML 包解析、入门包各课导入和程序样例 | `test_authoring.py`、`test_intro_course.py`、`authoring.spec.ts`、`course.spec.ts`、`lite.spec.ts` |
 | #136 | 旧数据回填、取消归档、教师与管理员恢复权限、原会话失效和历史成绩 | `test_class_recovery.py`、`school-import.spec.ts` |
 | #120、#137、#138 | 标号一致、候场名单变化、匿名投影、分布与解析的独立控制、课后报告权限 | `test_live.py`、`test_stage_capacity.py`、`live.spec.ts`、`programming.spec.ts` |
 
