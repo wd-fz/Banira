@@ -90,11 +90,11 @@ export type UiAction =
   | { type: 'draft:choose-cache'; assignmentId: string; id: string | null }
   | ({ type: 'class:create' } & ClassInput)
   | ({ type: 'class:edit'; classId: string } & ClassInput)
-  | { type: 'class:archive'; classId: string }
+  | { type: 'class:archive' | 'class:restore'; classId: string }
   | { type: 'student:create'; classId: string; username: string; displayName: string }
   | { type: 'student:batch'; classId: string; file: File }
   | { type: 'student:remove'; classId: string; studentId: string }
-  | { type: 'student:reset-password' | 'student:deactivate'; studentId: string }
+  | { type: 'student:reset-password' | 'student:deactivate' | 'student:reactivate'; studentId: string }
   | { type: 'template:import'; templateId?: string; file: File; questionsFile?: File }
   | { type: 'editor:create'; document?: HomeworkDocument }
   | { type: 'editor:import'; file: File }

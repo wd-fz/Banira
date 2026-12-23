@@ -10,7 +10,7 @@ from typing import Annotated
 
 from flask import Blueprint, current_app, request
 from pydantic import Field, StringConstraints
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 
 from ..ai.provider import student_usable
 from ..ai.provider import usable as ai_configured
@@ -25,7 +25,17 @@ from ..common import ApiError, Input, audit, iso, not_found, now, page_of, paylo
 from ..config import ROOT
 from ..jobs import Handler, enqueue, latest_heartbeat, worker_online
 from ..maintenance import backup, hash_file
-from ..models import AiUsage, AuditLog, BackgroundJob, ClassRoom, SystemSettings, User, db, identifier
+from ..models import (
+    AiUsage,
+    AuditLog,
+    BackgroundJob,
+    ClassRoom,
+    StudentSuspension,
+    SystemSettings,
+    User,
+    db,
+    identifier,
+)
 from ..ops_permit import ordinary_actor
 from ..settings import DEFAULTS, current_settings
 
@@ -167,13 +177,20 @@ def create_teacher(body):
 @role_required("admin")
 @confirm(Authorize)
 def manage_user(user_id, operation, body):
-    if operation not in {"deactivate", "revoke-sessions", "reset-password"}:
+    if operation not in {"deactivate", "reactivate", "revoke-sessions", "reset-password"}:
         not_found()
     user = get_user(user_id)
     result = {"message": "账号操作已完成。"}
     if operation == "deactivate":
         protect_admin(user)
         user.active = False
+    elif operation == "reactivate":
+        if user.role != "student":
+            not_found()
+        if user.active:
+            raise ApiError(409, "ACCOUNT_ACTIVE", "学生账号已启用。")
+        user.active = True
+        result["message"] = "学生账号已重新启用，请使用原密码重新登录。"
     elif operation == "reset-password":
         if not user.active:
             raise ApiError(409, "ACCOUNT_INACTIVE", "该账号已停用。")
@@ -181,6 +198,8 @@ def manage_user(user_id, operation, body):
         user.password_hash = hash_password(temporary)
         user.must_change_password = True
         result["credentials"] = [{"username": user.username, "temporaryPassword": temporary}]
+    if operation in {"deactivate", "reactivate"} and user.role == "student":
+        db.session.execute(delete(StudentSuspension).where(StudentSuspension.student_id == user.id))
     revoke_sessions(user)
     audit("admin_" + operation.replace("-", "_"), "user", user.id, detail={"reason": body.reason})
     return result

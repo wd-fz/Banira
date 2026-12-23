@@ -3,7 +3,7 @@ import type { ListPage, Role } from './models'
 export type AdminTab = 'overview' | 'users' | 'settings' | 'jobs' | 'audit' | 'backups' | 'updates'
 export const adminTabs: AdminTab[] = ['overview', 'users', 'settings', 'jobs', 'audit', 'backups', 'updates']
 export interface Authorization { password: string; reason: string }
-export type AccountOperation = 'deactivate' | 'revoke-sessions' | 'reset-password'
+export type AccountOperation = 'deactivate' | 'reactivate' | 'revoke-sessions' | 'reset-password'
 export interface AdminAccount { id: string; username: string; displayName: string; role: Role; active: boolean; mustChangePassword: boolean }
 export interface AdminSettings { revision: number; schoolName: string; personalDrafts: boolean; classroomLimit: number; aiEnabled: boolean }
 export interface AdminJob {

@@ -41,6 +41,14 @@ class User(UserMixin, db.Model):
         return self.active
 
 
+class StudentSuspension(db.Model):
+    """Only the owner who suspended a student can undo it. Admin locks have no such row."""
+
+    __tablename__ = "student_suspensions"
+    student_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    teacher_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+
+
 class AuthSession(db.Model):
     __tablename__ = "auth_sessions"
     id: Mapped[str] = mapped_column(primary_key=True)

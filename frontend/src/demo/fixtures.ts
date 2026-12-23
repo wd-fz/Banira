@@ -13,7 +13,7 @@ export const classInfo: ClassSummary[] = [
 ]
 
 function learner(id: string, displayName: string): Student {
-  return { id, username: id, displayName, active: true, managed: true }
+  return { id, username: id, displayName, active: true, managed: true, canReactivate: false }
 }
 
 export const rosters: Record<string, Student[]> = {

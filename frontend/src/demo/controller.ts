@@ -122,7 +122,7 @@ export function createDemoController(router: Router) {
   const administrator: Viewer = { id: 'demo-admin', role: 'admin', displayName: '演示管理员', username: 'demo-admin' }
   const classInfo = reactive(previous?.classInfo ?? structuredClone(sampleClasses))
   const rosters = reactive(previous?.rosters ?? structuredClone(sampleRosters))
-  const classOptions = computed(() => classInfo.map(item => ({ id: item.id, text: item.name })))
+  const classOptions = computed(() => classInfo.filter(item => !item.archivedAt).map(item => ({ id: item.id, text: item.name })))
   const live = demoLive(() => classOptions.value, previous?.quizzes)
   const work = reactive(previous?.work ?? [
     sampleAssignment('python-basics', sampleTitle, 4),
@@ -583,6 +583,23 @@ export function createDemoController(router: Router) {
           for (const entry of item.review.answers) entry.firstScoreUnits = item.first?.[entry.question.id]?.units
           return { ok: true }
         }
+        case 'class:archive':
+        case 'class:restore': {
+          const group = classInfo.find(item => item.id === action.classId)
+          if (!group) return { ok: false, message: '班级不存在。' }
+          group.archivedAt = action.type === 'class:archive' ? day(0) : null
+          return { ok: true, message: group.archivedAt ? '班级已归档。' : '班级已取消归档。' }
+        }
+        case 'student:reactivate':
+        case 'student:deactivate': {
+          const targets = Object.values(rosters).flat().filter(s => s.id === action.studentId && s.managed)
+          if (!targets.length) return { ok: false, message: '找不到学生。' }
+          for (const student of targets) {
+            student.active = action.type === 'student:reactivate'
+            student.canReactivate = !student.active
+          }
+          return { ok: true, message: action.type === 'student:reactivate' ? '学生账号已重新启用。' : '学生账号已停用。' }
+        }
         case 'class:create': {
           const id = crypto.randomUUID()
           classInfo.push({ id, name: action.name, grade: action.grade, memberCount: 0 })
@@ -596,7 +613,7 @@ export function createDemoController(router: Router) {
           if (!group || !members) return { ok: false, message: '班级不存在。' }
           if (action.type === 'student:create') {
             if (audience(rosters).some(item => item.username === action.username)) return { ok: false, message: '账号已存在。' }
-            members.push({ id: crypto.randomUUID(), username: action.username, displayName: action.displayName, active: true, managed: true })
+            members.push({ id: crypto.randomUUID(), username: action.username, displayName: action.displayName, active: true, managed: true, canReactivate: false })
           } else {
             const index = members.findIndex(item => item.id === action.studentId)
             if (index >= 0) members.splice(index, 1)
@@ -606,7 +623,7 @@ export function createDemoController(router: Router) {
         }
         case 'publish:preview':
         case 'publish:confirm': {
-          const recipients = Object.fromEntries(action.classIds.map(id => [id, [...(rosters[id] ?? [])]]))
+          const recipients = Object.fromEntries(action.classIds.map(id => [id, (rosters[id] ?? []).filter(item => item.active)]))
           const count = audience(recipients).length
           const deadline = action.deadlineLocal ? schoolTime(action.deadlineLocal) : Infinity
           if (action.versionId !== version.id || !count || !(deadline > Date.now())) {
