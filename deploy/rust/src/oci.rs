@@ -653,10 +653,12 @@ mod mirror_tests {
         let key = rustls::pki_types::PrivatePkcs8KeyDer::from(
             fs::read(dir.path().join("key.der")).unwrap(),
         );
-        let config = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(vec![der.clone().into()], key.into())
-            .unwrap();
+        let config = rustls::ServerConfig::builder_with_provider(crate::tls::crypto_provider())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![der.clone().into()], key.into())
+        .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let fixture = std::thread::spawn(move || {
