@@ -16,5 +16,9 @@ def upgrade():
 
 
 def downgrade():
+    if op.get_bind().scalar(sa.text(
+        "SELECT 1 FROM live_rounds WHERE explanation IS NOT NULL OR projection_mode != 'hidden' LIMIT 1"
+    )):
+        raise RuntimeError("Restore a verified backup to preserve classroom explanations and projection settings.")
     for column in ("projection_mode", "explanation_format", "explanation"):
         op.drop_column("live_rounds", column)
