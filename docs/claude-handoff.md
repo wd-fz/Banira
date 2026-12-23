@@ -20,13 +20,20 @@ Claude 接续 **Miuix 和 Konsta UI 的视觉走查及改进**。MD3 Expressive 
 | 作答进度 | `MProgressBar` | `MiuixProgressIndicator` | `Progressbar` |
 | 顶栏标题 | 文本 | `MiuixTopAppBar` | `BlockTitle` |
 | 状态标签 | `MChip` | 文本标签 | `Chip` |
-| 文本输入 | `MTextField`，密码使用原生输入框 | `MiuixInput`，密码、数值及日期使用原生输入框 | `ListInput` |
+| 文本输入 | 原生输入框 | `MiuixInput`，密码、数值及日期使用原生输入框 | `ListInput` |
 | 表单下拉选择 | 原生 `select` | 原生 `select` | `ListInput` 渲染原生 `select` |
-| 作答单选和多选 | `MRadio` / `MCheckbox` | `MiuixRadioButton` / `MiuixCheckbox` | `Radio` / `Checkbox` |
+| 作答单选和多选 | 原生单选、复选框加答题卡气泡 | 同左 | 同左 |
 | 分页 | `MPagination` | `MiuixButton` 组成的上一页和下一页 | `Button` 组成的上一页和下一页 |
 | 行内通知 | `MAlert` | 原生状态区域 | 原生状态区域 |
 
-输入框将长度、数值范围和必填约束交给浏览器。MD3E 的原生密码框避开库的溢出文本提示。作答单选组支持方向键，多选支持空格切换。表格直接渲染服务端分页结果。作业列表使用 Vue 的 `TransitionGroup`，弹簧曲线由 Motion 计算。Konsta 由工作台根部的单个 Provider 传递明暗主题。极简 HTML 有独立入口。 [组件入口](../frontend/src/ui/components/) · [应用根组件](../frontend/src/app/BaniraUi.vue) · [极简入口](../frontend/lite.html)
+输入框将长度、数值范围和必填约束交给浏览器。MD3E 的文本和密码都使用原生输入框，标签显示在框外。作答单选组支持方向键，多选支持空格切换。表格直接渲染服务端分页结果。作业列表使用 Vue 的 `TransitionGroup`，弹簧曲线由 Motion 计算。Konsta 由工作台根部的单个 Provider 传递明暗主题。极简 HTML 有独立入口。 [组件入口](../frontend/src/ui/components/) · [应用根组件](../frontend/src/app/BaniraUi.vue) · [极简入口](../frontend/lite.html)
+
+### 答题卡样式
+
+- 页面底色和卡片保持中性，主色只用于操作和当前选择。
+- 选项字母、题号和判分结果共用答题卡的气泡和格子。对错同时用图标和文字表示。 [共用样式](../frontend/src/ui/base.css) · [答题卡](../frontend/src/views/student/AnswerCard.vue)
+- 题干和选项由 `RichContent` 显示，判分后的作答由 `AnswerFeedback` 显示。作答、成绩、错题本、批改、模板和课堂的选项字母与公式保持一致。 [AnswerFeedback.vue](../frontend/src/views/student/AnswerFeedback.vue)
+- 与极简入口共用的视图不得直接引入样式，带样式的组件用 `defineAsyncComponent` 加载。
 
 ### 弹窗与底部面板
 
