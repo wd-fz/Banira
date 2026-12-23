@@ -35,6 +35,8 @@ test('Pages displays fictional update status without update service requests', a
       if (/\/api\/v1\/admin\/updates|ghcr\.io|api\.github\.com/.test(request.url())) calls.push(request.url())
     })
     await page.goto('http://127.0.0.1:' + port + '/Banira/#/admin?tab=updates')
+    // Wait for Vite to compile and mount the lazy admin route before checking its content.
+    await expect(page.locator('.banira')).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('前端演示 · 以下是虚构的维护记录')).toBeVisible()
     await expect(page.getByRole('heading', { name: '可用更新 v0.3.1' })).toBeVisible()
     await expect(page.getByRole('button', { name: '检查更新' })).toHaveCount(0)
