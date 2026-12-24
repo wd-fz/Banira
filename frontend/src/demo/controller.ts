@@ -9,7 +9,7 @@ import type {
   ClassSummary, Metric, Publication, PublicationRules, SchoolRole, Student, StudentResult, TemplateSummary, Viewer,
 } from '../app/models'
 import type { Plan, SupplementReceipt } from '../app/publications'
-import type { PracticeResult, PracticeSet, ReviewItem, ReviewState } from '../app/practice'
+import type { PracticeResult, PracticeSet, Recommendation, ReviewItem, ReviewState } from '../app/practice'
 import { demoDiscussion, demoFacts, liteAnalytics } from './analytics'
 import { demoLive } from './live'
 import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleKnowledge, sampleTitle, score, studentId, studentView } from './fixtures'
@@ -196,10 +196,11 @@ export function createDemoController(router: Router) {
       .filter(student => student.active && !used.has(student.id))
   }
   const visibleById = (id: unknown) => work.find(item => item.id === id && visibleWork(item))
-  const reviewItems = (): ReviewItem[] => work.flatMap(item => {
-    if (!item.review || delayed(item)) return []
+  // Count each publicly graded answer instance, including full marks and mastered mistakes.
+  const gradedItems = (): ReviewItem[] => work.flatMap(item => {
+    if (!item.review || !visibleWork(item) || delayed(item)) return []
     const submittedAt = item.review.submittedAt
-    return item.review.answers.filter(entry => entry.scoreUnits != null && entry.scoreUnits < entry.question.maxScoreUnits)
+    return item.review.answers.filter(entry => entry.scoreUnits != null)
       .map(entry => {
         const id = item.id + ':' + entry.question.id
         return { ...studentView(entry, true), id, assignmentId: item.id, assignmentTitle: item.title, submittedAt,
@@ -207,6 +208,23 @@ export function createDemoController(router: Router) {
           knowledge: knowledge[entry.question.id] ?? [] }
       })
   })
+  const reviewItems = (graded = gradedItems()) => graded.filter(item => item.scoreUnits < item.question.maxScoreUnits)
+  function recommendations(graded: ReviewItem[]): Recommendation[] {
+    const topics = new Map<string, Recommendation>()
+    for (const item of graded) {
+      if (item.question.type === 'short_answer' || item.question.type === 'essay') continue
+      const unresolved = item.scoreUnits < item.question.maxScoreUnits && item.state !== 'MASTERED'
+      for (const topic of new Set(item.knowledge)) {
+        const entry = topics.get(topic) ?? { topic, sampleSize: 0, missed: 0 }
+        entry.sampleSize += 1
+        entry.missed += Number(unresolved)
+        topics.set(topic, entry)
+      }
+    }
+    return [...topics.values()].filter(entry => entry.missed > 0)
+      .sort((a, b) => b.missed / (b.sampleSize + 2) - a.missed / (a.sampleSize + 2)
+        || b.missed - a.missed || b.sampleSize - a.sampleSize || a.topic.localeCompare(b.topic)).slice(0, 20)
+  }
   const reviewById = (id: unknown) => work.find(item => item.review?.id === id)
   const assignmentOptions = () => work.map(item => ({ id: item.id, text: item.title }))
   const studentOption = () => ({ id: studentId, text: users.student.displayName })
@@ -277,16 +295,13 @@ export function createDemoController(router: Router) {
       return state ? ready(state) : missing
     },
     'student-review': route => {
-      const items = reviewItems().sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))
-      const topics = items.filter(item => item.state !== 'MASTERED').flatMap(item => item.knowledge)
+      const graded = gradedItems()
+      const items = reviewItems(graded).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))
       return ready({
         items: list(items.filter(item => (!query(route, 'knowledge') || item.knowledge.includes(query(route, 'knowledge')))
           && (!query(route, 'kind') || item.question.type === query(route, 'kind'))
           && (!query(route, 'status') || item.state === query(route, 'status')))),
-        recommendations: [...new Set(topics)].map(topic => ({
-          topic, missed: topics.filter(label => label === topic).length,
-          sampleSize: questions.filter(question => knowledge[question.id]?.includes(topic)).length || 1,
-        })),
+        recommendations: recommendations(graded),
       })
     },
     'student-practice': route => {
