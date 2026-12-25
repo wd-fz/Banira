@@ -126,6 +126,8 @@ Ubuntu 原生 runner 验收两种架构和数据库，断网目标使用私有�
 
 以上隔离仅用于 CI，学校部署无需安装额外工具。
 
+[ARM64 历史升级打包](https://github.com/wd-fz/Banira/actions/runs/51804621859/job/160155664735)还遇到上游许可证下载返回 HTTP 503。现在仓库随附 CPython 和 WebAssembly 运行时的三份原始许可文件，与上游对应版本和 v0.12.0 发行包逐字节一致。打包时检查 Git 跟踪状态和 SHA-256。升级运行时时需同步核对上游许可及 `scripts/package_release.py` 中的摘要。WASM 二进制继续沿用原有下载、缓存和摘要校验。
+
 ### v0.6.0-ci.104 实测
 
 [原生运行 49549390670](https://github.com/wd-fz/Banira/actions/runs/49549390670) 的四个 offline-metrics 附件已分别核对 SHA-256。下表容量单位为字节，时间单位为秒，均取实际压缩包及还原结果。增量使用公开 v0.5.1 同架构同数据库完整包作为基础。
