@@ -1,8 +1,18 @@
 #!/usr/bin/env bash
 # Sourced by verify_experience_offline.sh. netns runs only in the disposable
 # target namespace. The resolver is real: missing hosts must hit these rules.
+declare -a netns offline
+: "${netns[0]:?missing target namespace command}" "${offline[0]:?missing target user command}"
+
 offline_dns_check() {
-  local phase=$1 table
+  local phase=$1 table family routes
+  for family in -4 -6; do
+    routes=$("${netns[@]}" ip "$family" route show default) || return 1
+    if [[ -n $routes ]]; then
+      echo "Unexpected default route at $phase ($family)" >&2
+      return 1
+    fi
+  done
   for table in iptables ip6tables; do
     "${netns[@]}" "$table" -nvxL OUTPUT | awk -v phase="$phase" -v table="$table" '
       $3 == "DROP" && /dpt:53( |$)/ { rules[$4]++; packets[$4]+=$1 }
@@ -26,7 +36,8 @@ offline_dns_start() {
   # Prove the NSS path and both transports are observable before measuring.
   # No product command runs until the controls have been verified and cleared.
   "${offline[@]}" python3 - <<'PY'
-import errno, socket
+import errno
+import socket
 try:
     socket.getaddrinfo("dns-control.banira.test.", 443, socket.AF_INET)
 except socket.gaierror:
@@ -50,6 +61,7 @@ PY
       $3 == "DROP" && /dpt:53( |$)/ && $1 > 0 { seen[$4]++ }
       END { exit !(seen["tcp"] == 1 && seen["udp"] == 1) }' || {
         echo "Offline DNS control was not detected by $table" >&2
+        "${netns[@]}" "$table" -nvxL OUTPUT >&2
         return 1
       }
     "${netns[@]}" "$table" -Z OUTPUT

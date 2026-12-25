@@ -9,9 +9,10 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 root="$work/instance"
 project="banira-offline-${GITHUB_RUN_ID:-$$}-$database"
-namespace="banira-offline-$$"
+namespace="banira-offline-${work##*.}"
+host_link="bvo$$"
+client_link="bvc$$"
 netns=(sudo ip netns exec "$namespace")
-source "$repo/scripts/offline_dns.sh"
 app=banira-offline.test
 resource="resource-offline.test"
 baseline=${BANIRA_OFFLINE_BASELINE:-v0.3.0}
@@ -53,8 +54,9 @@ cleanup() {
   fi
   if mountpoint -q "$work/small"; then sudo umount "$work/small"; fi
   sudo ip netns del "$namespace" 2>/dev/null
-  sudo rm -rf -- "/etc/netns/$namespace"
-  sudo ip link del banira-host 2>/dev/null
+  sudo rm -f -- "/etc/netns/$namespace/"{hosts,nsswitch.conf,resolv.conf}
+  sudo rmdir "/etc/netns/$namespace" 2>/dev/null
+  sudo ip link del "$host_link" 2>/dev/null
   rm -rf "$work"
   exit "$result"
 }
@@ -132,13 +134,13 @@ exec "$OFFLINE_TEST_DOCKER" "$@"
 SH
 chmod 700 "$work/tests/docker"
 sudo ip netns add "$namespace"
-sudo ip link add banira-host type veth peer name banira-client
-sudo ip link set banira-client netns "$namespace"
-sudo ip addr add 10.243.165.1/30 dev banira-host
-sudo ip link set banira-host up
-sudo ip netns exec "$namespace" ip addr add 10.243.165.2/30 dev banira-client
-sudo ip netns exec "$namespace" ip link set banira-client up
-sudo ip netns exec "$namespace" ip link set lo up
+sudo ip link add "$host_link" type veth peer name "$client_link"
+sudo ip link set "$client_link" netns "$namespace"
+sudo ip addr add 10.243.165.1/30 dev "$host_link"
+sudo ip link set "$host_link" up
+"${netns[@]}" ip addr add 10.243.165.2/30 dev "$client_link"
+"${netns[@]}" ip link set "$client_link" up
+"${netns[@]}" ip link set lo up
 # ip netns exec bind-mounts these three files for the target only. Do not
 # inherit the runner's search domains, NSS services or changing /etc/hosts.
 sudo mkdir -p "/etc/netns/$namespace"
@@ -148,6 +150,9 @@ sudo mkdir -p "/etc/netns/$namespace"
 } | sudo tee "/etc/netns/$namespace/hosts" >/dev/null
 sed 's/^hosts:.*/hosts: files dns/' /etc/nsswitch.conf | sudo tee "/etc/netns/$namespace/nsswitch.conf" >/dev/null
 printf 'nameserver 127.0.0.1\noptions attempts:1 timeout:1\n' | sudo tee "/etc/netns/$namespace/resolv.conf" >/dev/null
+# The outer script uses umask 077. The unprivileged target must be able to
+# read these public fixtures even when sudo preserves the caller's umask.
+sudo chmod 0644 "/etc/netns/$namespace/"{hosts,nsswitch.conf,resolv.conf}
 if [[ $ops_checks == 1 ]]; then
   # The Operations browser also runs on the host side of the veth.
   printf '10.243.165.1 %s\n' "$ops_host" | sudo tee -a /etc/hosts >/dev/null
@@ -159,12 +164,20 @@ ln -s "${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins/docker-compose" "$work/home/.
 offline=("${netns[@]}" setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups
   env -i "HOME=$work/home" "USER=$(id -un)" "PATH=$work/tests:$PATH" "OFFLINE_TEST_DOCKER=$OFFLINE_TEST_DOCKER"
   LANG=C.UTF-8 GH_NO_UPDATE_NOTIFIER=1 GH_NO_EXTENSION_UPDATE_NOTIFIER=1 DOCKER_HOST=unix:///var/run/docker.sock)
-test -z "$("${netns[@]}" ip route show default)"
-test -z "$("${netns[@]}" ip -6 route show default)"
+# Confirm the unprivileged process actually sees these files; ip netns
+# exec can warn and continue if an individual bind mount is unavailable.
+for config in hosts nsswitch.conf resolv.conf; do
+  "${offline[@]}" cat "/etc/$config" | sudo cmp - "/etc/netns/$namespace/$config"
+done
+for family in -4 -6; do
+  routes=$("${netns[@]}" ip "$family" route show default)
+  test -z "$routes"
+done
 if "${offline[@]}" curl --max-time 2 -fsS https://api.github.com/ -o /dev/null; then exit 1; fi
+source "$repo/scripts/offline_dns.sh"
 offline_dns_start
 for site in "$app" "$resource" "$ops_host"; do
-  "${offline[@]}" getent ahostsv4 "$site" | awk 'END {exit !NR || $1!="10.243.165.1"}'
+  "${offline[@]}" getent ahostsv4 "$site" | awk '$1!="10.243.165.1" {exit 1} END {if (!NR) exit 1}'
 done
 offline_dns_check local-hosts
 cli=("${offline[@]}" /usr/bin/env "PATH=$work/tests" "XDG_CONFIG_HOME=$work/xdg" "$native" --root "$root")
@@ -183,7 +196,6 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   fi
   fresh="$work/fresh"
   new=("$app" "$resource" --directory "$fresh" --project "$project-fresh" --http-port 18074 --https-port 18475 "${credentials[@]}")
-  test -z "$(sudo ip netns exec "$namespace" ip route show default)"
   "${offline[@]}" bash "$repo/scripts/verify_prebuilt_inputs.sh" "$native" "$package" "$work" \
     --app-host "$app" --resource-host "$resource"
   offline_dns_check input-validation
@@ -211,7 +223,6 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   "${installer[@]}" --directory "$fresh" --import-only --ingress-mode dns "${credentials[@]}" | jq -e '.verified and .ingressMode=="dns"'
   "${installer[@]}" --directory "$fresh" --import-only "${credentials[@]}" | jq -e '.verified'
   offline_dns_check repeated-import
-  test -z "$(sudo ip netns exec "$namespace" ip route show default)"
   docker cp "$(docker ps -q --filter "label=com.docker.compose.project=$project-fresh" --filter label=com.docker.compose.service=caddy)":/usr/bin/caddy "$work/caddy"
   docker ps -aq --filter "label=com.docker.compose.project=$project-fresh" | xargs -r docker rm -f
   # Independent v0.5.1 business instance; do not replace the v0.5.0 history lane below.
@@ -434,6 +445,5 @@ docker exec -i "$(service app)" python - snapshot < "$repo/scripts/lifecycle_fix
 cmp "$work/graded.json" "$work/restored.json"
 docker exec "$(service caddy)" cat /data/caddy/pki/authorities/local/root.crt | cmp "$root/config/ca.pem" -
 fingerprint | cmp "$work/keys" -
-test -z "$(sudo ip netns exec "$namespace" ip route show default)"
 offline_dns_check installation-through-rollback
 echo "Disconnected $arch/$database installation, grading and rollback passed (${next_version:-historical release})"
