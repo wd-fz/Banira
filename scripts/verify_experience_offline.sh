@@ -9,7 +9,9 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 root="$work/instance"
 project="banira-offline-${GITHUB_RUN_ID:-$$}-$database"
-namespace=banira-offline
+namespace="banira-offline-$$"
+netns=(sudo ip netns exec "$namespace")
+source "$repo/scripts/offline_dns.sh"
 app=banira-offline.test
 resource="resource-offline.test"
 baseline=${BANIRA_OFFLINE_BASELINE:-v0.3.0}
@@ -51,6 +53,7 @@ cleanup() {
   fi
   if mountpoint -q "$work/small"; then sudo umount "$work/small"; fi
   sudo ip netns del "$namespace" 2>/dev/null
+  sudo rm -rf -- "/etc/netns/$namespace"
   sudo ip link del banira-host 2>/dev/null
   rm -rf "$work"
   exit "$result"
@@ -136,19 +139,40 @@ sudo ip link set banira-host up
 sudo ip netns exec "$namespace" ip addr add 10.243.165.2/30 dev banira-client
 sudo ip netns exec "$namespace" ip link set banira-client up
 sudo ip netns exec "$namespace" ip link set lo up
-printf '10.243.165.1 %s %s %s\n' "$app" "$resource" "$ops_host" | sudo tee -a /etc/hosts >/dev/null
-offline=(sudo ip netns exec "$namespace" runuser -u "$(id -un)" -- env "PATH=$work/tests:$PATH" "OFFLINE_TEST_DOCKER=$OFFLINE_TEST_DOCKER"
-  GH_NO_UPDATE_NOTIFIER=1 HTTP_PROXY= HTTPS_PROXY= ALL_PROXY= http_proxy= https_proxy= all_proxy= DOCKER_HOST=unix:///var/run/docker.sock)
+# ip netns exec bind-mounts these three files for the target only. Do not
+# inherit the runner's search domains, NSS services or changing /etc/hosts.
+sudo mkdir -p "/etc/netns/$namespace"
+{
+  printf '127.0.0.1 localhost %s\n::1 localhost ip6-localhost\n' "$(hostname)"
+  printf '10.243.165.1 %s %s %s\n' "$app" "$resource" "$ops_host"
+} | sudo tee "/etc/netns/$namespace/hosts" >/dev/null
+sed 's/^hosts:.*/hosts: files dns/' /etc/nsswitch.conf | sudo tee "/etc/netns/$namespace/nsswitch.conf" >/dev/null
+printf 'nameserver 127.0.0.1\noptions attempts:1 timeout:1\n' | sudo tee "/etc/netns/$namespace/resolv.conf" >/dev/null
+if [[ $ops_checks == 1 ]]; then
+  # The Operations browser also runs on the host side of the veth.
+  printf '10.243.165.1 %s\n' "$ops_host" | sudo tee -a /etc/hosts >/dev/null
+fi
+# Keep the pinned Compose plugin, but no login session, runner credentials,
+# proxy variables, CLI update checks or user configuration inside the target.
+mkdir -p "$work/home/.docker/cli-plugins"
+ln -s "${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins/docker-compose" "$work/home/.docker/cli-plugins/docker-compose"
+offline=("${netns[@]}" setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups
+  env -i "HOME=$work/home" "USER=$(id -un)" "PATH=$work/tests:$PATH" "OFFLINE_TEST_DOCKER=$OFFLINE_TEST_DOCKER"
+  LANG=C.UTF-8 GH_NO_UPDATE_NOTIFIER=1 GH_NO_EXTENSION_UPDATE_NOTIFIER=1 DOCKER_HOST=unix:///var/run/docker.sock)
+test -z "$("${netns[@]}" ip route show default)"
+test -z "$("${netns[@]}" ip -6 route show default)"
 if "${offline[@]}" curl --max-time 2 -fsS https://api.github.com/ -o /dev/null; then exit 1; fi
+offline_dns_start
+for site in "$app" "$resource" "$ops_host"; do
+  "${offline[@]}" getent ahostsv4 "$site" | awk 'END {exit !NR || $1!="10.243.165.1"}'
+done
+offline_dns_check local-hosts
 cli=("${offline[@]}" /usr/bin/env "PATH=$work/tests" "XDG_CONFIG_HOME=$work/xdg" "$native" --root "$root")
 "${offline[@]}" /usr/bin/env "PATH=$work/tests" /bin/bash -c '! command -v python && ! command -v python3 && ! command -v node'
 if [[ -n ${BANIRA_PREBUILT:-} ]]; then
-  # A request to the namespace's resolver must be observable even when it fails.
-  for transport in udp tcp; do
-    sudo ip netns exec "$namespace" iptables -I OUTPUT -p "$transport" --dport 53 -j REJECT
-  done
   "${offline[@]}" python3 "$repo/scripts/measure_offline.py" "$native" "$BANIRA_PREBUILT" "$package" "$repo/offline-measurements.json" \
     --transport-dir "$repo/dist-transports"
+  offline_dns_check archive-roundtrip
   cmp "$native" "$package/managed/banira-linux-$arch"
   next_version=$(jq -er .version "$package/offline-manifest.json")
   candidate="$package/managed"
@@ -162,9 +186,11 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   test -z "$(sudo ip netns exec "$namespace" ip route show default)"
   "${offline[@]}" bash "$repo/scripts/verify_prebuilt_inputs.sh" "$native" "$package" "$work" \
     --app-host "$app" --resource-host "$resource"
+  offline_dns_check input-validation
   chmod -R a-w "$package"
   "${offline[@]}" python3 "$repo/scripts/verify_install_tui.py" --prebuilt "$package" "$fresh" "$app" "$resource"
   "${installer[@]}" "${new[@]}" --dry-run | jq -e '.tlsMode=="internal" and .imageMode=="offline"'
+  offline_dns_check installer-preview
   test ! -e "$fresh"
   if ! "${installer[@]}" "${new[@]}" --yes | tee "$work/fresh.json" |
       jq -e --arg expected "$next_version" '.runningVersion==$expected and .digest==.runningDigest and (.tls.sha256|length==64)'; then
@@ -173,19 +199,18 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
       xargs -r docker inspect --format '{{.Name}} {{.State.Status}} {{.State.Error}}'
     exit 1
   fi
+  offline_dns_check fresh-install
   "${offline[@]}" "$fresh/bin/banira" doctor | jq -e '.ok and .checks.tls.ok and .checks.worker.ok'
   if "${offline[@]}" curl --max-time 3 -fsS "https://$app:18475/api/v1/health" >/dev/null; then exit 1; fi
   "${offline[@]}" curl --max-time 10 --cacert "$fresh/config/ca.pem" -fsS "https://$app:18475/api/v1/health" -o /dev/null
+  offline_dns_check https-health
   docker exec -i "$(docker ps -q --filter "label=com.docker.compose.project=$project-fresh" --filter label=com.docker.compose.service=app)" \
     python - seed-program < "$repo/scripts/lifecycle_fixture.py" | jq -e '.fixture.submissions[0][3]==300'
   if "${installer[@]}" "${new[@]}" --yes > "$work/reinstall.json"; then exit 1; fi
   jq -e '.errorCode=="INSTANCE_EXISTS"' "$work/reinstall.json"
   "${installer[@]}" --directory "$fresh" --import-only --ingress-mode dns "${credentials[@]}" | jq -e '.verified and .ingressMode=="dns"'
   "${installer[@]}" --directory "$fresh" --import-only "${credentials[@]}" | jq -e '.verified'
-  sudo ip netns exec "$namespace" iptables -nvxL OUTPUT | \
-    awk '/dpt:53/ {n++; packets+=$1} END {if (n!=2 || packets!=0) {
-      printf "Offline DNS check failed, rules=%d packets=%d\n", n, packets > "/dev/stderr"; exit 1
-    }}'
+  offline_dns_check repeated-import
   test -z "$(sudo ip netns exec "$namespace" ip route show default)"
   docker cp "$(docker ps -q --filter "label=com.docker.compose.project=$project-fresh" --filter label=com.docker.compose.service=caddy)":/usr/bin/caddy "$work/caddy"
   docker ps -aq --filter "label=com.docker.compose.project=$project-fresh" | xargs -r docker rm -f
@@ -200,6 +225,7 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   delta_args=(offline apply-delta "$delta" --base "$base_dir" --checksum "$delta.sha256")
   "${delta_cli[@]}" offline install "$base_dir" --app-host "$app" --resource-host "$resource" --project "$project-delta" \
     --tls-mode internal --https-port 18479 --disable-http --yes | jq -e '.runningVersion=="v0.5.1"'
+  offline_dns_check delta-base
   delta_app() { docker ps -q --filter "label=com.docker.compose.project=$project-delta" --filter label=com.docker.compose.service=app; }
   docker exec -i "$(delta_app)" python - seed-program < "$repo/scripts/lifecycle_fixture.py" | jq -e '.fixture.submissions[0][3]==300'
   docker exec -i "$(delta_app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$work/delta-data"
@@ -221,16 +247,14 @@ if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   target_schema=$(jq -er '.schemaRevision | strings | select(length > 0)' "$candidate/release-manifest.json")
   jq -e --arg schema "$target_schema" --slurpfile before "$work/delta-data" \
     '. == ($before[0] | .schema = $schema)' "$work/delta-upgraded.json"
+  offline_dns_check delta-upgrade
   "${delta_cli[@]}" rollback --backup "$(jq -er .backupId "$work/delta-update.json")" --apply --yes | jq -e '.applied'
   "${delta_cli[@]}" status | jq -e '.runningVersion=="v0.5.1"'
   docker exec -i "$(delta_app)" python - snapshot < "$repo/scripts/lifecycle_fixture.py" | cmp "$work/delta-data" -
   docker ps -aq --filter "label=com.docker.compose.project=$project-delta" | xargs -r docker rm -f
   jq --slurpfile delta "$work/delta.json" '.delta=$delta[0]' "$repo/offline-measurements.json" > "$work/full-report"
   mv "$work/full-report" "$repo/offline-measurements.json"
-  sudo ip netns exec "$namespace" iptables -nvxL OUTPUT | \
-    awk '/dpt:53/ {n++; packets+=$1} END {if (n!=2 || packets!=0) {
-      printf "Offline DNS check failed, rules=%d packets=%d\n", n, packets > "/dev/stderr"; exit 1
-    }}'
+  offline_dns_check delta-rollback
   BANIRA_INGRESS_TEST_OFFLINE=1 CADDY_EXECUTABLE="$work/caddy" \
     BANIRA_INGRESS_EXTERNAL_PUBLIC_PORT=18478 BANIRA_INGRESS_EXTERNAL_APP_PORT=18540 BANIRA_INGRESS_EXTERNAL_RESOURCE_PORT=18541 \
     bash "$repo/scripts/verify_ingress_external.sh" "$native" "$package/external"
@@ -411,4 +435,5 @@ cmp "$work/graded.json" "$work/restored.json"
 docker exec "$(service caddy)" cat /data/caddy/pki/authorities/local/root.crt | cmp "$root/config/ca.pem" -
 fingerprint | cmp "$work/keys" -
 test -z "$(sudo ip netns exec "$namespace" ip route show default)"
+offline_dns_check installation-through-rollback
 echo "Disconnected $arch/$database installation, grading and rollback passed (${next_version:-historical release})"
