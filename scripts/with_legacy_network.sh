@@ -53,6 +53,6 @@ done
 test "$(docker --host "$socket" info --format '{{.DockerRootDir}}')" = "$work/data"
 pid=$(sudo systemctl show -p MainPID --value "$name-docker")
 test "$(readlink /proc/self/ns/net)" != "$(sudo readlink "/proc/$pid/ns/net")"
-sudo nsenter --target "$pid" --mount --net runuser -u "$(id -un)" -- env "PATH=$PATH" "HOME=$HOME" \
+sudo nsenter --target "$pid" --mount --net runuser -u "$(id -un)" -- env -C "$PWD" "PATH=$PATH" "HOME=$HOME" \
   "DOCKER_HOST=$socket" "LIFECYCLE_NATIVE=${LIFECYCLE_NATIVE:-}" \
   "GITHUB_RUN_ID=$GITHUB_RUN_ID" "$@"
