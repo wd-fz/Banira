@@ -21,6 +21,7 @@ cleanup() {
   if [[ -n ${unit:-} ]]; then
     systemctl --user stop "$unit"
     systemctl --user disable "$unit"
+    if [[ -n ${runtime_override:-} ]]; then rm -f "$runtime_override/ci-docker.conf"; fi
   fi
   if (( result )); then docker ps -a --filter "label=com.docker.compose.project=$project"; fi
   ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
@@ -55,7 +56,6 @@ jq -r '.commands[]' "$golden" | while IFS= read -r command; do grep -Eq "^[[:spa
 sed '/^{[$]BANIRA_.*HOST} {/a\    tls internal' "$stage/banira-v0.3.0/deploy/compose.Caddyfile" > "$root/config/compose.Caddyfile"
 printf '127.0.0.1 %s %s\n' "$app" "$resource" | sudo tee -a /etc/hosts >/dev/null
 install=(install --app-host "$app" --resource-host "$resource" --project "$project" --manifest "$manifest" --archive "$bundle")
-bash "$repo/scripts/wait_legacy_ports.sh"
 "${old[@]}" "${install[@]}" > "$stage/installed.json"
 app_id=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=app)
 caddy=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=caddy)
@@ -134,6 +134,13 @@ test "$(stat -c %a "$root/bridge/status/status.json")" = 644
 test "$(stat -c %a "$root/bridge/requests")" = 1777
 if [[ $migrate == migrate ]]; then
   unit=$(basename "$XDG_CONFIG_HOME"/systemd/user/*.service)
+  # The user service manager is outside the test shell. Scope the socket
+  # to this fixture's unit, including when the CLI replaces the unit file.
+  if [[ -n ${DOCKER_HOST:-} ]]; then
+    runtime_override="$XDG_RUNTIME_DIR/systemd/user/$unit.d"
+    mkdir -p "$runtime_override"
+    printf '[Service]\nEnvironment=DOCKER_HOST=%s\n' "$DOCKER_HOST" > "$runtime_override/ci-docker.conf"
+  fi
   systemctl --user link "$XDG_CONFIG_HOME/systemd/user/$unit"
   systemctl --user daemon-reload
   systemctl --user start "$unit"

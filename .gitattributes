@@ -1,0 +1,3 @@
+# Preserve the upstream notices byte-for-byte, including their original whitespace.
+runtime/*-LICENSE -text whitespace=-blank-at-eol,-blank-at-eof
+runtime/wasm-runtime-NOTICE -text

@@ -49,7 +49,6 @@ curl -fsSL --proto '=https' --retry 2 \
   https://github.com/wd-fz/Banira/releases/download/v0.3.0/banira-v0.3.0.tar.gz -o "$archive"
 jq -er --arg archive "$archive" '.archive.sha256 + "  " + $archive' "$manifest" | sha256sum -c -
 
-bash "$repo/scripts/wait_legacy_ports.sh"
 "$cli" --root "$root" install "${args[@]}" --dry-run | jq -e '.tlsMode=="public" and (.dns.app|index("127.0.0.1")!=null)'
 test ! -e "$root"
 "$cli" --root "$root" install "${args[@]}" --tls-mode internal | jq -e '.tls.sha256|length==64'

@@ -110,7 +110,7 @@ jobs:
           uv run --project backend --locked --no-dev --python 3.12 python scripts/package_release.py v0.3.0 "$RUNNER_TEMP/lifecycle-web"
           uv run --project backend --locked --no-dev --python 3.12 python scripts/release_manifest.py v0.3.0 "$RUNNER_TEMP/lifecycle-web"
       - name: Exercise the historical upgrade and independent rollback
-        run: bash scripts/verify_history.sh "$RUNNER_TEMP/lifecycle" sqlite "$RUNNER_TEMP/lifecycle-web"
+        run: bash scripts/with_legacy_network.sh bash scripts/verify_history.sh "$RUNNER_TEMP/lifecycle" sqlite "$RUNNER_TEMP/lifecycle-web"
 
   verify:
     needs: plan
@@ -184,7 +184,7 @@ jobs:
       - run: bash scripts/setup_test_compose.sh
       - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
       - run: bash scripts/verify_cli_upgrade.sh "$PWD/deploy/rust/target/debug/banira"
-      - run: bash scripts/verify_experience_baseline.sh sqlite "$PWD/deploy/rust/target/debug/banira" migrate
+      - run: bash scripts/with_legacy_network.sh bash scripts/verify_experience_baseline.sh sqlite "$PWD/deploy/rust/target/debug/banira" migrate
 
   ingress-baseline:
     needs: plan
@@ -199,7 +199,7 @@ jobs:
       - *checkout
       - run: bash scripts/setup_test_compose.sh
       - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
-      - run: bash scripts/verify_ingress_baseline.sh "$PWD/deploy/rust/target/debug/banira"
+      - run: bash scripts/with_legacy_network.sh bash scripts/verify_ingress_baseline.sh "$PWD/deploy/rust/target/debug/banira"
 
   ingress-managed:
     needs: plan
@@ -261,7 +261,7 @@ jobs:
       - name: Verify adoption, upgrade, separate restore, and interrupted migrations
         run: |
           export LIFECYCLE_NATIVE="$PWD/deploy/rust/target/debug/banira"
-          bash scripts/verify_history.sh "$RUNNER_TEMP/native" sqlite "$RUNNER_TEMP/native-web"
+          bash scripts/with_legacy_network.sh bash scripts/verify_history.sh "$RUNNER_TEMP/native" sqlite "$RUNNER_TEMP/native-web"
 
   tls:
     needs: plan
@@ -275,7 +275,7 @@ jobs:
           go-version: '1.24.2'
           cache: false
       - run: cargo +stable build --locked --manifest-path deploy/rust/Cargo.toml
-      - run: bash scripts/verify_experience_tls.sh "$PWD/deploy/rust/target/debug/banira"
+      - run: bash scripts/with_legacy_network.sh bash scripts/verify_experience_tls.sh "$PWD/deploy/rust/target/debug/banira"
 
   offline:
     needs: plan

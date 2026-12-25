@@ -10,7 +10,6 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
-from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
@@ -44,7 +43,7 @@ def main():
             parser.error(f"Missing {name}. Build the production frontend, SDK and sample ZIP first.")
 
     sys.path.insert(0, str(ROOT / "backend"))
-    from banira.sandbox import RUNTIME_SHA256, RUNTIME_URL, install
+    from banira.sandbox import RUNTIME_SHA256, install
 
     runtime = ROOT / "runtime" / "python-3.12.0.wasm"
     if not runtime.is_file():
@@ -52,19 +51,22 @@ def main():
     if digest(runtime) != RUNTIME_SHA256:
         parser.error("The packaged Python runtime does not match the pinned SHA-256.")
 
-    notices = {}
-    tag = RUNTIME_URL.split("/releases/download/", 1)[1].split("/", 1)[0]
-    license_root = f"https://raw.githubusercontent.com/vmware-labs/webassembly-language-runtimes/refs/tags/{tag}"
-    for name, url in {
-        "wasm-runtime-LICENSE": f"{license_root}/LICENSE",
-        "wasm-runtime-NOTICE": f"{license_root}/NOTICE",
-        "cpython-LICENSE": "https://raw.githubusercontent.com/python/cpython/v3.12.0/LICENSE",
-    }.items():
-        with urlopen(url, timeout=30) as response:
-            notices[name] = response.read()
-
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--cached"], cwd=ROOT).split(b"\0")
     files = [Path(os.fsdecode(path)) for path in tracked if path]
+    # These upstream texts ship via git ls-files. Review them with each runtime bump.
+    # Never depend on raw.githubusercontent.com being available during packaging.
+    notices = {
+        # python/cpython v3.12.0, LICENSE
+        "cpython-LICENSE": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf",
+        # vmware-labs/webassembly-language-runtimes python/3.12.0+20231211-040d5a6
+        "wasm-runtime-LICENSE": "a7e361ef8f8946dbb02df66d10999fbf96a4d118618941199cfadc19efc668b5",
+        "wasm-runtime-NOTICE": "1652f4be5875f776798c7326d772adab7f31d40364bfb88c4f211f6703536613",
+    }
+    for filename, expected in notices.items():
+        path = Path("runtime") / filename
+        if path not in files or not (ROOT / path).is_file() or (ROOT / path).is_symlink() or digest(ROOT / path) != expected:
+            parser.error(f"Missing or modified runtime notice: {path}")
+
     builds = [Path("frontend/dist"), Path("frontend/dist-ops"), Path("sdk/dist"), Path("examples/conditional-branches.zip"),
               runtime.relative_to(ROOT)]
     parents = {parent for path in files + builds for parent in path.parents}
@@ -86,10 +88,6 @@ def main():
         version_file = tarfile.TarInfo(f"{name}/release-version")
         version_file.size = len(content)
         archive.addfile(metadata(version_file), io.BytesIO(content))
-        for filename, content in notices.items():
-            item = tarfile.TarInfo(f"{name}/runtime/{filename}")
-            item.size = len(content)
-            archive.addfile(metadata(item), io.BytesIO(content))
     bundle.with_suffix(".gz.sha256").write_text(f"{digest(bundle)}  {bundle.name}\n", encoding="ascii")
     print(bundle)
 
