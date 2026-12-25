@@ -10,7 +10,6 @@ fi
 work=$(sudo mktemp -d /var/tmp/banira-legacy-XXXXXXXX)
 name=${work##*/}
 socket="unix://$work/docker.sock"
-net=(sudo ip netns exec "$name")
 cleanup() {
   local status=$?
   set +e
@@ -19,17 +18,16 @@ cleanup() {
   fi
   sudo systemctl stop "$name-docker" "$name-net" 2>/dev/null
   sudo ip netns del "$name"
-  sudo rm -rf -- "/etc/netns/$name" "$work"
+  sudo rm -rf -- "$work"
   exit "$status"
 }
 trap cleanup EXIT
 sudo chmod 711 "$work"
 sudo ip netns add "$name"
-sudo mkdir -p "/etc/netns/$name"
-sudo cp /etc/hosts "/etc/netns/$name/hosts"
+sudo cp /etc/hosts "$work/hosts"
 # User-mode networking keeps downloads on the runner's normal outbound path.
 # No host port publishing, changes to the host firewall or daemon restart.
-echo 'nameserver 10.0.2.3' | sudo tee "/etc/netns/$name/resolv.conf" >/dev/null
+echo 'nameserver 10.0.2.3' | sudo tee "$work/resolv.conf" >/dev/null
 sudo systemd-run --collect --unit="$name-net" "$(command -v slirp4netns)" \
   --configure --disable-host-loopback --netns-type=path "/run/netns/$name" tap0
 for _ in {1..50}; do
@@ -39,19 +37,22 @@ done
 sudo ip -n "$name" route show default | grep -q 'dev tap0'
 sudo ip -n "$name" link set lo up
 
-# A separate rootful engine keeps historical Compose, the original bindings
-# and the real CLI port preflight intact. Its socket is local to this job.
+# ip netns exec remounts /sys without the runner's cgroups. Join via systemd
+# instead, and hide the host containerd socket so this engine starts its own.
 echo '{}' | sudo tee "$work/daemon.json" >/dev/null
 sudo systemd-run --collect --unit="$name-docker" -p Delegate=yes \
-  "$(command -v ip)" netns exec "$name" "$(command -v dockerd)" \
-  --config-file "$work/daemon.json" --host "$socket" --pidfile "$work/docker.pid" \
-  --exec-root "$work/exec" --data-root "$work/data"
+  -p "NetworkNamespacePath=/run/netns/$name" -p TemporaryFileSystem=/run/containerd \
+  -p "BindPaths=$work/hosts:/etc/hosts" -p "BindReadOnlyPaths=$work/resolv.conf:/etc/resolv.conf" \
+  "$(command -v dockerd)" --config-file "$work/daemon.json" --host "$socket" \
+  --pidfile "$work/docker.pid" --exec-root "$work/exec" --data-root "$work/data"
 for _ in {1..60}; do
   if docker --host "$socket" info >/dev/null 2>&1; then break; fi
+  sudo systemctl is-active --quiet "$name-docker" || exit 1
   sleep .5
 done
 test "$(docker --host "$socket" info --format '{{.DockerRootDir}}')" = "$work/data"
-test "$(readlink /proc/self/ns/net)" != "$("${net[@]}" readlink /proc/self/ns/net)"
-"${net[@]}" runuser -u "$(id -un)" -- env "PATH=$PATH" "HOME=$HOME" \
+pid=$(sudo systemctl show -p MainPID --value "$name-docker")
+test "$(readlink /proc/self/ns/net)" != "$(sudo readlink "/proc/$pid/ns/net")"
+sudo nsenter --target "$pid" --mount --net runuser -u "$(id -un)" -- env "PATH=$PATH" "HOME=$HOME" \
   "DOCKER_HOST=$socket" "LIFECYCLE_NATIVE=${LIFECYCLE_NATIVE:-}" \
   "GITHUB_RUN_ID=$GITHUB_RUN_ID" "$@"
