@@ -25,9 +25,14 @@ trap cleanup EXIT
 sudo chmod 711 "$work"
 sudo ip netns add "$name"
 sudo cp /etc/hosts "$work/hosts"
+# Report real contention without logging process names or touching listeners.
+if [[ -n $(ss -H -ltn '( sport = :80 or sport = :443 )') ]]; then
+  echo 'Runner already has a listener on 80/443. Keeping both test ports inside the private network.'
+fi
 # User-mode networking keeps downloads on the runner's normal outbound path.
 # No host port publishing, changes to the host firewall or daemon restart.
 echo 'nameserver 10.0.2.3' | sudo tee "$work/resolv.conf" >/dev/null
+sudo chmod 0644 "$work/hosts" "$work/resolv.conf"
 sudo systemd-run --collect --unit="$name-net" "$(command -v slirp4netns)" \
   --configure --disable-host-loopback --netns-type=path "/run/netns/$name" tap0
 for _ in {1..50}; do
@@ -52,7 +57,8 @@ for _ in {1..60}; do
 done
 test "$(docker --host "$socket" info --format '{{.DockerRootDir}}')" = "$work/data"
 pid=$(sudo systemctl show -p MainPID --value "$name-docker")
-test "$(readlink /proc/self/ns/net)" != "$(sudo readlink "/proc/$pid/ns/net")"
+engine_net=$(sudo readlink "/proc/$pid/ns/net")
+test "$(readlink /proc/self/ns/net)" != "$engine_net"
 sudo nsenter --target "$pid" --mount --net runuser -u "$(id -un)" -- env -C "$PWD" "PATH=$PATH" "HOME=$HOME" \
   "DOCKER_HOST=$socket" "LIFECYCLE_NATIVE=${LIFECYCLE_NATIVE:-}" \
   "GITHUB_RUN_ID=$GITHUB_RUN_ID" "$@"
