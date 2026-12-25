@@ -49,19 +49,7 @@ cleanup() {
   "${compose[@]}" down --volumes
 }
 trap cleanup EXIT
-if [[ -n $candidate ]]; then bash "$repo/scripts/wait_legacy_ports.sh"; fi
-# If a bind fails during the image build, retry only that race. Never stop an unrelated process or
-# change the ports, fixture, checks or timeout to get a passing migration.
-if ! "${compose[@]}" up -d --build --wait --wait-timeout 120 2>&1 | tee "$workspace/startup.log"; then
-  if [[ -z $candidate ]] || ! grep -Eq 'failed to bind host port .*:443/tcp: address already in use' "$workspace/startup.log"; then
-    exit 1
-  fi
-  # A partially bound proxy can retain a stale port mapping after a failed start.
-  # Recreate only this fixture's proxy, retaining the volumes and all original bindings.
-  "${compose[@]}" rm -fs caddy
-  bash "$repo/scripts/wait_legacy_ports.sh"
-  "${compose[@]}" up -d --no-build --wait --wait-timeout 120
-fi
+"${compose[@]}" up -d --build --wait --wait-timeout 120
 "${compose[@]}" exec -T app python - seed < "$repo/scripts/lifecycle_fixture.py" > "$workspace/fixture.json"
 "${compose[@]}" exec -T app python - snapshot < "$repo/scripts/lifecycle_fixture.py" > "$workspace/readback.json"
 cmp "$workspace/fixture.json" "$workspace/readback.json"

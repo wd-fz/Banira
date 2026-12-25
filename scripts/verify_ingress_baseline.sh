@@ -48,7 +48,6 @@ printf '%s  %s\n' "$(jq -er .archive.sha256 "$manifest")" "$archive" | sha256sum
 chmod 0700 "$previous"
 "$previous" --version | grep -Fx 'banira 0.4.0'
 
-bash "$repo/scripts/wait_legacy_ports.sh"
 "$previous" --root "$root" install --app-host "$app" --resource-host "$resource" \
   --project "$project" --tls-mode internal --manifest "$manifest" --archive "$archive" --yes > "$stage/installed.json"
 test ! -e "$root/config/ingress.json"
