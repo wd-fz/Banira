@@ -88,7 +88,7 @@ function assignmentLink(item: Assignment) {
     <ol>
       <li v-for="entry in model.answers" :key="entry.question.id">
         <p><strong><LiteText :value="entry.question.content" /></strong></p>
-        <LiteProgram v-if="entry.question.type === 'programming'" :question="entry.question" :value="entry.answer" :checks="entry.blankMatches" />
+        <LiteProgram v-if="entry.question.type === 'programming'" :question="entry.question" :value="entry.answer" />
         <AnswerFeedback :entry="entry" lite :program-shown="entry.question.type === 'programming'" :pending-judge="model.assignment.status === 'PENDING_JUDGE'" />
         <p v-if="entry.explanation">解析：<LiteText :value="entry.explanation" /></p>
         <p v-if="entry.feedback">教师评语：<LiteText :value="entry.feedback" /></p>

@@ -48,7 +48,7 @@ const engine = useUiEngine()
 </template>
 
 <style scoped>
-.option-copy { display: grid; min-width: 0; flex: 1; }
+.option-copy { display: grid; min-width: 0; flex: 1; white-space: normal; }
 .option-copy strong { font-size: .95rem; }
 .option-copy small { font-size: .8rem; opacity: .78; }
 .option-mark { flex: none; color: var(--app-primary); }

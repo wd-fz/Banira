@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useUiController } from '../../app/controller'
+import { issueText } from '../../app/format'
 import type { SpreadsheetPreview } from '../../app/publications'
 import { useOperation } from '../../app/useOperation'
 import BusinessDownload from '../../ui/components/BusinessDownload.vue'
@@ -85,7 +86,7 @@ onUnmounted(() => {
       </template>
       <div v-if="error" role="alert">
         <p>{{ error }}</p>
-        <p v-for="issue in issues" :key="issue.path">{{ issue.path }} · {{ issue.message }}</p>
+        <p v-for="issue in issues" :key="issue.path">{{ issueText(issue) }}</p>
         <EditorButton v-if="running" :lite="lite" :disabled="pending" @click="progress(report?.id)">重新查询进度</EditorButton>
       </div>
       <template v-if="report && school">
@@ -103,7 +104,7 @@ onUnmounted(() => {
         <div v-if="report.errorCount">
           <p>发现 {{ report.errorCount }} 条错误。<BusinessDownload :path="'/teacher/imports/' + report.id + '/errors'">下载错误报告</BusinessDownload></p>
           <ul v-if="school.state === 'PREVIEW'">
-            <li v-for="issue in report.issues" :key="issue.path">{{ issue.path }} · {{ issue.message }}</li>
+            <li v-for="issue in report.issues" :key="issue.path">{{ issueText(issue) }}</li>
           </ul>
         </div>
         <template v-if="school.state === 'PREVIEW' && report.validCount">

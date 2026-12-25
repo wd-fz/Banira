@@ -439,7 +439,9 @@ test('a quick attempt opens without holding a loading card, and focused titles d
   expect(Date.now() - started).toBeLessThan(1500)
   // The card is only for slow loads; a quick open goes straight to the attempt.
   expect(await seen.evaluate(log => log.loader)).toBe(false)
-  await page.locator('.bottom-nav a').first().click()
+  // An attempt keeps the phone's bottom bar for its own buttons, so the way out is the link above the title.
+  await expect(page.locator('.bottom-nav')).toBeHidden()
+  await page.locator('.back-link').click()
   const title = page.locator('#page-title')
   await expect(title).toBeFocused()
   await expect(title).toHaveCSS('outline-style', 'none')
@@ -462,7 +464,7 @@ test('the assignment search opens as one capsule with its ring around the whole 
   expect(field!.y + field!.height).toBeLessThanOrEqual(capsule!.y + capsule!.height + .5)
 })
 
-test('student mobile progress, radio dots and recovery work before hand-in', async ({ page }) => {
+test('student mobile progress, answer bubbles and recovery work before hand-in', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   await setup(page, 'md3e')
@@ -477,19 +479,22 @@ test('student mobile progress, radio dots and recovery work before hand-in', asy
   await expect(page.locator('.choice').nth(2)).toBeInViewport({ ratio: 1 })
   const third = await page.locator('.choice').nth(2).boundingBox()
   expect(third!.y + third!.height).toBeLessThanOrEqual((await page.locator('.question-controls').boundingBox())!.y)
-  const dots = page.locator('.m3-radio-dot')
-  const scales = () => dots.evaluateAll(nodes => nodes.map(el => new DOMMatrix(getComputedStyle(el).transform).a))
+  // Only the chosen option's bubble is filled in, and the fill is a colour of its own in both modes.
+  const filled = () => page.locator('.choice .answer-bubble').evaluateAll(nodes => {
+    const painted = nodes.map(el => getComputedStyle(el).backgroundColor)
+    return nodes.map((el, index) => el.hasAttribute('data-filled') && painted.filter(color => color === painted[index]).length === 1)
+  })
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })
     await expect(page.locator('.banira')).toHaveAttribute('data-theme', colorScheme)
-    await expect.poll(scales).toEqual([0, 0, 0])
+    await expect.poll(filled).toEqual([false, false, false])
     await page.getByRole('radio').nth(1).check()
-    await expect.poll(scales).toEqual([0, 1, 0])
+    await expect.poll(filled).toEqual([false, true, false])
     await page.getByRole('button', { name: '清空作答' }).click()
-    await expect.poll(scales).toEqual([0, 0, 0])
+    await expect.poll(filled).toEqual([false, false, false])
   }
   await page.getByRole('button', { name: '撤销清空' }).click()
-  await expect.poll(scales).toEqual([0, 1, 0])
+  await expect.poll(filled).toEqual([false, true, false])
   await page.setViewportSize({ width: 320, height: 640 })
   await page.evaluate(() => scrollTo(0, 0))
   await expect(page.locator('#question-title')).toBeInViewport({ ratio: 1 })
@@ -499,9 +504,9 @@ test('student mobile progress, radio dots and recovery work before hand-in', asy
   await changes.getByRole('button', { name: '跳至第 3 题' }).click()
   await expect(page.locator('#question-title')).toBeFocused()
   await expect(page.getByRole('radio', { name: '错误' })).toBeVisible()
-  await expect.poll(scales).toEqual([0, 0])
+  await expect.poll(filled).toEqual([false, false])
   await page.getByRole('radio', { name: '错误' }).check()
-  await expect.poll(scales).toEqual([0, 1])
+  await expect.poll(filled).toEqual([false, true])
 })
 
 for (const engine of ['md3e', 'miuix', 'konsta']) {

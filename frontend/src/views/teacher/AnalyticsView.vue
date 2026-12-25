@@ -7,6 +7,7 @@ import { useUiController } from '../../app/controller'
 import { formatDate } from '../../app/format'
 import type { Analytics } from '../../app/models'
 import { useQuery } from '../../app/useQuery'
+import AppButton from '../../ui/components/AppButton.vue'
 import AppEmpty from '../../ui/components/AppEmpty.vue'
 import AppSegmented from '../../ui/components/AppSegmented.vue'
 import AppSelect from '../../ui/components/AppSelect.vue'
@@ -101,10 +102,10 @@ function exportCsv(kind: CsvKind) {
 
 <template>
   <div class="page-stack an-page">
-    <PageHeading title="学情分析" description="提交、成绩与知识点掌握情况的全面分析。可按班级和日期筛选，点击任意知识点、作业或学生查看详情。">
+    <PageHeading title="学情分析" description="点开一个知识点、一份作业或一名学生，可查看详情。">
       <template #actions>
         <div class="an-actions">
-          <button type="button" class="an-primary" :disabled="!board" @click="exportReport()"><FileText :size="18" aria-hidden="true" /> 导出分析报告</button>
+          <AppButton :disabled="!board" @click="exportReport()"><FileText :size="18" aria-hidden="true" /> 导出分析报告</AppButton>
           <details ref="exportMenu" class="an-menu">
             <summary class="outline-link"><Download :size="18" aria-hidden="true" /> 导出数据 <ChevronDown :size="16" aria-hidden="true" /></summary>
             <div class="an-menu-panel" role="group" aria-label="导出数据">
@@ -129,16 +130,18 @@ function exportCsv(kind: CsvKind) {
         </div>
       </section>
 
-      <details class="surface-card stack">
+      <details class="surface-card">
         <summary>关注提醒设置</summary>
-        <p>至少 2 份已批改作业才提醒平均低分。每份成绩先减去同次班级平均，再比较前后两段的平均差值。班级以发布时名单为准，同一次作业至少有 2 人出分。完全空白的作答不计入知识点样本。</p>
-        <div class="form-grid">
-          <AppSelect v-for="item in thresholds" :key="item.key" :label="item.label" :model-value="String(rules[item.key])"
-            :options="item.options.map(value => ({ id: String(value), text: String(value) }))"
-            @update:model-value="update({ [item.key]: $event })" />
+        <div class="stack">
+          <div class="form-grid">
+            <AppSelect v-for="item in thresholds" :key="item.key" :label="item.label" :model-value="String(rules[item.key])"
+              :options="item.options.map(value => ({ id: String(value), text: String(value) }))"
+              @update:model-value="update({ [item.key]: $event })" />
+          </div>
+          <p class="muted">至少 2 份已批改作业才提醒平均低分。每份成绩先减去同次班级平均，再比较前后两段的平均差值。班级以发布时名单为准，同一次作业至少有 2 人出分。完全空白的作答不计入知识点样本。</p>
+          <p class="muted">设置随当前页面地址保留，只影响本次分析与报告。无截止时间的作业仍可提交，单独列为长期未交。</p>
+          <div><AppButton variant="outlined" @click="update({ samples: undefined, lowRate: undefined, decline: undefined, openDays: undefined })">恢复默认提醒</AppButton></div>
         </div>
-        <p>设置随当前页面地址保留，只影响本次分析与报告。无截止时间的作业仍可提交，单独列为长期未交。</p>
-        <button type="button" class="back-link" @click="update({ samples: undefined, lowRate: undefined, decline: undefined, openDays: undefined })">恢复默认提醒</button>
       </details>
 
       <template v-if="detailOpen">
@@ -162,19 +165,11 @@ function exportCsv(kind: CsvKind) {
 
 <style scoped>
 .an-actions { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
-.an-primary {
-  display: inline-flex; align-items: center; gap: .45rem; min-height: 40px; padding: .4rem 1rem; border: 0; border-radius: 999px;
-  background: var(--app-primary); color: var(--app-on-primary); font: inherit; font-size: .92rem; font-weight: 720; cursor: pointer;
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--app-primary) 28%, transparent);
-}
-.an-primary:hover { filter: brightness(1.06); }
-.an-primary:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 3px; }
-.an-primary:disabled { opacity: .5; cursor: default; }
 .an-menu { position: relative; }
 .an-menu summary { list-style: none; cursor: pointer; }
 .an-menu summary::-webkit-details-marker { display: none; }
 .an-menu-panel {
-  position: absolute; right: 0; top: calc(100% + .4rem); z-index: 20; display: grid; min-width: 190px; padding: .35rem; border-radius: 16px;
+  position: absolute; right: 0; top: calc(100% + .4rem); z-index: 20; display: grid; min-width: 190px; padding: .35rem; border-radius: var(--app-radius-row);
   background: var(--app-surface); box-shadow: 0 14px 40px rgb(0 0 0 / .16), inset 0 0 0 1px var(--app-border);
 }
 .an-menu-panel button, .an-menu-panel a {
@@ -189,6 +184,4 @@ function exportCsv(kind: CsvKind) {
 @media (max-width: 1100px) { .an-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .an-filters > :first-child, .an-filter-meta { grid-column: 1 / -1; } }
 @media (max-width: 540px) { .an-filters { grid-template-columns: minmax(0, 1fr); } }
 .an-tabs { justify-self: start; }
-.back-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 36px; border: 0; padding: .3rem .7rem .3rem .5rem; border-radius: 999px; background: transparent; color: var(--app-primary); font: inherit; font-size: .92rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
-.back-link:hover { background: var(--app-primary-container); }
 </style>

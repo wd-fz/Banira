@@ -2,11 +2,9 @@
 export {
   BlockTitle as KonstaBlockTitle,
   Button as KonstaButton,
-  Checkbox as KonstaCheckbox,
   Chip as KonstaChip,
   ListInput as KonstaListInput,
   ListItem as KonstaListItem,
   Progressbar as KonstaProgressbar,
-  Radio as KonstaRadio,
   Toggle as KonstaToggle,
 } from 'konsta/vue'

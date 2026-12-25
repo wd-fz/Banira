@@ -44,22 +44,27 @@ async function archive(draft: TeacherDraftSummary) {
 
 <template>
   <div class="page-stack">
-    <header class="page-heading"><div><RouterLink :to="{ name: 'teacher-templates' }">作业模板</RouterLink>
+    <header class="page-heading"><div><RouterLink class="back-link" :to="{ name: 'teacher-templates' }">作业模板</RouterLink>
       <h1 v-if="!lite" id="page-title" tabindex="-1">作业草稿</h1><h2 v-else>作业草稿</h2>
-    </div></header>
+    </div>
     <div class="button-row">
       <EditorButton :lite="lite" :disabled="pending" primary @click="create">新建作业</EditorButton>
-      <label v-if="!controller.demo">导入 HWF 草稿 <input type="file" accept=".json,application/json" :disabled="pending" @change="importFile"></label>
-    </div>
+      <label v-if="!controller.demo" class="file-button">导入 HWF 草稿 <input type="file" accept=".json,application/json" :disabled="pending" @change="importFile"></label>
+    </div></header>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="!model.items.length">暂无作业草稿。</p>
-    <ul v-else class="surface-card stack">
-      <li v-for="draft in model.items" :key="draft.id">
-        <RouterLink :to="{ name: 'teacher-editor', params: { id: draft.id } }">{{ draft.title || '未命名作业' }}</RouterLink>
-        · {{ formatDate(draft.updatedAt) }} · {{ draft.versionId ? '已生成版本' : '草稿' }}
-        <EditorButton :lite="lite" :disabled="pending" @click="archive(draft)">归档</EditorButton>
-      </li>
-    </ul>
+    <p v-if="!model.items.length" class="surface-card empty-note">暂无作业草稿。</p>
+    <section v-else class="surface-card">
+      <ul class="row-list">
+        <li v-for="draft in model.items" :key="draft.id">
+          <div class="row-main">
+            <RouterLink :to="{ name: 'teacher-editor', params: { id: draft.id } }">{{ draft.title || '未命名作业' }}</RouterLink>
+            <span class="row-meta">{{ formatDate(draft.updatedAt) }} 更新</span>
+          </div>
+          <span class="app-chip ui-chip" :data-tone="draft.versionId ? 'success' : undefined">{{ draft.versionId ? '已生成版本' : '草稿' }}</span>
+          <EditorButton :lite="lite" quiet :disabled="pending" @click="archive(draft)">归档</EditorButton>
+        </li>
+      </ul>
+    </section>
     <LitePagination v-if="lite" :rows="model" />
     <Pagination v-else :total="model.total" :page-size="model.pageSize" :page="model.page" @page="page" />
   </div>

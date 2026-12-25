@@ -5,8 +5,8 @@ import { authorQuestionTypes, type AssemblyGroup, type AssemblyPreview, type Aut
 import { formatScore, questionTypes } from '../../../app/format'
 import { useOperation } from '../../../app/useOperation'
 import EditorButton from './EditorButton.vue'
-import EditorIssues from './EditorIssues.vue'
 import EditorField from './EditorField.vue'
+import EditorIssues from './EditorIssues.vue'
 import ScoreField from './ScoreField.vue'
 
 defineProps<{ lite?: boolean }>()
@@ -50,17 +50,21 @@ function resample() {
 </script>
 
 <template>
-  <details class="surface-card stack">
+  <details class="surface-card">
     <summary>随机组卷</summary>
-    <EditorField v-model="title" :lite="lite" label="试卷名称" :maxlength="160" />
-    <EditorField v-model="seed" :lite="lite" label="随机种子（可留空）" :maxlength="80" />
-    <fieldset v-for="(rule, index) in groups" :data-editor-group="index" :key="index" class="stack" :disabled="pending">
+    <div class="form-grid">
+      <EditorField v-model="title" :lite="lite" label="试卷名称" :maxlength="160" />
+      <EditorField v-model="seed" :lite="lite" label="随机种子（可留空）" :maxlength="80" />
+    </div>
+    <fieldset v-for="(rule, index) in groups" :key="index" :data-editor-group="index" class="stack part-editor" :disabled="pending">
       <legend>抽题组 {{ index + 1 }}</legend>
-      <EditorField :lite="lite" :options="kinds" label="题型" :model-value="rule.kind ?? ''"
-        @update:model-value="rule.kind = ($event || null) as AuthorQuestionType | null; rule.locked = []" />
-      <EditorField :lite="lite" :options="matches" label="知识点匹配" :model-value="rule.match" @update:model-value="rule.match = $event === 'all' ? 'all' : 'any'" />
-      <EditorField :lite="lite" label="知识点（逗号分隔）" :model-value="rule.knowledge.join(',')"
-        @update:model-value="rule.knowledge = $event.split(/[,，]/).map(value => value.trim()); rule.locked = []" />
+      <div class="form-grid">
+        <EditorField :lite="lite" :options="kinds" label="题型" :model-value="rule.kind ?? ''"
+          @update:model-value="rule.kind = ($event || null) as AuthorQuestionType | null; rule.locked = []" />
+        <EditorField :lite="lite" label="知识点（逗号分隔）" :model-value="rule.knowledge.join(',')"
+          @update:model-value="rule.knowledge = $event.split(/[,，]/).map(value => value.trim()); rule.locked = []" />
+        <EditorField :lite="lite" :options="matches" label="知识点匹配" :model-value="rule.match" @update:model-value="rule.match = $event === 'all' ? 'all' : 'any'" />
+      </div>
       <div class="form-grid">
         <EditorField :lite="lite" type="number" label="题数" :model-value="String(rule.count)" @update:model-value="rule.count = Number($event)" />
         <EditorField :lite="lite" type="number" label="最低难度" :model-value="String(rule.minDifficulty)"
@@ -69,14 +73,14 @@ function resample() {
           @update:model-value="rule.maxDifficulty = Number($event); rule.locked = []" />
         <ScoreField v-model="rule.scoreUnits" :lite="lite" optional label="每题分值（分，可留空）" />
       </div>
-      <ul v-if="result?.groups[index]">
+      <ul v-if="result?.groups[index]" class="row-list">
         <li v-for="item in result.groups[index]" :key="item.revisionId">
           <label><input type="checkbox" :checked="rule.locked.includes(item.revisionId)" @change="lock(index, item.revisionId, ($event.target as HTMLInputElement).checked)">
             锁定 {{ item.question.content }} · {{ formatScore(item.question.maxScoreUnits) }} 分
           </label>
         </li>
       </ul>
-      <EditorButton :lite="lite" :disabled="groups.length === 1" @click="groups.splice(index, 1); result = undefined">删除本组</EditorButton>
+      <EditorButton :lite="lite" quiet :disabled="groups.length === 1" @click="groups.splice(index, 1); result = undefined">删除本组</EditorButton>
     </fieldset>
     <p v-if="error" role="alert">{{ error }}</p>
     <EditorIssues :issues="issues" :lite="lite" assembly />

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { adminTabs, type AccountOperation, type AdminAccount, type AdminPage, type AdminSettings } from '../../app/admin'
+import { adminTabs, jobKinds, jobStates, type AccountOperation, type AdminAccount, type AdminPage, type AdminSettings } from '../../app/admin'
 import { useUiController, type UiAction } from '../../app/controller'
 import { formatDate } from '../../app/format'
 import { roleLabel } from '../../app/models'
@@ -17,10 +17,10 @@ const { demo, operations } = useUiController()
 const Pagination = defineAsyncComponent(() => import('../../ui/components/AppPagination.vue'))
 const labels = { overview: '概况', users: '账号', settings: '系统设置', jobs: '后台任务', audit: '操作日志', backups: '备份', updates: '系统更新' }
 const actions = { deactivate: '停用账号', 'reset-password': '重置密码', 'revoke-sessions': '撤销所有会话' }
-const { page, update, field } = useQuery()
+const { page, update, draft } = useQuery()
 const { error, pending, notice, run, clear } = useOperation()
 const settings = ref<AdminSettings>()
-const search = ref(field('q').value)
+const search = draft('q')
 const username = ref('')
 const name = ref('')
 const password = ref('')
@@ -73,7 +73,7 @@ async function confirm() {
 <template>
   <div class="page-stack">
     <header class="page-heading"><div><h1 v-if="!lite" id="page-title" tabindex="-1">管理后台</h1></div></header>
-    <nav v-if="!demo" aria-label="管理后台" class="button-row">
+    <nav v-if="!demo" aria-label="管理后台" class="tab-nav">
       <RouterLink v-for="tab in adminTabs" :key="tab" :to="{ name: 'admin-home', query: tab === 'overview' ? {} : { tab } }"
         :aria-current="model.tab === tab ? 'page' : undefined">{{ labels[tab] }}</RouterLink>
     </nav>
@@ -88,13 +88,13 @@ async function confirm() {
       <EditorField v-if="!operations" v-model="password" :lite="lite" label="当前管理员密码" type="password" :maxlength="256" />
       <EditorField v-model="reason" :lite="lite" label="操作理由" :maxlength="200" />
       <div class="button-row">
-        <EditorButton :lite="lite" :disabled="pending" @click="selection = undefined; password = ''">取消</EditorButton>
         <EditorButton :lite="lite" :disabled="pending || (!operations && !password) || !reason.trim()" primary @click="confirm">确认操作</EditorButton>
+        <EditorButton :lite="lite" quiet :disabled="pending" @click="selection = undefined; password = ''">取消</EditorButton>
       </div>
     </section>
     <section v-if="credentials?.length" aria-label="初始密码" class="surface-card stack">
       <h2>初始密码</h2>
-      <ul><li v-for="item in credentials" :key="item.username">{{ item.username }} <code>{{ item.temporaryPassword }}</code></li></ul>
+      <ul class="row-list"><li v-for="item in credentials" :key="item.username"><span class="row-main">{{ item.username }}</span> <code>{{ item.temporaryPassword }}</code></li></ul>
       <EditorButton :lite="lite" @click="credentials = undefined">完成</EditorButton>
     </section>
     <section v-if="model.tab === 'overview'" class="surface-card stack">
@@ -117,21 +117,27 @@ async function confirm() {
       </dl>
     </section>
     <template v-else-if="model.tab === 'users'">
-      <div class="button-row">
-        <EditorField v-model="search" :lite="lite" label="账号或姓名" @keyup.enter="update({ q: search || undefined })" />
-        <EditorButton :lite="lite" @click="update({ q: search || undefined })">搜索</EditorButton>
+      <form role="search" class="surface-card controls" @submit.prevent="update({ q: search || undefined })">
+        <EditorField v-model="search" :lite="lite" label="账号或姓名" />
+        <EditorButton :lite="lite" submit>搜索账号</EditorButton>
         <EditorButton :lite="lite" primary @click="choose('创建教师账号', { type: 'admin:create' })">创建教师</EditorButton>
+      </form>
+      <p v-if="!model.data.items.length" class="surface-card empty-note">没有符合条件的账号。</p>
+      <div v-else class="surface-card">
+        <ul class="row-list">
+          <li v-for="item in model.data.items" :key="item.id">
+            <span class="row-main">
+              <strong>{{ item.displayName }}</strong>
+              <span class="row-meta">{{ item.username }} · {{ roleLabel[item.role] }} · {{ item.active ? '启用' : '停用' }}</span>
+            </span>
+            <span v-if="item.active" class="row-actions">
+              <EditorButton v-for="(label, action) in actions" :key="action" :lite="lite" quiet :disabled="pending" @click="account(item, action)">{{ label }}</EditorButton>
+            </span>
+            <EditorButton v-else-if="item.role === 'student'" :lite="lite" quiet :disabled="pending"
+              @click="account(item, 'reactivate')">重新启用学生账号</EditorButton>
+          </li>
+        </ul>
       </div>
-      <ul class="surface-card stack">
-        <li v-for="item in model.data.items" :key="item.id">
-          {{ item.displayName }}（{{ item.username }}） · {{ roleLabel[item.role] }} · {{ item.active ? '启用' : '停用' }}
-          <div v-if="item.active" class="button-row">
-            <EditorButton v-for="(label, action) in actions" :key="action" :lite="lite" :disabled="pending" @click="account(item, action)">{{ label }}</EditorButton>
-          </div>
-          <EditorButton v-else-if="item.role === 'student'" :lite="lite" :disabled="pending"
-            @click="account(item, 'reactivate')">重新启用学生账号</EditorButton>
-        </li>
-      </ul>
     </template>
     <section v-else-if="model.tab === 'settings' && settings" class="surface-card stack">
       <h2>系统设置</h2>
@@ -148,25 +154,33 @@ async function confirm() {
         <EditorButton :lite="lite" @click="run({ type: 'page:reload', path: '' })">刷新状态</EditorButton>
         <EditorButton v-if="model.tab === 'backups'" :lite="lite" primary @click="choose('排队执行服务器备份', { type: 'admin:backup' })">创建备份</EditorButton>
       </div>
-      <p v-if="!model.data.items.length">暂无记录。</p>
-      <ul v-else>
+      <p v-if="!model.data.items.length" class="empty-note">暂无记录。</p>
+      <ul v-else class="row-list">
         <li v-for="item in model.data.items" :key="item.id">
-          {{ item.kind }} · {{ item.state }} · {{ formatDate(item.updatedAt) }} · {{ item.attempts }} / {{ item.maxAttempts }} 次
-          <span v-if="item.errorCode"> · {{ item.errorCode }}</span>
-          <p v-if="item.cleanupAfter">清理日期 {{ formatDate(item.cleanupAfter) }}</p>
-          <details v-if="item.sha256"><summary>SHA-256 校验值</summary>
-            <code><template v-for="(part, index) in item.sha256.match(/.{1,16}/g)" :key="index">{{ part }}<wbr></template></code>
-          </details>
+          <div class="row-main">
+            <strong>{{ jobKinds[item.kind] ?? item.kind }}</strong>
+            <span class="row-meta">{{ formatDate(item.updatedAt) }} · 已执行 {{ item.attempts }} / {{ item.maxAttempts }} 次<template v-if="item.errorCode"> · {{ item.errorCode }}</template></span>
+            <span v-if="item.cleanupAfter" class="row-meta">清理日期 {{ formatDate(item.cleanupAfter) }}</span>
+            <details v-if="item.sha256"><summary>SHA-256 校验值</summary>
+              <code><template v-for="(part, index) in item.sha256.match(/.{1,16}/g)" :key="index">{{ part }}<wbr></template></code>
+            </details>
+          </div>
+          <span class="row-meta">{{ jobStates[item.state] ?? item.state }}</span>
           <EditorButton v-if="item.kind === 'backup' && item.state === 'FAILED'" :lite="lite" @click="choose('重试备份', { type: 'admin:backup', retryId: item.id })">重试</EditorButton>
         </li>
       </ul>
     </section>
     <section v-else-if="model.tab === 'audit'" class="surface-card stack">
       <h2>操作日志</h2>
-      <ul>
+      <p v-if="!model.data.items.length" class="empty-note">暂无记录。</p>
+      <ul v-else class="row-list">
         <li v-for="item in model.data.items" :key="item.id">
-          {{ formatDate(item.createdAt) }} · {{ item.action }} · {{ item.targetType }} {{ item.targetId }}
-          <span v-if="item.detail?.reason"> · {{ item.detail.reason }}</span>
+          <span class="row-main">
+            <strong>{{ item.action }}</strong>
+            <span class="row-meta">{{ item.targetType }} {{ item.targetId }}</span>
+            <span v-if="item.detail?.reason">理由：{{ item.detail.reason }}</span>
+          </span>
+          <span class="row-meta">{{ formatDate(item.createdAt) }}</span>
         </li>
       </ul>
     </section>

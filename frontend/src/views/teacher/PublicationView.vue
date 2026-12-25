@@ -31,8 +31,8 @@ watch(() => props.model.deadlineAt, value => { deadlineLocal.value = localDateTi
     </PageHeading>
     <div class="stat-grid">
       <StatCard label="发布人数" :value="model.audienceCount" />
-      <StatCard label="已提交" :value="model.submittedCount" tone="mint" />
-      <StatCard label="待批改" :value="model.reviewCount" tone="gold" />
+      <StatCard label="已提交" :value="model.submittedCount" />
+      <StatCard label="待批改" :value="model.reviewCount" />
     </div>
     <PublicationActions :model="model" />
     <section v-if="!model.withdrawnAt && !model.stoppedAt" class="surface-card stack">

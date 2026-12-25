@@ -31,8 +31,8 @@ const headers = [
     <AppTable label="班级列表" :headers="headers" :rows="model" empty="尚未创建班级" @page="page">
       <template #default="{ row }">
         <td><RouterLink :to="{ name: 'teacher-class', params: { id: row.id } }">{{ row.name }}</RouterLink></td>
-        <td>{{ row.grade || '—' }}</td><td>{{ row.memberCount }} 人</td>
-        <td><AppChip :tone="row.archivedAt ? 'neutral' : 'success'">{{ row.archivedAt ? '已归档' : '使用中' }}</AppChip></td>
+        <td data-label="年级">{{ row.grade || '—' }}</td><td data-label="学生">{{ row.memberCount }} 人</td>
+        <td data-label="状态"><AppChip :tone="row.archivedAt ? 'neutral' : 'success'">{{ row.archivedAt ? '已归档' : '使用中' }}</AppChip></td>
       </template>
     </AppTable>
     <ClassDialog :open="open" @close="open = false" @saved="open = false; notice = $event ?? '班级已创建。'" />

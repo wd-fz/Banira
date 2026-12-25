@@ -76,4 +76,7 @@ export interface LiveQuizState extends QuizSummary {
   results?: (Explanation & { number: number; question: Question; answer: Answer; scoreUnits: number; solution: Answer })[]
 }
 
+/** Seconds as a clock reads them: 0:24, 1:30. */
+export const clockText = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+
 export const quizStateName = { LOBBY: '待开始', ACTIVE: '进行中', ENDED: '已结束', CANCELLED: '已取消' } as const

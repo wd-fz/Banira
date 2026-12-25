@@ -2,6 +2,11 @@ import type { ListPage, Role } from './models'
 
 export type AdminTab = 'overview' | 'users' | 'settings' | 'jobs' | 'audit' | 'backups' | 'updates'
 export const adminTabs: AdminTab[] = ['overview', 'users', 'settings', 'jobs', 'audit', 'backups', 'updates']
+export const jobKinds: Record<string, string> = {
+  judge: '作业判分', practice: '专项练习判分', close_attempt: '到期收卷', publication: '定时发布', backup: '服务器备份',
+  ai_request: 'AI 请求', ai_expiry: '清理 AI 记录', school_import: '全校名单导入', spreadsheet_export: 'Excel 导出', spreadsheet_expiry: '清理表格文件',
+}
+export const jobStates: Record<string, string> = { QUEUED: '等待中', RUNNING: '执行中', SUCCEEDED: '已完成', FAILED: '失败' }
 export interface Authorization { password: string; reason: string }
 export type AccountOperation = 'deactivate' | 'reactivate' | 'revoke-sessions' | 'reset-password'
 export interface AdminAccount { id: string; username: string; displayName: string; role: Role; active: boolean; mustChangePassword: boolean }

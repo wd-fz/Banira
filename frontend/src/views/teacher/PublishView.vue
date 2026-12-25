@@ -26,6 +26,8 @@ const validation = ref('')
 const title = ref('')
 const policy = ref<SolutionPolicy>('question')
 const retry = ref(false)
+// `question` outlives the dialog, so its words stay while it closes.
+const asking = ref(false)
 const question = ref<{ input: PublicationInput; preview: PublicationPreview }>()
 const { pending, error, notice, issues, run, clear } = useOperation()
 const taggable = computed(() => props.model.versionQuestions?.[versionId.value] ?? [])
@@ -38,11 +40,13 @@ async function preview() {
   const input = { versionId: versionId.value, classIds: [...classIds.value], deadlineLocal: deadlineLocal.value,
     title: title.value.trim(), solutionPolicy: policy.value, allowRetry: retry.value }
   const result = await run({ type: 'publish:preview', ...input })
-  if (result?.publicationPreview) question.value = { input, preview: result.publicationPreview }
+  if (!result?.publicationPreview) return
+  question.value = { input, preview: result.publicationPreview }
+  asking.value = true
 }
 
 function dismiss() {
-  question.value = undefined
+  asking.value = false
   clear()
 }
 
@@ -50,7 +54,7 @@ async function publish() {
   if (!question.value) return
   const { input, preview } = question.value
   if (await run({ type: 'publish:confirm', ...input, expectedAudienceCount: preview.audienceCount })) {
-    question.value = undefined
+    asking.value = false
   }
 }
 </script>
@@ -65,20 +69,20 @@ async function publish() {
       <form class="stack" @submit.prevent="preview">
         <div class="form-grid">
           <AppSelect v-model="versionId" label="作业版本" placeholder="选择版本" :options="model.versions" required :disabled="pending" />
+          <AppTextField v-model="title" label="作业显示名称（可留空）" hint="留空使用版本名称" maxlength="160" :disabled="pending" />
           <AppTextField v-model="deadlineLocal" label="截止时间" type="datetime-local" :hint="'留空则无截止时间 · ' + timeZoneLabel()" :disabled="pending" />
         </div>
-        <AppTextField v-model="title" label="作业显示名称（可留空）" hint="留空使用版本名称" maxlength="160" :disabled="pending" />
-        <PublicationRules v-model:policy="policy" v-model:retry="retry" :deadline="deadlineLocal" :disabled="pending" />
-        <fieldset class="publish-classes" :disabled="pending">
-          <legend class="app-field-label">目标班级</legend>
+        <fieldset class="check-group" :disabled="pending">
+          <legend>目标班级</legend>
           <p v-if="!model.classes.length" class="muted">暂无可发布的班级。</p>
           <label v-for="item in model.classes" :key="item.id">
             <input v-model="classIds" type="checkbox" :value="item.id" @change="validation = ''" />
             {{ item.text }}
           </label>
         </fieldset>
-        <AppNotice v-if="!question" :error="validation || error" :issues="issues" :notice="notice" />
-        <div><AppButton type="submit" :loading="pending && !question" :disabled="!model.versions.length || !model.classes.length"><Send :size="17" aria-hidden="true" /> 预览发布</AppButton></div>
+        <PublicationRules v-model:policy="policy" v-model:retry="retry" :deadline="deadlineLocal" :disabled="pending" />
+        <AppNotice v-if="!asking" :error="validation || error" :issues="issues" :notice="notice" />
+        <div><AppButton type="submit" :loading="pending && !asking" :disabled="!model.versions.length || !model.classes.length"><Send :size="17" aria-hidden="true" /> 预览发布</AppButton></div>
       </form>
     </section>
     <div v-if="versionId && taggable.length && !tagging">
@@ -89,7 +93,7 @@ async function publish() {
       <div class="section-heading"><h2>发布记录</h2></div>
       <PublicationTable :rows="model.assignments" @page="page" />
     </section>
-    <AppDialog :open="Boolean(question)" title="确认发布作业" :busy="pending" @close="dismiss">
+    <AppDialog :open="asking" title="确认发布作业" :busy="pending" @close="dismiss">
       <PublicationSummary v-if="question" :preview="question.preview" />
       <AppNotice :error="error" :issues="issues" />
       <div class="dialog-actions">
@@ -99,14 +103,3 @@ async function publish() {
     </AppDialog>
   </div>
 </template>
-
-<style scoped>
-.publish-classes { display: flex; flex-wrap: wrap; gap: .5rem; }
-.publish-classes label {
-  display: flex; align-items: center; gap: .46rem; border: 1px solid var(--app-border);
-  border-radius: 12px; background: var(--app-surface-low); padding: .45rem .72rem;
-}
-.publish-classes legend { margin-bottom: .32rem; }
-.publish-classes input { accent-color: var(--app-primary); width: 17px; height: 17px; }
-.publish-classes label:has(input:checked) { background: var(--app-primary-container); }
-</style>

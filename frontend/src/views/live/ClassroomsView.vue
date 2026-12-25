@@ -11,6 +11,7 @@ import { usePageRefresh } from '../../app/usePageRefresh'
 import LitePagination from '../../lite/LitePagination.vue'
 import EditorButton from '../teacher/editor/EditorButton.vue'
 import EditorField from '../teacher/editor/EditorField.vue'
+import IssueList from '../../ui/components/IssueList.vue'
 
 const props = defineProps<{ model: QuizList; lite?: boolean }>()
 const Pagination = defineAsyncComponent(() => import('../../ui/components/AppPagination.vue'))
@@ -27,6 +28,8 @@ const q = ref('')
 const candidates = ref<ListPage<{ id: string; text: string; kind: string }>>()
 const selected = ref<{ id: string; text: string }[]>([])
 const selectedIds = computed(() => new Set(selected.value.map(item => item.id)))
+
+const room = (id: string) => ({ name: teacher.value ? 'teacher-live-room' : 'student-live-room', params: { id } })
 
 function begin() {
   input.value = { title: '', classIds: [], source: 'version', questionIds: [], durationSeconds: 30, allowChanges: true }
@@ -64,35 +67,40 @@ async function create() {
 
 <template>
   <div class="page-stack">
-    <header class="page-heading"><div><h1 v-if="!lite" id="page-title" tabindex="-1">实时课堂</h1></div></header>
-    <p v-if="demo">演示课堂使用虚构的学生和题目。</p>
-    <div class="button-row">
+    <header class="page-heading">
+      <div>
+        <h1 v-if="!lite" id="page-title" tabindex="-1">实时课堂</h1>
+        <p v-if="demo">演示课堂使用虚构的学生和题目。</p>
+      </div>
       <EditorButton v-if="teacher" :lite="lite" :disabled="pending" primary @click="begin">创建课堂测验</EditorButton>
       <EditorButton v-else :lite="lite" @click="refresh">刷新课堂</EditorButton>
-    </div>
+    </header>
     <p v-if="error" role="alert">{{ error }}</p>
-    <ul v-if="issues.length"><li v-for="issue in issues" :key="issue.path">{{ issue.path }} · {{ issue.message }}</li></ul>
+    <IssueList :issues="issues" />
     <section v-if="input" class="surface-card stack">
       <h2>新建课堂测验</h2>
       <EditorField v-model="input.title" :lite="lite" label="测验名称" :maxlength="160" :disabled="pending" />
-      <fieldset :disabled="pending"><legend>开始时冻结参加名单</legend>
+      <fieldset class="check-group" :disabled="pending"><legend>参加班级（名单在开始测验时确定）</legend>
+        <p v-if="!model.classes?.length">还没有班级，请先到班级管理中创建。</p>
         <p v-for="item in model.classes" :key="item.id">
           <label><input v-model="input.classIds" type="checkbox" :value="item.id"> {{ item.text }}</label>
         </p>
       </fieldset>
-      <EditorField :lite="lite" label="默认每题时长（秒）" type="number" :model-value="String(input.durationSeconds)"
-        :disabled="pending" @update:model-value="input.durationSeconds = Number($event)" />
+      <div class="form-grid">
+        <EditorField :lite="lite" label="默认每题时长（秒）" type="number" :model-value="String(input.durationSeconds)"
+          :disabled="pending" @update:model-value="input.durationSeconds = Number($event)" />
+        <EditorField :lite="lite" label="题目来源" :options="sourceChoices" :model-value="input.source" :disabled="pending"
+          @update:model-value="input.source = $event as QuizInput['source']; selectSource('')" />
+        <EditorField v-if="input.source === 'version'" :lite="lite" label="作业版本"
+          :options="[{ id: '', text: '选择版本' }, ...(model.versions ?? [])]" :model-value="input.sourceId ?? ''"
+          :disabled="pending" @update:model-value="selectSource" />
+      </div>
       <label><input v-model="input.allowChanges" type="checkbox" :disabled="pending"> 开放期间允许修改答案</label>
-      <EditorField :lite="lite" label="题目来源" :options="sourceChoices" :model-value="input.source" :disabled="pending"
-        @update:model-value="input.source = $event as QuizInput['source']; selectSource('')" />
-      <EditorField v-if="input.source === 'version'" :lite="lite" label="作业版本"
-        :options="[{ id: '', text: '选择版本' }, ...(model.versions ?? [])]" :model-value="input.sourceId ?? ''"
-        :disabled="pending" @update:model-value="selectSource" />
-      <div class="button-row">
+      <div class="controls">
         <EditorField v-model="q" :lite="lite" label="搜索可选题目" @keyup.enter="find(1)" />
         <EditorButton :lite="lite" :disabled="pending || (input.source === 'version' && !input.sourceId)" @click="find()">搜索</EditorButton>
       </div>
-      <fieldset v-if="candidates" :disabled="pending"><legend>选择题目，按选中顺序开放</legend>
+      <fieldset v-if="candidates" class="check-list" :disabled="pending"><legend>选择题目，按选中顺序开放</legend>
         <p v-if="!candidates.items.length">没有符合条件的客观题。</p>
         <p v-for="item in candidates.items" :key="item.id">
           <label><input type="checkbox" :checked="selectedIds.has(item.id)"
@@ -106,24 +114,36 @@ async function create() {
           <EditorButton :lite="lite" :disabled="candidates.page * candidates.pageSize >= candidates.total" @click="find(candidates.page + 1)">下一页题目</EditorButton>
         </div>
       </fieldset>
-      <details v-if="selected.length"><summary>已选 {{ selected.length }} 题</summary>
-        <ol><li v-for="item in selected" :key="item.id">{{ item.text }}
-          <EditorButton :lite="lite" :disabled="pending" @click="choose(item.id)">移除</EditorButton>
+      <details v-if="selected.length"><summary>已选 {{ selected.length }} 题，查看开放顺序</summary>
+        <ol class="row-list"><li v-for="(item, index) in selected" :key="item.id">
+          <span class="row-main">{{ lite ? '' : `${index + 1}. ` }}{{ item.text }}</span>
+          <EditorButton :lite="lite" quiet :disabled="pending" @click="choose(item.id)">移除</EditorButton>
         </li></ol>
       </details>
       <div class="button-row">
-        <EditorButton :lite="lite" :disabled="pending" @click="input = undefined">取消</EditorButton>
         <EditorButton :lite="lite" primary :disabled="pending || !input.title.trim() || !input.classIds.length || !selected.length"
           @click="create">保存课堂测验</EditorButton>
+        <EditorButton :lite="lite" quiet :disabled="pending" @click="input = undefined">取消</EditorButton>
       </div>
     </section>
-    <p v-if="!model.quizzes.items.length">暂无课堂测验。</p>
-    <ul v-else class="surface-card stack">
-      <li v-for="quiz in model.quizzes.items" :key="quiz.id">
-        <RouterLink :to="{ name: teacher ? 'teacher-live-room' : 'student-live-room', params: { id: quiz.id } }">{{ quiz.title }}</RouterLink>
-        · {{ !teacher && quiz.state === 'LOBBY' ? '可提前加入候场' : quizStateName[quiz.state] }} · {{ formatDate(quiz.createdAt) }}
-      </li>
-    </ul>
+    <p v-if="!model.quizzes.items.length" class="surface-card empty-note">
+      {{ teacher ? '还没有课堂测验。' : '暂无课堂测验。教师创建测验后，会出现在这里。' }}
+    </p>
+    <section v-else class="surface-card">
+      <ul class="row-list">
+        <li v-for="quiz in model.quizzes.items" :key="quiz.id">
+          <div class="row-main">
+            <RouterLink :to="room(quiz.id)">{{ quiz.title }}</RouterLink>
+            <span class="row-meta">{{ formatDate(quiz.createdAt) }} 创建</span>
+          </div>
+          <span class="app-chip ui-chip" :data-tone="quiz.state === 'ACTIVE' ? 'primary' : undefined">{{ quizStateName[quiz.state] }}</span>
+          <template v-if="!teacher && (quiz.state === 'ACTIVE' || quiz.state === 'LOBBY')">
+            <span v-if="lite"> · {{ quiz.state === 'LOBBY' ? '可提前加入候场' : '可以加入' }}</span>
+            <EditorButton v-else :primary="quiz.state === 'ACTIVE'" :to="room(quiz.id)">{{ quiz.state === 'LOBBY' ? '提前加入候场' : '进入课堂' }}</EditorButton>
+          </template>
+        </li>
+      </ul>
+    </section>
     <LitePagination v-if="lite" :rows="model.quizzes" />
     <Pagination v-else :total="model.quizzes.total" :page="model.quizzes.page" :page-size="model.quizzes.pageSize" @page="page" />
   </div>

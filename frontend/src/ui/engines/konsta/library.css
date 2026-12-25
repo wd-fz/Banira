@@ -6,9 +6,9 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "konsta/theme.css";
 
-@source "../../../../node_modules/konsta/vue/components/{BlockTitle,Button,Checkbox,Chip,ListInput,ListItem,Progressbar,Radio,Toggle}.vue";
-@source "../../../../node_modules/konsta/shared/classes/{BlockTitle,Button,Checkbox,Chip,ListInput,ListItem,Progressbar,Radio,Toggle}Classes.js";
-@source "../../../../node_modules/konsta/shared/colors/{BlockTitle,Button,Checkbox,Chip,ListInput,ListItem,Progressbar,Radio,Toggle}Colors.js";
+@source "../../../../node_modules/konsta/vue/components/{BlockTitle,Button,Chip,ListInput,ListItem,Progressbar,Toggle}.vue";
+@source "../../../../node_modules/konsta/shared/classes/{BlockTitle,Button,Chip,ListInput,ListItem,Progressbar,Toggle}Classes.js";
+@source "../../../../node_modules/konsta/shared/colors/{BlockTitle,Button,Chip,ListInput,ListItem,Progressbar,Toggle}Colors.js";
 @source "../../../../node_modules/konsta/vue/components/icons";
 @source "../../components/App{Button,Chip,Option,Progress,Segmented,Select,Switch,TopbarTitle}.vue";
 /* Keep the Toggle thumb solid when pressed. */
@@ -38,9 +38,14 @@
   .konsta-button { gap: .4rem; padding-inline: 1rem; }
   .konsta-button[data-size="sm"] { height: 2.5rem; }
   .konsta-button[data-size="xs"] { padding-inline: .75rem; }
+  /* Konsta letters these in its brand colour, which is too faint on dark cards and on its own tint. */
+  .konsta-button:where([data-variant="text"], [data-variant="outlined"]):where(:not(:disabled, .k-color-brand-red)) { color: var(--app-primary); }
+  .konsta-button:where([data-variant="tonal"]:not(:disabled, .k-color-brand-red)) { color: var(--app-on-primary-container); }
   .switch-row:has(input:focus-visible) { outline: 2px solid var(--app-focus-ring); outline-offset: 3px; }
   :is(.konsta-select, .konsta-text-field) { border-radius: 13px; background: var(--app-surface-container); }
   :is(.konsta-select, .konsta-text-field):focus-within { outline: 2px solid var(--app-focus-ring); }
+  /* Konsta expects Tailwind's reset, which Banira leaves out: without this the browser draws its own frame inside the field. */
+  .konsta-text-field :is(input, textarea) { border: 0; }
   .konsta-select select { border: 0; padding-inline-end: 1.4rem; color: inherit; }
   :is(.konsta-select, .konsta-text-field) .hairline-b::after { display: none; }
   .topbar-start { min-width: 0; }

@@ -41,11 +41,11 @@ const gap = (own: number | null, cohort: number | null) => own == null || cohort
     </section>
 
     <div class="an-kpis">
-      <div class="an-kpi" :data-level="level(stat.assigned ? stat.submitted * 100 / stat.assigned : null)"><span class="an-kpi-label">提交</span><span class="an-kpi-value">{{ stat.submitted }}<small>/ {{ stat.assigned }}</small></span><span class="an-kpi-detail">逾期未交 {{ stat.missing }} 份 · 长期未交 {{ stat.overdueOpen }} 份</span></div>
-      <div class="an-kpi" :data-level="level(stat.best)"><span class="an-kpi-label">最高 / 最低</span><span class="an-kpi-value">{{ percent(stat.best) }}<small>/ {{ percent(stat.worst) }}</small></span></div>
-      <div class="an-kpi" :data-level="stat.trend == null ? 'none' : stat.trend >= 0 ? 'high' : 'low'"><span class="an-kpi-label">相对班均趋势</span>
+      <div class="an-kpi"><span class="an-kpi-label">提交</span><span class="an-kpi-value">{{ stat.submitted }}<small>/ {{ stat.assigned }}</small></span><span class="an-kpi-detail">逾期未交 {{ stat.missing }} 份 · 长期未交 {{ stat.overdueOpen }} 份</span></div>
+      <div class="an-kpi"><span class="an-kpi-label">最高 / 最低</span><span class="an-kpi-value">{{ percent(stat.best) }}<small>/ {{ percent(stat.worst) }}</small></span></div>
+      <div class="an-kpi"><span class="an-kpi-label">相对班均趋势</span>
         <span class="an-kpi-value">{{ stat.trend == null ? '—' : `${stat.trend > 0 ? '+' : ''}${stat.trend}` }}<small v-if="stat.trend != null">个百分点</small></span><span class="an-kpi-detail">{{ stat.comparisons }} 份可比作业，后半段减前半段</span></div>
-      <div v-if="detail.knowledge.length" class="an-kpi" :data-level="stat.weakest.length ? 'low' : 'high'"><span class="an-kpi-label">薄弱知识点</span><span class="an-kpi-value">{{ stat.weakest.length }}<small>个</small></span><span class="an-kpi-detail">{{ stat.weakest.slice(0, 3).map(name => `${name}（${stat.evidence.get(name)} 次）`).join('、') || '无' }}</span></div>
+      <div v-if="detail.knowledge.length" class="an-kpi"><span class="an-kpi-label">薄弱知识点</span><span class="an-kpi-value">{{ stat.weakest.length }}<small>个</small></span><span class="an-kpi-detail">{{ stat.weakest.slice(0, 3).map(name => `${name}（${stat.evidence.get(name)} 次）`).join('、') || '无' }}</span></div>
     </div>
 
     <section class="surface-card an-card" aria-labelledby="sd-insights">

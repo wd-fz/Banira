@@ -36,8 +36,8 @@ async function confirm() {
     <p v-else-if="model.stoppedAt" role="status">已于 {{ formatDate(model.stoppedAt) }} 停止收题。{{ model.hideUnstarted ? '已对未开始的学生隐藏。' : '' }}</p>
     <div v-if="!action && !model.withdrawnAt" class="button-row">
       <EditorButton :lite="lite" :disabled="pending" @click="action = 'rename'">修改显示名称</EditorButton>
-      <EditorButton v-if="model.canWithdraw" :lite="lite" :disabled="pending" @click="action = 'withdraw'">撤回作业</EditorButton>
-      <EditorButton v-if="!model.stoppedAt" :lite="lite" :disabled="pending" @click="action = 'stop'">停止收题</EditorButton>
+      <EditorButton v-if="!model.stoppedAt" :lite="lite" quiet :disabled="pending" @click="action = 'stop'">停止收题</EditorButton>
+      <EditorButton v-if="model.canWithdraw" :lite="lite" quiet :disabled="pending" @click="action = 'withdraw'">撤回作业</EditorButton>
     </div>
     <fieldset v-if="action" class="stack" :disabled="pending">
       <legend>{{ model.title }} · {{ model.classLabel }}</legend>
@@ -49,10 +49,10 @@ async function confirm() {
         <label><input v-model="hide" type="checkbox"> 对未开始的学生隐藏作业</label>
       </template>
       <div class="button-row">
-        <EditorButton :lite="lite" :disabled="pending" @click="action = undefined; clear()">取消</EditorButton>
         <EditorButton :lite="lite" primary :disabled="pending || (action === 'rename' && !title.trim())" @click="confirm">
           {{ action === 'rename' ? '保存显示名称' : action === 'withdraw' ? '确认撤回' : '确认停止收题' }}
         </EditorButton>
+        <EditorButton :lite="lite" quiet :disabled="pending" @click="action = undefined; clear()">取消</EditorButton>
       </div>
     </fieldset>
     <LiteNotice :notice="notice" :error="error" :issues="issues" />

@@ -12,6 +12,7 @@ import { useQuery } from '../../app/useQuery'
 import LitePagination from '../../lite/LitePagination.vue'
 import EditorButton from './editor/EditorButton.vue'
 import EditorField from './editor/EditorField.vue'
+import IssueList from '../../ui/components/IssueList.vue'
 
 const props = defineProps<{ model: ExportsPage; lite?: boolean }>()
 const Pagination = defineAsyncComponent(() => import('../../ui/components/AppPagination.vue'))
@@ -22,6 +23,7 @@ const names: Record<ExportKind, string> = {
   class: '班级名单', grades: '作业成绩', knowledge: '知识点统计', analytics: '学情数据', bank: '私人题库',
 }
 const states = { QUEUED: '等待生成', RUNNING: '正在生成', SUCCEEDED: '可下载', FAILED: '生成失败', CANCELLED: '已取消' }
+const tones = { QUEUED: 'secondary', RUNNING: 'secondary', SUCCEEDED: 'success', FAILED: 'error', CANCELLED: undefined }
 const initial = field('kind').value
 const kind = ref(Object.hasOwn(names, initial) ? initial : 'analytics')
 const classId = ref(field('class').value)
@@ -74,13 +76,13 @@ async function download() {
 <template>
   <div class="page-stack">
     <header class="page-heading"><div>
-      <RouterLink :to="{ name: 'teacher-analytics' }">学情分析</RouterLink>
+      <RouterLink class="back-link" :to="{ name: 'teacher-analytics' }">学情分析</RouterLink>
       <h1 v-if="!lite" id="page-title" tabindex="-1">Excel 导出</h1>
     </div></header>
     <p v-if="demo">前端演示不生成工作簿。</p>
     <template v-else>
       <p v-if="error" role="alert">{{ error }}</p>
-      <ul v-if="issues.length"><li v-for="(issue, index) in issues" :key="index">{{ issue.path }} · {{ issue.message }}</li></ul>
+      <IssueList :issues="issues" />
       <section class="surface-card stack">
         <h2>新建导出</h2>
         <div class="form-grid">
@@ -113,16 +115,19 @@ async function download() {
       </section>
       <section class="surface-card stack">
         <h2>我的导出</h2>
-        <p>文件保留 24 小时，下载时需重新输入当前密码。</p>
-        <p v-if="!model.items.items.length">暂无导出记录。</p>
-        <ul v-else><li v-for="item in model.items.items" :key="item.id">
-          {{ names[item.kind] }} · {{ formatDate(item.createdAt) }} · {{ states[item.state] }}
-          <span v-if="item.state === 'FAILED'"> · {{ item.errorCode === 'EXPORT_LIMIT' ? '请缩小筛选范围后重试。' : '请重新生成。' }}</span>
-          <EditorButton v-if="item.state === 'SUCCEEDED'" :lite="lite" :disabled="pending" @click="open(item)">下载工作簿</EditorButton>
+        <p class="muted">文件保留 24 小时，下载时需重新输入当前密码。</p>
+        <p v-if="!model.items.items.length" class="empty-note">暂无导出记录。</p>
+        <ul v-else class="row-list"><li v-for="item in model.items.items" :key="item.id">
+          <div class="row-main">
+            <strong>{{ names[item.kind] }}</strong> <span class="row-meta">{{ formatDate(item.createdAt) }} 创建</span>
+            <span v-if="item.state === 'FAILED'">{{ item.errorCode === 'EXPORT_LIMIT' ? '请缩小筛选范围后重试。' : '请重新生成。' }}</span>
+          </div>
+          <span class="app-chip ui-chip" :data-tone="tones[item.state]">{{ states[item.state] }}</span>
+          <EditorButton v-if="item.state === 'SUCCEEDED' && selected?.id !== item.id" :lite="lite" :disabled="pending" @click="open(item)">下载工作簿</EditorButton>
           <form v-if="selected?.id === item.id" class="controls" @submit.prevent="download">
             <EditorField v-if="!operations" v-model="password" :lite="lite" label="当前密码" type="password" :disabled="pending" />
             <EditorButton :lite="lite" primary :disabled="pending || (!operations && !password)" @click="download">确认下载</EditorButton>
-            <EditorButton :lite="lite" :disabled="pending" @click="open()">取消</EditorButton>
+            <EditorButton :lite="lite" quiet :disabled="pending" @click="open()">取消</EditorButton>
           </form>
         </li></ul>
         <div><EditorButton v-if="model.items.items.some(item => item.state === 'QUEUED' || item.state === 'RUNNING')"

@@ -23,12 +23,18 @@ function choose(value: string) {
 </script>
 
 <template>
-  <fieldset class="stack" :disabled="disabled">
-    <legend class="app-field-label">作答规则</legend>
-    <EditorField :model-value="policy" :options="options" :lite="lite" label="答案公开时机"
-      :disabled="disabled" @update:model-value="choose" />
-    <p class="muted">规则发布后锁定。{{ deadline ? '' : '填写截止时间后可选择截止后公开。' }}</p>
-    <label><input v-model="retry" type="checkbox"> 练习模式 · 答错允许再试一次</label>
-    <p class="muted">{{ retryLabel(retry) }}</p>
+  <fieldset :disabled="disabled">
+    <legend>作答规则</legend>
+    <div class="form-grid">
+      <div class="field-note">
+        <EditorField :model-value="policy" :options="options" :lite="lite" label="答案公开时机"
+          :disabled="disabled" @update:model-value="choose" />
+        <p class="app-field-hint">规则发布后锁定。{{ deadline ? '' : '填写截止时间后可选择截止后公开。' }}</p>
+      </div>
+      <div class="field-note retry-rule">
+        <label><input v-model="retry" type="checkbox"> 练习模式 · 答错允许再试一次</label>
+        <p class="app-field-hint">{{ retryLabel(retry) }}</p>
+      </div>
+    </div>
   </fieldset>
 </template>

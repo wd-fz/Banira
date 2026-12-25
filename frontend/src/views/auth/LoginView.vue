@@ -32,9 +32,9 @@ async function login() {
       </div>
       <form class="stack" @submit.prevent="login">
         <AppTextField v-model="username" label="账号" name="username" autocomplete="username" required maxlength="100"
-          placeholder="输入账号" :error="fieldError.username" :disabled="pending" />
+          :error="fieldError.username" :disabled="pending" />
         <AppTextField v-model="password" label="密码" type="password" name="password" autocomplete="current-password" required
-          placeholder="输入密码" :error="fieldError.password" :disabled="pending" />
+          :error="fieldError.password" :disabled="pending" />
         <AppNotice :error="error" />
         <AppButton type="submit" size="md" :disabled="!connected" :loading="pending">登录</AppButton>
         <AppNotice v-if="!connected">账号服务待接入。</AppNotice>

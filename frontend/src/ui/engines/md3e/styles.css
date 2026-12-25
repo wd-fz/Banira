@@ -1,18 +1,10 @@
 @layer theme, base, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/components/M{Alert,Button,Checkbox,Chip,Icon,IconButton,Pagination,ProgressBar,Radio,SegmentedButton,Spinner,Switch,TextField}.vue";
+@source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/components/M{Alert,Button,Chip,Icon,IconButton,Pagination,ProgressBar,SegmentedButton,Spinner,Switch,TextField}.vue";
 @source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/composables/_fieldLayout.ts";
 
-/* MRadio ships this state rule outside the Tailwind utilities we import. */
-[data-ui-engine="md3e"] .m3-radio-dot {
-  transform: scale(0);
-  transform-box: fill-box;
-  transform-origin: center;
-}
-[data-ui-engine="md3e"] .m3-radio-dot.is-checked { transform: scale(1); }
-
-/* Google Material Symbols subset for status, checkboxes and page navigation. */
+/* Google Material Symbols subset for status and page navigation. */
 @font-face {
   font-family: "Material Symbols Outlined";
   src: url("./fonts/material-symbols-outlined.woff2?no-inline") format("woff2");
@@ -66,19 +58,19 @@
 [data-ui-engine="md3e"] {
   --app-primary: #5c4496;
   --app-on-primary: #fff;
-  --app-primary-container: #e9dfff;
-  --app-on-primary-container: #2c1857;
-  --app-secondary-container: #ebe3f5;
-  --app-on-secondary-container: #39284f;
-  --app-surface: #faf8fd;
+  --app-primary-container: #ebe5fa;
+  --app-on-primary-container: #35225f;
+  --app-secondary-container: #ebe9f3;
+  --app-on-secondary-container: #37304a;
+  --app-surface: #f5f5f8;
   --app-paper: #fff;
-  --app-surface-low: #f5f1f9;
-  --app-surface-container: #efeaf5;
-  --app-surface-high: #e7e0ef;
-  --app-on-surface: #221d2c;
-  --app-muted: #595266;
-  --app-outline: #80768d;
-  --app-border: #e5deed;
+  --app-surface-low: #fafafc;
+  --app-surface-container: #eeeef3;
+  --app-surface-high: #e2e2e9;
+  --app-on-surface: #1c1b22;
+  --app-muted: #575663;
+  --app-outline: #7c7b89;
+  --app-border: #dedee6;
   --app-error: #a1242c;
   --app-on-error: #fff;
   --app-error-container: #ffebea;
@@ -89,92 +81,70 @@
   --app-on-gold: #664308;
   --app-blue: #e0edff;
   --app-on-blue: #234b79;
-  --app-radius-card: 26px;
+  --app-radius-card: 16px;
   --app-focus-ring: var(--app-primary);
-  --app-hero-start: #eee6ff;
-  --app-hero-end: #dfd0ff;
-  --app-hero-ink: #2b1b49;
-  --app-hero-muted: #4a396b;
-  --app-hero-mark: #fff7;
-  --app-shadow: 0 1px 2px #29123c07, 0 6px 24px #29123c04;
+  --app-shadow: none;
   --app-font: "DM Sans Variable", "Noto Sans SC Variable", "Microsoft YaHei", sans-serif;
   color-scheme: light;
 }
 
 [data-ui-engine="md3e"][data-accent="teal"] {
   --app-primary: #176652;
-  --app-primary-container: #bdeedc;
-  --app-on-primary-container: #073f32;
-  --app-secondary-container: #dceddf;
-  --app-on-secondary-container: #214b3d;
-  --app-hero-start: #e4f8ee;
-  --app-hero-end: #caecdc;
-  --app-hero-ink: #123c33;
-  --app-hero-muted: #315c50;
+  --app-primary-container: #cdeee1;
+  --app-on-primary-container: #0b4537;
+  --app-secondary-container: #e3efea;
+  --app-on-secondary-container: #274a3f;
 }
 [data-ui-engine="md3e"][data-accent="blue"] {
   --app-primary: #345d99;
-  --app-primary-container: #d7e6ff;
-  --app-on-primary-container: #15335a;
-  --app-secondary-container: #e2eafa;
-  --app-on-secondary-container: #283e62;
-  --app-hero-start: #e4edff;
-  --app-hero-end: #d2e1ff;
-  --app-hero-ink: #1e3259;
-  --app-hero-muted: #435578;
+  --app-primary-container: #dfe9fb;
+  --app-on-primary-container: #1c3b67;
+  --app-secondary-container: #e6ecf6;
+  --app-on-secondary-container: #2c4062;
 }
 [data-ui-engine="md3e"][data-color-mode="dark"] {
   color-scheme: dark;
-  --app-primary: #d6beff;
-  --app-on-primary: #362052;
-  --app-primary-container: #4c356d;
-  --app-on-primary-container: #f1e6ff;
-  --app-secondary-container: #3c314b;
-  --app-on-secondary-container: #f2e7ff;
-  --app-surface: #16131b;
-  --app-paper: #201b27;
-  --app-surface-low: #211c2a;
-  --app-surface-container: #282231;
-  --app-surface-high: #352c40;
-  --app-on-surface: #f3ebfb;
-  --app-muted: #c8bfd6;
-  --app-outline: #a39ab2;
-  --app-border: #453b50;
+  --app-primary: #d0bcff;
+  --app-on-primary: #33205a;
+  --app-primary-container: #403160;
+  --app-on-primary-container: #ece2ff;
+  --app-secondary-container: #34313f;
+  --app-on-secondary-container: #e9e4f6;
+  --app-surface: #131217;
+  --app-paper: #1c1b21;
+  --app-surface-low: #212027;
+  --app-surface-container: #292830;
+  --app-surface-high: #35343e;
+  --app-on-surface: #eeedf3;
+  --app-muted: #bcbac7;
+  --app-outline: #928f9f;
+  --app-border: #37363f;
   --app-error: #ffb4ab;
   --app-on-error: #57151a;
-  --app-error-container: #462226;
+  --app-error-container: #4a2125;
   --app-on-error-container: #ffc6c0;
-  --app-mint: #263f37;
-  --app-on-mint: #b4eed5;
+  --app-mint: #1f3f32;
+  --app-on-mint: #a9e8cb;
   --app-gold: #43351e;
   --app-on-gold: #ffe0a9;
   --app-blue: #293b54;
   --app-on-blue: #c5dfff;
-  --app-hero-start: #312244;
-  --app-hero-end: #4b386c;
-  --app-hero-ink: #fff2ff;
-  --app-hero-muted: #eadcf7;
-  --app-hero-mark: #fef1ff14;
 }
 [data-ui-engine="md3e"][data-color-mode="dark"][data-accent="teal"] {
   --app-primary: #a4e4cf;
   --app-on-primary: #073f32;
-  --app-primary-container: #245243;
+  --app-primary-container: #1f4a3c;
   --app-on-primary-container: #d1fff1;
-  --app-secondary-container: #263f37;
-  --app-on-secondary-container: #d8f9ec;
-  --app-hero-start: #233e35;
-  --app-hero-end: #335d4f;
+  --app-secondary-container: #2a3834;
+  --app-on-secondary-container: #d8f3e9;
 }
 [data-ui-engine="md3e"][data-color-mode="dark"][data-accent="blue"] {
   --app-primary: #b5d0ff;
   --app-on-primary: #17375f;
-  --app-primary-container: #294775;
+  --app-primary-container: #28426c;
   --app-on-primary-container: #e1ecff;
-  --app-secondary-container: #293950;
+  --app-secondary-container: #2b3442;
   --app-on-secondary-container: #e0ebff;
-  --app-hero-start: #26344e;
-  --app-hero-end: #3a5279;
 }
 
 [data-ui-engine="md3e"] {
@@ -189,7 +159,3 @@
   transition: transform var(--spatial-fast-micro) var(--spatial-fast), opacity var(--effects-fast-micro) var(--effects-fast) !important;
 }
 .banira[data-ui-engine="md3e"] .app-switch :is(.transition-colors, [class*="transition-[box-shadow]"]) { transition: none; }
-.banira[data-ui-engine="md3e"][data-motion="full"] input:is([type="checkbox"], [type="radio"]):not([role="switch"]):checked {
-  animation: banira-mark var(--spatial-fast-micro) var(--spatial-fast);
-}
-@keyframes banira-mark { from { transform: scale(.84); } }

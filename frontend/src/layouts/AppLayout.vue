@@ -46,7 +46,7 @@ async function logout() {
 </script>
 
 <template>
-  <div v-if="viewer" class="app-shell" :data-role="viewer.role">
+  <div v-if="viewer" class="app-shell" :data-role="viewer.role" :data-focus="route.meta.focus || undefined">
     <a href="#main-content" class="skip-link" @click.prevent="mainContent?.focus()">跳到主要内容</a>
     <aside class="sidebar">
       <RouterLink :to="{ name: home }" class="sidebar-brand" aria-label="Banira 工作台"><BrandMark /></RouterLink>

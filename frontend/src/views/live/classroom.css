@@ -1,90 +1,87 @@
-.live-choices {
-  display: grid;
-  gap: .45em;
-  margin: .5em 0;
-  list-style: none;
-  padding: 0;
+/* The classroom: the teacher's console, the student's sheet and the projection. */
+.banira {
+  .live-room { display: grid; grid-template-columns: minmax(0, 1fr) 288px; gap: 1rem; align-items: start; }
+  .live-room > .section-stack { grid-area: 1 / 1; }
+  .live-panel { position: sticky; top: 72px; display: grid; grid-area: 1 / 2; grid-template-columns: minmax(0, 1fr); gap: .9rem; }
+  .live-clock { font-size: 2.5rem; font-weight: 740; line-height: 1.15; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .live-clock[data-ended] { font-size: 1.3rem; line-height: 1.5; letter-spacing: 0; }
+  .live-count { display: grid; gap: .4rem; font-variant-numeric: tabular-nums; }
+  .live-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+  .live-screen { padding-top: .9rem; border-top: 1px solid var(--app-border); }
+  .live-screen > p { color: var(--app-muted); font-size: .92rem; }
+
+  .live-sheet { gap: 1rem; }
+  .live-sheet:not(.live-room *) { max-width: 780px; }
+  .live-round-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem 1rem; }
+  .live-round-header p { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; color: var(--app-muted); font-variant-numeric: tabular-nums; }
+  .live-countdown { color: var(--app-on-surface); }
+  .live-explanation { display: grid; gap: .25rem; padding-inline-start: .9rem; border-inline-start: 3px solid var(--app-primary); }
+  .live-explanation h3 { font-size: 1em; font-weight: 680; }
+  .report-round { padding-top: 1rem; border-top: 1px solid var(--app-border); }
+
+  /* How many chose each option: every bar starts at the same edge, with its number at the end. */
+  .live-choices > .choice { flex-wrap: wrap; row-gap: .4rem; }
+  .live-bar { display: flex; flex: 1 1 100%; align-items: center; gap: .75em; font-variant-numeric: tabular-nums; }
+  .live-bar strong { min-width: 3.2em; text-align: end; white-space: nowrap; }
+  :is(.live-bar, .live-count) progress {
+    flex: 1; width: 100%; min-width: 0; height: .625em; overflow: hidden; border: 0; border-radius: 99px; appearance: none;
+    background: color-mix(in srgb, var(--app-on-surface) 11%, transparent);
+    &::-webkit-progress-bar { background: transparent; }
+    &::-webkit-progress-value { border-radius: 99px; background: var(--app-primary); }
+    &::-moz-progress-bar { border-radius: 99px; background: var(--app-primary); }
+  }
+
+  /* Read from the back of the room, so everything scales with the screen. */
+  .live-projection {
+    display: flex; flex-direction: column; box-sizing: border-box; width: min(100%, 1800px); min-height: 100dvh; margin-inline: auto;
+    padding: clamp(20px, 3.4vh, 56px) clamp(32px, 5vw, 96px); font-size: clamp(22px, 1.75vw, 36px); line-height: 1.35; overflow-wrap: anywhere;
+  }
+  .live-projection > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3em 1.25em; color: var(--app-muted); }
+  .live-projection :is(h1, h2, h3, p) { font-size: inherit; line-height: inherit; }
+  .live-projection h1 { color: var(--app-on-surface); font-weight: 700; }
+  .live-stage { display: grid; flex: 1; align-items: center; }
+  .live-projection article { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75em; min-width: 0; padding-block: .6em; }
+  .live-projection .live-lobby { display: grid; gap: .3em; margin-block: auto; font-size: clamp(32px, 3.2vw, 68px); font-weight: 700; text-align: center; }
+  .live-projection .live-lobby .muted { font-weight: 500; font-variant-numeric: tabular-nums; }
+  .live-projection .live-round-header p { gap: .85em; font-size: 1.16em; }
+  .live-projection .live-round-header h2 { font-weight: 700; }
+  .live-projection .live-countdown {
+    padding: .14em .6em; border-radius: 99px; background: var(--app-primary-container); color: var(--app-on-primary-container); font-size: 1.3em; font-weight: 740;
+  }
+  .live-projection .question-text { font-size: clamp(32px, 2.75vw, 60px); font-weight: 640; line-height: 1.35; }
+  .live-projection .live-choices { gap: .42em; font-size: clamp(25px, 2.1vw, 44px); }
+  .live-projection .choice { gap: .25em .7em; min-height: 0; padding: .4em .75em; }
+  .live-projection .answer-bubble { min-width: 1.9em; height: 1.5em; border-width: 2px; color: var(--app-on-surface); font-size: .8em; }
+  .live-projection .answer-bubble:empty { min-width: 1.05em; width: 1.05em; height: 1.05em; }
+  .live-projection .verdict { padding: .15em .65em; font-size: .78em; }
+  .live-projection .verdict svg { width: 1.1em; height: 1.1em; }
+  .live-projection .live-bar { font-size: .86em; }
+  .live-projection .live-explanation { gap: .15em; padding: .1em .75em; border-width: .16em; }
+  .live-projection .rich-content :is(p, pre, code) { font-size: inherit; line-height: inherit; }
+  .live-projection .rich-content pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .live-projection .rich-content :is(p, pre) { margin-block: .2em; }
+  .live-projection .rich-content :is(p, pre):only-child { margin-block: 0; }
+
+  /* Going over an assignment without names: the teacher pages through it, so the buttons stay in one place. */
+  .discussion-page { padding-bottom: 0; font-size: clamp(17px, 1.6vw, 34px); }
+  .discussion-page > article { flex: 1; align-content: start; }
+  .discussion-page .question-text { font-size: 1.5em; }
+  .discussion-page .live-choices { font-size: 1.15em; }
+  .discussion-page .live-round-header p { gap: 0; font-size: 1em; }
+  .discussion-code { padding: .7em .9em; border-radius: var(--app-radius-row); background: var(--app-surface-container); font: .9em/1.5 ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Mono CJK SC", monospace; white-space: pre-wrap; }
+  .discussion-part { display: grid; gap: .45em; }
+  .discussion-part h3 { font-weight: 680; }
+  .discussion-part code { font-size: 1em; }
+  .discussion-page > nav { position: sticky; bottom: 0; justify-content: center; padding-block: .75rem; background: var(--app-surface); }
+  .discussion-page > nav .app-button { font-size: max(.72em, 1rem); }
 }
-.live-choices > li {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: .6em;
-  border-radius: .8em;
-  border: 1px solid var(--app-border);
-  background: var(--app-surface);
-  color: var(--app-on-surface);
-  padding: .5em .85em;
+@media (min-width: 1000px) {
+  .banira .live-projection .live-choices[data-many] { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .9em; }
 }
-.live-choices .rich-content { min-width: 0; flex: 1 1 35%; font-size: inherit; }
-.live-choices > li[data-correct="true"] {
-  background: var(--app-primary-container);
-  color: var(--app-on-primary-container);
-  border-color: var(--app-primary);
+@media (max-width: 910px) {
+  .banira {
+    .live-room { grid-template-columns: minmax(0, 1fr); }
+    .live-room > .section-stack { grid-area: auto; }
+    .live-panel { position: static; grid-area: auto; }
+  }
 }
-.live-choices progress { width: clamp(4em, 18%, 12em); accent-color: var(--app-primary); }
-.live-count { min-width: 3.2em; text-align: end; font-variant-numeric: tabular-nums; }
-.live-correct { font-size: .85em; }
-.live-projection {
-  box-sizing: border-box;
-  width: min(100%, 1800px);
-  min-height: 100vh;
-  min-height: 100dvh;
-  margin-inline: auto;
-  padding: clamp(20px, 3.4vh, 56px) clamp(24px, 5vw, 96px);
-  display: flex;
-  flex-direction: column;
-  color: var(--app-on-surface);
-  font-size: clamp(22px, 1.75vw, 36px);
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-.live-projection header, .live-projection .live-round-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .4em 1.25em;
-  justify-content: space-between;
-  align-items: center;
-}
-.live-projection header {
-  padding-bottom: .65em;
-  border-bottom: 2px solid var(--app-border);
-  color: var(--app-muted);
-}
-.live-projection :is(h1, h2, h3, p) { margin: 0; font-size: inherit; line-height: inherit; }
-.live-projection h1 { color: var(--app-on-surface); font-weight: 700; }
-.live-projection article, .live-projection .live-lobby {
-  width: 100%;
-  min-width: 0;
-  margin-block: auto;
-  padding-block: .85em;
-  display: grid;
-  gap: .7em;
-}
-.live-projection .live-lobby { text-align: center; font-size: clamp(32px, 3.2vw, 68px); }
-.live-projection .live-round-header { font-size: 1.16em; font-weight: 700; }
-.live-projection .live-round-header p { display: flex; align-items: center; flex-wrap: wrap; gap: .85em; }
-.live-projection .live-countdown {
-  padding: .22em .7em;
-  font-size: 1.18em;
-  background: var(--app-primary-container);
-  color: var(--app-on-primary-container);
-  border-radius: 2em;
-  font-variant-numeric: tabular-nums;
-}
-.live-projection #live-question {
-  font-size: clamp(32px, 2.75vw, 60px);
-  font-weight: 650;
-  line-height: 1.35;
-}
-.live-projection .live-choices { font-size: clamp(25px, 2.1vw, 44px); margin: 0; }
-.live-projection .live-choices > li { padding: .38em .75em; }
-.live-projection .live-explanation {
-  padding: .6em .85em;
-  background: var(--app-surface);
-  border-inline-start: .18em solid var(--app-primary);
-}
-.live-projection .rich-content :is(p, pre, code) { font-size: inherit; line-height: inherit; }
-.live-projection .rich-content pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.live-projection .rich-content :is(p, pre) { margin-block: .2em; }
-.live-projection .rich-content :is(p, pre):only-child { margin-block: 0; }

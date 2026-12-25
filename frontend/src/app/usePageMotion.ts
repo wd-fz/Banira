@@ -216,6 +216,8 @@ export function usePageMotion(stageRef: Ref<HTMLElement | undefined>, viewerRole
     if (failure || to.path === from.path) return
     await nextTick()
     if (router.currentRoute.value !== to) return
+    // A confirmation that led here stays open on the page that is leaving, and an open modal keeps focus from everything else.
+    for (const dialog of document.querySelectorAll<HTMLDialogElement>('.route-outgoing dialog[open]')) dialog.close()
     document.querySelector<HTMLElement>('main .route-surface:not(.route-outgoing) h1#page-title')?.focus({ preventScroll: true })
   })
   watch(() => appearance.motionEnabled, enabled => { if (!enabled) settle() }, { flush: 'sync' })

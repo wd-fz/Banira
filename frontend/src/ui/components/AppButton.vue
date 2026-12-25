@@ -24,17 +24,18 @@ const { href, navigate, isActive, isExactActive } = useLink({ to: computed(() =>
 
 <template>
   <!-- M3UI 2.2.1 passes href=undefined to its RouterLink. Use its native anchor
-       branch and keep route resolution and navigation in this adapter. -->
+       branch and keep route resolution and navigation in this adapter. Its own
+       spinner is a status region that reads “Loading”, so the shared one is drawn. -->
   <MButton
     v-if="engine.applied === 'md3e'"
     class="app-button"
     :variant="variant"
+    :data-variant="variant"
     :size="size"
     :shape="shape"
     :type="type"
     :color="color"
-    :disabled="disabled"
-    :loading="loading"
+    :disabled="disabled || loading"
     :class="{ 'router-link-active': linked && isActive, 'router-link-exact-active': linked && isExactActive }"
     :href="linked ? href : undefined"
     :aria-current="linked && isExactActive ? 'page' : undefined"
@@ -42,7 +43,7 @@ const { href, navigate, isActive, isExactActive } = useLink({ to: computed(() =>
     v-bind="$attrs"
     @click="linked && navigate($event)"
   >
-    <slot />
+    <LoaderCircle v-if="loading" class="ui-button-spinner" :size="17" aria-hidden="true" /><slot />
   </MButton>
   <component
     :is="engine.miuix.MiuixButton"
@@ -57,6 +58,7 @@ const { href, navigate, isActive, isExactActive } = useLink({ to: computed(() =>
   >
     <LoaderCircle v-if="loading" class="ui-button-spinner" :size="17" aria-hidden="true" /><slot />
   </component>
+  <!-- Konsta takes href as a prop and never writes it to the link, which then can't be opened with Enter or in a new tab. -->
   <component
     :is="engine.konsta.KonstaButton"
     v-else-if="engine.applied === 'konsta' && engine.konsta"
@@ -64,7 +66,7 @@ const { href, navigate, isActive, isExactActive } = useLink({ to: computed(() =>
     :class="color === 'error' && 'k-color-brand-red'"
     :component="linked ? 'a' : 'button'"
     :role="linked ? 'link' : 'button'"
-    :href="linked ? href : undefined"
+    :href.attr="linked ? href : undefined"
     :type="linked ? undefined : type"
     :tonal="variant === 'tonal'"
     :outline="variant === 'outlined'"
@@ -73,7 +75,7 @@ const { href, navigate, isActive, isExactActive } = useLink({ to: computed(() =>
     :large="size === 'md'"
     rounded
     inline
-    :disabled="disabled || loading"
+    :disabled="linked ? undefined : disabled || loading"
     :data-variant="variant"
     :data-size="size"
     :aria-busy="loading || undefined"

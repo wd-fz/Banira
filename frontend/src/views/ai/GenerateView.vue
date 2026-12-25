@@ -9,6 +9,7 @@ import { useQuery } from '../../app/useQuery'
 import LitePagination from '../../lite/LitePagination.vue'
 import EditorButton from '../teacher/editor/EditorButton.vue'
 import EditorField from '../teacher/editor/EditorField.vue'
+import IssueList from '../../ui/components/IssueList.vue'
 
 defineProps<{ model: GenerationList; lite?: boolean }>()
 const Pagination = defineAsyncComponent(() => import('../../ui/components/AppPagination.vue'))
@@ -41,12 +42,12 @@ async function generate() {
 <template>
   <div class="page-stack">
     <header class="page-heading"><div>
-      <RouterLink :to="{ name: 'teacher-templates' }">作业模板</RouterLink>
+      <RouterLink class="back-link" :to="{ name: 'teacher-templates' }">作业模板</RouterLink>
       <h1 v-if="!lite" id="page-title" tabindex="-1">AI 出题助手</h1>
     </div></header>
-    <p v-if="!model.enabled">学校暂未启用 AI 出题。<RouterLink :to="{ name: 'teacher-drafts' }">手工编辑作业</RouterLink></p>
+    <p v-if="!model.enabled" class="surface-card empty-note">学校暂未启用 AI 出题。<RouterLink :to="{ name: 'teacher-drafts' }">手工编辑作业</RouterLink></p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <ul v-if="issues.length"><li v-for="(issue, index) in issues" :key="index">{{ issue.path }} · {{ issue.message }}</li></ul>
+    <IssueList :issues="issues" />
     <section v-if="model.enabled" class="surface-card stack" aria-label="出题要求">
       <div class="form-grid">
         <EditorField v-model="topic" :lite="lite" label="知识点" :maxlength="120" :disabled="pending" />
@@ -64,9 +65,12 @@ async function generate() {
     </section>
     <section v-if="model.items.items.length" class="surface-card stack">
       <h2>生成记录</h2>
-      <ul><li v-for="item in model.items.items" :key="item.id">
-        <RouterLink :to="{ name: 'teacher-ai-generation', params: { id: item.id } }">{{ item.topic || '候选题' }}</RouterLink>
-        · {{ aiStates[item.state] }} · {{ formatDate(item.createdAt) }}
+      <ul class="row-list"><li v-for="item in model.items.items" :key="item.id">
+        <span class="row-main">
+          <RouterLink :to="{ name: 'teacher-ai-generation', params: { id: item.id } }">{{ item.topic || '候选题' }}</RouterLink>
+          <span class="row-meta">{{ formatDate(item.createdAt) }}</span>
+        </span>
+        <span class="row-meta">{{ aiStates[item.state] }}</span>
       </li></ul>
       <LitePagination v-if="lite" :rows="model.items" />
       <Pagination v-else :total="model.items.total" :page="model.items.page" :page-size="model.items.pageSize" @page="page" />

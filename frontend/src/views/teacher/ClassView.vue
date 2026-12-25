@@ -154,8 +154,8 @@ function batch() {
       </div>
       <AppTable label="学生名单" :headers="headers" :rows="model.students" empty="班级暂无学生" @page="page">
         <template #default="{ row }">
-          <td><strong>{{ row.displayName }}</strong></td><td>{{ row.username }}</td>
-          <td><AppChip :tone="row.active ? 'success' : 'neutral'">{{ row.active ? '已启用' : '已停用' }}</AppChip></td>
+          <td><strong>{{ row.displayName }}</strong></td><td data-label="账号">{{ row.username }}</td>
+          <td data-label="状态"><AppChip :tone="row.active ? 'success' : 'neutral'">{{ row.active ? '已启用' : '已停用' }}</AppChip></td>
           <td><AppButton v-if="!classInfo.archivedAt" variant="text" :aria-label="`管理 ${row.displayName}`" @click="manage(row)">管理</AppButton><span v-else>—</span></td>
         </template>
       </AppTable>

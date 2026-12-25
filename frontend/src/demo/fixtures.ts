@@ -1,4 +1,4 @@
-import sample from '../../../examples/native-hwf.json'
+import sample from '../../../examples/native-hwf.json' with { type: 'json' }
 import type { Answer, Answers, AnswerReview, ClassSummary, Grade, GradeReview, ProgramTest, Question, SchoolRole, Student, Viewer } from '../app/models'
 
 export const studentId = 'demo-student'

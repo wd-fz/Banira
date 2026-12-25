@@ -60,7 +60,7 @@ async function remove() {
 <template>
   <div class="page-stack">
     <header class="page-heading"><div>
-      <RouterLink :to="{ name: 'student-learn' }">AI 学习助手</RouterLink>
+      <RouterLink class="back-link" :to="{ name: 'student-learn' }">AI 学习助手</RouterLink>
       <h1 v-if="!lite" id="page-title" tabindex="-1">{{ learningContexts[model.context] }}</h1>
       <p>我的学习会话 · 记录保留至 {{ formatDate(model.expiresAt) }}</p>
     </div></header>
