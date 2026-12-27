@@ -1,23 +1,39 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
 
 const password = 'classroom-initial-2026'
+
+async function login(page: Page, username: string) {
+  await page.getByLabel('账号', { exact: true }).fill(username)
+  await page.getByLabel('密码', { exact: true }).fill(password)
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+}
+
 for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
   test('Teacher manages an MCP client in ' + engine, async ({ page, request, baseURL }) => {
     test.setTimeout(60_000)
     await page.setViewportSize({ width: engine === 'html' ? 320 : 390, height: 850 })
-    await page.goto(engine === 'html' ? '/lite.html#/login?mcp=pending' : '/login?mcp=pending')
-    await page.getByLabel('账号', { exact: true }).fill('roster-teacher-' + engine)
-    await page.getByLabel('密码', { exact: true }).fill(password)
-    await page.getByRole('button', { name: '登录', exact: true }).click()
+    const prefix = engine === 'html' ? '/lite.html#' : ''
+    let statusRequests = 0
+    page.on('request', req => { if (new URL(req.url()).pathname === '/api/v1/me/mcp') statusRequests++ })
+    await page.goto(prefix + '/login')
+    await login(page, 'roster-teacher-' + engine)
+    const toggle = page.getByRole('button', { name: /^(收起 )?MCP 服务$/ })
     const panel = page.getByRole('region', { name: 'MCP 服务' })
     const button = (name: string) => panel.getByRole('button', { name, exact: true })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false', { timeout: 15_000 })
+    await expect(page).toHaveURL(/\/teacher$/)
+    await expect(panel).toHaveCount(0)
+    expect(statusRequests).toBe(0)
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
     if (engine === 'html') {
       await expect(panel.getByLabel('服务地址')).toHaveValue(baseURL + '/mcp', { timeout: 15_000 })
       await panel.getByText('查看客户端配置').click()
       await expect(panel.getByLabel('客户端配置')).toHaveValue(/mcpServers/)
     } else await expect(panel).toContainText(baseURL + '/mcp', { timeout: 15_000 })
     await expect(page.locator('[data-ui-engine]').first()).toHaveAttribute('data-ui-engine', engine)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await button('创建访问凭证').click()
     await panel.getByLabel('设备名称').fill('教师电脑')
     const full = panel.getByLabel('完整教师权限', { exact: true })
@@ -50,12 +66,22 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
     const pending = (await (await rpc('create_student', { class_id: group.id, displayName: '示例', username: 'mcp-' + engine })).json()).result
     expect(pending.structuredContent.executed).toBe(false)
     await button('刷新连接与待办').click()
+    await expect(panel.getByRole('heading', { name: '待确认操作' })).toBeVisible()
+    await toggle.click()
+    await expect(panel).toHaveCount(0)
+    await expect(page).toHaveURL(/\/teacher$/)
+    await page.goto(pending.structuredContent.url)
+    await expect(page).toHaveURL(/\/teacher\?mcp=pending$/)
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
     await panel.locator('summary').filter({ hasText: '前确认' }).click()
     if (engine === 'html') {
       await expect(panel.getByLabel('操作参数')).toHaveValue(/class_id/)
       expect(await panel.evaluate(element => element.scrollWidth <= innerWidth)).toBe(true)
     }
+    const updated = page.waitForResponse('/api/v1/teacher/dashboard')
     await button('确认执行').click()
+    const { counts } = await (await updated).json()
+    await expect(page.getByText(engine === 'html' ? '学生 ' + counts.students : counts.students + ' 名学生')).toBeVisible()
     await expect(panel.getByLabel('执行结果')).toHaveValue(/temporaryPassword/)
     await button('关闭结果').click()
     await button('修改权限').click()
@@ -72,8 +98,39 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
     await expect(panel).toContainText('创建完整教师权限凭证')
     await expect(panel).toContainText('执行成功')
     if (engine === 'html') await expect(page.locator('link[rel="stylesheet"]')).toHaveCount(0)
+    await page.goto(prefix + '/settings')
+    await expect(page.getByRole('heading', { name: '个人资料' })).toBeVisible()
+    await expect(panel).toHaveCount(0)
+    await expect(toggle).toHaveCount(0)
   })
 }
+
+test('Legacy MCP links open the teacher dashboard after login', async ({ page }) => {
+  await page.goto('/settings?mcp=pending')
+  await login(page, 'roster-teacher-md3e')
+  await expect(page).toHaveURL(/\/teacher\?mcp=pending$/)
+  await expect(page.getByRole('button', { name: '复制地址' })).toBeVisible()
+})
+
+test('A bookmarked dashboard panel survives login and the initial password change', async ({ page }) => {
+  await page.goto('/teacher?mcp=pending')
+  await login(page, 'mcp-new-teacher')
+  await expect(page).toHaveURL(/\/change-password\?mcp=pending$/)
+  await page.getByLabel('初始密码', { exact: true }).fill(password)
+  await page.getByLabel('新密码', { exact: true }).fill('updated-mcp-password')
+  await page.getByLabel('确认新密码', { exact: true }).fill('updated-mcp-password')
+  await page.getByRole('button', { name: '保存新密码' }).click()
+  await expect(page).toHaveURL(/\/teacher\?mcp=pending$/)
+  await expect(page.getByRole('button', { name: '复制地址' })).toBeVisible()
+})
+
+test('A student cannot enter the teacher MCP panel through a pending link', async ({ page }) => {
+  await page.goto('/login?mcp=pending')
+  await login(page, 'ai-browser-student')
+  await expect(page).toHaveURL(/\/student\/assignments$/)
+  await expect(page.getByRole('region', { name: 'MCP 服务' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'MCP 服务' })).toHaveCount(0)
+})
 
 test('OAuth consent survives login and returns only an authorization code to the client', async ({ page, request, baseURL }) => {
   const callback = 'http://127.0.0.1:8195/callback'
@@ -85,11 +142,10 @@ test('OAuth consent survives login and returns only an authorization code to the
   })
   await page.route(callback + '*', route => route.fulfill({ contentType: 'text/plain', body: 'ok' }))
   await page.goto('/oauth/authorize?' + query)
-  await page.getByLabel('账号', { exact: true }).fill('roster-teacher-md3e')
-  await page.getByLabel('密码', { exact: true }).fill(password)
-  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await login(page, 'roster-teacher-md3e')
   const panel = page.getByRole('region', { name: 'MCP 服务' })
   await expect(panel).toContainText(callback)
+  await expect(page).toHaveURL(/\/teacher\?mcp=[\w-]+$/)
   await expect(panel.getByLabel('完整教师权限', { exact: true })).toBeChecked()
   await panel.getByLabel('教师密码确认').fill(password)
   await panel.getByRole('button', { name: '同意授权' }).click()

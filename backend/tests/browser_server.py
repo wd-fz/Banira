@@ -55,7 +55,7 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
         for username, display_name in [
             ("sample-teacher", "林老师"), ("lite-teacher", "陈老师"), ("authoring-teacher", "周老师"),
             ("offline-teacher", "许老师"), ("trial-teacher", "试运行教师"),
-            ("live-teacher", "课堂教师"),
+            ("live-teacher", "课堂教师"), ("mcp-new-teacher", "首次接入教师"),
         ]:
             db.session.add(
                 User(

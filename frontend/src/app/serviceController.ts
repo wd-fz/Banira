@@ -23,7 +23,7 @@ type Payload = Omit<Extract<Outcome, { ok: true }>, 'ok'>
 const refreshablePages = new Set<PageName>([
   'teacher-live-room', 'teacher-live-projection', 'student-live', 'student-live-room',
   'teacher-ai-generation', 'student-learn-session',
-  'teacher-exports',
+  'teacher-exports', 'teacher-home',
 ])
 
 function param(route: RouteLocationNormalized) {

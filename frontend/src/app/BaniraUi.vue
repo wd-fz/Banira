@@ -15,6 +15,7 @@ import { uiControllerKey } from './controller'
 import type { Pages, UiController } from './controller'
 import { switchInterface } from './interfaceMode'
 import { roleHome } from './models'
+import { accountRedirect } from './router'
 import { useOperation } from './useOperation'
 import { usePageNavigation } from './usePageNavigation'
 import { beginMotion } from '../ui/motion/activity'
@@ -102,15 +103,8 @@ watch(() => viewer.value?.id, () => {
 watchEffect(() => {
   if (!route.name) return
   document.title = route.meta.title ? `${route.meta.title} · Banira` : 'Banira · 信息技术作业'
-  if (viewer.value?.mustChangePassword && route.name !== 'change-password' && route.name !== 'appearance') {
-    void router.replace({ name: 'change-password', query: { mcp: route.query.mcp } })
-  } else if (viewer.value && !viewer.value.mustChangePassword && ['login', 'change-password'].includes(String(route.name))) {
-    void router.replace(viewer.value.role === 'teacher' && route.query.mcp
-      ? { name: 'settings', query: { mcp: route.query.mcp } }
-      : { name: roleHome[viewer.value.role] })
-  } else if (!viewer.value && route.name === 'change-password') {
-    void router.replace({ name: 'login' })
-  }
+  const redirect = accountRedirect(route, viewer.value)
+  if (redirect) void router.replace(redirect)
 })
 
 const access = computed(() => {

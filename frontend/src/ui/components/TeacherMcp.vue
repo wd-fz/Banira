@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, type Component } from 'vue'
 import { useRoute } from 'vue-router'
+import { useUiController } from '../../app/controller'
 import type { Connection, McpStatus, teacherMcp } from '../../app/mcp'
 import { downloadBlob } from '../../app/download'
 
 const props = defineProps<{ client: ReturnType<typeof teacherMcp>; button?: Component; field?: Component }>()
 const route = useRoute()
+const { execute } = useUiController()
 const flow = typeof route.query.mcp === 'string' && route.query.mcp !== 'pending' ? route.query.mcp : undefined
 const status = ref<McpStatus>()
 const editing = ref<Connection>()
@@ -107,9 +109,11 @@ function revoke(item: Connection) {
 function decide(id: string, approve: boolean, download: boolean) {
   void run(async () => {
     receipt.value = ''
+    const path = route.fullPath
     try {
       const { message, result } = await props.client.decide(id, approve, download && approve ? downloadPassword.value : undefined)
       notice.value = message
+      if (approve) void execute?.({ type: 'page:refresh', path })
       if (result?.base64 && download) {
         const bytes = Uint8Array.from(atob(result.base64), char => char.charCodeAt(0))
         downloadBlob('banira-export.xlsx', new Blob([bytes], { type: result.mimeType }))
@@ -129,7 +133,7 @@ onMounted(() => run(async () => { await load(); if (consent.value) edit() }))
 </script>
 
 <template>
-  <section class="surface-card stack teacher-mcp" aria-label="MCP 服务">
+  <section id="teacher-mcp" class="surface-card stack teacher-mcp" aria-label="MCP 服务">
     <h2>MCP 服务</h2>
     <p role="alert" v-if="error">{{ error }}</p>
     <p role="status" v-if="notice">{{ notice }}</p>

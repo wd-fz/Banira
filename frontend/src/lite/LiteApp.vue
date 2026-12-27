@@ -6,6 +6,7 @@ import { uiControllerKey } from '../app/controller'
 import type { Pages, UiController } from '../app/controller'
 import { readDeviceAppearance } from '../app/interfaceMode'
 import { roleHome, type SchoolRole } from '../app/models'
+import { accountRedirect } from '../app/router'
 import { useOperation } from '../app/useOperation'
 import LiteAccount from './LiteAccount.vue'
 import LiteNotice from './LiteNotice.vue'
@@ -130,15 +131,8 @@ watchEffect(() => {
 watchEffect(() => {
   if (!route.name) return
   document.title = (route.meta.title ?? '信息技术作业') + ' · Banira'
-  if (viewer.value?.mustChangePassword && !['appearance', 'change-password'].includes(String(route.name))) {
-    void router.replace({ name: 'change-password', query: { mcp: route.query.mcp } })
-  } else if (viewer.value && !viewer.value.mustChangePassword && ['login', 'change-password'].includes(String(route.name))) {
-    void router.replace(viewer.value.role === 'teacher' && route.query.mcp
-      ? { name: 'settings', query: { mcp: route.query.mcp } }
-      : { name: roleHome[viewer.value.role] })
-  } else if (!viewer.value && route.name === 'change-password') {
-    void router.replace({ name: 'login' })
-  }
+  const redirect = accountRedirect(route, viewer.value)
+  if (redirect) void router.replace(redirect)
 })
 
 async function logout() {
