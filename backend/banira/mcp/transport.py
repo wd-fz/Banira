@@ -80,7 +80,7 @@ def queue(grant, op, args):
             "executed": False,
             "receipt": "banira://approvals/" + item.id,
             "expiresAt": iso(item.expires_at),
-            "message": "请求尚未执行，请教师在个人设置的 MCP 服务中核对并确认。随后读取 receipt 资源，勿重复提交。",
+            "message": "请求尚未执行，请在教师工作台的 MCP 服务中核对并确认。随后读取 receipt 资源，勿重复提交。",
             "url": origin() + "/login?mcp=pending",
         }
     )

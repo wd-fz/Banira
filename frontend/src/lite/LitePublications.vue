@@ -10,14 +10,16 @@ import PublicationSummary from '../views/teacher/PublicationSummary.vue'
 import type { Publication, Publications, PublicationPreview, SolutionPolicy, TeacherDashboard } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import { useQuery } from '../app/useQuery'
+import TeacherMcp from '../ui/components/TeacherMcp.vue'
 import { fields, text } from './form'
 import LiteNotice from './LiteNotice.vue'
 import LitePagination from './LitePagination.vue'
 
 const props = defineProps<{ model: Publication | Publications | TeacherDashboard }>()
-const { demo } = useUiController()
+const { demo, viewer, mcp } = useUiController()
 const { run, pending, error, notice, issues } = useOperation()
-const { field } = useQuery()
+const { field, update } = useQuery()
+const mcpMode = field('mcp')
 const version = field('version')
 const publication = computed(() => 'id' in props.model ? props.model : undefined)
 const countError = ref('')
@@ -58,6 +60,11 @@ function deadline(event: Event) {
 <template>
   <LiteNotice :error="countError || error" :notice="notice" :issues="issues" />
   <template v-if="'counts' in model">
+    <template v-if="viewer?.role === 'teacher' && mcp">
+      <button type="button" :aria-expanded="!!mcpMode" :aria-controls="mcpMode ? 'teacher-mcp' : undefined"
+        @click="update({ mcp: mcpMode ? undefined : 'pending' })">{{ mcpMode ? '收起 MCP 服务' : 'MCP 服务' }}</button>
+      <TeacherMcp v-if="mcpMode" :key="viewer.id + ':' + mcpMode" :client="mcp" />
+    </template>
     <ul>
       <li>班级 {{ model.counts.classes }}</li>
       <li>学生 {{ model.counts.students }}</li>

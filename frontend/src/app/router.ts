@@ -1,7 +1,7 @@
 import { adminRoutes, teacherRoutes } from './businessRoutes'
 import { createRouter, createWebHistory } from 'vue-router'
-import type { RouterHistory, RouteRecordRaw } from 'vue-router'
-import type { Role } from './models'
+import type { RouteLocationNormalizedLoaded, RouteLocationRaw, RouterHistory, RouteRecordRaw } from 'vue-router'
+import { roleHome, type Role, type Viewer } from './models'
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -36,6 +36,22 @@ const routes = [
   { path: '/settings', name: 'settings', component: () => import('../views/settings/SettingsView.vue'), meta: { title: '个人与外观', section: 'settings' } },
   { path: '/:pathMatch(.*)*', redirect: { name: 'login' } },
 ] satisfies RouteRecordRaw[]
+
+// Both interfaces must preserve the MCP request through login and an initial password change.
+export function accountRedirect(route: RouteLocationNormalizedLoaded, viewer: Viewer | null): RouteLocationRaw | undefined {
+  const mcp = typeof route.query.mcp === 'string' ? route.query.mcp : undefined
+  const query = mcp && (!viewer || viewer.role === 'teacher') ? { mcp } : {}
+  const legacyMcp = route.name === 'settings' && mcp
+  if (!viewer) {
+    if (route.name === 'change-password' || legacyMcp || (route.name === 'teacher-home' && mcp)) {
+      return { name: 'login', query }
+    }
+  } else if (viewer.mustChangePassword) {
+    if (route.name !== 'appearance' && route.name !== 'change-password') return { name: 'change-password', query }
+  } else if (route.name === 'login' || route.name === 'change-password' || (legacyMcp && viewer.role === 'teacher')) {
+    return { name: roleHome[viewer.role], query }
+  }
+}
 
 const emptyPage = { render: () => null }
 
