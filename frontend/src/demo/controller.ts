@@ -116,7 +116,7 @@ function query(route: RouteLocationNormalizedLoaded, name: string) {
   return typeof value === 'string' ? value : ''
 }
 
-export function createDemoController(router: Router) {
+export function createDemoController(router: Router, evaluatePrograms = runDemoTests) {
   const previous = takeDemoState()
   const users = reactive(previous?.users ?? { student: { ...personas.student }, teacher: { ...personas.teacher } })
   const role = ref<SchoolRole>(previous?.role ?? 'student')
@@ -502,7 +502,7 @@ export function createDemoController(router: Router) {
           if (!item) return { ok: false, message: '找不到演示练习。' }
           const prior = practiceResults.find(result => result.id === action.requestId)
           if (prior) return { ok: true, practiceResult: prior }
-          const checks = await runDemoTests(action.answers, item.questions.map(question => question.id))
+          const checks = await evaluatePrograms(action.answers, item.questions.map(question => question.id))
           if (!checks) return { ok: false, message: 'Python 运行环境加载失败，请稍后重试。' }
           const graded = buildReview(item.id, item.title, action.answers, day(0), checks).answers
             .filter(answer => item.questions.some(question => question.id === answer.question.id))
@@ -589,7 +589,7 @@ export function createDemoController(router: Router) {
           }
           const ids = q ? [q.id] : questions.map(question => question.id).filter(id => !item.confirmed?.includes(id))
           const submitted = JSON.parse(JSON.stringify(item.answers)) as Answers
-          const checks = await runDemoTests(submitted, ids)
+          const checks = await evaluatePrograms(submitted, ids)
           if (ids.some(id => JSON.stringify(submitted[id]) !== JSON.stringify(item.answers[id]))) {
             return { ok: false, message: '判分期间答案已修改，请重新提交。' }
           }
