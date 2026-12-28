@@ -329,7 +329,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Keep the macOS SDK test on a standard Intel runner. Hosted arm64 capacity
+        # has repeatedly left this job unassigned until GitHub cancels it.
+        os: [ubuntu-latest, windows-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
