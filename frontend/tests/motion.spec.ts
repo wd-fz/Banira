@@ -5,7 +5,11 @@ import type { AddressInfo } from 'node:net'
 let server: ViteDevServer
 let demo: string
 test.beforeAll(async () => {
-  server = await createServer({ mode: 'pages', logLevel: 'error', server: { host: '127.0.0.1', port: 0 } })
+  server = await createServer({
+    mode: 'pages', logLevel: 'error', server: { host: '127.0.0.1', port: 0 },
+    // Discover the worker dependencies before the first test run so Vite doesn't reload an in-progress submission.
+    optimizeDeps: { include: ['@micropython/micropython-webassembly-pyscript/micropython.mjs', 'pyodide'] },
+  })
   await server.listen()
   demo = 'http://127.0.0.1:' + (server.httpServer!.address() as AddressInfo).port + '/Banira/#'
 })
