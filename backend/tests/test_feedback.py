@@ -75,7 +75,7 @@ def test_alternative_program_gets_full_credit_and_output_is_private(app, monkeyp
         "revision": 0, "grades": [{**adoption, "scoreUnits": 2000}],
     }).status_code == 422
     assert change(pupil, "PUT", url + "/grades", json=update).status_code == 403
-    assert not detail[0]["editable"] and detail[0]["scoreUnits"] == 2000
+    assert detail[0]["editable"] and detail[0]["scoreUnits"] == 2000
     assert change(teacher, "PUT", url + "/grades", json=update).status_code == 422
     # Teachers may still copy the accepted spellings from historical reviews.
     with app.app_context():

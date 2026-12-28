@@ -55,7 +55,7 @@ Banira 把教师工具放在学校教学主站的 `/mcp`。教师用自己的 AI
 
 原生作业的 `grading.retryHint` 用于重试前的独立提示，最多 500 字。此提示可能在截止前显示，请避免包含答案。编程题可以按题设置 `ignoreInputPrompts`，开启后仅忽略 `input()` 的提示文字，默认仍严格判分。
 
-先用 `get_submission` 查看各题的 `editable`。仅把可编辑的题目和最新的 `revision` 传给 `save_grades`。编程题按隐藏测试通过率自动给分，无需采纳写法或提交人工评分。未设测试的编程填空按各空给分。旧作业的简答题、论述题和判题服务故障时的待处理程序仍可评分。旧答卷如有 `draftVersionId`，可以用 `copy_version_to_draft` 的 `version_id` 和 `adoptedFrom`（答卷 ID）将历史采纳记录复制到私人草稿。
+先用 `get_submission` 查看各题的 `editable`。编程题按隐藏测试通过率自动计分，无需逐份确认。未设测试的编程填空按各空给分。只有在教师需要改分时，才将目标题目和最新的 `revision` 传给 `save_grades`。保留原评语，除非教师要更改评语。已有分数的编程题不得清空得分。按每分 100 单位填写，例如 18.75 分传 `1875`。`manuallyGraded` 标明人工处理过的题目，`detail.autoScoreUnits` 可用于核对原自动得分。旧作业的简答题、论述题和判题服务故障时的待处理程序仍可评分。旧答卷如有 `draftVersionId`，可以用 `copy_version_to_draft` 的 `version_id` 和 `adoptedFrom`（答卷 ID）将历史采纳记录复制到私人草稿。
 
 `quiz_projection` 只提供匿名投影数据。教师公布当前题后，可用 `control_quiz` 的 `project-answer`、`project-explanation` 和 `hide-answer` 切换投影公开范围。`quiz_report` 仅在课堂结束后可用，含学生姓名和账号，请确认学校允许客户端及所用模型处理名单。
 

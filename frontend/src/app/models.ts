@@ -155,6 +155,7 @@ export interface AnswerReview {
 
 /** How a programming answer was scored, for the teacher. */
 export interface ProgramCheck {
+  autoScoreUnits?: number
   blanks?: Record<string, boolean>
   tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'output_limit' | 'skipped'; verdict?: Verdict; stdout?: string; stderr?: string; truncated?: boolean }[]
   unavailable?: boolean
@@ -328,6 +329,7 @@ export interface Submissions {
 
 export interface GradeReview extends Omit<AnswerReview, 'tests'> {
   editable: boolean
+  manuallyGraded?: boolean
   accepted?: Record<string, string[]>
   detail?: ProgramCheck | null
   tests?: ProgramTest[]

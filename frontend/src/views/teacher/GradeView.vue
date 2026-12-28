@@ -2,8 +2,8 @@
 import { Save } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { formatDate, formatScore, outcome, programTestLabel, questionTypes } from '../../app/format'
-import type { Grade } from '../../app/models'
+import { canAdjustProgram, formatDate, formatScore, outcome, programScoreNote, programTestLabel, questionTypes } from '../../app/format'
+import type { Grade, GradeReview } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppChip from '../../ui/components/AppChip.vue'
@@ -31,12 +31,21 @@ const problems = computed(() => issues.value.map(issue => {
   return index < 0 ? issue : { path: `第 ${index + 1} 题`, message: issue.message }
 }))
 
+function currentGrade(entry: GradeReview) {
+  return { score: entry.scoreUnits == null ? '' : String(entry.scoreUnits / 100), feedback: entry.feedback ?? '' }
+}
+
+function toggleAdjustment(entry: GradeReview) {
+  const key = entry.question.id
+  if (Object.hasOwn(entries.value, key)) delete entries.value[key]
+  else entries.value[key] = currentGrade(entry)
+}
+
 function loadEditor() {
   revision.value = props.model.revision
-  entries.value = Object.fromEntries(props.model.answers.filter(entry => entry.editable).map(entry => [
-    entry.question.id,
-    { score: entry.scoreUnits == null ? '' : String(entry.scoreUnits / 100), feedback: entry.feedback ?? '' },
-  ]))
+  entries.value = Object.fromEntries(props.model.answers
+    .filter(entry => entry.editable && !canAdjustProgram(entry))
+    .map(entry => [entry.question.id, currentGrade(entry)]))
 }
 watch(() => props.model.id, loadEditor, { immediate: true })
 
@@ -74,7 +83,7 @@ async function rejudge() {
       <template #actions>
         <AppButton v-if="model.previousId" :to="gradeLink(model.previousId)" variant="outlined" :disabled="pending">上一份</AppButton>
         <AppButton v-if="model.nextId" :to="gradeLink(model.nextId)" variant="outlined" :disabled="pending">下一份</AppButton>
-        <AppButton v-if="model.answers.some(entry => entry.question.type === 'programming_full')" variant="outlined" :loading="pending" @click="rejudge">重新判分</AppButton>
+        <AppButton v-if="model.answers.some(entry => entry.question.type === 'programming_full' && !entry.manuallyGraded)" variant="outlined" :loading="pending" @click="rejudge">重新判分</AppButton>
       </template>
     </PageHeading>
     <ScoreSummary :score="model.score" />
@@ -82,7 +91,7 @@ async function rejudge() {
       <article v-for="(entry, index) in model.answers" :key="entry.question.id" class="surface-card stack">
         <div class="question-head">
           <strong>第 {{ index + 1 }} 题</strong><span>{{ questionTypes[entry.question.type] }}</span>
-          <AppVerdict :result="outcome(entry)" />
+          <AppVerdict :result="outcome(entry, entry.question.type === 'programming_full' && !entry.editable)" />
           <span class="question-points">{{ entry.scoreUnits == null ? '满分' : formatScore(entry.scoreUnits) + ' /' }} {{ formatScore(entry.question.maxScoreUnits) }} 分</span>
         </div>
         <RichContent class="question-text" :value="entry.question.content" :format="entry.question.contentFormat" role="heading" aria-level="2" />
@@ -90,7 +99,7 @@ async function rejudge() {
           <ProgramInput v-if="entry.question.type === 'programming'" :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples" :ignore-input-prompts="entry.question.ignoreInputPrompts"
             :value="entry.answer" :checks="entry.tests?.length ? undefined : entry.detail?.blanks" disabled />
           <pre v-else class="student-code">{{ entry.answer || '未作答' }}</pre>
-          <p v-if="entry.detail?.unavailable" class="grade-warning">判题服务未能完成测试，本题暂未自动给分。请检查运行环境或人工评分。</p>
+          <p v-if="entry.detail?.unavailable && entry.scoreUnits == null" class="grade-warning">判题服务未能完成测试，本题暂未自动给分。请检查运行环境或人工评分。</p>
           <div v-else-if="entry.tests?.length" class="table-scroll">
             <table class="app-table program-tests">
               <caption>隐藏用例<span class="sr-only">（第 {{ index + 1 }} 题）</span></caption>
@@ -111,10 +120,19 @@ async function rejudge() {
           </div>
         </template>
         <AnswerFeedback :entry="entry" program-shown teacher />
+        <template v-if="canAdjustProgram(entry)">
+          <div class="button-row">
+            <span class="muted">{{ programScoreNote(entry) }}</span>
+            <AppButton :disabled="pending" variant="tonal" :aria-expanded="!!entries[entry.question.id]" @click="toggleAdjustment(entry)">
+              {{ entries[entry.question.id] ? '取消调整' : '调整分数' }}
+            </AppButton>
+          </div>
+          <p v-if="entry.feedback && !entries[entry.question.id]">评语　{{ entry.feedback }}</p>
+        </template>
         <div v-if="entry.editable && entries[entry.question.id]" class="grading-fields">
           <AppTextField v-model="entries[entry.question.id]!.score" :label="`第 ${index + 1} 题得分`" type="number" min="0"
             :max="entry.question.maxScoreUnits / 100" step="0.01" :disabled="pending"
-            hint="留空表示待批改" />
+            :required="canAdjustProgram(entry)" :hint="canAdjustProgram(entry) ? '保存后以新分数计入总分' : '留空表示待批改'" />
           <AppTextField v-model="entries[entry.question.id]!.feedback" :label="`第 ${index + 1} 题评语`"
             multiline maxlength="4000" :disabled="pending" />
         </div>
@@ -137,6 +155,5 @@ async function rejudge() {
 .student-code { margin: 0; padding: .85rem 1rem; overflow-x: auto; border: 1px solid var(--app-border); border-radius: var(--app-radius-row); background: var(--app-surface-low); font: .92rem/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .grade-warning { padding: .72rem .9rem; border-radius: var(--app-radius-row); background: var(--app-gold); color: var(--app-on-gold); }
 .grading-fields { display: grid; grid-template-columns: minmax(145px, 1fr) minmax(0, 3fr); align-items: start; gap: .9rem; padding-top: 1rem; border-top: 1px solid var(--app-border); }
-.grading-wide { grid-column: 1 / -1; }
 @media (max-width: 650px) { .grading-fields { grid-template-columns: minmax(0, 1fr); } }
 </style>

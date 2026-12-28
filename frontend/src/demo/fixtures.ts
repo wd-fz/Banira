@@ -96,11 +96,11 @@ function gradeQuestion(question: Question, answer: Answer, checks?: ProgramCheck
     if (question.type === 'programming' && rule.tests?.length) {
       const tests = checks ?? rule.tests.map(() => ({ passed: false, status: 'skipped' as const }))
       scoreUnits = Math.round(question.maxScoreUnits * tests.filter(test => test.passed).length / tests.length)
-      return { question, answer, editable: false, scoreUnits, tests: rule.tests, detail: { blanks, tests } }
+      return { question, answer, editable: true, scoreUnits, tests: rule.tests, detail: { blanks, tests, autoScoreUnits: scoreUnits } }
     }
     for (const [id, blank] of Object.entries(rule.blanks)) if (blanks[id]) scoreUnits += blank.scoreUnits
   }
-  return { question, answer, editable: false, scoreUnits }
+  return { question, answer, editable: question.type === 'programming', scoreUnits }
 }
 
 /** The standard answer, shaped like a student's answer. */
@@ -116,7 +116,7 @@ function solution(question: Question): Answer | undefined {
 /**
  * Keep teacher-only answer keys and diagnostics out of the rendered student view.
  */
-export function studentView({ editable: _editable, detail, tests: _tests, solution: _solution, accepted: _accepted, ...entry }: GradeReview, closed = false): AnswerReview {
+export function studentView({ editable: _editable, manuallyGraded: _manual, detail, tests: _tests, solution: _solution, accepted: _accepted, ...entry }: GradeReview, closed = false): AnswerReview {
   const view: AnswerReview = detail ? { ...entry, tests: { passed: detail.tests.filter(test => test.passed).length, total: detail.tests.length } } : { ...entry }
   if (closed) {
     const standard = solution(entry.question)

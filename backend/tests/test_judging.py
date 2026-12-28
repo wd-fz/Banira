@@ -141,6 +141,18 @@ def test_outstanding_job_cannot_be_manually_overridden(app):
         assert finish(lease, handler, result)
         saved = db.session.get(Submission, receipt["id"])
         assert saved.total_units == 500 and saved.status == "GRADED" and not saved.judge_pending
+        revision = saved.revision
+    path = f"/teacher/submissions/{receipt['id']}"
+    for units in (0, 415):
+        result = change(teacher, "PUT", path + "/grades", json={
+            "revision": revision, "grades": [{"questionId": "program", "scoreUnits": units, "feedback": "调整评分"}],
+        })
+        assert result.status_code == 200 and result.json["status"] == "GRADED"
+        revision = result.json["revision"]
+        review = teacher.get("/api/v1" + path).json
+        assert review["answers"][0]["detail"]["autoScoreUnits"] == 500
+        assert review["score"]["totalScoreUnits"] == review["score"]["objectiveScoreUnits"] == units
+        assert change(teacher, "POST", path + "/rejudge").status_code == 422
 
 
 def test_missing_runtime_enters_review_and_can_be_retried(app, tmp_path):

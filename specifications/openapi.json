@@ -9979,7 +9979,7 @@
     },
     "/api/v1/teacher/submissions/{submission_id}/grades": {
       "put": {
-        "summary": "保存可编辑题目的评分与评语",
+        "summary": "保存指定题目的分数与评语，已计分的编程题不允许清空得分",
         "tags": [
           "teacher"
         ],
@@ -20034,6 +20034,9 @@
                 "editable": {
                   "type": "boolean"
                 },
+                "manuallyGraded": {
+                  "type": "boolean"
+                },
                 "detail": {
                   "anyOf": [
                     {
@@ -20140,7 +20143,8 @@
                 "question",
                 "answer",
                 "firstScoreUnits",
-                "editable"
+                "editable",
+                "manuallyGraded"
               ]
             }
           }
