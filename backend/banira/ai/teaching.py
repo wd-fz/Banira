@@ -198,14 +198,42 @@ def generate(provider, expected, reference):
     raise AssertionError("generation attempts exhausted")
 
 
-def study(provider, question, mode, context, history):
+GUIDE = {
+    "read": "读题：只引导学生说出输入、输出和约束，尝试构造一个小例子。",
+    "plan": "拆解：只提示如何把问题分成可验证的小步骤，先让学生自己提出算法。",
+    "trace": "跟踪：提示选一个输入，逐步跟踪变量和条件，定位第一处与预期不同的结果。",
+    "test": "验证：引导学生设计边界值和反例，并预测结果，不能给出最终程序。",
+}
+
+
+def guided_text(raw):
+    try:
+        data = strict_json(raw.encode(), "ai")
+        hint, question = data["hint"], data["question"]
+        if not all(isinstance(value, str) and 0 < len(value.strip()) <= 360 for value in (hint, question)):
+            raise ValueError
+        text = hint.strip() + "\n\n" + question.strip()
+        if (not text.endswith(("？", "?"))
+                or re.search(r"`{3}|~~~|(?:^|\s)(?:def |class |import |print\s*\(|input\s*\()", text)):
+            raise ValueError
+        return text
+    except (ApiError, ValueError, KeyError, TypeError):
+        raise JobError("AI_OUTPUT_INVALID", retryable=False) from None
+
+
+def study(provider, question, mode, context, history, step=None):
     content = {"request": question, "mode": mode, "releasedContext": context}
     if history:
         content["recentTurns"] = history
+    prompt = STUDY_PROMPT
+    if step:
+        content["step"] = step
+        prompt += ("分步编程辅导。" + GUIDE[step] + "不提供可直接提交的代码或完整答案。"
+                   "只返回 JSON 对象，hint 为一条短提示，question 为一个以问号结尾的自查问题。")
     if provider.flagged(json.dumps(content, ensure_ascii=False)):
         raise JobError("AI_CONTENT_RESTRICTED", retryable=False)
-    result = provider.complete(STUDY_PROMPT, content, structured=False)
-    text = result.text.strip()
+    result = provider.complete(prompt, content, structured=bool(step))
+    text = guided_text(result.text) if step else result.text.strip()
     if not text or len(text) > 6000:
         raise JobError("AI_OUTPUT_INVALID", retryable=False)
     try:

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TeacherReports from '../ai/TeacherReports.vue'
 import { ArrowLeft, ChevronDown, Download, FileText, RotateCcw } from '@lucide/vue'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -130,6 +131,8 @@ function exportCsv(kind: CsvKind) {
         </div>
       </section>
 
+      <TeacherReports v-if="!student && !knowledge" kind="analytics" :label="scopeText + (assignmentView ? ' · ' + assignmentView.stat.title : '')"
+        :filters="{ classId: group || undefined, assignmentId: assignment || undefined, fromDate: from || undefined, toDate: to || undefined }" />
       <details class="surface-card">
         <summary>关注提醒设置</summary>
         <div class="stack">

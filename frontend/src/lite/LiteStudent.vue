@@ -84,6 +84,7 @@ function assignmentLink(item: Assignment) {
       <dt>客观题</dt><dd>{{ formatScore(model.objectiveScoreUnits) }} / {{ formatScore(model.objectiveMaxUnits) }} 分</dd>
       <dt>总分</dt><dd>{{ formatScore(model.totalScoreUnits) }} / {{ formatScore(model.maxScoreUnits) }} 分</dd>
     </dl>
+    <section v-if="model.teacherComment"><h2>教师总评</h2><p>{{ model.teacherComment }}</p></section>
     <h2>我的答卷</h2>
     <ol>
       <li v-for="entry in model.answers" :key="entry.question.id">

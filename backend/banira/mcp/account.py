@@ -37,7 +37,7 @@ account = Blueprint("teacher_connections", __name__)
 
 class Access(Input):
     name: str = Field(default="", max_length=80)
-    tools: list[str] = Field(default_factory=list, max_length=100)
+    tools: list[str] = Field(default_factory=list, max_length=160)
     days: int = Field(default=30, ge=1, le=90)
     password: str = Field(default="", max_length=256)
     flow: str | None = None

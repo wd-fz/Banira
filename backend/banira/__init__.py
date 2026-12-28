@@ -167,6 +167,8 @@ def create_app(overrides=None):
         admin,
         admin_updates,
         ai,
+        ai_admin,
+        ai_reports,
         bank,
         classes,
         editor,
@@ -187,7 +189,7 @@ def create_app(overrides=None):
     from .ops_jobs import register as register_operations_cli
 
     for blueprint in (
-        account.bp, admin.bp, ai.bp, bank.bp, classes.bp, editor.bp, homework.bp, live.bp, practice.bp,
+        account.bp, admin.bp, ai_admin.bp, ai_reports.bp, ai.bp, bank.bp, classes.bp, editor.bp, homework.bp, live.bp, practice.bp,
         schedule.bp, spreadsheet.bp, exports.bp,
         teacher.bp, student.bp, analytics_bp, admin_updates.bp,
     ):

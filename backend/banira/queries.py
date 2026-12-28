@@ -3,6 +3,7 @@ from sqlalchemy import case, func, select
 from .common import iso, now
 from .hwf import SUBJECTIVE
 from .models import (
+    Answer,
     Assignment,
     AssignmentStudentClass,
     AssignmentTarget,
@@ -11,6 +12,11 @@ from .models import (
     Question,
     Submission,
 )
+
+
+def attempted_answer():
+    parts = func.json_each(Answer.value).table_valued("value")
+    return select(parts.c.value).where(func.trim(parts.c.value, " \t\r\n　") != "").exists()
 
 
 def version_stats():

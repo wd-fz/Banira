@@ -164,6 +164,7 @@ export interface ProgramCheck {
 export interface ProgramTest { input: string; output: string; scoreUnits: number }
 
 export interface StudentResult extends Score {
+  teacherComment?: string
   assignment: Assignment
   submittedAt: string
   answers: AnswerReview[]
@@ -336,6 +337,7 @@ export interface GradeReview extends Omit<AnswerReview, 'tests'> {
 }
 
 export interface Grade extends StudentIdentity {
+  teacherComment?: string
   draftVersionId: string | null
   previousId: string | null
   nextId: string | null

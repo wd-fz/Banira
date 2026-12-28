@@ -11,6 +11,8 @@ const StyledSelect = defineAsyncComponent(() => import('../../../ui/components/A
 const props = defineProps<{
   lite?: boolean
   label: string
+  autocomplete?: string
+  placeholder?: string
   field?: string
   inputmode?: 'decimal'
   options?: Option[]
@@ -36,10 +38,10 @@ function update(event: Event) {
         <option v-for="option in options" :key="option.id" :value="option.id">{{ option.text }}</option>
       </select>
       <textarea v-else-if="rows" :id="id" :rows="rows" :value="value" :maxlength="maxlength" :disabled="disabled" @input="update" />
-      <input v-else :id="id" :type="type ?? 'text'" :inputmode="inputmode" :value="value" :maxlength="maxlength" :disabled="disabled" @input="update" />
+      <input v-else :id="id" :autocomplete="autocomplete" :placeholder="placeholder" :type="type ?? 'text'" :inputmode="inputmode" :value="value" :maxlength="maxlength" :disabled="disabled" @input="update" />
     </label>
     <StyledSelect v-else-if="options" v-model="value" :label="label" :options="options" :disabled="disabled" />
-    <StyledInput v-else :inputmode="inputmode" v-model="value" :label="label" :type="type" :multiline="Boolean(rows)" :rows="rows"
+    <StyledInput v-else :autocomplete="autocomplete" :placeholder="placeholder" :inputmode="inputmode" v-model="value" :label="label" :type="type" :multiline="Boolean(rows)" :rows="rows"
       :maxlength="maxlength" :disabled="disabled" />
   </div>
 </template>

@@ -15947,6 +15947,16 @@
                                   }
                                 ]
                               },
+                              "step": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "reply": {
                                 "anyOf": [
                                   {
@@ -15978,6 +15988,7 @@
                               "errorCode",
                               "text",
                               "mode",
+                              "step",
                               "reply"
                             ]
                           }
@@ -16171,6 +16182,16 @@
                         }
                       ]
                     },
+                    "step": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "reply": {
                       "anyOf": [
                         {
@@ -16202,6 +16223,7 @@
                     "errorCode",
                     "text",
                     "mode",
+                    "step",
                     "reply"
                   ]
                 }
@@ -16310,6 +16332,16 @@
                         }
                       ]
                     },
+                    "step": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "reply": {
                       "anyOf": [
                         {
@@ -16341,6 +16373,7 @@
                     "errorCode",
                     "text",
                     "mode",
+                    "step",
                     "reply"
                   ]
                 }
@@ -16449,6 +16482,16 @@
                         }
                       ]
                     },
+                    "step": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "reply": {
                       "anyOf": [
                         {
@@ -16480,6 +16523,7 @@
                     "errorCode",
                     "text",
                     "mode",
+                    "step",
                     "reply"
                   ]
                 }
@@ -16517,6 +16561,1283 @@
           }
         ]
       }
+    },
+    "/api/v1/admin/ai": {
+      "get": {
+        "summary": "模型设置和用量统计，不返回密钥或代理密码",
+        "tags": [
+          "admin"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "school": {
+                      "type": "object",
+                      "properties": {
+                        "profiles": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "maxLength": 100000,
+                                "pattern": "^[a-zA-Z0-9_-]{1,48}$",
+                                "title": "Id",
+                                "type": "string"
+                              },
+                              "name": {
+                                "maxLength": 120,
+                                "minLength": 1,
+                                "title": "Name",
+                                "type": "string"
+                              },
+                              "baseUrl": {
+                                "maxLength": 512,
+                                "title": "Baseurl",
+                                "type": "string"
+                              },
+                              "local": {
+                                "default": false,
+                                "title": "Local",
+                                "type": "boolean"
+                              },
+                              "model": {
+                                "maxLength": 120,
+                                "minLength": 1,
+                                "title": "Model",
+                                "type": "string"
+                              },
+                              "moderationModel": {
+                                "default": "",
+                                "maxLength": 120,
+                                "title": "Moderationmodel",
+                                "type": "string"
+                              },
+                              "proxyUrl": {
+                                "default": "",
+                                "maxLength": 512,
+                                "title": "Proxyurl",
+                                "type": "string"
+                              },
+                              "proxyLocal": {
+                                "default": false,
+                                "title": "Proxylocal",
+                                "type": "boolean"
+                              },
+                              "proxyUser": {
+                                "default": "",
+                                "maxLength": 128,
+                                "pattern": "^[^:\\r\\n]*$",
+                                "title": "Proxyuser",
+                                "type": "string"
+                              },
+                              "timeoutSeconds": {
+                                "default": 20,
+                                "maximum": 30,
+                                "minimum": 2,
+                                "title": "Timeoutseconds",
+                                "type": "integer"
+                              },
+                              "maxOutputTokens": {
+                                "default": 2500,
+                                "maximum": 8000,
+                                "minimum": 256,
+                                "title": "Maxoutputtokens",
+                                "type": "integer"
+                              },
+                              "dailyPerUser": {
+                                "default": 12,
+                                "maximum": 1000000,
+                                "minimum": 1,
+                                "title": "Dailyperuser",
+                                "type": "integer"
+                              },
+                              "monthlyRequests": {
+                                "default": 1000,
+                                "maximum": 100000000,
+                                "minimum": 1,
+                                "title": "Monthlyrequests",
+                                "type": "integer"
+                              },
+                              "inputPrice": {
+                                "anyOf": [
+                                  {
+                                    "maximum": 1000000,
+                                    "minimum": 0,
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "title": "Inputprice"
+                              },
+                              "outputPrice": {
+                                "anyOf": [
+                                  {
+                                    "maximum": 1000000,
+                                    "minimum": 0,
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "title": "Outputprice"
+                              },
+                              "currency": {
+                                "default": "CNY",
+                                "enum": [
+                                  "CNY",
+                                  "USD"
+                                ],
+                                "title": "Currency",
+                                "type": "string"
+                              },
+                              "hasApiKey": {
+                                "type": "boolean"
+                              },
+                              "hasProxyPassword": {
+                                "type": "boolean"
+                              },
+                              "locked": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "baseUrl",
+                              "local",
+                              "model",
+                              "moderationModel",
+                              "proxyUrl",
+                              "proxyLocal",
+                              "proxyUser",
+                              "timeoutSeconds",
+                              "maxOutputTokens",
+                              "dailyPerUser",
+                              "monthlyRequests",
+                              "inputPrice",
+                              "outputPrice",
+                              "currency",
+                              "hasApiKey",
+                              "hasProxyPassword",
+                              "locked"
+                            ]
+                          }
+                        },
+                        "routes": {
+                          "$ref": "#/components/schemas/Routes"
+                        },
+                        "studentApproved": {
+                          "default": false,
+                          "title": "Studentapproved",
+                          "type": "boolean"
+                        },
+                        "dailyPerUser": {
+                          "maximum": 1000000,
+                          "minimum": 1,
+                          "title": "Dailyperuser",
+                          "type": "integer"
+                        },
+                        "monthlyRequests": {
+                          "maximum": 100000000,
+                          "minimum": 1,
+                          "title": "Monthlyrequests",
+                          "type": "integer"
+                        },
+                        "pendingLimit": {
+                          "maximum": 1000,
+                          "minimum": 1,
+                          "title": "Pendinglimit",
+                          "type": "integer"
+                        },
+                        "retentionHours": {
+                          "maximum": 168,
+                          "minimum": 1,
+                          "title": "Retentionhours",
+                          "type": "integer"
+                        },
+                        "managed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "profiles",
+                        "routes",
+                        "studentApproved",
+                        "dailyPerUser",
+                        "monthlyRequests",
+                        "pendingLimit",
+                        "retentionHours",
+                        "managed"
+                      ]
+                    },
+                    "usage": {
+                      "type": "object",
+                      "properties": {
+                        "month": {
+                          "type": "string"
+                        },
+                        "schoolRequests": {
+                          "type": "integer"
+                        },
+                        "days": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "requests": {
+                                "type": "integer"
+                              },
+                              "succeeded": {
+                                "type": "integer"
+                              },
+                              "failed": {
+                                "type": "integer"
+                              },
+                              "pending": {
+                                "type": "integer"
+                              },
+                              "cancelled": {
+                                "type": "integer"
+                              },
+                              "calls": {
+                                "type": "integer"
+                              },
+                              "moderation": {
+                                "type": "integer"
+                              },
+                              "inputTokens": {
+                                "type": "integer"
+                              },
+                              "outputTokens": {
+                                "type": "integer"
+                              },
+                              "unmetered": {
+                                "type": "integer"
+                              },
+                              "day": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "requests",
+                              "succeeded",
+                              "failed",
+                              "pending",
+                              "cancelled",
+                              "calls",
+                              "moderation",
+                              "inputTokens",
+                              "outputTokens",
+                              "unmetered",
+                              "day"
+                            ]
+                          }
+                        },
+                        "rows": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "requests": {
+                                "type": "integer"
+                              },
+                              "succeeded": {
+                                "type": "integer"
+                              },
+                              "failed": {
+                                "type": "integer"
+                              },
+                              "pending": {
+                                "type": "integer"
+                              },
+                              "cancelled": {
+                                "type": "integer"
+                              },
+                              "calls": {
+                                "type": "integer"
+                              },
+                              "moderation": {
+                                "type": "integer"
+                              },
+                              "inputTokens": {
+                                "type": "integer"
+                              },
+                              "outputTokens": {
+                                "type": "integer"
+                              },
+                              "unmetered": {
+                                "type": "integer"
+                              },
+                              "profileId": {
+                                "type": "string"
+                              },
+                              "model": {
+                                "type": "string"
+                              },
+                              "feature": {
+                                "type": "string"
+                              },
+                              "currency": {
+                                "type": "string"
+                              },
+                              "cost": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "requests",
+                              "succeeded",
+                              "failed",
+                              "pending",
+                              "cancelled",
+                              "calls",
+                              "moderation",
+                              "inputTokens",
+                              "outputTokens",
+                              "unmetered",
+                              "profileId",
+                              "model",
+                              "feature",
+                              "currency",
+                              "cost"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "month",
+                        "schoolRequests",
+                        "days",
+                        "rows"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "revision",
+                    "enabled",
+                    "school",
+                    "usage"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "admin",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "put": {
+        "summary": "保存学校 AI 模型、路由、额度和价格",
+        "tags": [
+          "admin"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIUpdate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/test": {
+      "post": {
+        "summary": "用合成内容测试模型与审核服务",
+        "tags": [
+          "admin"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIProbe"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/ai/reports": {
+      "get": {
+        "summary": "列出学情分析或批量评语任务",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "expiresAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "errorCode": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "kind": {
+                                "type": "string"
+                              },
+                              "count": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "state",
+                              "createdAt",
+                              "expiresAt",
+                              "errorCode",
+                              "kind",
+                              "count"
+                            ]
+                          }
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "pageSize": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "page",
+                        "pageSize",
+                        "total"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "enabled",
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "analytics",
+                "comments"
+              ]
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "生成学情分析或批量评语草稿",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "errorCode": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state",
+                    "createdAt",
+                    "expiresAt",
+                    "errorCode",
+                    "kind",
+                    "count"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/ai/reports/preview": {
+      "post": {
+        "summary": "预览匿名学情统计或评语依据",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "content": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "expected": {
+                              "type": "integer"
+                            },
+                            "submitted": {
+                              "type": "integer"
+                            },
+                            "graded": {
+                              "type": "integer"
+                            },
+                            "averagePercent": {
+                              "type": "number"
+                            },
+                            "skills": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "skill": {
+                                    "type": "string"
+                                  },
+                                  "answers": {
+                                    "type": "integer"
+                                  },
+                                  "percent": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "skill",
+                                  "answers",
+                                  "percent"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "expected",
+                            "submitted",
+                            "graded",
+                            "averagePercent",
+                            "skills"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "papers": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "index": {
+                                    "type": "integer"
+                                  },
+                                  "percent": {
+                                    "anyOf": [
+                                      {
+                                        "type": "number"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "skills": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "skill": {
+                                          "type": "string"
+                                        },
+                                        "answers": {
+                                          "type": "integer"
+                                        },
+                                        "percent": {
+                                          "anyOf": [
+                                            {
+                                              "type": "number"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "skill",
+                                        "answers",
+                                        "percent"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "index",
+                                  "percent",
+                                  "skills"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "papers"
+                          ]
+                        }
+                      ]
+                    },
+                    "revision": {
+                      "type": "string"
+                    },
+                    "labels": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "content",
+                    "revision",
+                    "labels"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportPreview"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/ai/reports/{task_id}": {
+      "get": {
+        "summary": "查看教师本人生成的学情报告或评语建议",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "errorCode": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "comments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "submissionId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "username": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "previous": {
+                            "type": "string"
+                          },
+                          "suggestion": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "submissionId",
+                          "name",
+                          "username",
+                          "title",
+                          "previous",
+                          "suggestion"
+                        ]
+                      }
+                    },
+                    "scope": {
+                      "$ref": "#/components/schemas/ReportScope"
+                    },
+                    "scopeLabel": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state",
+                    "createdAt",
+                    "expiresAt",
+                    "errorCode",
+                    "kind",
+                    "count"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/ai/reports/{task_id}/cancel": {
+      "post": {
+        "summary": "取消学情或评语任务",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "errorCode": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state",
+                    "createdAt",
+                    "expiresAt",
+                    "errorCode",
+                    "kind",
+                    "count"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/ai/reports/{task_id}/publish": {
+      "post": {
+        "summary": "发布教师选定的答卷评语",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishComments"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/submissions/{submission_id}/comment": {
+      "put": {
+        "summary": "修改或清除答卷评语，不改分",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "submission_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditComment"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -16553,7 +17874,7 @@
               "maxLength": 100000,
               "type": "string"
             },
-            "maxItems": 100,
+            "maxItems": 160,
             "title": "Tools",
             "type": "array"
           },
@@ -16622,6 +17943,560 @@
           "approve"
         ],
         "title": "Decision",
+        "type": "object"
+      },
+      "ModelProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 100000,
+            "pattern": "^[a-zA-Z0-9_-]{1,48}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "baseUrl": {
+            "maxLength": 512,
+            "title": "Baseurl",
+            "type": "string"
+          },
+          "local": {
+            "default": false,
+            "title": "Local",
+            "type": "boolean"
+          },
+          "model": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "moderationModel": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Moderationmodel",
+            "type": "string"
+          },
+          "apiKey": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "pattern": "^[!-~]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Apikey",
+            "writeOnly": true
+          },
+          "proxyUrl": {
+            "default": "",
+            "maxLength": 512,
+            "title": "Proxyurl",
+            "type": "string"
+          },
+          "proxyLocal": {
+            "default": false,
+            "title": "Proxylocal",
+            "type": "boolean"
+          },
+          "proxyUser": {
+            "default": "",
+            "maxLength": 128,
+            "pattern": "^[^:\\r\\n]*$",
+            "title": "Proxyuser",
+            "type": "string"
+          },
+          "proxyPassword": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Proxypassword",
+            "writeOnly": true
+          },
+          "timeoutSeconds": {
+            "default": 20,
+            "maximum": 30,
+            "minimum": 2,
+            "title": "Timeoutseconds",
+            "type": "integer"
+          },
+          "maxOutputTokens": {
+            "default": 2500,
+            "maximum": 8000,
+            "minimum": 256,
+            "title": "Maxoutputtokens",
+            "type": "integer"
+          },
+          "dailyPerUser": {
+            "default": 12,
+            "maximum": 1000000,
+            "minimum": 1,
+            "title": "Dailyperuser",
+            "type": "integer"
+          },
+          "monthlyRequests": {
+            "default": 1000,
+            "maximum": 100000000,
+            "minimum": 1,
+            "title": "Monthlyrequests",
+            "type": "integer"
+          },
+          "inputPrice": {
+            "anyOf": [
+              {
+                "maximum": 1000000,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Inputprice"
+          },
+          "outputPrice": {
+            "anyOf": [
+              {
+                "maximum": 1000000,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Outputprice"
+          },
+          "currency": {
+            "default": "CNY",
+            "enum": [
+              "CNY",
+              "USD"
+            ],
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "baseUrl",
+          "model"
+        ],
+        "title": "ModelProfile",
+        "type": "object"
+      },
+      "AIProbe": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ModelProfile"
+          }
+        },
+        "required": [
+          "password",
+          "reason",
+          "revision",
+          "profile"
+        ],
+        "title": "AIProbe",
+        "type": "object"
+      },
+      "Routes": {
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "anyOf": [
+              {
+                "maxLength": 100000,
+                "pattern": "^[a-zA-Z0-9_-]{1,48}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Generation"
+          },
+          "analytics": {
+            "anyOf": [
+              {
+                "maxLength": 100000,
+                "pattern": "^[a-zA-Z0-9_-]{1,48}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Analytics"
+          },
+          "comments": {
+            "anyOf": [
+              {
+                "maxLength": 100000,
+                "pattern": "^[a-zA-Z0-9_-]{1,48}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Comments"
+          },
+          "learning": {
+            "anyOf": [
+              {
+                "maxLength": 100000,
+                "pattern": "^[a-zA-Z0-9_-]{1,48}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Learning"
+          }
+        },
+        "title": "Routes",
+        "type": "object"
+      },
+      "School": {
+        "additionalProperties": false,
+        "properties": {
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/ModelProfile"
+            },
+            "maxItems": 16,
+            "title": "Profiles",
+            "type": "array"
+          },
+          "routes": {
+            "$ref": "#/components/schemas/Routes"
+          },
+          "studentApproved": {
+            "default": false,
+            "title": "Studentapproved",
+            "type": "boolean"
+          },
+          "dailyPerUser": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "title": "Dailyperuser",
+            "type": "integer"
+          },
+          "monthlyRequests": {
+            "maximum": 100000000,
+            "minimum": 1,
+            "title": "Monthlyrequests",
+            "type": "integer"
+          },
+          "pendingLimit": {
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Pendinglimit",
+            "type": "integer"
+          },
+          "retentionHours": {
+            "maximum": 168,
+            "minimum": 1,
+            "title": "Retentionhours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profiles",
+          "routes",
+          "dailyPerUser",
+          "monthlyRequests",
+          "pendingLimit",
+          "retentionHours"
+        ],
+        "title": "School",
+        "type": "object"
+      },
+      "AIUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "school": {
+            "$ref": "#/components/schemas/School"
+          }
+        },
+        "required": [
+          "password",
+          "reason",
+          "revision",
+          "enabled",
+          "school"
+        ],
+        "title": "AIUpdate",
+        "type": "object"
+      },
+      "EditComment": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "maxLength": 600,
+            "title": "Comment",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "comment",
+          "revision"
+        ],
+        "title": "EditComment",
+        "type": "object"
+      },
+      "PublishComment": {
+        "additionalProperties": false,
+        "properties": {
+          "submissionId": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Submissionid",
+            "type": "string"
+          },
+          "comment": {
+            "maxLength": 600,
+            "title": "Comment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "submissionId",
+          "comment"
+        ],
+        "title": "PublishComment",
+        "type": "object"
+      },
+      "PublishComments": {
+        "additionalProperties": false,
+        "properties": {
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/PublishComment"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Comments",
+            "type": "array"
+          }
+        },
+        "required": [
+          "comments"
+        ],
+        "title": "PublishComments",
+        "type": "object"
+      },
+      "ReportScope": {
+        "additionalProperties": false,
+        "properties": {
+          "assignmentId": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Assignmentid"
+          },
+          "classId": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Classid"
+          },
+          "fromDate": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Fromdate"
+          },
+          "toDate": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Todate"
+          },
+          "submissionIds": {
+            "default": [],
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Submissionids",
+            "type": "array"
+          }
+        },
+        "title": "ReportScope",
+        "type": "object"
+      },
+      "ReportPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "analytics",
+              "comments"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ReportScope"
+          }
+        },
+        "required": [
+          "kind",
+          "scope"
+        ],
+        "title": "ReportPreview",
+        "type": "object"
+      },
+      "ReportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "analytics",
+              "comments"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ReportScope"
+          },
+          "consent": {
+            "title": "Consent",
+            "type": "boolean"
+          },
+          "previewRevision": {
+            "maxLength": 100000,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Previewrevision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "scope",
+          "consent",
+          "previewRevision"
+        ],
+        "title": "ReportRequest",
         "type": "object"
       },
       "Appearance": {
@@ -18388,10 +20263,29 @@
               "hint",
               "explain",
               "code",
-              "variation"
+              "variation",
+              "guided"
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "enum": [
+                  "read",
+                  "plan",
+                  "trace",
+                  "test"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
           },
           "consent": {
             "title": "Consent",
@@ -19218,6 +21112,9 @@
           "scoresWithheld": {
             "type": "boolean"
           },
+          "teacherComment": {
+            "type": "string"
+          },
           "assignment": {
             "$ref": "#/components/schemas/StudentAssignment"
           },
@@ -19315,6 +21212,7 @@
           "totalScoreUnits",
           "maxScoreUnits",
           "scoresWithheld",
+          "teacherComment",
           "assignment",
           "submittedAt",
           "answers"
@@ -19993,6 +21891,9 @@
               "maxScoreUnits"
             ]
           },
+          "teacherComment": {
+            "type": "string"
+          },
           "answers": {
             "type": "array",
             "items": {
@@ -20163,6 +22064,7 @@
           "revision",
           "submittedAt",
           "score",
+          "teacherComment",
           "answers"
         ]
       },
