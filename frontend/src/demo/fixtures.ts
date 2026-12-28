@@ -1,5 +1,7 @@
 import sample from '../../../examples/native-hwf.json' with { type: 'json' }
-import type { Answer, Answers, AnswerReview, ClassSummary, Grade, GradeReview, ProgramTest, Question, SchoolRole, Student, Viewer } from '../app/models'
+import type { Answer, Answers, AnswerReview, ClassSummary, Grade, GradeReview, ProgramCheck, ProgramTest, Question, SchoolRole, Student, Viewer } from '../app/models'
+import { answerText, hasAnswer } from '../app/format'
+import { firstDifference } from '../ui/python/trial'
 
 export const studentId = 'demo-student'
 export const personas: Record<SchoolRole, Viewer> = {
@@ -46,7 +48,38 @@ function blankMatches(rule: BlankRule, given = '') {
   return Boolean(given.trim()) && rule.accepted.some(option => normalize(option) === normalize(given))
 }
 
-function gradeQuestion(question: Question, answer: Answer): GradeReview {
+export type DemoChecks = Record<string, ProgramCheck['tests']>
+
+// The pre-existing sample submission has two correct sums and misses the boundary score of 60.
+export const exampleChecks: DemoChecks = {
+  sum: [{ passed: true, status: 'ok' }, { passed: true, status: 'ok' }],
+  pass: [{ passed: true, status: 'ok' }, { passed: true, status: 'ok' }, { passed: false, status: 'ok' }],
+}
+
+/** Pages has no grading server. Run submitted programs in the same isolated runner as trial runs. */
+export async function runDemoTests(answers: Answers, ids: string[]): Promise<DemoChecks | undefined> {
+  const checks: DemoChecks = {}
+  for (const question of questions) {
+    if (question.type !== 'programming' || !ids.includes(question.id)) continue
+    const tests = (sampleGrades[question.id] as { tests?: ProgramTest[] })?.tests
+    const answer = answers[question.id]
+    if (!tests?.length || !hasAnswer(question, answer)) continue
+    const code = answerText(question, answer)
+    const { isolatedRun } = await import('../ui/python/programRunner')
+    const results: ProgramCheck['tests'] = []
+    for (const test of tests) {
+      const { status, stdout, stderr } = await isolatedRun('micropython', new AbortController().signal, {
+        code, stdin: test.input ?? '', ignorePrompts: !!question.ignoreInputPrompts,
+      })
+      if (status === 'unavailable') return undefined
+      results.push({ status, passed: status === 'ok' && !firstDifference(stdout, test.output), stdout, stderr })
+    }
+    checks[question.id] = results
+  }
+  return checks
+}
+
+function gradeQuestion(question: Question, answer: Answer, checks?: ProgramCheck['tests']): GradeReview {
   const rule = sample.questions.find(item => item.id === question.id)?.grading as
     | { answer?: unknown; answers?: string[]; blanks?: Record<string, BlankRule>; tests?: ProgramTest[] }
     | undefined
@@ -60,15 +93,12 @@ function gradeQuestion(question: Question, answer: Answer): GradeReview {
     scoreUnits = matches ? question.maxScoreUnits : 0
   } else if (rule.blanks) {
     const blanks = Object.fromEntries(Object.entries(rule.blanks).map(([id, blank]) => [id, blankMatches(blank, filled[id])]))
-    for (const [id, blank] of Object.entries(rule.blanks)) if (blanks[id]) scoreUnits += blank.scoreUnits
-    if (question.type === 'programming') {
-      // The demo has no server sandbox: a program passes its hidden tests when every blank is right.
-      const passed = Object.values(blanks).every(Boolean)
-      const tests = rule.tests ?? []
-      if (passed) scoreUnits += tests.reduce((sum, test) => sum + test.scoreUnits, 0)
-      return { question, answer, editable: true, scoreUnits, tests,
-        detail: { blanks, tests: tests.map(() => ({ passed, status: passed ? 'ok' as const : 'error' as const })) } }
+    if (question.type === 'programming' && rule.tests?.length) {
+      const tests = checks ?? rule.tests.map(() => ({ passed: false, status: 'skipped' as const }))
+      scoreUnits = Math.round(question.maxScoreUnits * tests.filter(test => test.passed).length / tests.length)
+      return { question, answer, editable: false, scoreUnits, tests: rule.tests, detail: { blanks, tests } }
     }
+    for (const [id, blank] of Object.entries(rule.blanks)) if (blanks[id]) scoreUnits += blank.scoreUnits
   }
   return { question, answer, editable: false, scoreUnits }
 }
@@ -108,9 +138,9 @@ export function score(answers: GradeReview[]): Grade['score'] {
   }
 }
 
-export function buildReview(id: string, title: string, answers: Answers, submittedAt: string, complete = false): Grade {
+export function buildReview(id: string, title: string, answers: Answers, submittedAt: string, checks: DemoChecks = {}, complete = false): Grade {
   const responses = questions.map(question => {
-    const entry = gradeQuestion(question, answers[question.id] ?? null)
+    const entry = gradeQuestion(question, answers[question.id] ?? null, checks[question.id])
     const rule = sampleGrades[question.id] as { blanks?: Record<string, BlankRule> } | undefined
     const answer = entry.answer
     const filled = answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : {}

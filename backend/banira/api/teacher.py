@@ -55,11 +55,7 @@ from ..queries import (
     submission_status,
     version_stats,
 )
-from ..scoring import accepted_program_rule, adopt_program_answer, public_question, score_summary, solution
-
-# A teacher may score these: legacy subjective kinds, and programs, whose
-# automatic score they can review or give when the sandbox could not run.
-REVIEWABLE = SUBJECTIVE | {"programming", FULL_PYTHON}
+from ..scoring import accepted_program_rule, public_question, score_summary, solution
 
 bp = Blueprint("teacher", __name__)
 PREFIX = "/teacher/assignments"
@@ -86,7 +82,6 @@ class Deadline(Input):
 class GradeInput(Input):
     questionId: Identifier
     scoreUnits: Annotated[int, Field(ge=0)] | None
-    acceptEquivalent: bool = False
     feedback: Annotated[str, StringConstraints(max_length=4000)] = ""
 
 
@@ -480,10 +475,6 @@ def submissions_query():
             stats.c.question_count,
             Draft.confirmed,
             User.id, User.username, Assignment.id, submission_classes(),
-            exists(select(Grade.answer_id).join(Answer, Answer.id == Grade.answer_id).where(
-                Answer.submission_id == Submission.id, Grade.units.is_(None),
-                Grade.detail["equivalent"].as_boolean().is_(True),
-            )),
         )
         .select_from(AssignmentStudent)
         .join(Assignment, Assignment.id == AssignmentStudent.assignment_id)
@@ -526,11 +517,11 @@ def submissions(assignment_id=None):
 
 def submission_row(row):
     (submission, student, title, status, maximum, question_count, confirmed,
-     student_id, username, assignment_id, classes, equivalent) = row
+     student_id, username, assignment_id, classes) = row
     return {
         "id": submission.id if submission else None,
         "studentName": student, "studentId": student_id, "username": username,
-        "assignmentId": assignment_id, "classLabel": classes or "", "equivalentReview": equivalent,
+        "assignmentId": assignment_id, "classLabel": classes or "",
         "assignmentTitle": title,
         "status": status,
         "submittedAt": iso(submission.submitted_at) if submission else None,
@@ -572,6 +563,13 @@ def neighbors(assignment, student):
     previous = query.where(User.username_key < student.username_key).order_by(User.username_key.desc())
     following = query.where(User.username_key > student.username_key).order_by(User.username_key)
     return db.session.scalar(previous.limit(1)), db.session.scalar(following.limit(1))
+
+
+def editable_grade(question, grade):
+    # A missing runtime is an infrastructure failure, not a failed test.
+    return question.kind in SUBJECTIVE or (
+        question.kind in {"programming", FULL_PYTHON} and bool((grade.detail or {}).get("unavailable"))
+    )
 
 
 def teacher_solution(question, rule, answer, grade):
@@ -619,7 +617,7 @@ def review(submission_id):
             {
                 "question": public_question(question),
                 "answer": answer.value,
-                "editable": question.kind in REVIEWABLE,
+                "editable": editable_grade(question, grade),
                 "scoreUnits": grade.units,
                 "feedback": grade.feedback,
                 "firstScoreUnits": answer.first_units,
@@ -644,7 +642,7 @@ def save_scores(submission_id):
     if submission.revision != body.revision:
         raise ApiError(409, "GRADE_CONFLICT", "评分已在其他窗口更新。请加载最新评分。")
     editable = {
-        question.key: (question, answer, grade) for question, answer, grade in rows if question.kind in REVIEWABLE
+        question.key: (question, grade) for question, _, grade in rows if editable_grade(question, grade)
     }
     submitted = {item.questionId: item for item in body.grades}
     if len(submitted) != len(body.grades) or not set(submitted) <= set(editable):
@@ -652,14 +650,7 @@ def save_scores(submission_id):
     changed = False
     marked = now()
     for key, item in submitted.items():
-        question, answer, grade = editable[key]
-        if item.acceptEquivalent:
-            if item.scoreUnits is not None or question.kind != "programming":
-                raise ApiError(422, "INVALID_ADOPTION", "采纳后由系统重判编程填空题，不能同时手动填写分数。")
-            rule = db.session.get(AnswerKey, question.id).rule
-            item.scoreUnits, grade.detail = adopt_program_answer(question, rule, answer.value, grade.detail)
-            audit("accept_program_answer", "submission", submission.id,
-                  detail={"questionId": key, "blanks": grade.detail["adoptedBlanks"]})
+        question, grade = editable[key]
         if item.scoreUnits is not None and item.scoreUnits > question.max_units:
             raise ApiError(
                 422,
@@ -671,7 +662,7 @@ def save_scores(submission_id):
                     ]
                 },
             )
-        if not item.acceptEquivalent and grade.units == item.scoreUnits and grade.feedback == item.feedback:
+        if grade.units == item.scoreUnits and grade.feedback == item.feedback:
             continue
         changed = True
         db.session.add(

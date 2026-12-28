@@ -10,6 +10,7 @@ from .common import now
 from .jobs import Handler, JobError, enqueue
 from .models import Answer, AnswerKey, Grade, JudgeRun, Question, Submission, db, identifier
 from .sandbox import isolated_batch, test_result
+from .scoring import proportional_score
 
 KIND = "programming_full"
 
@@ -69,9 +70,9 @@ def apply_grades(run_id, results, error=None):
 
 
 def grade_tests(code, tests, deadline, *, capture=False, ignore_prompts=False):
-    units, checks = 0, []
+    checks = []
     if not code or not code.strip():
-        return units, [{"passed": False, "status": "skipped", "verdict": "WA"} for _ in tests]
+        return 0, [{"passed": False, "status": "skipped", "verdict": "WA"} for _ in tests]
     try:
         results = isolated_batch(code, [test["input"] for test in tests], deadline, ignore_prompts=ignore_prompts)
     except (TimeoutError, TimeoutExpired):
@@ -81,11 +82,9 @@ def grade_tests(code, tests, deadline, *, capture=False, ignore_prompts=False):
     for test, result in zip(tests, results, strict=True):
         if result.status == "unavailable":
             raise JobError("PYTHON_UNAVAILABLE")
-        check = test_result(result, test["output"], capture=capture)
-        if check["passed"]:
-            units += test["scoreUnits"]
-        checks.append(check)
-    return units, checks
+        checks.append(test_result(result, test["output"], capture=capture))
+    # HWF validates that the declared units sum to this question's maximum.
+    return proportional_score(sum(test["scoreUnits"] for test in tests), checks), checks
 
 
 def process(payload):

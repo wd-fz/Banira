@@ -313,7 +313,7 @@ def test_opt_in_is_frozen_for_each_program_and_does_not_change_output_matching(a
     final = change(student, "POST", path + "/submit", json=attempt(0, {"p": {"x": "1"}, "quiet": {"x": "1"}}))
     assert final.status_code == 201
     strict, ignored = get(student, path + "/result").json["answers"]
-    assert strict["scoreUnits"] == 100 and strict["verdicts"] == ["WA"]
+    assert strict["scoreUnits"] == 0 and strict["verdicts"] == ["WA"]
     assert ignored["scoreUnits"] == 200 and ignored["verdicts"] == ["AC"]
 
 

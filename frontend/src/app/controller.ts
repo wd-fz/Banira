@@ -159,7 +159,6 @@ export type UiAction =
   | { type: 'grade:save'; submissionId: string; revision: number; grades: {
     questionId: string
     scoreUnits: number | null
-    acceptEquivalent?: boolean
     feedback: string
   }[] }
 

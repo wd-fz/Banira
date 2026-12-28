@@ -9979,7 +9979,7 @@
     },
     "/api/v1/teacher/submissions/{submission_id}/grades": {
       "put": {
-        "summary": "原子保存评分，可采纳本答卷通过全部测试的编程填空写法并重判",
+        "summary": "保存可编辑题目的评分与评语",
         "tags": [
           "teacher"
         ],
@@ -16964,11 +16964,6 @@
             ],
             "title": "Scoreunits"
           },
-          "acceptEquivalent": {
-            "default": false,
-            "title": "Acceptequivalent",
-            "type": "boolean"
-          },
           "feedback": {
             "default": "",
             "maxLength": 4000,
@@ -19829,9 +19824,6 @@
                     "classLabel": {
                       "type": "string"
                     },
-                    "equivalentReview": {
-                      "type": "boolean"
-                    },
                     "assignmentTitle": {
                       "type": "string"
                     },
@@ -19880,7 +19872,6 @@
                     "username",
                     "assignmentId",
                     "classLabel",
-                    "equivalentReview",
                     "assignmentTitle",
                     "status",
                     "submittedAt",
@@ -20048,12 +20039,6 @@
                     {
                       "type": "object",
                       "properties": {
-                        "equivalent": {
-                          "type": "boolean"
-                        },
-                        "suggestedUnits": {
-                          "type": "integer"
-                        },
                         "adoptedBlanks": {
                           "type": "array",
                           "items": {

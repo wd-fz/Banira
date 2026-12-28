@@ -21,6 +21,18 @@ async function setup(page: Page, engine: string) {
   await page.evaluate(() => document.fonts.ready.then(() => true))
 }
 
+test('Pages runs submitted code and gives proportional credit for the boundary case', async ({ page }) => {
+  await page.goto(demo + '/student/assignments/python-basics/work')
+  await page.getByRole('button', { name: /^第 6 题，/ }).click()
+  await page.getByRole('textbox', { name: '比较运算符', exact: true }).fill('>')
+  await page.getByRole('textbox', { name: '不及格时的输出', exact: true }).fill("'不及格'")
+  await page.getByRole('button', { name: '提交本题', exact: true }).click()
+  await page.getByRole('button', { name: '确认提交本题', exact: true }).click()
+  const feedback = page.locator('.answer-feedback')
+  await expect(feedback).toContainText('通过 2 / 3 组', { timeout: 30_000 })
+  await expect(feedback).toContainText('26.67 / 40 分')
+})
+
 test('Konsta uses solid mobile surfaces and keeps the saved theme and motion preference', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.addInitScript(() => {

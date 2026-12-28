@@ -192,7 +192,7 @@ def test_approval_bound_to_teacher_and_connection(app, teacher):
 
 
 @pytest.mark.parametrize("full", [False, True])
-def test_grading_requires_teacher(app, teacher, full):
+def test_grading_requires_teacher(app, teacher, full, monkeypatch, tmp_path):
     client = app.test_client()
     token = full_grant(teacher)["token"] if full else issue(teacher, [*catalog()])["token"]
 
@@ -226,7 +226,8 @@ def test_grading_requires_teacher(app, teacher, full):
                 "maxScoreUnits": 300,
                 "code": "for i in {{loop}}: print(i)",
                 "blanks": [{"id": "loop", "label": "迭代范围"}],
-                "grading": {"blanks": {"loop": {"accepted": ["range(10)"], "scoreUnits": 300}}},
+                "grading": {"blanks": {"loop": {"accepted": ["range(10)"], "scoreUnits": 200}},
+                            "tests": [{"input": "", "output": "0", "scoreUnits": 100}]},
             },
             {
                 "id": "q2", "type": "programming", "content": "给输入加一。",
@@ -268,19 +269,24 @@ def test_grading_requires_teacher(app, teacher, full):
         "/me/password",
         json={"currentPassword": password, "newPassword": "updated-synthetic"},
     )
-    receipt = change(
-        student,
-        "POST",
-        f"/student/assignments/{work['id']}/questions/q1/submit",
-        json={"baseRevision": 0, "requestId": "grading-demo", "answers": {"q1": {"loop": "range(9)"}}},
-    ).json
+    # Only a judge outage leaves a program eligible for a manual grade.
+    with monkeypatch.context() as patch:
+        patch.setitem(app.config, "PYTHON_WASM", tmp_path / "missing.wasm")
+        receipt = change(
+            student,
+            "POST",
+            f"/student/assignments/{work['id']}/questions/q1/submit",
+            json={"baseRevision": 0, "requestId": "grading-demo", "answers": {"q1": {"loop": "range(9)"}}},
+        ).json
     receipt = change(
         student, "POST", f"/student/assignments/{work['id']}/questions/q2/submit",
         json={"baseRevision": receipt["revision"], "requestId": "grading-variant",
               "answers": {"q1": {"loop": "range(9)"}, "q2": {"expression": "1+n"}}},
     ).json
     submission = tool(client, token, "get_submission", submission_id=receipt["id"])
-    assert submission["answers"][1]["detail"]["equivalent"]
+    assert submission["answers"][0]["editable"]
+    assert not submission["answers"][1]["editable"]
+    assert submission["answers"][1]["scoreUnits"] == 200
     mark = tool(
         client,
         token,
@@ -289,7 +295,6 @@ def test_grading_requires_teacher(app, teacher, full):
         revision=submission["revision"],
         grades=[
             {"questionId": "q1", "scoreUnits": 200, "feedback": "请检查终止条件。"},
-            {"questionId": "q2", "scoreUnits": None, "acceptEquivalent": True},
         ],
     )
     if full:
@@ -300,9 +305,6 @@ def test_grading_requires_teacher(app, teacher, full):
     assert approved(mark)["revision"] > submission["revision"]
     reviewed = tool(client, token, "get_submission", submission_id=receipt["id"])
     assert reviewed["answers"][1]["scoreUnits"] == 200 and reviewed["score"]["totalScoreUnits"] == 400
-    copy = tool(client, token, "copy_version_to_draft", version_id=reviewed["draftVersionId"],
-                adoptedFrom=reviewed["id"])
-    assert copy["document"]["questions"][1]["grading"]["blanks"]["expression"]["accepted"] == ["n+1", "1+n"]
     assert "示例学生" not in str(tool(client, token, "analytics"))
 
 

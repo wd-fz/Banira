@@ -12,7 +12,7 @@ HWF v2 延续 v1 的 `renderer`、题目和选项 ID、`maxScoreUnits` 以及私
 
 `programming` 和 `programming_full` 题可设置公开的布尔字段 `ignoreInputPrompts`，默认 `false`。设为 `true` 时，浏览器试运行和服务端判分均只忽略内置 `input("提示")` 本身的提示文字，仍逐行读取输入，保留所有 `print()` 输出及正常报错。代码和测试数据不做文本替换。
 
-编程填空题可在私有规则中设置 `grading.fullCreditOnPass`。省略或为假时，全部隐藏用例通过但有空未匹配的作答进入教师复核。设为真时，必须至少提供一个隐藏用例，通过全部用例即得满分。规则不改已有版本。
+编程填空 `programming` 和完整程序 `programming_full` 均按服务器隐藏测试通过率计分。各组等权，最终得分为 `maxScoreUnits × 通过组数 ÷ 总组数` 四舍五入到整数单位。具体分值标注只用于文件校验。无隐藏测试的编程填空仍按各空计分。旧字段 `grading.fullCreditOnPass` 继续接受布尔值，设为真时必须有隐藏用例。无论该字段取值如何，通过全部测试即得满分。
 
 完整编程题 `programming_full` 使用 `language: "python"`、`starterCode` 和可选的公开 `samples`。学生作答为完整代码字符串。每题含 1 至 10 个私有 `grading.tests`，各 `scoreUnits` 之和等于 `maxScoreUnits`。`grading.referenceCode` 可存教师参考程序，`releaseReference` 为真时才按本次发布的答案公开时机显示。完整程序交卷返回持久化收据，由 worker 判分。 [JSON Schema](hwf-v2.schema.json)
 

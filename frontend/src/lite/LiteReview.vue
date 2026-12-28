@@ -4,7 +4,7 @@ import AnswerFeedback from '../views/student/AnswerFeedback.vue'
 import { ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useUiController } from '../app/controller'
-import { assignmentStates, canAdoptAnswer, formatDate, formatScore, programTestLabel } from '../app/format'
+import { assignmentStates, formatDate, formatScore, programTestLabel } from '../app/format'
 import type { Analytics, Grade, Submissions } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import { useQuery } from '../app/useQuery'
@@ -32,9 +32,6 @@ const from = field('from')
 const to = field('to')
 const { run, pending, notice, error, issues, code } = useOperation()
 const editor = ref(0)
-const adopt = ref<string[]>([])
-watch(() => props.model, () => { adopt.value = [] })
-
 function percent(value: number | null) {
   return value == null ? '暂无' : `${value}%`
 }
@@ -64,8 +61,7 @@ async function grade(event: Event, model: Grade) {
     const score = text(data, 'score-' + question.id)
     return {
       questionId: question.id,
-      acceptEquivalent: adopt.value.includes(question.id),
-      scoreUnits: adopt.value.includes(question.id) || score === '' ? null : Math.round(Number(score) * 100),
+      scoreUnits: score === '' ? null : Math.round(Number(score) * 100),
       feedback: text(data, 'feedback-' + question.id),
     }
   })
@@ -105,7 +101,6 @@ async function reload() {
     <ul v-if="model.rows.items.length">
       <li v-for="item in model.rows.items" :key="item.assignmentId + ':' + item.studentId">
         {{ item.assignmentTitle }} · {{ item.studentName }}（{{ item.username }} · {{ item.classLabel }}） · {{ assignmentStates[item.status].label }}
-        <strong v-if="item.equivalentReview">用例全通过，填空写法待复核</strong>
         <span v-if="!item.id && item.confirmedCount">已提交 {{ item.confirmedCount }} / {{ item.questionCount }} 题</span>
         <template v-if="item.id">
           · {{ formatScore(item.totalScoreUnits) }} / {{ formatScore(item.maxScoreUnits) }} 分
@@ -128,15 +123,14 @@ async function reload() {
         <li v-for="(entry, index) in model.answers" :key="entry.question.id">
           <p><strong><LiteText :value="entry.question.content" /></strong></p>
           <template v-if="entry.question.type === 'programming' || entry.question.type === 'programming_full'">
-            <LiteProgram v-if="entry.question.type === 'programming'" :question="entry.question" :value="entry.answer" :checks="entry.detail?.blanks" />
+            <LiteProgram v-if="entry.question.type === 'programming'" :question="entry.question" :value="entry.answer" :checks="entry.tests?.length ? undefined : entry.detail?.blanks" />
             <pre v-else>{{ entry.answer || '未作答' }}</pre>
-            <p v-if="entry.detail?.unavailable">服务器未安装 Python 沙箱，测试用例没有运行，请人工评分。</p>
-            <p v-if="entry.detail?.equivalent">用例全部通过，请复核未匹配的填空写法。</p>
+            <p v-if="entry.detail?.unavailable">判题服务未能完成测试，本题暂未自动给分。请检查运行环境或人工评分。</p>
             <details v-if="entry.tests?.length">
               <summary>测试用例</summary>
               <ol>
                 <li v-for="(test, number) in entry.tests" :key="number">
-                  {{ programTestLabel(entry.detail?.tests[number]) }} · {{ formatScore(test.scoreUnits) }} 分
+                  {{ programTestLabel(entry.detail?.tests[number]) }}
                   <p>输入：<LiteText :value="test.input || '（无）'" /></p>
                   <p>期望输出：<LiteText :value="test.output" /></p>
                   <p>实际输出：<LiteText :value="entry.detail?.tests[number]?.stdout ?? '未记录'" /></p>
@@ -148,12 +142,7 @@ async function reload() {
           </template>
           <AnswerFeedback :entry="entry" lite teacher program-shown />
           <template v-if="entry.editable">
-            <p v-if="canAdoptAnswer(entry)">
-              <label><input v-model="adopt" type="checkbox" :value="entry.question.id" :disabled="pending"> 采纳本题的等价写法并重判</label>
-              请核对所有未匹配的空。保存时按已通过的测试重算为 {{ formatScore(entry.question.maxScoreUnits) }} 分，仅影响这份答卷。
-            </p>
-            <p v-if="entry.detail?.adoptedBlanks?.length">已采纳本答卷的等价写法。</p>
-            <p v-if="!adopt.includes(entry.question.id)"><label>第 {{ index + 1 }} 题得分<br>
+            <p><label>第 {{ index + 1 }} 题得分<br>
               <input type="number" min="0" :max="entry.question.maxScoreUnits / 100" step="0.01"
                 :name="'score-' + entry.question.id" :value="entry.scoreUnits == null ? '' : entry.scoreUnits / 100">
             </label> / {{ formatScore(entry.question.maxScoreUnits) }} 分（留空表示待批改）</p>

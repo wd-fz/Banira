@@ -137,26 +137,6 @@ def accepted_program_rule(rule, value, adopted):
     }}
 
 
-def adopt_program_answer(question, rule, value, detail):
-    """Rescore the locked response against its original test results and newly accepted spellings."""
-    checks = (detail or {}).get("tests") or []
-    tests = rule.get("tests") or []
-    if (
-        question.kind != "programming" or not checks or len(checks) != len(tests)
-        or not all(check.get("passed") for check in checks) or detail.get("adoptedBlanks")
-        or not answered(question, value)
-    ):
-        raise ApiError(422, "INVALID_ADOPTION", "仅可采纳已通过全部测试的编程填空写法。")
-    adopted = [key for key, part in rule["blanks"].items() if not blank_matches(part, value[key])]
-    if not adopted:
-        raise ApiError(422, "INVALID_ADOPTION", "本题没有需要采纳的写法。")
-    updated = accepted_program_rule(rule, value, adopted)
-    matches = {key: blank_matches(part, value[key]) for key, part in updated["blanks"].items()}
-    score = sum(part["scoreUnits"] for key, part in updated["blanks"].items() if matches[key])
-    score += sum(test["scoreUnits"] for test in tests)
-    return score, {"blanks": matches, "tests": checks, "adoptedBlanks": adopted}
-
-
 def public_feedback(question, rule, value, detail=None):
     """Whitelist verdict categories. Never include sandbox output or hidden cases."""
     fields = {}
@@ -184,38 +164,32 @@ def public_feedback(question, rule, value, detail=None):
     return fields
 
 
-def grade_program(question, rule, value, *, capture=False, practice=False):
-    """Scores a programming question and says how: which blanks matched, which tests passed.
+def proportional_score(max_units, checks):
+    """Equal weight per test, rounded once to hundredths of a point, half up."""
+    passed = sum(check["passed"] for check in checks)
+    return (max_units * passed + len(checks) // 2) // len(checks)
 
-    Tests run only once every blank is filled, in the sandbox (sandbox.py). If the
-    sandbox is unavailable the score is None, leaving the question to the teacher.
-    """
+
+def grade_program(question, rule, value, *, capture=False):
+    """Run complete programs. Only questions without tests use blank points."""
     value = value or {}
     blanks = {key: blank_matches(part, value.get(key, "")) for key, part in rule["blanks"].items()}
-    score = sum(part["scoreUnits"] for key, part in rule["blanks"].items() if blanks[key])
     tests = rule.get("tests", [])
     results = []
     complete = all(value.get(key, "").strip() for key in rule["blanks"])
-    if tests and complete:
+    if not tests:
+        units = sum(part["scoreUnits"] for key, part in rule["blanks"].items() if blanks[key])
+        return units, {"blanks": blanks, "tests": []}
+    if complete:
         program = assemble(question.public["code"], value)
         for test in tests:
             outcome = run(program, test.get("input", ""), ignore_prompts=question.public.get("ignoreInputPrompts", False))
             if outcome.status == "unavailable":
                 return None, {"blanks": blanks, "tests": [], "unavailable": True}
-            check = test_result(outcome, test["output"], capture=capture)
-            results.append(check)
-            if check["passed"]:
-                score += test["scoreUnits"]
-    elif tests:
+            results.append(test_result(outcome, test["output"], capture=capture))
+    else:
         results = [{"passed": False, "status": "skipped"} for _ in tests]
-    detail = {"blanks": blanks, "tests": results}
-    if results and all(check["passed"] for check in results) and not all(blanks.values()):
-        # Ungraded practice has no human reviewer. Assignments are reviewed by a
-        # teacher before an equivalent spelling can lose any points.
-        if practice or rule.get("fullCreditOnPass"):
-            return question.max_units, detail
-        return None, {**detail, "equivalent": True, "suggestedUnits": score}
-    return score, detail
+    return proportional_score(question.max_units, results), {"blanks": blanks, "tests": results}
 
 
 def grade_answer(question, rule, value):

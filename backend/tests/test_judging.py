@@ -109,7 +109,7 @@ def test_full_python_receipt_partial_score_and_private_tests(app):
         assert run_job(claim(("judge",)), handler)
         stored = db.session.get(Submission, receipt["id"])
         assert stored.status == "GRADED" and not stored.judge_pending
-        assert stored.total_units == 200 and stored.objective_units == 200
+        assert stored.total_units == 250 and stored.objective_units == 250
         run = db.session.scalar(select(JudgeRun))
         assert run.state == "SUCCEEDED"
         assert [test["verdict"] for outcome in run.results.values() for test in outcome["tests"]] == ["AC", "WA"]
@@ -125,7 +125,7 @@ def test_full_python_receipt_partial_score_and_private_tests(app):
     assert "stdout" in detail["answers"][0]["detail"]["tests"][1]
 
 
-def test_manual_grade_wins_over_outstanding_job(app):
+def test_outstanding_job_cannot_be_manually_overridden(app):
     teacher, student, assignment_id = prepare(app)
     receipt = change(student, "POST", f"{STUDENT}/{assignment_id}/submit", json={
         "baseRevision": 0, "requestId": "test-async-manual-1", "answers": {"program": "print(int(input()) * 2)"},
@@ -136,11 +136,11 @@ def test_manual_grade_wins_over_outstanding_job(app):
     changed = change(teacher, "PUT", f"/teacher/submissions/{receipt['id']}/grades", json={
         "revision": 0, "grades": [{"questionId": "program", "scoreUnits": 400, "feedback": "人工复核"}],
     })
-    assert changed.status_code == 200 and changed.json["status"] == "GRADED", changed.json
+    assert changed.status_code == 422, changed.json
     with app.app_context():
         assert finish(lease, handler, result)
         saved = db.session.get(Submission, receipt["id"])
-        assert saved.total_units == 400 and saved.status == "GRADED" and not saved.judge_pending
+        assert saved.total_units == 500 and saved.status == "GRADED" and not saved.judge_pending
 
 
 def test_missing_runtime_enters_review_and_can_be_retried(app, tmp_path):

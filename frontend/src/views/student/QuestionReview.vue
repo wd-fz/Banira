@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
-import { awaitsTeacher } from '../../app/format'
+import { defineAsyncComponent } from 'vue'
 import type { AnswerReview } from '../../app/models'
 import RichContent from '../../ui/components/RichContent.vue'
 import AnswerFeedback from './AnswerFeedback.vue'
@@ -8,16 +7,12 @@ import ProgramInput from './ProgramInput.vue'
 import ProgramTrial from './ProgramTrial.vue'
 
 /** An answer that can no longer change: how it was marked, the reference program, and why. */
-const props = defineProps<{
+defineProps<{
   entry: AnswerReview
   /** On a marked paper: heads the question with this number. The question itself goes in the slot. */
   number?: number
   judging?: boolean
 }>()
-const checks = computed(() => {
-  const matches = props.entry.blankMatches
-  return matches && awaitsTeacher(props.entry) ? Object.fromEntries(Object.entries(matches).map(([id, match]) => [id, match || null])) : matches
-})
 const CodeEditor = defineAsyncComponent(() => import('../../ui/components/AppCodeEditor.vue'))
 </script>
 
@@ -26,7 +21,7 @@ const CodeEditor = defineAsyncComponent(() => import('../../ui/components/AppCod
     <AnswerFeedback :entry="entry" :number="number" :pending-judge="judging" program-shown>
       <slot />
       <ProgramInput v-if="entry.question.type === 'programming'" :code="entry.question.code" :blanks="entry.question.blanks"
-        :samples="entry.question.samples" :ignore-input-prompts="entry.question.ignoreInputPrompts" :value="entry.answer" :checks="checks" disabled />
+        :samples="entry.question.samples" :ignore-input-prompts="entry.question.ignoreInputPrompts" :value="entry.answer" :checks="entry.tests?.total ? undefined : entry.blankMatches" disabled />
       <template v-else-if="entry.question.type === 'programming_full'">
         <template v-if="typeof entry.answer === 'string' && entry.answer.trim()">
           <CodeEditor label="已提交的 Python 代码" :model-value="entry.answer" readonly />

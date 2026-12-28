@@ -1,11 +1,22 @@
 """A rejected downgrade must leave all teaching revisions usable."""
 
-from conftest import change
+from conftest import change, sign_in
 from sqlalchemy import select, text
 from test_live import classroom
-from test_publication_policy import offer
+from test_programs import program
+from test_publication_policy import attempt, offer
 
-from banira.models import LiveRound, StudentSuspension, db
+from banira.models import (
+    Answer,
+    Assignment,
+    Draft,
+    Grade,
+    LiveRound,
+    Question,
+    StudentSuspension,
+    Submission,
+    db,
+)
 
 
 def schema(app):
@@ -89,3 +100,45 @@ def test_conflict_during_upgrade_can_be_fixed_and_retried(app):
     result = runner.invoke(args=["db", "upgrade"])
     assert result.exit_code == 0, result.output
     offer(app, allowRetry=True)
+
+
+def test_passed_programs_upgrade_resolves_pending_papers_and_locked_drafts(app, monkeypatch):
+    teacher, student, assignment, path = offer(app, extra_student=True, questions=[program(), {**program(), "id": "p2"}])
+    answers = {"p": {"x": "2 - 1"}, "p2": {"x": "1"}}
+    receipt = change(student, "POST", path + "/submit", json=attempt(0, answers)).json
+    other = sign_in(app, "also-enrolled")
+    assert change(other, "POST", path + "/questions/p/submit", json=attempt(0, answers)).status_code == 200
+
+    runner = app.test_cli_runner()
+    assert runner.invoke(args=["db", "downgrade", "8f0bdc69e4af"]).exit_code == 0
+    with app.app_context():
+        record = db.session.get(Submission, receipt["id"])
+        record.status, record.total_units, record.objective_units = "PENDING_REVIEW", None, 125
+        grades = dict(db.session.execute(
+            select(Question.key, Grade).join(Answer, Answer.question_id == Question.id)
+            .join(Grade, Grade.answer_id == Answer.id).where(Answer.submission_id == record.id)
+        ).all())
+        evidence = {**grades["p"].detail, "equivalent": True, "suggestedUnits": 100}
+        grades["p"].units, grades["p"].detail = None, evidence
+        grades["p2"].units, grades["p2"].feedback = 125, "保留历史评分"
+        grades["p2"].grader_id = db.session.get(Assignment, assignment).owner_id
+        draft = db.session.scalar(select(Draft).where(Draft.assignment_id == assignment))
+        draft.confirmed = {"p": {**draft.confirmed["p"], "mark": [None, evidence]}}
+        db.session.commit()
+
+    def no_run(*args, **kwargs):
+        raise AssertionError("Upgrading must not run student code")
+
+    monkeypatch.setattr("banira.scoring.run", no_run)
+    result = runner.invoke(args=["db", "upgrade"])
+    assert result.exit_code == 0, (result.output, result.exception)
+    url = "/api/v1/teacher/submissions/" + receipt["id"]
+    review = teacher.get(url).json
+    assert review["score"]["totalScoreUnits"] == review["score"]["objectiveScoreUnits"] == 325
+    assert review["answers"][0]["scoreUnits"] == 200
+    assert "equivalent" not in review["answers"][0]["detail"]
+    assert review["answers"][1]["feedback"] == "保留历史评分"
+    assert teacher.get("/api/v1/teacher/submissions?status=PENDING_REVIEW").json["rows"]["items"] == []
+    locked = other.get("/api/v1" + path + "/draft").json["confirmed"][0]
+    assert locked["scoreUnits"] == 200
+    assert locked["tests"] == {"passed": 1, "total": 1}

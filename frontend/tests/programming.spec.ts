@@ -481,7 +481,7 @@ test('confirmed answers show an accessible outcome, formatted options, accepted 
 })
 
 
-test('teacher saves and continues through the chosen class without confusing duplicate names', async ({ page, browser, baseURL }) => {
+test('teacher browses automatic results in the chosen class without confusing duplicate names', async ({ page, browser, baseURL }) => {
   const { id, teacherState, classroom } = await openAssignment(page, baseURL, 'parallel-a', [
     { id: 'p', type: 'programming', content: '输出 1', code: 'print({{value}})', maxScoreUnits: 100,
       blanks: [{ id: 'value' }], grading: { blanks: { value: { accepted: ['1'], scoreUnits: 100 } } } },
@@ -505,13 +505,13 @@ test('teacher saves and continues through the chosen class without confusing dup
   await expect(teacher.locator('tbody tr')).toHaveCount(2)
   await teacher.getByRole('row').filter({ has: teacher.locator('td p').filter({ hasText: 'parallel-a' }) }).getByRole('link', { name: '查看答卷' }).click()
   await expect(teacher.getByText(/^账号 parallel-a/)).toBeVisible()
-  await teacher.getByLabel('第 1 题得分').fill('0.5')
-  await teacher.getByRole('button', { name: '保存并批改下一份' }).click()
+  await expect(teacher.getByLabel('第 1 题得分')).toHaveCount(0)
+  await teacher.getByRole('link', { name: '下一份' }).click()
   await expect(teacher.getByText(/^账号 parallel-b/)).toBeVisible()
-  await expect(teacher.getByLabel('第 1 题得分')).toHaveValue('0')
+  await expect(teacher.getByLabel('第 1 题得分')).toHaveCount(0)
   await teacher.getByRole('link', { name: '上一份' }).click()
   await expect(teacher.getByText(/^账号 parallel-a/)).toBeVisible()
-  await expect(teacher.getByLabel('第 1 题得分')).toHaveValue('0.5')
+  await expect(teacher.getByLabel('第 1 题得分')).toHaveCount(0)
   await teacher.close()
 })
 
@@ -777,8 +777,8 @@ test('teachers project an anonymous, class-filtered discussion ordered by questi
 })
 
 for (const lite of [false, true]) {
-  test((lite ? 'lite' : 'styled') + ' teachers can adopt a verified program spelling without changing the published key', async ({ page, baseURL, browser }) => {
-    const { teacherState, id, versionId } = await openAssignment(page, baseURL, lite ? 'adopt-lite' : 'adopt-styled', [{
+  test((lite ? 'lite' : 'styled') + ' students earn full points for other passing spellings and teachers can view the results', async ({ page, baseURL, browser }) => {
+    const { teacherState, id } = await openAssignment(page, baseURL, lite ? 'auto-lite' : 'auto-styled', [{
       id: 'even', type: 'programming', content: '判断输入的整数是否为偶数。', maxScoreUnits: 2000,
       code: 'n = int(input())\nprint({{test}})', blanks: [{ id: 'test', label: '偶数条件' }],
       grading: { blanks: { test: { accepted: ['n % 2 == 0'], scoreUnits: 500 } },
@@ -791,36 +791,21 @@ for (const lite of [false, true]) {
     })
     expect(sent.ok(), await sent.text()).toBe(true)
     const submission = await sent.json()
-    expect(submission.status).toBe('PENDING_REVIEW')
-    // Every test passed, so the student reads that a teacher decides, not that the blank is wrong.
+    expect(submission.status).toBe('GRADED')
     await page.goto((lite ? '/lite.html#' : '') + '/student/assignments/' + id + '/result')
-    await expect(page.locator('.blank-results')).toContainText('待教师复核')
-    await expect(page.locator('.answer-feedback')).not.toContainText('未匹配参考写法')
+    await expect(page.locator('.answer-feedback')).toContainText('通过 2 / 2 组')
+    await expect(page.locator('.answer-feedback')).not.toContainText(/未匹配参考写法|待教师复核/)
+    const result = await (await page.request.get(path + '/result')).json()
+    expect(result.answers[0].scoreUnits).toBe(2000)
+    expect(result.answers[0].solution).toEqual({ test: 'n % 2 == 0' })
     const teacher = await browser.newPage({ baseURL, storageState: teacherState, reducedMotion: 'reduce' })
     try {
-      await teacher.goto((lite ? '/lite.html#' : '') + '/teacher/submissions/' + submission.id)
-      const score = teacher.getByLabel('第 1 题得分')
-      await expect(score).toBeVisible()
-      if (lite) {
-        await expect(teacher.locator('link[rel="stylesheet"]')).toHaveCount(0)
-        await teacher.getByLabel('采纳本题的等价写法并重判').check()
-      } else {
-        await teacher.getByText('采纳本题的等价写法并重判', { exact: true }).click()
-      }
-      await expect(score).toHaveCount(0)
-      await teacher.getByRole('button', { name: '保存评分', exact: true }).click()
-      await expect(teacher.getByText('已采纳本答卷的等价写法。')).toBeVisible()
-      await expect(score).toHaveValue('20')
-      const result = await (await page.request.get(path + '/result')).json()
-      expect(result.answers[0].blankMatches).toEqual({ test: true })
-      expect(result.answers[0].solution).toEqual({ test: 'n % 2 == 0' })
-      const copying = teacher.waitForResponse(response => response.url().includes('/from-version/' + versionId))
-      await teacher.getByRole('button', { name: '将已采纳的写法加入新草稿' }).click()
-      const copy = await copying
-      expect(copy.status(), await copy.text()).toBe(201)
-      expect((await copy.json()).document.questions[0].grading.blanks.test.accepted).toEqual(['n % 2 == 0', '0 == n % 2'])
-      await teacher.getByRole('link', { name: '查看包含已采纳写法的草稿' }).click()
-      await expect(teacher).toHaveURL(/\/teacher\/drafts\/[^/]+$/)
+      await teacher.goto((lite ? '/lite.html#' : '') + '/teacher/submissions?assignment=' + id)
+      await teacher.getByRole('link', { name: '查看答卷' }).click()
+      await expect(teacher.locator('.answer-feedback')).toContainText('通过 2 / 2 组')
+      await expect(teacher.getByLabel('第 1 题得分')).toHaveCount(0)
+      await expect(teacher.getByRole('button', { name: '保存评分' })).toHaveCount(0)
+      if (lite) await expect(teacher.locator('link[rel="stylesheet"]')).toHaveCount(0)
     } finally {
       await teacher.close()
     }
