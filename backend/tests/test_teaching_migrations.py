@@ -1,4 +1,4 @@
-"""A rejected downgrade must leave all three teaching revisions usable."""
+"""A rejected downgrade must leave all teaching revisions usable."""
 
 from conftest import change
 from sqlalchemy import select, text
@@ -31,6 +31,16 @@ def test_publication_guard_rolls_back_earlier_ddl_and_revision_changes(app):
     rejected(app, "b9a43c5072ed")
     assert student.get("/api/v1" + work).json["assignment"]["allowRetry"]
     assert teacher.get("/api/v1/teacher/live-quizzes").status_code == 200
+
+
+def test_deleted_assignments_cannot_reappear_on_downgrade(app):
+    teacher, student, key, work = offer(app)
+    target = "/teacher/assignments/" + key
+    assert change(teacher, "DELETE", target).status_code == 200
+    rejected(app, "34eac2374bd1")
+    assert student.get("/api/v1" + work).status_code == 404
+    assert change(teacher, "POST", target + "/restore").status_code == 200
+    assert student.get("/api/v1" + work).status_code == 200
 
 
 def test_suspension_guard_preserves_the_authorized_teacher(app):

@@ -183,7 +183,12 @@ class Assignment(db.Model):
     allow_retry: Mapped[bool] = mapped_column(default=False, server_default=db.false())
     stopped_at: Mapped[datetime | None]
     withdrawn_at: Mapped[datetime | None]
+    deleted_at: Mapped[datetime | None]
     hide_unstarted: Mapped[bool] = mapped_column(default=False, server_default=db.false())
+
+    @classmethod
+    def visible(cls):
+        return cls.withdrawn_at.is_(None) & cls.deleted_at.is_(None)
 
 
 class AssignmentTarget(db.Model):

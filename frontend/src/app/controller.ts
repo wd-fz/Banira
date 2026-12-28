@@ -150,6 +150,7 @@ export type UiAction =
   | { type: 'storage:import'; sourceId: string; fileId: string; templateId?: string }
   | ({ type: 'publish:preview' } & PublicationInput)
   | ({ type: 'publish:confirm'; expectedAudienceCount: number } & PublicationInput)
+  | { type: 'publish:delete' | 'publish:restore'; assignmentId: string }
   | { type: 'publish:withdraw'; assignmentId: string }
   | { type: 'publish:stop'; assignmentId: string; hideUnstarted: boolean }
   | { type: 'publish:rename'; assignmentId: string; title: string }

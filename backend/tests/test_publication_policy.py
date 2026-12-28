@@ -11,7 +11,7 @@ from test_schedule import PLANS, classroom
 
 from banira.common import iso, now
 from banira.jobs import claim, run_job
-from banira.models import Assignment, AuditLog, BackgroundJob, db
+from banira.models import Assignment, AuditLog, BackgroundJob, ClassMember, ClassRoom, db
 
 ASSIGN = "/teacher/assignments"
 REVIEW = "/student/review-items"
@@ -196,6 +196,69 @@ def test_unstarted_withdrawal_scoped_audited_and_irreversible(app):
     assert get(student, work).status_code == 404
 
 
+def test_delete_preserves_submissions_and_drafts_but_removes_access(app):
+    teacher, student, key, work = offer(app, extra_student=True)
+    target = ASSIGN + "/" + key
+    other_student = sign_in(app, "also-enrolled")
+    account(app, "wrong-owner", "teacher")
+    other = sign_in(app, "wrong-owner")
+    assert change(student, "POST", work + "/submit", json=attempt(0, {"output": "b"})).status_code == 201
+    draft = {"baseRevision": 0, "answers": {"output": "a"}}
+    assert change(other_student, "PUT", work + "/draft", json=draft).status_code == 200
+    before = get(student, work + "/result").json
+    assert before["answers"] and get(student, REVIEW).json["total"]
+    assert change(other, "DELETE", target).status_code == 404
+    assert change(student, "DELETE", target).status_code == 403
+    assert change(teacher, "DELETE", target).status_code == 200
+    assert change(teacher, "DELETE", target).status_code == 404
+    assert change(other, "POST", target + "/restore").status_code == 404
+    assert not get(other, ASSIGN + "?deleted=1").json["assignments"]["items"]
+    assert not get(teacher, ASSIGN).json["assignments"]["items"]
+    item, = get(teacher, ASSIGN + "?deleted=1").json["assignments"]["items"]
+    assert item["id"] == key and item["submittedCount"] == 1
+    dashboard = get(teacher, "/teacher/dashboard").json
+    assert not dashboard["recent"] and not dashboard["counts"]["publications"]
+    assert get(teacher, "/teacher/submissions").json["rows"]["total"] == 0
+    for suffix in ("", "/submissions", "/export", "/export.xlsx", "/supplement"):
+        assert get(teacher, target + suffix).status_code == 404
+    assert get(teacher, "/teacher/analytics/assignments/" + key).status_code == 404
+    analytics = get(teacher, "/teacher/analytics").json
+    assert not analytics["overview"]["assignments"] and not analytics["facts"]["assignments"]
+    assert change(teacher, "POST", target + "/stop", json={}).status_code == 404
+    assert get(student, STUDENT).json["assignments"]["total"] == 0
+    assert get(student, "/student/grades").json["total"] == get(student, REVIEW).json["total"] == 0
+    assert get(student, work + "/result").status_code == 404
+    assert get(other_student, work + "/draft").status_code == 404
+    assert change(other_student, "POST", work + "/submit", json=attempt(1, {})).status_code == 404
+    assert change(teacher, "POST", target + "/restore").status_code == 200
+    assert change(teacher, "POST", target + "/restore").status_code == 404
+    assert get(teacher, ASSIGN + "?deleted=1").json["assignments"]["total"] == 0
+    assert get(teacher, target).json["submittedCount"] == 1
+    assert get(student, work + "/result").json == before
+    assert get(other_student, work + "/draft").json["answers"] == draft["answers"]
+    with app.app_context():
+        events = set(db.session.scalars(select(AuditLog.action).where(AuditLog.target_id == key)))
+        assert {"delete_assignment", "restore_assignment"} <= events
+
+
+def test_all_classes_across_pages_and_overlapping_rosters(app):
+    owner, teacher, group, version = classroom(app)
+    with app.app_context():
+        extra = [ClassRoom(owner_id=owner, name=f"班级{i}") for i in range(100)]
+        db.session.add_all([*extra, ClassRoom(owner_id=owner, name="已归档", archived_at=now())])
+        db.session.flush()
+        pupil = db.session.scalar(select(ClassMember.student_id).where(ClassMember.class_id == group))
+        db.session.add(ClassMember(student_id=pupil, class_id=extra[0].id))
+        db.session.commit()
+    ids = [item["id"] for item in get(teacher, ASSIGN).json["classes"]]
+    assert len(ids) == 101 and group in ids
+    body = {"versionId": version, "classIds": ids}
+    assert change(teacher, "POST", ASSIGN + "/preview", json=body).json["audienceCount"] == 1
+    assert change(teacher, "POST", ASSIGN, json={**body, "expectedAudienceCount": 1}).status_code == 201
+    body["releaseAt"] = iso(now() + timedelta(hours=1))
+    assert set(change(teacher, "POST", PLANS, json=body).json["classIds"]) == set(ids)
+
+
 def test_schedules_validate_and_freeze_disclosure_settings(app):
     _, teacher, group, version = classroom(app)
     body = {"versionId": version, "classIds": [group], "solutionPolicy": "deadline", "allowRetry": True}
@@ -209,6 +272,11 @@ def test_schedules_validate_and_freeze_disclosure_settings(app):
     assert published.status_code == 200, published.json
     data = get(teacher, ASSIGN + "/" + published.json["assignmentId"]).json
     assert data["solutionPolicy"] == "deadline" and data["allowRetry"]
+    target = ASSIGN + "/" + data["id"]
+    assert change(teacher, "DELETE", target).status_code == 200
+    assert get(teacher, PLANS).json["plans"]["total"] == 0
+    assert change(teacher, "POST", target + "/restore").status_code == 200
+    assert get(teacher, PLANS).json["plans"]["items"][0]["assignmentId"] == data["id"]
 
 
 def test_prompts_and_private_hints_apply_in_worker_retries_and_final_grades(app):

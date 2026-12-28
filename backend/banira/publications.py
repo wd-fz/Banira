@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 from sqlalchemy import select
 
 from .common import ApiError, Input, audit, not_found, now
@@ -21,8 +21,12 @@ from .models import (
 )
 from .queries import class_label
 
+PublicationKey = Annotated[str, StringConstraints(min_length=1, max_length=128)]
+
 
 class PublicationSettings(Input):
+    versionId: PublicationKey
+    classIds: Annotated[list[PublicationKey], Field(min_length=1, max_length=10000)]
     title: Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)] = ""
     solutionPolicy: Literal["question", "submission", "deadline"] = "question"
     allowRetry: bool = False

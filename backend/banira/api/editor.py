@@ -157,7 +157,8 @@ def add_adopted_answers(document, source, submission_id):
         .join(Grade, Grade.answer_id == Answer.id)
         .join(Question, Question.id == Answer.question_id)
         .where(Submission.id == submission_id, Assignment.owner_id == teaching_owner_id(),
-               Assignment.version_id == source.id, Question.version_id == source.id, Question.kind == "programming")
+               Assignment.deleted_at.is_(None), Assignment.version_id == source.id,
+               Question.version_id == source.id, Question.kind == "programming")
     )
     by_key = {q["id"]: q for q in document["questions"]}
     changed = False

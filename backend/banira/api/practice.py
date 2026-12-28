@@ -113,7 +113,7 @@ def eligible_rows(student_id, *, with_answers=False):
         .join(active_question, active_question.version_id == active_assignment.version_id)
         .join(AssignmentStudent, AssignmentStudent.assignment_id == active_assignment.id)
         .where(
-            AssignmentStudent.student_id == student_id, active_assignment.withdrawn_at.is_(None),
+            AssignmentStudent.student_id == student_id, active_assignment.visible(),
             active_assignment.id != source.assignment_id,
             (active_assignment.deadline_at.is_(None) | (active_assignment.deadline_at > now())),
             (active_assignment.solution_policy == "deadline") | (
@@ -130,7 +130,7 @@ def eligible_rows(student_id, *, with_answers=False):
         .select_from(entries).join(Question, Question.id == source.question_id)
         .join(Assignment, Assignment.id == source.assignment_id)
         .outerjoin(AnswerKey, AnswerKey.question_id == Question.id)
-        .where(Assignment.withdrawn_at.is_(None), ~still_assigned)
+        .where(Assignment.visible(), ~still_assigned)
     )
     if with_answers:
         query = (

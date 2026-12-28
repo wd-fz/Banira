@@ -66,6 +66,8 @@ preview_publication POST assignments/preview
 publish_assignment POST assignments
 get_assignment GET assignments/{assignment_id}
 change_deadline PATCH assignments/{assignment_id}
+delete_assignment DELETE assignments/{assignment_id}
+restore_assignment POST assignments/{assignment_id}/restore
 withdraw_assignment POST assignments/{assignment_id}/withdraw
 stop_assignment POST assignments/{assignment_id}/stop
 rename_assignment PATCH assignments/{assignment_id}/title
@@ -133,6 +135,9 @@ DOWNLOAD = {
     "download_export",
 }
 TIPS = {
+    "list_assignments": "默认返回正常发布记录。查询回收站时传 deleted=\"1\"。",
+    "delete_assignment": "移入回收站后师生均不可见，答卷和成绩保留，可用 restore_assignment 恢复。",
+    "restore_assignment": "恢复原名单和收题状态，原截止时间不变。",
     "analytics": "默认仅给出班级和作业汇总。可用 select 读取 /overview/classes、/overview/assignments 或 /facts。",
     "assignment_analytics": "默认只给出指标、图表和每题统计，班级筛选填 class。",
     "assignment_discussion": "按得分率升序列出选项人数、重复错答、程序判定和解析。可用 select=/questions 配合 window 分页。",

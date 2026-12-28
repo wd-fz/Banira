@@ -3,6 +3,8 @@ import { Send, Tags } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { timeZoneLabel } from '../../app/format'
 import type { PublicationInput } from '../../app/controller'
+import DeletedPublications from './DeletedPublications.vue'
+import PublicationClasses from './PublicationClasses.vue'
 import PublicationRules from './PublicationRules.vue'
 import PublicationSummary from './PublicationSummary.vue'
 import type { Publications, PublicationPreview, SolutionPolicy } from '../../app/models'
@@ -19,6 +21,7 @@ import PublicationTable from './PublicationTable.vue'
 
 const props = defineProps<{ model: Publications }>()
 const { field, page } = useQuery()
+const deleted = field('deleted')
 const versionId = ref(field('version').value)
 const classIds = ref<string[]>([])
 const deadlineLocal = ref('')
@@ -60,9 +63,13 @@ async function publish() {
 </script>
 
 <template>
-  <div class="page-stack">
+  <DeletedPublications v-if="deleted === '1'" :rows="model.assignments" />
+  <div v-else class="page-stack">
     <PageHeading title="发布作业" description="选择作业版本和班级。默认无截止时间。">
-      <template #actions><AppButton :to="{ name: 'teacher-schedule' }" variant="outlined">定时发布</AppButton></template>
+      <template #actions>
+        <AppButton :to="{ name: 'teacher-publish', query: { deleted: '1' } }" variant="text">回收站</AppButton>
+        <AppButton :to="{ name: 'teacher-schedule' }" variant="outlined">定时发布</AppButton>
+      </template>
     </PageHeading>
     <section class="surface-card stack">
       <h2>新发布</h2>
@@ -72,14 +79,7 @@ async function publish() {
           <AppTextField v-model="title" label="作业显示名称（可留空）" hint="留空使用版本名称" maxlength="160" :disabled="pending" />
           <AppTextField v-model="deadlineLocal" label="截止时间" type="datetime-local" :hint="'留空则无截止时间 · ' + timeZoneLabel()" :disabled="pending" />
         </div>
-        <fieldset class="check-group" :disabled="pending">
-          <legend>目标班级</legend>
-          <p v-if="!model.classes.length" class="muted">暂无可发布的班级。</p>
-          <label v-for="item in model.classes" :key="item.id">
-            <input v-model="classIds" type="checkbox" :value="item.id" @change="validation = ''" />
-            {{ item.text }}
-          </label>
-        </fieldset>
+        <PublicationClasses v-model="classIds" :classes="model.classes" :disabled="pending" @update:model-value="validation = ''" />
         <PublicationRules v-model:policy="policy" v-model:retry="retry" :deadline="deadlineLocal" :disabled="pending" />
         <AppNotice v-if="!asking" :error="validation || error" :issues="issues" :notice="notice" />
         <div><AppButton type="submit" :loading="pending && !asking" :disabled="!model.versions.length || !model.classes.length"><Send :size="17" aria-hidden="true" /> 预览发布</AppButton></div>
