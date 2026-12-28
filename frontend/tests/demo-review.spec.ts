@@ -1,18 +1,21 @@
 import { expect, test } from '@playwright/test'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createDemoController } from '../src/demo/controller'
-import { exampleAnswers } from '../src/demo/fixtures'
+import { type DemoChecks, exampleAnswers, exampleChecks } from '../src/demo/fixtures'
 
 function demo() {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/student/review', name: 'student-review', component: {} }] })
-  const { controller } = createDemoController(router)
+  // This Node test exercises recommendations from recorded verdicts. The Pages browser test
+  // runs Python in the iframe and checks its score independently.
+  const verdicts: DemoChecks[] = []
+  const { controller } = createDemoController(router, async () => verdicts.shift())
   const review = () => {
     const page = controller.pages!['student-review']!(router.currentRoute.value)
     if (page.status !== 'ready') throw new Error('Demo review is unavailable')
     return page.data
   }
   const counts = () => Object.fromEntries(review().recommendations.map(({ topic, sampleSize, missed }) => [topic, [sampleSize, missed]]))
-  return { controller, counts, review, router }
+  return { controller, counts, review, router, verdicts }
 }
 
 test('demo recommendations count graded answer instances, not template questions', async () => {
@@ -32,7 +35,8 @@ test('demo recommendations count graded answer instances, not template questions
 })
 
 test('demo counts newly graded correct answers but not drafts or withheld answers', async () => {
-  const { controller, counts, router } = demo()
+  const { controller, counts, router, verdicts } = demo()
+  verdicts.push({ ...exampleChecks, pass: exampleChecks.pass!.map(test => ({ ...test, passed: true })) }, exampleChecks)
   const correct = { ...exampleAnswers, pass: { compare: '>=', other: '"不及格"' } }
   for (const [id, answer] of Object.entries(correct)) controller.setAnswer!('python-basics', id, answer)
   expect(counts()).toMatchObject({ 条件分支: [2, 2], 比较运算: [2, 2], 输入输出: [6, 2] })

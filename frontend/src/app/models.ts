@@ -158,9 +158,7 @@ export interface ProgramCheck {
   blanks?: Record<string, boolean>
   tests: { passed: boolean; status: 'ok' | 'error' | 'timeout' | 'output_limit' | 'skipped'; verdict?: Verdict; stdout?: string; stderr?: string; truncated?: boolean }[]
   unavailable?: boolean
-  equivalent?: boolean
   adoptedBlanks?: string[]
-  suggestedUnits?: number
 }
 export interface ProgramTest { input: string; output: string; scoreUnits: number }
 
@@ -311,7 +309,6 @@ interface StudentIdentity {
 
 export interface SubmissionRow extends StudentIdentity {
   assignmentId: string
-  equivalentReview: boolean
   id: string | null
   assignmentTitle: string
   confirmedCount: number

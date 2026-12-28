@@ -339,8 +339,7 @@ def evaluate(questions, answers, confirmed=None):
     )
     marks = []
     for question in questions:
-        # An immutable answer was already run on confirmation. Preserve its
-        # verdict, including a request for human review, across final hand-in.
+        # Reuse the verdict already shown for an immutable confirmed answer.
         saved = (confirmed or {}).get(question.key, {}).get("mark")
         if saved and not (saved[1] or {}).get("unavailable"):
             marks.append(saved)

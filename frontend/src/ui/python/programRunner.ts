@@ -12,7 +12,7 @@ async function runnerUrl(signal: AbortSignal) {
   return url
 }
 
-async function isolatedRun(engine: PythonEngine, signal: AbortSignal, program?: { code: string; stdin: string; ignorePrompts: boolean }): Promise<RunResult> {
+export async function isolatedRun(engine: PythonEngine, signal: AbortSignal, program?: { code: string; stdin: string; ignorePrompts: boolean }): Promise<RunResult> {
   const failure: RunResult = { status: 'unavailable', stdout: '', stderr: '运行环境加载失败。', engine }
   try {
     // Chromium 109 on Windows 7 supports AbortController but not AbortSignal.any.

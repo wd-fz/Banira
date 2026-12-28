@@ -86,7 +86,7 @@ def test_sandbox_isolation_limits_and_grading(app, tmp_path):
         assert grade_program(question, rule, {"cond": "False"})[0] is None
 
 
-def test_explicit_all_tests_policy_requires_real_cases(app):
+def test_all_passed_is_full_credit_with_or_without_legacy_flag(app):
     from banira.hwf import validate_program
 
     definition = program()
@@ -94,7 +94,7 @@ def test_explicit_all_tests_policy_requires_real_cases(app):
     rule = definition["grading"]
     with app.app_context():
         alternative = {"x": "2 - 1"}
-        assert grade_program(question, rule, alternative)[0] is None
+        assert grade_program(question, rule, alternative)[0] == 200
         rule["fullCreditOnPass"] = True
         validate_program(definition, "questions[0]")
         assert grade_program(question, rule, alternative)[0] == 200
@@ -105,6 +105,23 @@ def test_explicit_all_tests_policy_requires_real_cases(app):
     rule["tests"] = []
     definition["maxScoreUnits"] = 100
     assert local_import(teacher, homework(definition)).status_code == 422
+
+
+def test_tested_program_uses_only_pass_count_and_rounds_once(app):
+    tests = [{"input": "", "output": str(n), "scoreUnits": units} for n, units in [(1, 1), (2, 2), (3, 97)]]
+    rule = program(tests=tests)["grading"]
+    question = Question(key="p", kind="programming", position=0, public={"code": "print({{x}})"}, max_units=200)
+    with app.app_context():
+        assert grade_program(question, rule, {"x": "1"})[0] == 67
+        assert grade_program(question, rule, {"x": "3"})[0] == 67
+        assert grade_program(question, rule, {})[0] == 0
+        rule["tests"] = tests[:2]
+        question.max_units = 103
+        assert grade_program(question, rule, {"x": "1"})[0] == 52
+        rule["tests"] = []
+        question.max_units = 100
+        assert grade_program(question, rule, {"x": "1"})[0] == 100
+        assert grade_program(question, rule, {"x": "2-1"})[0] == 0
 
 
 def test_quiet_input_keeps_source_lines_and_normal_prints_in_guest_only(app):

@@ -4,7 +4,7 @@ from test_flows import STUDENT, create_class, enroll, local_import, publish
 from test_programs import homework, program
 from test_schedule import classroom
 
-from banira.models import GradingLog, User, db
+from banira.models import Grade, User, db
 from banira.sandbox import Result
 from banira.sandbox import test_result as classify
 from banira.scoring import public_feedback
@@ -26,7 +26,7 @@ def test_hidden_test_diagnostics_never_cross_student_boundary():
         }
 
 
-def test_equivalent_program_flagged_in_teacher_queue_and_output_is_private(app, monkeypatch):
+def test_alternative_program_gets_full_credit_and_output_is_private(app, monkeypatch):
     owner, teacher, group, other_version = classroom(app)
     account(app, "unrelated", "teacher")
     enroll(app, group, account(app, "wrong-code", "student", owner))
@@ -49,7 +49,7 @@ def test_equivalent_program_flagged_in_teacher_queue_and_output_is_private(app, 
     assert change(pupil, "POST", path + "/questions/p/submit", json=request).json == partial.json
     assert b"73128" not in partial.data and b"stdout" not in partial.data
     review, = partial.json["confirmed"]
-    assert review["scoreUnits"] is None and review["blankMatches"] == {"test": False}
+    assert review["scoreUnits"] == 2000 and review["blankMatches"] == {"test": False}
     assert review["verdicts"] == ["AC", "AC"]
     # A different sandbox run on hand-in could contradict feedback already shown.
     def reject_duplicate(*args, **kwargs):
@@ -59,9 +59,9 @@ def test_equivalent_program_flagged_in_teacher_queue_and_output_is_private(app, 
     receipt = change(pupil, "POST", path + "/submit", json={
         **request, "baseRevision": 1, "requestId": "equivalent-test-final",
     }).json
-    assert receipt["status"] == "PENDING_REVIEW"
+    assert receipt["status"] == "GRADED"
     table = teacher.get("/api/v1/teacher/submissions?status=PENDING_REVIEW").json["rows"]["items"]
-    assert table[0]["equivalentReview"]
+    assert table == []
     url = "/teacher/submissions/" + receipt["id"]
     detail = teacher.get("/api/v1" + url).json["answers"]
     assert detail[0]["detail"]["tests"][0]["stdout"].strip() == "True"
@@ -75,19 +75,19 @@ def test_equivalent_program_flagged_in_teacher_queue_and_output_is_private(app, 
         "revision": 0, "grades": [{**adoption, "scoreUnits": 2000}],
     }).status_code == 422
     assert change(pupil, "PUT", url + "/grades", json=update).status_code == 403
-    saved = change(teacher, "PUT", url + "/grades", json=update)
-    assert saved.status_code == 200, saved.json
-    assert saved.json["status"] == "GRADED"
-    assert change(teacher, "PUT", url + "/grades", json=update).status_code == 409
-    assert change(teacher, "PUT", url + "/grades", json={**update, "revision": 1}).status_code == 422
+    assert not detail[0]["editable"] and detail[0]["scoreUnits"] == 2000
+    assert change(teacher, "PUT", url + "/grades", json=update).status_code == 422
+    # Teachers may still copy the accepted spellings from historical reviews.
+    with app.app_context():
+        grade = next(g for g in db.session.scalars(select(Grade)) if (g.detail or {}).get("tests"))
+        grade.detail = {**grade.detail, "adoptedBlanks": ["test"], "blanks": {"test": True}}
+        db.session.commit()
     assert teacher.get("/api/v1" + url).json["draftVersionId"] == version
     after = teacher.get("/api/v1" + url).json["answers"][0]
     assert after["detail"]["adoptedBlanks"] == ["test"] and after["detail"]["blanks"] == {"test": True}
     assert after["detail"]["tests"] == detail[0]["detail"]["tests"]
     assert after["accepted"]["test"] == ["n % 2 == 0", "0 == n % 2"]
     assert after["scoreUnits"] == 2000
-    with app.app_context():
-        assert db.session.scalar(select(GradingLog)).after["scoreUnits"] == 2000
     assert change(sign_in(app, "unrelated"), "POST", copy).status_code == 404
     assert change(teacher, "POST", copy.replace(version, other_version)).status_code == 404
     assert change(pupil, "POST", copy).status_code == 403
@@ -110,7 +110,7 @@ def test_equivalent_program_flagged_in_teacher_queue_and_output_is_private(app, 
     failed_url = "/teacher/submissions/" + failed["id"]
     assert change(teacher, "PUT", failed_url + "/grades", json=update).status_code == 422
     other = teacher.get("/api/v1" + failed_url).json["answers"][0]
-    assert other["accepted"] == {"test": ["n % 2 == 0"]} and other["scoreUnits"] < 2000
+    assert other["accepted"] == {"test": ["n % 2 == 0"]} and other["scoreUnits"] == 1000
 
 
 def test_submission_identity_and_neighbors_follow_frozen_class_and_search(app):

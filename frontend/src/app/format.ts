@@ -1,15 +1,9 @@
 import { computed, ref } from 'vue'
 import type { FieldIssue } from './controller'
-import type { Answer, AnswerReview, AssignmentStatus, GradeReview, ProgramCheck, Question, Verdict } from './models'
+import type { Answer, AnswerReview, AssignmentStatus, ProgramCheck, Question, Verdict } from './models'
 
 export const verdictLabels: Record<Verdict, string> = {
   AC: '通过', WA: '输出不符', CE: '语法错误', RE: '运行出错', TLE: '超时', OLE: '输出超限', SKIPPED: '未运行',
-}
-
-export function canAdoptAnswer(entry: GradeReview) {
-  const checks = entry.detail?.tests
-  return entry.question.type === 'programming' && Boolean(checks?.length) && checks?.length === entry.tests?.length
-    && checks?.every(test => test.passed) && Object.values(entry.detail?.blanks ?? {}).includes(false)
 }
 
 export function optionLabel(index: number): string {
@@ -33,12 +27,6 @@ export function outcome(item: Pick<AnswerReview, 'question' | 'answer' | 'scoreU
   if (item.scoreUnits > 0) return { state: 'partial', icon: '◐', text: '部分正确' }
   if (!hasAnswer(item.question, item.answer)) return { state: 'blank', icon: '–', text: '未作答' }
   return { state: 'wrong', icon: '×', text: '答错' }
-}
-
-/** Every test passed but a blank is spelled another way: a teacher decides before any point is lost, so nothing is wrong yet. */
-export function awaitsTeacher({ tests, scoreUnits }: Pick<AnswerReview, 'scoreUnits'> & { tests?: unknown }) {
-  const summary = tests as AnswerReview['tests']
-  return scoreUnits === null && Boolean(summary?.total) && summary?.passed === summary?.total
 }
 
 export function programTestLabel(check?: ProgramCheck['tests'][number]) {

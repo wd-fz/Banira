@@ -315,8 +315,8 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await action(student, '确认提交').click()
   await expect(student.getByRole('alert')).toContainText('网络连接中断')
   await action(student, '确认提交').click()
-  // Choices 40, the first program 20 (blanks and tests), the second 25: one blank and two of three tests.
-  await expect(student.getByText('85 / 100', { exact: true }).first()).toBeVisible()
+  // Choices and ordinary blanks earn 40, the first program 20, the second 40 × 2/3 rounded to 26.67.
+  await expect(student.getByText('86.67 / 100', { exact: true }).first()).toBeVisible()
   await student.unroute(submitPattern, dropFirstResponse)
   await expect(student.getByText('已批改', { exact: true }).first()).toBeVisible()
 
@@ -360,22 +360,13 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   await expect(student.getByText(/比较表达式的结果是布尔值/)).toBeVisible()
 
   await teacher.getByRole('link', { name: '提交与批改' }).click()
-  // Programs were scored on the server; the teacher sees each blank and test, and may revise the score.
-  // Already scored automatically, so the row offers the answers to review rather than to grade.
+  // Automatic program scores are final, with diagnostics for the teacher.
   await teacher.getByRole('row').filter({ hasText: 'Python 基础练习' }).getByRole('link', { name: '查看答卷' }).click()
-  const fields = teacher.getByRole('spinbutton')
-  await expect(fields).toHaveCount(2)
-  await expect(fields.nth(0)).toHaveValue('20')
-  await expect(fields.nth(1)).toHaveValue('25')
-  await expect(fields.nth(1)).toHaveAttribute('step', '0.01')
   await expect(teacher.locator('.program-tests').nth(1).getByText('输出不符')).toHaveCount(1)
   await expect(teacher.locator('.program-tests').nth(1).getByText('通过', { exact: true })).toHaveCount(2)
-  await fields.nth(1).fill('41')
-  expect(await fields.nth(1).evaluate((input: HTMLInputElement) => input.validity.rangeOverflow)).toBe(true)
-  await fields.nth(1).fill('30')
-  await action(teacher, '保存评分').click()
-  await expect(teacher.getByRole('status').filter({ hasText: '评分已保存' })).toBeVisible()
-  await expect(teacher.getByText('90 / 100', { exact: true }).first()).toBeVisible()
+  await expect(teacher.getByRole('spinbutton')).toHaveCount(0)
+  await expect(action(teacher, '保存评分')).toHaveCount(0)
+  await expect(teacher.getByText('86.67 / 100', { exact: true }).first()).toBeVisible()
   await teacher.getByRole('link', { name: '提交与批改' }).last().click()
   await teacher.getByLabel('作业', { exact: true }).selectOption({ label: '全部作业' })
 
@@ -406,7 +397,7 @@ test('Real teacher and student workflows across MD3E, Miuix and iOS, native and 
   expect((await download).suggestedFilename()).toMatch(/banira-.*\.csv/)
   await teacher.screenshot({ path: testInfo.outputPath('teacher-analytics.png') })
   await student.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '成绩记录' }).click()
-  await expect(student.getByText('90 / 100', { exact: true }).first()).toBeVisible()
+  await expect(student.getByText('86.67 / 100', { exact: true }).first()).toBeVisible()
   await expect(student.getByText('100 / 100', { exact: true }).first()).toBeVisible()
 
   // The desktop session picks up the account's engine on refresh; a sheet that can't load leaves the current one.

@@ -13,7 +13,7 @@ const AppCodeEditor = defineAsyncComponent(() => import('../../../ui/components/
 const kinds = authorQuestionTypes.map(id => ({ id, text: questionTypes[id] }))
 const truth = [{ id: 'true', text: '正确' }, { id: 'false', text: '错误' }]
 const optionFormats = [{ id: '', text: '跟随题干' }, ...textFormats]
-/** The blanks and tests share out the question's points; anything else is refused when a version is made. */
+/** Preserve the HWF sum constraint even when scoring by pass rate. */
 const assigned = computed(() => {
   const { blanks, tests } = question.value.grading
   if (!blanks && !tests) return question.value.maxScoreUnits
@@ -110,6 +110,12 @@ function addSample() {
 function addTest() {
   const tests: ProgramTest[] = question.value.grading.tests ??= []
   tests.push({ input: '', output: '', scoreUnits: 100 })
+}
+
+function removeTest(index: number) {
+  const rule = question.value.grading
+  rule.tests?.splice(index, 1)
+  if (!rule.tests?.length) delete rule.fullCreditOnPass
 }
 
 const commonTags = ['输入输出', '变量', '数据类型', '条件分支', '比较运算', '循环', '字符串', '列表', '函数', '内置函数', '算术运算', '逻辑运算', '索引与切片', '计数与累加', '综合应用']
@@ -230,10 +236,8 @@ function trimKnowledge() {
       </fieldset>
       <div><EditorButton :lite="lite" :disabled="disabled || (question.samples?.length ?? 0) >= 10" @click="addSample">添加示例</EditorButton></div>
       <h3>隐藏用例</h3>
-      <label v-if="question.type === 'programming'">
-        <input v-model="question.grading.fullCreditOnPass" type="checkbox" :disabled="disabled">
-        全部隐藏用例通过即得满分（默认由教师复核不匹配的写法）
-      </label>
+      <p>每组隐藏用例权重相同，得分为满分 × 通过组数 ÷ 总组数。填写的分值仅用于核对文件总分。</p>
+      <p v-if="question.type === 'programming'">未设置隐藏用例时，按各空的答案和分值计分。</p>
       <fieldset v-for="(test, index) in question.grading.tests ?? []" :key="index" class="stack part-editor" :disabled="disabled">
         <legend>隐藏用例 {{ index + 1 }}</legend>
         <div class="form-grid">
@@ -241,7 +245,7 @@ function trimKnowledge() {
           <EditorField v-model="test.output" :lite="lite" label="期望输出" code :field="`test-${index}-output`" :rows="2" />
           <ScoreField :lite="lite" label="用例分值（分）" :field="`test-${index}-score`" :model-value="test.scoreUnits" @update:model-value="test.scoreUnits = $event ?? 0" />
         </div>
-        <EditorButton :lite="lite" quiet @click="question.grading.tests?.splice(index, 1)">删除用例</EditorButton>
+        <EditorButton :lite="lite" quiet @click="removeTest(index)">删除用例</EditorButton>
       </fieldset>
       <div data-editor-field="添加隐藏用例"><EditorButton :lite="lite" :disabled="disabled || (question.grading.tests?.length ?? 0) >= (question.type === 'programming_full' ? 10 : 20)" @click="addTest">添加隐藏用例</EditorButton></div>
     </template>

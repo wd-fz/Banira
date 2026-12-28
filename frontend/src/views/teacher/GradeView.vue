@@ -2,13 +2,12 @@
 import { Save } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { canAdoptAnswer, formatDate, formatScore, outcome, programTestLabel, questionTypes } from '../../app/format'
+import { formatDate, formatScore, outcome, programTestLabel, questionTypes } from '../../app/format'
 import type { Grade } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppChip from '../../ui/components/AppChip.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
-import AppSwitch from '../../ui/components/AppSwitch.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
 import AppVerdict from '../../ui/components/AppVerdict.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
@@ -25,7 +24,7 @@ function gradeLink(id: string) {
   return { name: 'teacher-grade', params: { id }, query: route.query }
 }
 const revision = ref(0)
-const entries = ref<Record<string, { score: string; feedback: string; adopt: boolean }>>({})
+const entries = ref<Record<string, { score: string; feedback: string }>>({})
 const { pending, error, issues, notice, code, run } = useOperation()
 const problems = computed(() => issues.value.map(issue => {
   const index = props.model.answers.findIndex(entry => issue.path.startsWith(`grades.${entry.question.id}.`))
@@ -36,7 +35,7 @@ function loadEditor() {
   revision.value = props.model.revision
   entries.value = Object.fromEntries(props.model.answers.filter(entry => entry.editable).map(entry => [
     entry.question.id,
-    { adopt: false, score: entry.scoreUnits == null ? '' : String(entry.scoreUnits / 100), feedback: entry.feedback ?? '' },
+    { score: entry.scoreUnits == null ? '' : String(entry.scoreUnits / 100), feedback: entry.feedback ?? '' },
   ]))
 }
 watch(() => props.model.id, loadEditor, { immediate: true })
@@ -45,8 +44,7 @@ async function save(event: Event) {
   const next = (event as SubmitEvent).submitter?.getAttribute('value') === 'next' ? props.model.nextId : null
   const grades = Object.entries(entries.value).map(([questionId, value]) => ({
     questionId,
-    acceptEquivalent: value.adopt,
-    scoreUnits: value.adopt || value.score === '' ? null : Math.round(Number(value.score) * 100),
+    scoreUnits: value.score === '' ? null : Math.round(Number(value.score) * 100),
     feedback: value.feedback,
   }))
   if (await run({ type: 'grade:save', submissionId: props.model.id, revision: revision.value, grades })) {
@@ -70,7 +68,7 @@ async function rejudge() {
 
 <template>
   <div class="page-stack">
-    <PageHeading :title="`批改 · ${model.studentName}`" :description="`${model.assignmentTitle} · ${formatDate(model.submittedAt)} 提交`"
+    <PageHeading :title="`答卷 · ${model.studentName}`" :description="`${model.assignmentTitle} · ${formatDate(model.submittedAt)} 提交`"
       :back="{ to: { name: 'teacher-submissions', query: { ...route.query, assignment: model.assignmentId } }, label: '提交与批改' }">
       <template #summary><p>账号 {{ model.username }} · {{ model.classLabel }}</p></template>
       <template #actions>
@@ -90,14 +88,13 @@ async function rejudge() {
         <RichContent class="question-text" :value="entry.question.content" :format="entry.question.contentFormat" role="heading" aria-level="2" />
         <template v-if="entry.question.type === 'programming' || entry.question.type === 'programming_full'">
           <ProgramInput v-if="entry.question.type === 'programming'" :code="entry.question.code" :blanks="entry.question.blanks" :samples="entry.question.samples" :ignore-input-prompts="entry.question.ignoreInputPrompts"
-            :value="entry.answer" :checks="entry.detail?.blanks" disabled />
+            :value="entry.answer" :checks="entry.tests?.length ? undefined : entry.detail?.blanks" disabled />
           <pre v-else class="student-code">{{ entry.answer || '未作答' }}</pre>
-          <p v-if="entry.detail?.equivalent" class="grade-warning" role="status">用例全部通过。标出的空没有匹配预设写法，请复核是否等价。按原规则为 {{ formatScore(entry.detail.suggestedUnits) }} 分。</p>
-          <p v-if="entry.detail?.unavailable" class="grade-warning">判分无法完成，请人工评分或在检查运行环境后重判。</p>
+          <p v-if="entry.detail?.unavailable" class="grade-warning">判题服务未能完成测试，本题暂未自动给分。请检查运行环境或人工评分。</p>
           <div v-else-if="entry.tests?.length" class="table-scroll">
             <table class="app-table program-tests">
               <caption>隐藏用例<span class="sr-only">（第 {{ index + 1 }} 题）</span></caption>
-              <thead><tr><th>输入</th><th>期望输出</th><th>实际输出与错误信息</th><th>结果</th><th>分值</th></tr></thead>
+              <thead><tr><th>输入</th><th>期望输出</th><th>实际输出与错误信息</th><th>结果</th></tr></thead>
               <tbody>
                 <tr v-for="(test, at) in entry.tests" :key="at">
                   <td><pre>{{ test.input || '（无）' }}</pre></td>
@@ -108,7 +105,6 @@ async function rejudge() {
                     <span v-if="entry.detail?.tests[at]?.truncated">输出已截断</span>
                   </td>
                   <td><AppChip :tone="entry.detail?.tests[at]?.passed ? 'success' : 'error'">{{ programTestLabel(entry.detail?.tests[at]) }}</AppChip></td>
-                  <td>{{ formatScore(test.scoreUnits) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -116,15 +112,10 @@ async function rejudge() {
         </template>
         <AnswerFeedback :entry="entry" program-shown teacher />
         <div v-if="entry.editable && entries[entry.question.id]" class="grading-fields">
-          <div v-if="canAdoptAnswer(entry)" class="grading-wide">
-            <AppSwitch v-model="entries[entry.question.id]!.adopt" label="采纳本题的等价写法并重判" :disabled="pending" />
-            <p class="muted">请核对所有未匹配的空。保存时按已通过的测试重算为 {{ formatScore(entry.question.maxScoreUnits) }} 分，仅影响这份答卷。</p>
-          </div>
-          <p v-if="entry.detail?.adoptedBlanks?.length" class="grading-wide">已采纳本答卷的等价写法。</p>
-          <AppTextField v-if="!entries[entry.question.id]!.adopt" v-model="entries[entry.question.id]!.score" :label="`第 ${index + 1} 题得分`" type="number" min="0"
+          <AppTextField v-model="entries[entry.question.id]!.score" :label="`第 ${index + 1} 题得分`" type="number" min="0"
             :max="entry.question.maxScoreUnits / 100" step="0.01" :disabled="pending"
-            :hint="entry.question.type === 'programming' ? '已自动判分，可在此复核修改' : '留空表示待批改'" />
-          <AppTextField v-model="entries[entry.question.id]!.feedback" :class="{ 'grading-wide': entries[entry.question.id]!.adopt }" :label="`第 ${index + 1} 题评语`"
+            hint="留空表示待批改" />
+          <AppTextField v-model="entries[entry.question.id]!.feedback" :label="`第 ${index + 1} 题评语`"
             multiline maxlength="4000" :disabled="pending" />
         </div>
       </article>

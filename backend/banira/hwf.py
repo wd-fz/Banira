@@ -202,7 +202,7 @@ def validate_blanks(item, here, extra=frozenset(), expected=None):
 
 def validate_program(item, here):
     """A program to complete: each blank appears once in the code as {{id}}; its
-    score comes from the blanks' accepted answers plus test cases run on the server."""
+    legacy point allocations must still add up to the declared maximum."""
     rule = item["grading"]
     tests = rule.get("tests", [])
     if not isinstance(tests, list) or len(tests) > 20:

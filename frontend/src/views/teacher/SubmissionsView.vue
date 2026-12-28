@@ -42,7 +42,6 @@ const options = [
       <template #default="{ row }">
         <td><strong>{{ row.studentName }}</strong><div class="meta-line"><p>{{ row.username }}</p>{{ ' ' }}<span>{{ row.classLabel }}</span></div></td><td>{{ row.assignmentTitle }}</td>
         <td data-label="状态"><div><AssignmentChip :status="row.status" />
-          <small v-if="row.equivalentReview"> 用例全通过，填空写法待复核</small>
           <small v-if="!row.id && row.confirmedCount"> 已提交 {{ row.confirmedCount }} / {{ row.questionCount }} 题</small></div></td>
         <td data-label="提交时间"><template v-if="row.submittedAt">{{ formatDate(row.submittedAt) }}</template><span v-else class="no-action">—</span></td>
         <td data-label="成绩"><template v-if="row.totalScoreUnits != null">{{ formatScore(row.totalScoreUnits) }} / {{ formatScore(row.maxScoreUnits) }}</template><span v-else class="no-action">—</span></td>

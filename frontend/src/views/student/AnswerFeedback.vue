@@ -8,7 +8,7 @@ const RichContent = defineAsyncComponent(() => import('../../ui/components/RichC
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { answerText, awaitsTeacher, blankLabel, formatScore, hasAnswer, optionLabel, outcome, questionTypes, verdictLabels } from '../../app/format'
+import { answerText, blankLabel, formatScore, hasAnswer, optionLabel, outcome, questionTypes, verdictLabels } from '../../app/format'
 import type { Outcome } from '../../app/format'
 import type { Answer, AnswerReview, ContentFormat, GradeReview } from '../../app/models'
 import LiteText from '../../lite/LiteText.vue'
@@ -34,8 +34,12 @@ const result = computed(() => outcome(props.entry, props.pendingJudge))
 const settled = computed(() => props.entry.withheld || props.entry.scoreUnits !== undefined || props.entry.judgeOnHandIn)
 const owner = computed(() => props.teacher ? '学生作答' : '我的答案')
 const unanswered = computed(() => !hasAnswer(question.value, props.entry.answer))
-const summary = computed(() => Array.isArray(props.entry.tests) ? undefined : props.entry.tests)
-const awaiting = computed(() => awaitsTeacher(props.entry))
+const summary = computed(() => {
+  const entry = props.entry
+  const checks = 'detail' in entry && entry.detail?.tests
+  if (checks && checks.length) return { passed: checks.filter(test => test.passed).length, total: checks.length }
+  return Array.isArray(entry.tests) ? undefined : entry.tests
+})
 const has = (value: Answer | undefined, id: string | boolean) => Array.isArray(value) ? value.includes(String(id)) : value === id
 const part = (value: Answer | undefined, id: string) => value && typeof value === 'object' && !Array.isArray(value) ? value[id] : undefined
 
@@ -61,14 +65,14 @@ const blanks = computed(() => {
   const item = question.value
   if (item.type !== 'fill_blank' && item.type !== 'programming') return []
   const accepted = 'accepted' in props.entry ? props.entry.accepted : undefined
-  const { answer, solution, blankMatches } = props.entry
+  const { answer, solution } = props.entry
+  const blankMatches = item.type === 'programming' && summary.value?.total ? undefined : props.entry.blankMatches
   // The program already shows what was filled in, so its list is there for the marking alone.
   if (item.type === 'programming' && !blankMatches && !accepted) return []
   return item.blanks.map(({ id, label }, index) => {
     const mine = part(answer, id)?.trim() ? part(answer, id)! : '', reference = part(solution, id), matched = blankMatches?.[id]
     let mark: Mark | undefined
     if (mine && matched) mark = { state: 'correct', text: mine === reference ? '答对' : '你的写法正确' }
-    else if (mine && blankMatches && awaiting.value) mark = { state: 'pending', text: '待教师复核' }
     else if (mine && blankMatches) mark = { state: 'wrong', text: item.type === 'programming' ? '未匹配参考写法' : '答错' }
     return { id, label: blankLabel(label, index), mine, mark, accepted: accepted?.[id],
       reference: !accepted && reference !== mine ? reference : undefined }
@@ -155,7 +159,6 @@ const hint = computed(() => {
         </li>
       </ol>
       <p v-if="hint">{{ hint }}</p>
-      <p v-if="awaiting">全部用例通过，写法待教师复核。</p>
     </div>
   </div>
 </template>

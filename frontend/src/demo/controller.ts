@@ -12,7 +12,7 @@ import type { Plan, SupplementReceipt } from '../app/publications'
 import type { PracticeResult, PracticeSet, Recommendation, ReviewItem, ReviewState } from '../app/practice'
 import { demoDiscussion, demoFacts, liteAnalytics } from './analytics'
 import { demoLive } from './live'
-import { buildReview, classInfo as sampleClasses, exampleAnswers, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleKnowledge, sampleTitle, score, studentId, studentView } from './fixtures'
+import { buildReview, classInfo as sampleClasses, type DemoChecks, exampleAnswers, exampleChecks, runDemoTests, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleKnowledge, sampleTitle, score, studentId, studentView } from './fixtures'
 
 interface DemoAssignment extends Partial<PublicationRules> {
   stoppedAt?: string
@@ -29,6 +29,7 @@ interface DemoAssignment extends Partial<PublicationRules> {
   answers: Answers
   draft: DraftState
   confirmed?: string[]
+  checks?: DemoChecks
   review?: Grade
   supplements?: SupplementReceipt[]
 }
@@ -74,7 +75,7 @@ function sampleAssignment(id: string, title: string, deadline: number, completed
     recipients: Object.fromEntries(classes.map(item => [item.id, sampleRosters[item.id]!])),
     publishedAt: day(Math.min(-1, deadline - 7)), deadlineAt: day(deadline), answers: {},
     draft: { status: 'idle' },
-    review: completed === undefined ? undefined : buildReview(id, title, exampleAnswers, day(-3), completed),
+    review: completed === undefined ? undefined : buildReview(id, title, exampleAnswers, day(-3), exampleChecks, completed),
   }
 }
 
@@ -115,7 +116,7 @@ function query(route: RouteLocationNormalizedLoaded, name: string) {
   return typeof value === 'string' ? value : ''
 }
 
-export function createDemoController(router: Router) {
+export function createDemoController(router: Router, evaluatePrograms = runDemoTests) {
   const previous = takeDemoState()
   const users = reactive(previous?.users ?? { student: { ...personas.student }, teacher: { ...personas.teacher } })
   const role = ref<SchoolRole>(previous?.role ?? 'student')
@@ -340,7 +341,7 @@ export function createDemoController(router: Router) {
       return item ? ready({
         assignment: assignment(item), questions, answers: item.answers,
         editable: unfinished(assignmentStatus(item)), draft: item.draft,
-        confirmed: item.confirmed?.length ? buildReview(item.id, item.title, item.answers, day(0)).answers
+        confirmed: item.confirmed?.length ? buildReview(item.id, item.title, item.answers, day(0), item.checks).answers
           .filter(entry => item.confirmed!.includes(entry.question.id)).map(entry => studentEntry(item, entry, false)) : [],
         retries: Object.keys(item.first ?? {}).filter(id => !item.confirmed?.includes(id))
           .map(questionId => ({ questionId, pending: false, unavailable: false })),
@@ -416,7 +417,7 @@ export function createDemoController(router: Router) {
             confirmedCount: review ? questions.length : demoStudent ? item.confirmed?.length ?? 0 : 0, questionCount: questions.length,
             id: review?.id ?? null, studentName: demoStudent ? users.student.displayName : student.displayName,
             assignmentTitle: item.title, assignmentId: item.id, username: student.username, studentId: student.id,
-            equivalentReview: false, classLabel: classInfo.filter(c => item.recipients[c.id]?.some(s => s.id === student.id))
+            classLabel: classInfo.filter(c => item.recipients[c.id]?.some(s => s.id === student.id))
               .map(c => c.name).join(' · '),
             status: demoStudent ? assignmentStatus(item) : deadlineTime(item.deadlineAt) <= Date.now() ? 'EXPIRED' as const : 'NOT_STARTED' as const,
             submittedAt: review?.submittedAt ?? null, totalScoreUnits: review?.score.totalScoreUnits ?? null,
@@ -501,7 +502,9 @@ export function createDemoController(router: Router) {
           if (!item) return { ok: false, message: '找不到演示练习。' }
           const prior = practiceResults.find(result => result.id === action.requestId)
           if (prior) return { ok: true, practiceResult: prior }
-          const graded = buildReview(item.id, item.title, action.answers, day(0)).answers
+          const checks = await evaluatePrograms(action.answers, item.questions.map(question => question.id))
+          if (!checks) return { ok: false, message: 'Python 运行环境加载失败，请稍后重试。' }
+          const graded = buildReview(item.id, item.title, action.answers, day(0), checks).answers
             .filter(answer => item.questions.some(question => question.id === answer.question.id))
           const totals = score(graded)
           const practiceResult: PracticeResult = {
@@ -580,13 +583,21 @@ export function createDemoController(router: Router) {
             item.draft = { status: 'saved', savedAt: day(0) }
             return { ok: true, message: '草稿已保存在本次演示。' }
           }
-          if (action.questionId) {
-            const q = questions.find(question => question.id === action.questionId)
-            if (!q || item.confirmed?.includes(q.id) || !hasAnswer(q, item.answers[q.id])) {
-              return { ok: false, message: '请先完成尚未提交的题目。' }
-            }
+          const q = questions.find(question => question.id === action.questionId)
+          if (action.questionId && (!q || item.confirmed?.includes(q.id) || !hasAnswer(q, item.answers[q.id]))) {
+            return { ok: false, message: '请先完成尚未提交的题目。' }
+          }
+          const ids = q ? [q.id] : questions.map(question => question.id).filter(id => !item.confirmed?.includes(id))
+          const submitted = JSON.parse(JSON.stringify(item.answers)) as Answers
+          const checks = await evaluatePrograms(submitted, ids)
+          if (ids.some(id => JSON.stringify(submitted[id]) !== JSON.stringify(item.answers[id]))) {
+            return { ok: false, message: '判分期间答案已修改，请重新提交。' }
+          }
+          if (!checks) return { ok: false, message: 'Python 运行环境加载失败，请稍后重试。' }
+          item.checks = { ...item.checks, ...checks }
+          if (q) {
             if (item.allowRetry && !item.first?.[q.id]) {
-              const points = buildReview(item.id, item.title, item.answers, day(0)).answers.find(entry => entry.question.id === q.id)?.scoreUnits
+              const points = buildReview(item.id, item.title, item.answers, day(0), item.checks).answers.find(entry => entry.question.id === q.id)?.scoreUnits
               if (points != null && points < q.maxScoreUnits) {
                 item.first = { ...item.first, [q.id]: { units: points, answer: JSON.parse(JSON.stringify(item.answers[q.id])) } }
                 item.draft = { status: 'saved', savedAt: day(0) }
@@ -597,7 +608,7 @@ export function createDemoController(router: Router) {
             item.draft = { status: 'saved', savedAt: day(0) }
             if (item.confirmed.length < questions.length) return { ok: true, partial: true }
           }
-          item.review = buildReview(item.id, item.title, item.answers, day(0))
+          item.review = buildReview(item.id, item.title, item.answers, day(0), item.checks)
           for (const entry of item.review.answers) entry.firstScoreUnits = item.first?.[entry.question.id]?.units
           return { ok: true }
         }
@@ -689,7 +700,7 @@ export function createDemoController(router: Router) {
             if (!item.review && (item.confirmed?.length || item.first)) {
               const submitted = Object.fromEntries(Object.entries(item.first ?? {}).map(([id, value]) => [id, value.answer]))
               for (const id of item.confirmed ?? []) submitted[id] = item.answers[id]!
-              item.review = buildReview(item.id, item.title, submitted, day(0))
+              item.review = buildReview(item.id, item.title, submitted, day(0), item.checks)
             }
           }
           return { ok: true, message: '演示作业已更新。' }

@@ -185,7 +185,7 @@ def test_native_version_drafts_grades_and_analytics(app):
     receipt = response.json
     # Choices 4000; sum: both blanks and both tests 2000; pass: one blank 500, two of three tests 2000.
     assert receipt["status"] == "GRADED"
-    assert receipt["objectiveScoreUnits"] == 8500 and receipt["totalScoreUnits"] == 8500
+    assert receipt["objectiveScoreUnits"] == 8667 and receipt["totalScoreUnits"] == 8667
     assert change(student, "POST", work + "/submit", json=body).json == receipt
     assert (
         change(
@@ -206,9 +206,9 @@ def test_native_version_drafts_grades_and_analytics(app):
         teacher.get(f"/api/v1{TEACHER}/assignments/{released['id']}/submissions").json["rows"]["total"] == 1
     )
     marked = teacher.get(f"/api/v1{review}").json["answers"]
-    assert [item["editable"] for item in marked] == [False, False, False, False, True, True]
+    assert [item["editable"] for item in marked] == [False] * 6
     program = marked[5]
-    assert program["scoreUnits"] == 2500
+    assert program["scoreUnits"] == 2667
     assert program["detail"]["blanks"] == {"compare": False, "other": True}
     assert [test["passed"] for test in program["detail"]["tests"]] == [True, True, False]
     assert program["tests"][2] == {"input": "60\n", "output": "及格\n", "scoreUnits": 1000}
@@ -216,19 +216,18 @@ def test_native_version_drafts_grades_and_analytics(app):
         "revision": 0,
         "grades": [{"questionId": "pass", "scoreUnits": 3000, "feedback": "注意 60 分也算及格"}],
     }
-    assert change(teacher, "PUT", review + "/grades", json=scores).json["status"] == "GRADED"
-    assert change(teacher, "PUT", review + "/grades", json=scores).json["error"]["code"] == "GRADE_CONFLICT"
+    assert change(teacher, "PUT", review + "/grades", json=scores).status_code == 422
     # Locked answers are available immediately even before the deadline.
     early = student.get(f"/api/v1{work}/result").json["answers"]
     assert early[0]["solution"] == "a" and early[0]["explanation"].startswith("print()")
     with app.app_context():
-        assert db.session.scalar(select(func.count()).select_from(GradingLog)) == 1
+        assert db.session.scalar(select(func.count()).select_from(GradingLog)) == 0
         assert db.session.scalar(select(func.count()).select_from(Submission)) == 1
         db.session.get(Assignment, released["id"]).deadline_at = now() - timedelta(minutes=1)
         db.session.commit()
     outcome = student.get(f"/api/v1{work}/result").json
-    assert outcome["totalScoreUnits"] == 9000
-    assert outcome["answers"][5]["feedback"] == "注意 60 分也算及格"
+    assert outcome["totalScoreUnits"] == 8667
+    assert not outcome["answers"][5].get("feedback")
     # After the deadline: each question's score, standard answer and the teacher's explanation.
     assert outcome["answers"][0]["scoreUnits"] == 1000 and outcome["answers"][0]["solution"] == "a"
     assert outcome["answers"][0]["explanation"].startswith("print()")
@@ -250,14 +249,14 @@ def test_native_version_drafts_grades_and_analytics(app):
     assert [group["name"] for group in board["classes"]] == ["一班", "二班"]
     first = board["classes"][0]["students"]
     assert {entry["name"]: entry["submitted"] for entry in first} == {"=check-csv": 1, "late-student": 0}
-    assert next(entry for entry in first if entry["id"] == student_id)["average"] == 90
+    assert next(entry for entry in first if entry["id"] == student_id)["average"] == 86.7
     assert board["assignments"][0] | {"deadlineAt": None} == {
         "id": released["id"],
         "title": "Python 基础练习",
         "deadlineAt": None,
         "audience": 1,
         "submitted": 1,
-        "average": 90,
+        "average": 86.7,
         "pending": 0,
     }
     assert other.get("/api/v1/teacher/analytics").json["overview"] == {"classes": [], "assignments": []}
@@ -289,8 +288,8 @@ def test_native_version_drafts_grades_and_analytics(app):
     assert [item["title"] for item in data["assignments"]] == ["Python 基础练习"]
     assert [data["questions"][index]["knowledge"] for index in data["assignments"][0]["questions"]][0] == ["输出", "print"]
     assert data["submissions"] == [[0, data["students"].index(next(s for s in data["students"] if s["id"] == student_id)),
-                                    data["submissions"][0][2], "GRADED", 9000]]
-    assert sorted(units for _, _, units in data["answers"]) == sorted([1000, 1000, 1000, 1000, 2000, 3000])
+                                    data["submissions"][0][2], "GRADED", 8667]]
+    assert sorted(units for _, _, units in data["answers"]) == sorted([1000, 1000, 1000, 1000, 2000, 2667])
     assert {tuple(row[1:]) for row in data["recipients"]} == {(0, 0), (0, 1)} or len(data["recipients"]) == 2
     assert other.get("/api/v1/teacher/analytics").json["facts"]["answers"] == []
 

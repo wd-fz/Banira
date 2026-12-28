@@ -423,7 +423,7 @@ def mark_answers(snapshots, answers):
                                         ignore_prompts=question.public.get("ignoreInputPrompts", False))
             marks[question.key] = {"scoreUnits": units, "tests": checks}
         elif question.kind == "programming":
-            units, detail = grade_program(question, rule, answer, practice=True)
+            units, detail = grade_program(question, rule, answer)
             if units is None:
                 raise JobError("PYTHON_UNAVAILABLE")
             marks[question.key] = {"scoreUnits": units, "tests": detail["tests"]}
