@@ -269,20 +269,18 @@ def test_grading_requires_teacher(app, teacher, full, monkeypatch, tmp_path):
         "/me/password",
         json={"currentPassword": password, "newPassword": "updated-synthetic"},
     )
-    # Only a judge outage leaves a program eligible for a manual grade.
+    receipt = change(
+        student, "POST", f"/student/assignments/{work['id']}/questions/q2/submit",
+        json={"baseRevision": 0, "requestId": "grading-variant", "answers": {"q2": {"expression": "1+n"}}},
+    ).json
+    # Lock the passing program before an outage prevents automatic scoring of the final question.
     with monkeypatch.context() as patch:
         patch.setitem(app.config, "PYTHON_WASM", tmp_path / "missing.wasm")
         receipt = change(
-            student,
-            "POST",
-            f"/student/assignments/{work['id']}/questions/q1/submit",
-            json={"baseRevision": 0, "requestId": "grading-demo", "answers": {"q1": {"loop": "range(9)"}}},
+            student, "POST", f"/student/assignments/{work['id']}/questions/q1/submit",
+            json={"baseRevision": receipt["revision"], "requestId": "grading-demo",
+                  "answers": {"q1": {"loop": "range(9)"}, "q2": {"expression": "1+n"}}},
         ).json
-    receipt = change(
-        student, "POST", f"/student/assignments/{work['id']}/questions/q2/submit",
-        json={"baseRevision": receipt["revision"], "requestId": "grading-variant",
-              "answers": {"q1": {"loop": "range(9)"}, "q2": {"expression": "1+n"}}},
-    ).json
     submission = tool(client, token, "get_submission", submission_id=receipt["id"])
     assert submission["answers"][0]["editable"]
     assert not submission["answers"][1]["editable"]
