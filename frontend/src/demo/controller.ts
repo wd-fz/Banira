@@ -785,7 +785,8 @@ export function createDemoController(router: Router, evaluatePrograms = runDemoT
           if (!item?.review || item.review.revision !== action.revision) return { ok: false, message: '请先重新打开此答卷。' }
           const answers = item.review.answers.map(answer => {
             const grade = action.grades.find(entry => entry.questionId === answer.question.id)
-            return answer.editable && grade ? { ...answer, scoreUnits: grade.scoreUnits, feedback: grade.feedback } : answer
+            if (!answer.editable || !grade || (answer.scoreUnits === grade.scoreUnits && (answer.feedback ?? '') === grade.feedback)) return answer
+            return { ...answer, scoreUnits: grade.scoreUnits, feedback: grade.feedback, manuallyGraded: true }
           })
           item.review = { ...item.review, answers, score: score(answers), revision: item.review.revision + 1 }
           return { ok: true, message: '评分已保存。' }

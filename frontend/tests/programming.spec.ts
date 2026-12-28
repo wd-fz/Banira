@@ -776,9 +776,10 @@ test('teachers project an anonymous, class-filtered discussion ordered by questi
   await teacher.close()
 })
 
-for (const lite of [false, true]) {
-  test((lite ? 'lite' : 'styled') + ' students earn full points for other passing spellings and teachers can view the results', async ({ page, baseURL, browser }) => {
-    const { teacherState, id } = await openAssignment(page, baseURL, lite ? 'auto-lite' : 'auto-styled', [{
+for (const engine of ['md3e', 'miuix', 'konsta', 'lite']) {
+  test(engine + ' automatically grades passing programs and allows optional adjustments', async ({ page, baseURL, browser }) => {
+    const lite = engine === 'lite'
+    const { teacherState, id, classroom } = await openAssignment(page, baseURL, 'auto-' + engine, [{
       id: 'even', type: 'programming', content: '判断输入的整数是否为偶数。', maxScoreUnits: 2000,
       code: 'n = int(input())\nprint({{test}})', blanks: [{ id: 'test', label: '偶数条件' }],
       grading: { blanks: { test: { accepted: ['n % 2 == 0'], scoreUnits: 500 } },
@@ -800,12 +801,36 @@ for (const lite of [false, true]) {
     expect(result.answers[0].solution).toEqual({ test: 'n % 2 == 0' })
     const teacher = await browser.newPage({ baseURL, storageState: teacherState, reducedMotion: 'reduce' })
     try {
-      await teacher.goto((lite ? '/lite.html#' : '') + '/teacher/submissions?assignment=' + id)
+      const filter = new URLSearchParams({ assignment: id, class: classroom, status: 'GRADED', q: 'auto-' + engine })
+      await teacher.goto((lite ? '/lite.html#' : '') + '/teacher/submissions?' + filter)
+      if (engine === 'miuix' || engine === 'konsta') {
+        await teacher.getByRole('button', { name: '外观', exact: true }).click()
+        await teacher.getByRole('dialog', { name: '外观' }).getByText(engine === 'miuix' ? 'Miuix' : 'iOS', { exact: true }).click()
+        await expect(teacher.locator('.banira')).toHaveAttribute('data-ui-engine', engine)
+        await teacher.keyboard.press('Escape')
+      }
       await teacher.getByRole('link', { name: '查看答卷' }).click()
       await expect(teacher.locator('.answer-feedback')).toContainText('通过 2 / 2 组')
       await expect(teacher.getByLabel('第 1 题得分')).toHaveCount(0)
       await expect(teacher.getByRole('button', { name: '保存评分' })).toHaveCount(0)
       if (lite) await expect(teacher.locator('link[rel="stylesheet"]')).toHaveCount(0)
+      const adjust = teacher.getByRole('button', { name: '调整分数', exact: true })
+      await adjust.click()
+      const score = teacher.getByLabel('第 1 题得分')
+      await expect(score).toHaveValue('20')
+      await score.fill('18')
+      await teacher.getByRole('button', { name: '取消调整' }).click()
+      await adjust.click()
+      await expect(score).toHaveValue('20')
+      await score.fill('18.75')
+      await teacher.getByLabel('第 1 题评语').fill('请补充思路')
+      await teacher.getByRole('button', { name: '保存评分', exact: true }).click()
+      await expect(teacher.getByText('教师已调整，系统原评分为 20 分。')).toBeVisible()
+      await expect(teacher.locator('.answer-feedback')).toContainText('通过 2 / 2 组')
+      const adjusted = await (await page.request.get(path + '/result')).json()
+      expect(adjusted.totalScoreUnits).toBe(1875)
+      expect(adjusted.answers[0].feedback).toBe('请补充思路')
+      expect(adjusted.answers[0].tests).toEqual({ passed: 2, total: 2 })
     } finally {
       await teacher.close()
     }

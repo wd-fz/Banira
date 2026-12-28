@@ -165,7 +165,7 @@ def specification():
                       score=score, answers=array(obj(
                           ("scoreUnits", "feedback", "detail", "tests", "solution", "accepted"), question=ref("PublicQuestion"),
                           solution=ref("AnswerValue"), accepted={"type": "object", "additionalProperties": array(S)},
-                          answer=ref("AnswerValue"), scoreUnits=NULL_INT, firstScoreUnits=NULL_INT, feedback=S, editable=B,
+                          answer=ref("AnswerValue"), scoreUnits=NULL_INT, firstScoreUnits=NULL_INT, feedback=S, editable=B, manuallyGraded=B,
                           detail=nullable(obj(("unavailable", "blanks", "error", "autoScoreUnits", "adoptedBlanks"),
                                               adoptedBlanks=array(S),
                                               blanks={"type": "object", "additionalProperties": B},
@@ -468,7 +468,7 @@ def specification():
     add("GET", assign + "/{assignment_id}/submissions", "本作业提交记录", ref("Submissions"), parameters=pg + grading_filters, **teacher)
     add("GET", "/teacher/submissions", "提交记录", ref("Submissions"), parameters=pg + grading_filters + (("assignment", S, "query"),), **teacher)
     add("GET", "/teacher/submissions/{submission_id}", "查阅答卷与当前筛选内的相邻答卷", ref("Review"), parameters=grading_filters, **teacher)
-    add("PUT", "/teacher/submissions/{submission_id}/grades", "保存可编辑题目的评分与评语", obj(message=S, status=status, revision=I), body="GradeSet", **teacher)
+    add("PUT", "/teacher/submissions/{submission_id}/grades", "保存指定题目的分数与评语，已计分的编程题不允许清空得分", obj(message=S, status=status, revision=I), body="GradeSet", **teacher)
     add("POST", "/teacher/submissions/{submission_id}/rejudge", "完整程序重判", obj(message=S, status=status), status=202, **teacher)
     add("GET", "/teacher/analytics", "学情总览", ref("Analytics"), **teacher)
     add("GET", "/teacher/analytics/assignments/{assignment_id}", "作业学情", ref("Analytics"), parameters=scope, **teacher)

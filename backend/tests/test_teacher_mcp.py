@@ -283,7 +283,7 @@ def test_grading_requires_teacher(app, teacher, full, monkeypatch, tmp_path):
         ).json
     submission = tool(client, token, "get_submission", submission_id=receipt["id"])
     assert submission["answers"][0]["editable"]
-    assert not submission["answers"][1]["editable"]
+    assert submission["answers"][1]["editable"]
     assert submission["answers"][1]["scoreUnits"] == 200
     mark = tool(
         client,
@@ -293,6 +293,7 @@ def test_grading_requires_teacher(app, teacher, full, monkeypatch, tmp_path):
         revision=submission["revision"],
         grades=[
             {"questionId": "q1", "scoreUnits": 200, "feedback": "请检查终止条件。"},
+            {"questionId": "q2", "scoreUnits": 175, "feedback": "需要说明思路。"},
         ],
     )
     if full:
@@ -302,7 +303,8 @@ def test_grading_requires_teacher(app, teacher, full, monkeypatch, tmp_path):
         assert "示例学生" in str(teacher.get("/api/v1/me/mcp").json["pending"][0]["targets"])
     assert approved(mark)["revision"] > submission["revision"]
     reviewed = tool(client, token, "get_submission", submission_id=receipt["id"])
-    assert reviewed["answers"][1]["scoreUnits"] == 200 and reviewed["score"]["totalScoreUnits"] == 400
+    assert reviewed["answers"][1]["scoreUnits"] == 175 and reviewed["score"]["totalScoreUnits"] == 375
+    assert reviewed["answers"][1]["detail"]["autoScoreUnits"] == 200
     assert "示例学生" not in str(tool(client, token, "analytics"))
 
 

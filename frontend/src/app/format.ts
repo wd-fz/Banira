@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import type { FieldIssue } from './controller'
-import type { Answer, AnswerReview, AssignmentStatus, ProgramCheck, Question, Verdict } from './models'
+import type { Answer, AnswerReview, AssignmentStatus, GradeReview, ProgramCheck, Question, Verdict } from './models'
 
 export const verdictLabels: Record<Verdict, string> = {
   AC: '通过', WA: '输出不符', CE: '语法错误', RE: '运行出错', TLE: '超时', OLE: '输出超限', SKIPPED: '未运行',
@@ -27,6 +27,17 @@ export function outcome(item: Pick<AnswerReview, 'question' | 'answer' | 'scoreU
   if (item.scoreUnits > 0) return { state: 'partial', icon: '◐', text: '部分正确' }
   if (!hasAnswer(item.question, item.answer)) return { state: 'blank', icon: '–', text: '未作答' }
   return { state: 'wrong', icon: '×', text: '答错' }
+}
+
+export function canAdjustProgram(entry: GradeReview) {
+  return entry.editable && entry.scoreUnits != null
+    && (entry.question.type === 'programming' || entry.question.type === 'programming_full')
+}
+
+export function programScoreNote(entry: GradeReview) {
+  if (!entry.manuallyGraded) return '系统已自动计分，无需确认。'
+  const original = entry.detail?.autoScoreUnits
+  return original == null ? '教师已评分。' : '教师已调整，系统原评分为 ' + formatScore(original) + ' 分。'
 }
 
 export function programTestLabel(check?: ProgramCheck['tests'][number]) {

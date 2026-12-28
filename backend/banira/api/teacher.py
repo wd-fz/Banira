@@ -566,9 +566,10 @@ def neighbors(assignment, student):
 
 
 def editable_grade(question, grade):
-    # A missing runtime is an infrastructure failure, not a failed test.
+    # An unfinished judge job owns the result until it succeeds or reports an outage.
     return question.kind in SUBJECTIVE or (
-        question.kind in {"programming", FULL_PYTHON} and bool((grade.detail or {}).get("unavailable"))
+        question.kind in {"programming", FULL_PYTHON}
+        and (grade.units is not None or bool((grade.detail or {}).get("unavailable")))
     )
 
 
@@ -618,6 +619,7 @@ def review(submission_id):
                 "question": public_question(question),
                 "answer": answer.value,
                 "editable": editable_grade(question, grade),
+                "manuallyGraded": bool(grade.grader_id or grade.ops_grader_id),
                 "scoreUnits": grade.units,
                 "feedback": grade.feedback,
                 "firstScoreUnits": answer.first_units,
@@ -651,6 +653,8 @@ def save_scores(submission_id):
     marked = now()
     for key, item in submitted.items():
         question, grade = editable[key]
+        if question.kind not in SUBJECTIVE and grade.units is not None and item.scoreUnits is None:
+            raise ApiError(422, "SCORE_REQUIRED", "已有分数的编程题不能清空得分，请填写调整后的分数。")
         if item.scoreUnits is not None and item.scoreUnits > question.max_units:
             raise ApiError(
                 422,
@@ -675,6 +679,9 @@ def save_scores(submission_id):
                 created_at=marked,
             )
         )
+        # Keep the original machine score for comparison through repeated edits.
+        if question.kind not in SUBJECTIVE and grade.units is not None and not (grade.grader_id or grade.ops_grader_id):
+            grade.detail = {**(grade.detail or {}), "autoScoreUnits": grade.units}
         grade.units = item.scoreUnits
         grade.feedback = item.feedback
         grade.grader_id = ordinary_actor()

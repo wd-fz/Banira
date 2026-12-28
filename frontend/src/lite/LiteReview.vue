@@ -4,8 +4,8 @@ import AnswerFeedback from '../views/student/AnswerFeedback.vue'
 import { ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useUiController } from '../app/controller'
-import { assignmentStates, formatDate, formatScore, programTestLabel } from '../app/format'
-import type { Analytics, Grade, Submissions } from '../app/models'
+import { assignmentStates, canAdjustProgram, formatDate, formatScore, programScoreNote, programTestLabel } from '../app/format'
+import type { Analytics, Grade, GradeReview, Submissions } from '../app/models'
 import { useOperation } from '../app/useOperation'
 import { useQuery } from '../app/useQuery'
 import { fields, text } from './form'
@@ -32,6 +32,18 @@ const from = field('from')
 const to = field('to')
 const { run, pending, notice, error, issues, code } = useOperation()
 const editor = ref(0)
+const adjusting = ref(new Set<string>())
+watch(() => props.model, () => adjusting.value.clear())
+
+function editing(entry: GradeReview) {
+  return entry.editable && (!canAdjustProgram(entry) || adjusting.value.has(entry.question.id))
+}
+
+function toggleAdjustment(id: string) {
+  if (adjusting.value.has(id)) adjusting.value.delete(id)
+  else adjusting.value.add(id)
+}
+
 function percent(value: number | null) {
   return value == null ? '暂无' : `${value}%`
 }
@@ -57,7 +69,7 @@ function analyze(event: Event) {
 async function grade(event: Event, model: Grade) {
   const next = (event as SubmitEvent).submitter?.getAttribute('value') === 'next' ? model.nextId : null
   const data = fields(event)
-  const grades = model.answers.filter(entry => entry.editable).map(({ question }) => {
+  const grades = model.answers.filter(editing).map(({ question }) => {
     const score = text(data, 'score-' + question.id)
     return {
       questionId: question.id,
@@ -65,7 +77,10 @@ async function grade(event: Event, model: Grade) {
       feedback: text(data, 'feedback-' + question.id),
     }
   })
-  if (await run({ type: 'grade:save', submissionId: model.id, revision: model.revision, grades }) && next) await router.push(gradeLink(next))
+  if (await run({ type: 'grade:save', submissionId: model.id, revision: model.revision, grades })) {
+    adjusting.value.clear()
+    if (next) await router.push(gradeLink(next))
+  }
 }
 
 async function reload() {
@@ -125,7 +140,7 @@ async function reload() {
           <template v-if="entry.question.type === 'programming' || entry.question.type === 'programming_full'">
             <LiteProgram v-if="entry.question.type === 'programming'" :question="entry.question" :value="entry.answer" :checks="entry.tests?.length ? undefined : entry.detail?.blanks" />
             <pre v-else>{{ entry.answer || '未作答' }}</pre>
-            <p v-if="entry.detail?.unavailable">判题服务未能完成测试，本题暂未自动给分。请检查运行环境或人工评分。</p>
+            <p v-if="entry.detail?.unavailable && entry.scoreUnits == null">判题服务未能完成测试，本题暂未自动给分。请检查运行环境或人工评分。</p>
             <details v-if="entry.tests?.length">
               <summary>测试用例</summary>
               <ol>
@@ -141,11 +156,19 @@ async function reload() {
             </details>
           </template>
           <AnswerFeedback :entry="entry" lite teacher program-shown />
-          <template v-if="entry.editable">
+          <template v-if="canAdjustProgram(entry)">
+            <p>{{ programScoreNote(entry) }}
+              <button type="button" :disabled="pending" :aria-expanded="editing(entry)" @click="toggleAdjustment(entry.question.id)">
+                {{ editing(entry) ? '取消调整' : '调整分数' }}
+              </button>
+            </p>
+            <p v-if="entry.feedback && !editing(entry)">评语　{{ entry.feedback }}</p>
+          </template>
+          <template v-if="editing(entry)">
             <p><label>第 {{ index + 1 }} 题得分<br>
-              <input type="number" min="0" :max="entry.question.maxScoreUnits / 100" step="0.01"
+              <input type="number" min="0" :required="canAdjustProgram(entry)" :max="entry.question.maxScoreUnits / 100" step="0.01"
                 :name="'score-' + entry.question.id" :value="entry.scoreUnits == null ? '' : entry.scoreUnits / 100">
-            </label> / {{ formatScore(entry.question.maxScoreUnits) }} 分（留空表示待批改）</p>
+            </label> / {{ formatScore(entry.question.maxScoreUnits) }} 分<span v-if="!canAdjustProgram(entry)">（留空表示待批改）</span></p>
             <p><label>第 {{ index + 1 }} 题评语<br>
               <textarea :name="'feedback-' + entry.question.id" :value="entry.feedback ?? ''" cols="25" rows="3" maxlength="4000"></textarea>
             </label></p>
@@ -154,8 +177,8 @@ async function reload() {
         </li>
       </ol>
       <button v-if="code === 'GRADE_CONFLICT'" type="button" :disabled="pending" @click="reload">加载最新评分</button>
-      <button v-else-if="model.answers.some(entry => entry.editable)" :disabled="pending">保存评分</button>
-      <button v-if="model.nextId && code !== 'GRADE_CONFLICT' && model.answers.some(entry => entry.editable)" value="next" :disabled="pending">保存并批改下一份</button>
+      <button v-else-if="model.answers.some(editing)" :disabled="pending">保存评分</button>
+      <button v-if="model.nextId && code !== 'GRADE_CONFLICT' && model.answers.some(editing)" value="next" :disabled="pending">保存并批改下一份</button>
     </form>
     <AdoptedDraft v-if="model.draftVersionId" :key="model.id + ':' + model.revision" :version-id="model.draftVersionId" :submission-id="model.id" lite />
   </template>
