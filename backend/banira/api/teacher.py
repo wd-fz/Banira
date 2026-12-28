@@ -67,8 +67,6 @@ Identifier = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
 
 class PublishInput(PublicationSettings):
-    versionId: Identifier
-    classIds: Annotated[list[Identifier], Field(min_length=1, max_length=100)]
     deadlineLocal: Annotated[str, StringConstraints(max_length=64)] | None = None
     expectedAudienceCount: Annotated[int, Field(ge=0)] | None = None
 
@@ -97,9 +95,11 @@ class GradeSet(Input):
     grades: Annotated[list[GradeInput], Field(min_length=1, max_length=200)]
 
 
-def owned_assignment(assignment_id):
+def owned_assignment(assignment_id, *, deleted=False):
     assignment = db.session.get(Assignment, assignment_id)
     if not assignment or assignment.owner_id != teaching_owner_id():
+        not_found()
+    if (assignment.deleted_at is not None) != deleted:
         not_found()
     return assignment
 
@@ -146,14 +146,15 @@ def assignment_options():
         for key, title in db.session.execute(
             select(Assignment.id, Assignment.title)
             .where(
-                Assignment.owner_id == teaching_owner_id(), Assignment.withdrawn_at.is_(None),
+                Assignment.owner_id == teaching_owner_id(), Assignment.visible(),
             )
             .order_by(Assignment.published_at.desc(), Assignment.id)
         )
     ]
 
 
-def publication_query():
+def publication_query(*, deleted=False):
+    sort_time = Assignment.deleted_at if deleted else Assignment.published_at
     labels = assignment_labels()
     roster = (
         select(AssignmentStudent.assignment_id, func.count().label("count"))
@@ -186,8 +187,9 @@ def publication_query():
         .outerjoin(submissions, submissions.c.assignment_id == Assignment.id)
         .where(
             Assignment.owner_id == teaching_owner_id(),
+            Assignment.deleted_at.is_not(None) if deleted else Assignment.deleted_at.is_(None),
         )
-        .order_by(Assignment.published_at.desc(), Assignment.id)
+        .order_by(sort_time.desc(), Assignment.id)
     )
 
 
@@ -246,7 +248,7 @@ def dashboard():
         )
     )
     publication_count = db.session.scalar(
-        select(func.count()).select_from(Assignment).where(Assignment.owner_id == owner)
+        select(func.count()).select_from(Assignment).where(Assignment.owner_id == owner, Assignment.deleted_at.is_(None))
     )
     review_count = db.session.scalar(
         select(func.count())
@@ -255,7 +257,10 @@ def dashboard():
             Assignment,
             Assignment.id == Submission.assignment_id,
         )
-        .where(Assignment.owner_id == owner, Submission.status == "PENDING_REVIEW", ~Submission.judge_pending)
+        .where(
+            Assignment.owner_id == owner, Assignment.deleted_at.is_(None),
+            Submission.status == "PENDING_REVIEW", ~Submission.judge_pending,
+        )
     )
     return {
         "counts": {
@@ -295,7 +300,9 @@ def publications():
             "knowledge": question.knowledge or [],
         })
     return {
-        "assignments": page_of(publication_query(), publication_data, scalars=False),
+        "assignments": page_of(
+            publication_query(deleted=request.args.get("deleted") == "1"), publication_data, scalars=False,
+        ),
         "versions": [{"id": key, "text": f"{title} · 版本 {number}"} for key, title, number in versions],
         "classes": class_options(active_only=True),
         # So knowledge points can be tagged while assigning, with the teacher's earlier ones suggested.
@@ -347,6 +354,26 @@ def open_publication(assignment_id):
     if assignment.withdrawn_at or assignment.stopped_at:
         raise ApiError(409, "PUBLICATION_CLOSED", "作业已停止收题或撤回，请刷新。")
     return assignment
+
+
+@bp.delete(PREFIX + "/<assignment_id>")
+@write
+@role_required("teacher")
+def delete_assignment(assignment_id):
+    assignment = owned_assignment(assignment_id)
+    assignment.deleted_at = now()
+    audit("delete_assignment", "assignment", assignment_id)
+    return {"message": "作业已移到回收站。"}
+
+
+@bp.post(PREFIX + "/<assignment_id>/restore")
+@write
+@role_required("teacher")
+def restore_assignment(assignment_id):
+    assignment = owned_assignment(assignment_id, deleted=True)
+    assignment.deleted_at = None
+    audit("restore_assignment", "assignment", assignment_id)
+    return {"message": "作业已恢复。"}
 
 
 @bp.post(PREFIX + "/<assignment_id>/withdraw")
@@ -471,7 +498,7 @@ def submissions_query():
         )
         .outerjoin(Draft, and_(Draft.assignment_id == Assignment.id, Draft.student_id == User.id))
         .where(
-            Assignment.owner_id == teaching_owner_id(), Assignment.withdrawn_at.is_(None),
+            Assignment.owner_id == teaching_owner_id(), Assignment.visible(),
         )
     )
     return query, state

@@ -50,7 +50,8 @@ def tool(teacher, token, tool_name, **args):
 
 def test_surface(app):
     ops = catalog()
-    assert len(ops) == 96
+    assert len(ops) == 98
+    assert ops["delete_assignment"].confirm and ops["restore_assignment"].confirm
     assert ops["quiz_report"].read
     assert ops["restore_class"].confirm and ops["reactivate_student"].confirm
     assert {'withdraw_assignment', 'stop_assignment', 'rename_assignment'} <= set(ops)
@@ -115,6 +116,10 @@ def test_lesson(app, teacher):
     withdraw = tool(client, token, "withdraw_assignment", assignment_id=published["id"])
     assert "课堂回顾" in str(teacher.get("/api/v1/me/mcp").json["pending"][0]["targets"])
     approve(withdraw)
+    approve(tool(client, token, "delete_assignment", assignment_id=published["id"]))
+    deleted = tool(client, token, "list_assignments", deleted="1", select="/assignments/items")
+    assert deleted["value"][0]["id"] == published["id"]
+    approve(tool(client, token, "restore_assignment", assignment_id=published["id"]))
     assert tool(client, token, "get_assignment", assignment_id=published["id"])["withdrawnAt"]
     status = teacher.get("/api/v1/me/mcp")
     assert not status.json["pending"] and password not in status.text and token not in status.text

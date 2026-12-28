@@ -49,8 +49,6 @@ Key = Annotated[str, StringConstraints(min_length=1, max_length=128)]
 
 
 class ScheduleInput(PublicationSettings):
-    versionId: Key
-    classIds: Annotated[list[Key], Field(min_length=1, max_length=100)]
     releaseAt: Annotated[str, StringConstraints(max_length=64)]
     deadlineAt: Annotated[str, StringConstraints(max_length=64)] | None = None
 
@@ -203,7 +201,12 @@ def plans():
     )
     return {
         "plans": page_of(
-            select(ScheduledPublication).where(ScheduledPublication.owner_id == owner)
+            select(ScheduledPublication).where(
+                ScheduledPublication.owner_id == owner,
+                ~select(Assignment.id).where(
+                    Assignment.id == ScheduledPublication.assignment_id, Assignment.deleted_at.is_not(None),
+                ).exists(),
+            )
             .order_by(ScheduledPublication.release_at.desc(), ScheduledPublication.id), summary,
         ),
         "versions": [{"id": key, "text": f"{title} · 版本 {number}"} for key, title, number in versions],

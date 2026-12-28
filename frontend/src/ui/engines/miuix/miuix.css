@@ -265,14 +265,7 @@
   .app-dialog[data-presentation="sheet"] { border-radius: 23px 23px 0 0; }
   .app-notice, .engine-toast { border-radius: 14px; }
 
-  .auth-shell { display: block; }
-  .auth-body { max-width: 760px; margin-inline: auto; min-height: 100dvh; }
-  .auth-top { justify-content: space-between; }
-  .compact-brand { display: inline-flex; }
   .auth-main {
-    align-self: start;
-    width: min(100%, 440px);
-    margin: clamp(28px, 8vh, 88px) auto 36px;
     padding: clamp(16px, 4vw, 28px);
     border-radius: var(--app-radius-card);
     background: var(--app-paper);

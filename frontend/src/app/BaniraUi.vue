@@ -138,7 +138,7 @@ function retry() {
       <AppLayout :viewer="route.meta.bare || !access || route.name === 'teacher-live-projection' || route.name === 'teacher-discussion' ? null : viewer" :destination="destination">
         <template v-if="$slots.toolbar" #toolbar><slot name="toolbar" /></template>
         <RouterView v-slot="{ Component, route: current }">
-          <OfflineStatus />
+          <OfflineStatus v-if="current.name !== 'login' && current.name !== 'change-password'" />
           <div ref="stage" class="route-stage">
             <Transition name="loading">
               <div v-if="page?.status === 'loading'" class="page-loading" role="status" aria-busy="true">

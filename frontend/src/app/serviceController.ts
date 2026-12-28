@@ -67,7 +67,7 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'teacher-ai-generation': route => `/teacher/ai/generations/${param(route)}`,
   'teacher-bank': route => `/teacher/question-bank${query(route, ['page', 'q', 'kind', 'chapter', 'knowledge', 'difficulty', 'status'])}`,
   'teacher-bank-item': route => `/teacher/question-bank/${param(route)}${query(route, ['page'])}`,
-  'teacher-publish': route => `/teacher/assignments${query(route, ['page'])}`,
+  'teacher-publish': route => `/teacher/assignments${query(route, ['page', 'deleted'])}`,
   'teacher-publication': route => `/teacher/assignments/${param(route)}`,
   'teacher-schedule': route => `/teacher/scheduled-publications${query(route, ['page'])}`,
   'teacher-supplement': route => `/teacher/assignments/${param(route)}/supplement${query(route, ['page'])}`,
@@ -557,6 +557,11 @@ export function createServiceController(router: Router, options: {
         const { type: _type, ...body } = action
         return mutate('/teacher/assignments', 'POST', body)
       }
+      case 'publish:delete':
+        // The detail URL stops resolving on deletion. The view navigates to the list.
+        return api.change<Payload>('/teacher/assignments/' + action.assignmentId, 'DELETE')
+      case 'publish:restore':
+        return mutate('/teacher/assignments/' + action.assignmentId + '/restore', 'POST')
       case 'publish:withdraw':
         return mutate('/teacher/assignments/' + action.assignmentId + '/withdraw', 'POST')
       case 'publish:stop':

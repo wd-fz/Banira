@@ -39,6 +39,7 @@ interface DemoState {
   classInfo: ClassSummary[]
   rosters: Record<string, Student[]>
   work: DemoAssignment[]
+  trash?: DemoAssignment[]
   authorDrafts?: TeacherDraft[]
   questionBank?: BankQuestion[]
   plans?: Plan[]
@@ -124,6 +125,7 @@ export function createDemoController(router: Router) {
   const rosters = reactive(previous?.rosters ?? structuredClone(sampleRosters))
   const classOptions = computed(() => classInfo.filter(item => !item.archivedAt).map(item => ({ id: item.id, text: item.name })))
   const live = demoLive(() => classOptions.value, previous?.quizzes)
+  const trash = reactive<DemoAssignment[]>(previous?.trash ?? [])
   const work = reactive(previous?.work ?? [
     sampleAssignment('python-basics', sampleTitle, 4),
     sampleAssignment('python-practice', 'Python 巩固练习', 7),
@@ -384,15 +386,16 @@ export function createDemoController(router: Router) {
       const item = questionBank.find(item => item.id === route.params.id)
       return item ? ready({ item, revisions: list([item, ...(priorRevisions[item.id] ?? [])]) }) : missing
     },
-    'teacher-publish': () => ready({
-      assignments: list(work.map(publication)), versions, classes: classOptions.value, knowledgeSuggestions: suggestions(),
+    'teacher-publish': route => ready({
+      assignments: list((query(route, 'deleted') === '1' ? trash : work).map(publication)),
+      versions, classes: classOptions.value, knowledgeSuggestions: suggestions(),
       versionQuestions: { [version.id]: questions.map(question => ({ id: question.id, type: question.type, content: question.content, knowledge: [...(knowledge[question.id] ?? [])] })) },
     }),
     'teacher-publication': route => {
       const item = byId(route.params.id)
       return item ? ready(publication(item)) : missing
     },
-    'teacher-schedule': () => ready({ plans: list(plans), classes: classOptions.value, versions }),
+    'teacher-schedule': () => ready({ plans: list(plans.filter(plan => !plan.assignmentId || byId(plan.assignmentId))), classes: classOptions.value, versions }),
     'teacher-supplement': route => {
       const item = byId(route.params.id)
       return item ? ready({
@@ -453,7 +456,7 @@ export function createDemoController(router: Router) {
     demo: true,
     transferDemo() {
       try {
-        sessionStorage.setItem(transferKey, JSON.stringify({ users, role: role.value, classInfo, rosters, work, authorDrafts, questionBank, plans,
+        sessionStorage.setItem(transferKey, JSON.stringify({ users, role: role.value, classInfo, rosters, work, trash, authorDrafts, questionBank, plans,
           practiceSets, practiceResults, reviewStates, quizzes: live.quizzes } satisfies DemoState))
       } catch { /* The browser may disallow session storage. */ }
     },
@@ -660,6 +663,16 @@ export function createDemoController(router: Router) {
             publishedAt: day(0), deadlineAt: deadline === Infinity ? null : new Date(deadline).toISOString(), answers: {}, draft: { status: 'idle' },
           })
           return { ok: true, message: '已发布演示作业。' }
+        }
+        case 'publish:delete':
+        case 'publish:restore': {
+          const deleting = action.type === 'publish:delete'
+          const from = deleting ? work : trash
+          const to = deleting ? trash : work
+          const index = from.findIndex(item => item.id === action.assignmentId)
+          if (index < 0) return { ok: false, message: '当前作业不可操作。' }
+          to.unshift(...from.splice(index, 1))
+          return { ok: true, message: deleting ? '作业已移到回收站。' : '作业已恢复。' }
         }
         case 'publish:stop':
         case 'publish:withdraw':

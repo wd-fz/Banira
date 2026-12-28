@@ -99,3 +99,82 @@ test('handing in moves the keyboard to the result page', async ({ page, baseURL 
   await expect(page.locator('#page-title')).toBeFocused()
   await expect(page.locator('dialog[open]')).toHaveCount(0)
 })
+
+test('login stays centered without an answer sheet or an extra column', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 955 })
+  await page.goto('/login')
+  const account = page.getByLabel('账号', { exact: true })
+  await expect(account).toBeVisible()
+  await expect(page.locator('.auth-side, .auth-card, .answer-bubble')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '外观设置' })).toBeVisible()
+  for (const width of [1920, 375]) {
+    await page.setViewportSize({ width, height: width > 600 ? 955 : 780 })
+    await expect.poll(async () => {
+      const box = await account.boundingBox()
+      return box ? Math.abs(box.x + box.width / 2 - width / 2) : width
+    }).toBeLessThan(2)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth
+      && document.documentElement.scrollHeight <= innerHeight)).toBe(true)
+  }
+})
+
+for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
+  test('select classes, delete and restore a publication (' + engine + ')', async ({ page }) => {
+    const prefix = engine === 'html' ? '/lite.html#' : ''
+    const title = '全班练习-' + engine
+    await signIn(page, 'roster-teacher-' + engine)
+    const api = page.request
+    const { id } = await call(api, '/teacher/classes', { name: '发布一班' })
+    await call(api, '/teacher/classes/' + id + '/students', { username: 'pupil-' + engine, displayName: '示例学生' })
+    await call(api, '/teacher/classes', { name: '发布二班' })
+    const { csrfToken } = await (await api.get('/api/v1/auth/csrf')).json()
+    const imported = await api.post('/api/v1/teacher/homeworks/import', {
+      headers: { 'X-CSRF-Token': csrfToken },
+      multipart: { file: { name: 'homework.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+        schemaVersion: 2, renderer: 'native', title,
+        questions: [{ id: 'a', type: 'true_false', content: '对吗？', maxScoreUnits: 100, grading: { answer: true } }],
+      })) } },
+    })
+    expect(imported.status(), await imported.text()).toBe(201)
+    const { versionId } = await imported.json()
+    const link = (name: string) => page.getByRole('link', { name, exact: true })
+    const all = page.getByRole('checkbox', { name: '全选班级' })
+    const one = page.getByRole('checkbox', { name: '发布一班' })
+    const two = page.getByRole('checkbox', { name: '发布二班' })
+    await page.goto(prefix + '/teacher/publish?version=' + versionId)
+    await expect(page.locator('[data-ui-engine]').first()).toHaveAttribute('data-ui-engine', engine)
+    await one.check()
+    await expect(all).toHaveJSProperty('indeterminate', true)
+    await all.check()
+    await expect(two).toBeChecked()
+    await all.uncheck()
+    await expect(one).not.toBeChecked()
+    await expect(two).not.toBeChecked()
+    await all.check()
+    await button(page, '预览发布').click()
+    const summary = page.locator('.fact-list').filter({ hasText: title })
+    await expect(summary).toContainText('发布一班')
+    await expect(summary).toContainText('发布二班')
+    await button(page, '确认发布').click()
+    await link(title).click()
+    await button(page, '删除作业').click()
+    await button(page, '取消').click()
+    await button(page, '删除作业').click()
+    await button(page, '确认删除').click()
+    await expect(link('回收站')).toBeVisible()
+    await expect(link(title)).toHaveCount(0)
+    await link('回收站').click()
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+    page.once('dialog', dialog => dialog.accept())
+    await button(page, '恢复作业').click()
+    await expect(page.getByText('回收站暂无作业。')).toBeVisible()
+    await link('返回发布作业').click()
+    await expect(link(title)).toBeVisible()
+    await link('定时发布').click()
+    await button(page, '新建发布计划').click()
+    await all.check()
+    await expect(one).toBeChecked()
+    await two.uncheck()
+    await expect(all).toHaveJSProperty('indeterminate', true)
+  })
+}

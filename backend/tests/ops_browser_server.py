@@ -3,12 +3,12 @@
 import argparse
 import json
 import subprocess
+import sys
 from pathlib import Path
 from secrets import token_hex
 from tempfile import TemporaryDirectory
 
 from argon2 import PasswordHasher
-from werkzeug.serving import run_simple
 
 from banira import create_app as create_business_app
 from banira.models import ClassMember, ClassRoom, User, db
@@ -84,4 +84,26 @@ with TemporaryDirectory(prefix="banira-ops-browser-") as work:
         "OPS_BUSINESS_KEY": bridge_key, "OPS_BUSINESS_SENDER": send, "OPS_APP_ORIGIN": business_origin,
         "OPS_RESOURCE_ORIGIN": "https://files.ops-fixture.test",
     })
-    run_simple("127.0.0.1", options.port, app, ssl_context=(str(cert), str(key)), threaded=True)
+    if sys.platform == "win32":
+        from werkzeug.serving import run_simple
+
+        run_simple("127.0.0.1", options.port, app, ssl_context=(str(cert), str(key)), threaded=True)
+    else:
+        # Keep HTTPS connections alive across parallel chunk loads. Werkzeug
+        # closes each response and Chromium can exhaust its connection retries.
+        from gunicorn.app.base import BaseApplication
+
+        class BrowserServer(BaseApplication):
+            def load_config(self):
+                self.cfg.set("bind", f"127.0.0.1:{options.port}")
+                self.cfg.set("worker_class", "gthread")
+                self.cfg.set("threads", 8)
+                if "control_socket_disable" in self.cfg.settings:
+                    self.cfg.set("control_socket_disable", True)
+                self.cfg.set("certfile", str(cert))
+                self.cfg.set("keyfile", str(key))
+
+            def load(self):
+                return app
+
+        BrowserServer().run()

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import PublicationClasses from './PublicationClasses.vue'
 import PublicationRules from './PublicationRules.vue'
 import PublicationSummary from './PublicationSummary.vue'
 import type { PublicationPreview } from '../../app/models'
@@ -106,11 +107,7 @@ function cancel(item: Plan) {
           :options="[{ id: '', text: '选择版本' }, ...model.versions]" />
         <EditorField v-model="input.title" :lite="lite" label="发布标题（可留空）" :maxlength="160" :disabled="pending" />
       </div>
-      <fieldset class="check-group" :disabled="pending"><legend>目标班级</legend>
-        <p v-for="item in model.classes" :key="item.id">
-          <label><input v-model="input.classIds" type="checkbox" :value="item.id"> {{ item.text }}</label>
-        </p>
-      </fieldset>
+      <PublicationClasses v-model="input.classIds" :classes="model.classes" :disabled="pending" />
       <div class="form-grid">
         <EditorField v-model="input.releaseAt" :lite="lite" label="发布时间" type="datetime-local" :disabled="pending" />
         <EditorField v-model="input.deadlineAt" :lite="lite" label="截止时间（可留空）" type="datetime-local" :disabled="pending" />

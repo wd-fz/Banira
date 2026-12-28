@@ -4,7 +4,9 @@ import { RouterLink } from 'vue-router'
 import type { UiAction } from '../app/controller'
 import { useUiController } from '../app/controller'
 import { formatDeadline, formatDate, localDateTime, timeZoneLabel } from '../app/format'
+import DeletedPublications from '../views/teacher/DeletedPublications.vue'
 import PublicationActions from '../views/teacher/PublicationActions.vue'
+import PublicationClasses from '../views/teacher/PublicationClasses.vue'
 import PublicationRules from '../views/teacher/PublicationRules.vue'
 import PublicationSummary from '../views/teacher/PublicationSummary.vue'
 import type { Publication, Publications, PublicationPreview, SolutionPolicy, TeacherDashboard } from '../app/models'
@@ -19,9 +21,12 @@ const props = defineProps<{ model: Publication | Publications | TeacherDashboard
 const { demo, viewer, mcp } = useUiController()
 const { run, pending, error, notice, issues } = useOperation()
 const { field, update } = useQuery()
+const deleted = field('deleted')
+const trash = computed(() => 'assignments' in props.model && deleted.value === '1' ? props.model.assignments : undefined)
 const mcpMode = field('mcp')
 const version = field('version')
 const publication = computed(() => 'id' in props.model ? props.model : undefined)
+const classIds = ref<string[]>([])
 const countError = ref('')
 const policy = ref<SolutionPolicy>('question')
 const retry = ref(false)
@@ -32,12 +37,11 @@ const confirm = ref<Extract<UiAction, { type: 'publish:confirm' }>>()
 async function preview(event: Event) {
   countError.value = ''
   const data = fields(event)
-  const classIds = data.getAll('class').map(String)
-  if (!classIds.length) {
+  if (!classIds.value.length) {
     countError.value = '请选择至少一个班级。'
     return
   }
-  const draft = { versionId: text(data, 'version'), classIds, deadlineLocal: deadlineLocal.value,
+  const draft = { versionId: text(data, 'version'), classIds: [...classIds.value], deadlineLocal: deadlineLocal.value,
     title: text(data, 'title').trim(), solutionPolicy: policy.value, allowRetry: retry.value }
   const result = await run({ type: 'publish:preview', ...draft })
   if (result?.publicationPreview) {
@@ -73,8 +77,12 @@ function deadline(event: Event) {
     </ul>
     <h2>最近发布</h2>
   </template>
-  <template v-if="'assignments' in model">
-    <p><RouterLink :to="{ name: 'teacher-schedule' }">定时发布</RouterLink></p>
+  <DeletedPublications v-if="trash" :rows="trash" lite />
+  <template v-else-if="'assignments' in model">
+    <p>
+      <RouterLink :to="{ name: 'teacher-schedule' }">定时发布</RouterLink>
+      <RouterLink :to="{ name: 'teacher-publish', query: { deleted: '1' } }">回收站</RouterLink>
+    </p>
     <form :hidden="Boolean(confirm)" @submit.prevent="preview">
       <p><label>作业版本<br>
         <select name="version" required :value="version">
@@ -85,12 +93,7 @@ function deadline(event: Event) {
       <p><label>作业显示名称（可留空）<br><input name="title" maxlength="160"></label></p>
       <p><label>截止时间<br><input v-model="deadlineLocal" type="datetime-local" name="deadline"></label><br>留空则无截止时间 · {{ timeZoneLabel() }}</p>
       <PublicationRules v-model:policy="policy" v-model:retry="retry" :deadline="deadlineLocal" :disabled="pending" lite />
-      <fieldset>
-        <legend>目标班级</legend>
-        <p v-for="item in model.classes" :key="item.id">
-          <label><input type="checkbox" name="class" :value="item.id"> {{ item.text }}</label>
-        </p>
-      </fieldset>
+      <PublicationClasses v-model="classIds" :classes="model.classes" :disabled="pending" @update:model-value="countError = ''" />
       <p><button :disabled="pending || !model.classes.length || !model.versions.length">预览发布</button></p>
     </form>
     <fieldset v-if="confirm">
@@ -114,7 +117,7 @@ function deadline(event: Event) {
       <RouterLink v-if="!model.stoppedAt" :to="{ name: 'teacher-supplement', params: { id: model.id } }">补发学生</RouterLink></p>
     <p v-if="!demo && !model.withdrawnAt"><RouterLink :to="{ name: 'teacher-exports', query: { kind: 'grades', assignment: model.id } }">导出成绩 Excel</RouterLink></p>
   </template>
-  <template v-else>
+  <template v-else-if="!trash">
     <ul v-if="('recent' in model ? model.recent : model.assignments.items).length">
       <li v-for="item in ('recent' in model ? model.recent : model.assignments.items)" :key="item.id">
         <RouterLink :to="{ name: 'teacher-publication', params: { id: item.id } }">{{ item.title }}</RouterLink>

@@ -322,7 +322,7 @@ def snapshot(row, budget):
         sheets = class_sheets(class_id, limit=MAX_ROWS)
     elif kind == "grades":
         assignment = db.session.get(Assignment, filters["assignmentId"])
-        if assignment is None or assignment.owner_id != row.owner_id:
+        if assignment is None or assignment.owner_id != row.owner_id or assignment.deleted_at:
             raise JobError("EXPORT_ACCESS_DENIED", retryable=False)
         query = roster_rows(assignment.id, class_id, start, end).limit(MAX_ROWS + 1).execution_options(yield_per=128)
         rows = db.session.execute(query).all()

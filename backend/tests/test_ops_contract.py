@@ -23,7 +23,8 @@ def test_catalog_matches_registered_teacher_and_admin_routes(app):
     assert len(expected) == len(business_capabilities())
     assert actual == expected
     assert all(next(row for row in business_capabilities() if row.endpoint == endpoint).reauth for endpoint in (
-        "teacher.save_scores", "classes.reset_student_password", "exports.download", "admin.manage_user",
+        "teacher.save_scores", "teacher.delete_assignment", "teacher.restore_assignment",
+        "classes.reset_student_password", "exports.download", "admin.manage_user",
     ))
 
 

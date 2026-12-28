@@ -388,7 +388,8 @@ def specification():
     add("GET", assign, "发布记录与选项", obj(
         assignments=page(ref("Publication")), versions=array(ref("Option")), classes=array(ref("Option")),
         versionQuestions={"type": "object", "additionalProperties": array(obj(id=S, type=S, content=S, knowledge=array(S)))},
-        knowledgeSuggestions=array(S)), parameters=pg, **teacher)
+        knowledgeSuggestions=array(S)), parameters=(*pg, ("deleted", {"type": "string", "enum": ["1"]}, "query")),
+        **teacher)
     add("PUT", "/teacher/versions/{version_id}/knowledge", "标注题目知识点",
         obj(knowledge={"type": "object", "additionalProperties": array(S)}, message=S), body="KnowledgeInput", **teacher)
     add("POST", assign, "发布版本并冻结学生", obj(id=S, audienceCount=I, message=S), body="PublishInput", status=201, **teacher)
@@ -400,6 +401,8 @@ def specification():
     add("PATCH", assign + "/{assignment_id}/title", "修改作业显示名称", ref("Message"), body="RenameInput", **teacher)
     add("GET", assign + "/{assignment_id}", "发布详情", ref("Publication"), **teacher)
     add("PATCH", assign + "/{assignment_id}", "设置、延长或取消截止时间", obj(deadlineAt=nullable(D), message=S), body="Deadline", **teacher)
+    add("DELETE", assign + "/{assignment_id}", "删除已发布作业并保留答卷", ref("Message"), **teacher)
+    add("POST", assign + "/{assignment_id}/restore", "恢复回收站中的作业", ref("Message"), **teacher)
     plans = "/teacher/scheduled-publications"
     plan = obj(id=S, title=S, versionId=S, classIds=array(S), releaseAt=D, deadlineAt=nullable(D), solutionPolicy=policy, allowRetry=B,
                state={"enum": ["SCHEDULED", "PUBLISHED", "CANCELLED", "FAILED"]},

@@ -107,7 +107,7 @@ def assignment_query():
             (Draft.assignment_id == Assignment.id) & (Draft.student_id == AssignmentStudent.student_id),
         )
         .where(
-            AssignmentStudent.student_id == current_user.id, Assignment.withdrawn_at.is_(None),
+            AssignmentStudent.student_id == current_user.id, Assignment.visible(),
             ~Assignment.hide_unstarted | Draft.revision.is_not(None) | Submission.id.is_not(None),
         )
     )
@@ -118,7 +118,7 @@ def eligible(assignment_id):
     if not db.session.get(AssignmentStudent, (assignment_id, current_user.id)):
         not_found()
     assignment = db.session.get(Assignment, assignment_id)
-    if assignment.withdrawn_at or (
+    if assignment.deleted_at or assignment.withdrawn_at or (
         assignment.hide_unstarted and not db.session.get(Draft, (assignment_id, current_user.id))
         and not submitted(assignment_id)
     ):
@@ -633,7 +633,7 @@ def history():
             labels,
             labels.c.assignment_id == Assignment.id,
         )
-        .where(Submission.student_id == current_user.id)
+        .where(Submission.student_id == current_user.id, Assignment.deleted_at.is_(None))
         .order_by(Submission.submitted_at.desc(), Submission.id)
     )
     from ..analytics import student_view
