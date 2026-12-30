@@ -693,6 +693,7 @@ def result(assignment_id):
     return {
         "assignment": public_assignment(*row),
         "submittedAt": iso(record.submitted_at),
+        "teacherComment": record.teacher_comment if released(row[0], submitted=True) else "",
         "answers": review,
         **student_scores(row[0], record, [item[0] for item in question_answers]),
     }

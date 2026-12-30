@@ -114,6 +114,13 @@ generate_questions POST ai/generations
 get_generation GET ai/generations/{task_id}
 cancel_generation POST ai/generations/{task_id}/cancel
 accept_generation POST ai/generations/{task_id}/accept
+list_ai_reports GET ai/reports
+create_ai_report POST ai/reports
+preview_ai_report POST ai/reports/preview
+get_ai_report GET ai/reports/{task_id}
+cancel_ai_report POST ai/reports/{task_id}/cancel
+publish_ai_comments POST ai/reports/{task_id}/publish
+edit_comment PUT submissions/{submission_id}/comment
 """
 
 # Only these mutations can run without a separate human confirmation in write mode.
@@ -123,7 +130,7 @@ create_class create_draft import_draft copy_version_to_draft save_draft create_h
 create_question assemble_draft add_question_to_draft
 """.split()
 )
-PREVIEW = {"preview_publication", "preview_assembly", "preview_supplement", "validate_draft"}
+PREVIEW = {"preview_ai_report", "preview_publication", "preview_assembly", "preview_supplement", "validate_draft"}
 DOWNLOAD = {
     "download_template",
     "download_import_errors",
@@ -135,6 +142,9 @@ DOWNLOAD = {
     "download_export",
 }
 TIPS = {
+    "create_ai_report": "先 preview_ai_report 核对匿名范围并获教师同意。将调用学校模型，消耗学校额度。",
+    "publish_ai_comments": "先 get_ai_report，逐份核对评语后只提交选中项。不会改分。",
+    "edit_comment": "使用 get_submission 的最新 revision，空字符串清除该答卷总评。",
     "list_assignments": "默认返回正常发布记录。查询回收站时传 deleted=\"1\"。",
     "delete_assignment": "移入回收站后师生均不可见，答卷和成绩保留，可用 restore_assignment 恢复。",
     "restore_assignment": "恢复原名单和收题状态，原截止时间不变。",

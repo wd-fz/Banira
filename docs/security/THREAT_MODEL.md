@@ -13,7 +13,7 @@
 | 管理与代管 | 冒用教师、审批绕过、重放 | 独立 Argon2id、TOTP/WebAuthn、短期新鲜认证、角色能力登记、真实运维人及业务归属、签名许可、主机队列。验证见 test_ops_auth、test_ops_contract、test_ops_business、Rust 测试 |
 | 导入、下载、备份 | 公式解释、归档越界、解压放大、凭据泄露 | 限制成员数、类型、路径和大小，写入前核验清单，工作簿文本处理，私有文件与分块认证。验证见 test_spreadsheet、test_exports、test_stage_restore、test_hardening |
 | 程序执行与 HTML | 资源耗尽、跨用户状态、宿主能力继承 | CSP、独立来源、单次消息通道、受限线性内存、WASI 无目录预打开、子进程超时。验证见 test_programs、test_judging、lite.spec、wasm.spec |
-| AI 出站与业务配额 | API4/6/7/10、私网访问、数据过量传输 | 默认关闭，学校授权、固定提供方、实际连接地址校验、超时、配额、内容审查、限期保留。验证见 test_ai |
+| AI 出站与业务配额 | API4/6/7/10、私网访问、数据过量传输 | 默认关闭，管理员再次认证，凭据加密并绑定连接地址，分别校验模型和代理的解析结果与实际连接，HTTPS 隧道失败禁止直连。按用途授权，预览匿名统计，执行配额、内容审核和限期清理。验证见 test_ai、test_ai_console、test_ai_reports |
 | 离线数据与缓存 | 共享电脑跨账号读取、退出后残留 | 私人响应禁止共享缓存，服务工作线程仅缓存静态资源，草稿按账号隔离，退出时清理。验证见 offline.spec 和 offline-tabs.spec |
 | 入口、更新与供应链 | 转发头伪造、依赖污染、回退损坏 | 双主机名、代理令牌、校验摘要与证明、最少挂载、离线演练和回退检查。验证见 test_ingress_proxy 与部署工作流 |
 

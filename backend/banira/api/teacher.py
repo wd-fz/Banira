@@ -613,6 +613,7 @@ def review(submission_id):
         "classLabel": classes or "", "previousId": previous, "nextId": following,
         "revision": submission.revision,
         "submittedAt": iso(submission.submitted_at),
+        "teacherComment": submission.teacher_comment,
         "score": score_summary(submission, [row[0] for row in rows]),
         "answers": [
             {

@@ -50,7 +50,8 @@ def tool(teacher, token, tool_name, **args):
 
 def test_surface(app):
     ops = catalog()
-    assert len(ops) == 98
+    assert len(ops) == 105
+    assert ops["preview_ai_report"].read and ops["publish_ai_comments"].confirm and ops["edit_comment"].confirm
     assert ops["delete_assignment"].confirm and ops["restore_assignment"].confirm
     assert ops["quiz_report"].read
     assert ops["restore_class"].confirm and ops["reactivate_student"].confirm
@@ -479,3 +480,32 @@ def test_migration_preserves_old_grant_until_explicit_consent(app, teacher):
     assert not status["pending"]
     assert status["events"][0]["action"] == "mcp_permissions_full"
     assert tool(client, token, "create_student", **args)["accounts"] == ["alex"]
+
+
+def test_ai_reports_and_grade_neutral_comments_via_mcp(app):
+    from test_ai import enable, process_one
+    from test_ai_reports import papers
+
+    teacher, students, _, ids, path = papers(app)
+    enable(app, '{"comments":[{"index":1,"comment":"做完后再检查条件。"}]}')
+    token = full_grant(teacher)["token"]
+    client = app.test_client()
+    plan = {"kind": "comments", "scope": {"submissionIds": ids[:1]}}
+    preview = tool(client, token, "preview_ai_report", **plan)
+    assert preview["content"]["papers"][0]["percent"] == 0
+    request = {**plan, "consent": True, "previewRevision": preview["revision"]}
+    queued = tool(client, token, "create_ai_report", **request)
+    assert queued["state"] == "PENDING"
+    listed = tool(client, token, "list_ai_reports", kind="comments")
+    assert listed["items"]["items"][0]["id"] == queued["id"]
+    assert tool(client, token, "cancel_ai_report", task_id=queued["id"])["state"] == "CANCELLED"
+    task_id = tool(client, token, "create_ai_report", **request)["id"]
+    process_one(app)
+    report = tool(client, token, "get_ai_report", task_id=task_id)
+    assert report["comments"][0]["submissionId"] == ids[0]
+    tool(client, token, "publish_ai_comments", task_id=task_id, comments=[{"submissionId": ids[0], "comment": "先列条件。"}])
+    review = tool(client, token, "get_submission", submission_id=ids[0])
+    assert review["teacherComment"] == "先列条件。"
+    tool(client, token, "edit_comment", submission_id=ids[0], revision=review["revision"], comment="请补充例子。")
+    visible = students[0].get("/api/v1" + path + "/result").json
+    assert visible["teacherComment"] == "请补充例子。" and visible["totalScoreUnits"] == 0

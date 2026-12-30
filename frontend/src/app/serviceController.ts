@@ -610,6 +610,27 @@ export function createServiceController(router: Router, options: {
         return mutate('/admin/users', 'POST', { username: action.username, displayName: action.displayName, password: action.password, reason: action.reason })
       case 'admin:account':
         return mutate(`/admin/users/${action.id}/${action.operation}`, 'POST', { password: action.password, reason: action.reason })
+      case 'admin:ai-save':
+        return mutate('/admin/ai', 'PUT', { ...action.input, password: action.password, reason: action.reason })
+      case 'admin:ai-test':
+        return api.change<Payload>('/admin/ai/test', 'POST', { profile: action.profile, revision: action.revision,
+          password: action.password, reason: action.reason })
+      case 'admin:ai-usage':
+        return { aiUsage: (await api.get<import('./aiAdmin').AIAdmin>('/admin/ai' + (action.previous ? '?month=previous' : ''))).usage }
+      case 'ai:report-list':
+        return { reports: await api.get(`/teacher/ai/reports?kind=${action.kind}&page=${action.page}&pageSize=5`) }
+      case 'ai:report-preview':
+        return { reportPreview: await api.change('/teacher/ai/reports/preview', 'POST', action.input) }
+      case 'ai:report-start':
+        return { report: await api.change('/teacher/ai/reports', 'POST', action.input) }
+      case 'ai:report-get':
+        return { report: await api.get(`/teacher/ai/reports/${action.id}`) }
+      case 'ai:report-cancel':
+        return { report: await api.change(`/teacher/ai/reports/${action.id}/cancel`, 'POST') }
+      case 'ai:report-publish':
+        return api.change<Payload>(`/teacher/ai/reports/${action.id}/publish`, 'POST', { comments: action.comments })
+      case 'grade:comment':
+        return mutate(`/teacher/submissions/${action.submissionId}/comment`, 'PUT', { revision: action.revision, comment: action.comment })
       case 'admin:settings':
         return mutate('/admin/settings', 'PATCH', { ...action.settings, password: action.password, reason: action.reason })
       case 'admin:update-check':

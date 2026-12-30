@@ -21,6 +21,7 @@ const graded = computed(() => props.model.totalScoreUnits != null)
         <div class="meta-line"><AssignmentChip :status="model.assignment.status" /><span>提交于 {{ formatDate(model.submittedAt) }}</span></div>
       </template>
     </PageHeading>
+    <section v-if="model.teacherComment" class="surface-card stack"><h2>教师总评</h2><p>{{ model.teacherComment }}</p></section>
     <ResultSheet :answers="model.answers" title="我的答卷" :judging="judging" :withheld="model.scoresWithheld"
       :label="model.scoresWithheld ? '已交卷' : graded ? '最终成绩' : '客观题得分'"
       :score-units="graded ? model.totalScoreUnits : model.objectiveScoreUnits" :max-units="graded ? model.maxScoreUnits : model.objectiveMaxUnits">

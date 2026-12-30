@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import TeacherReports from '../views/ai/TeacherReports.vue'
+import SubmissionComment from '../views/teacher/SubmissionComment.vue'
 import AdoptedDraft from '../views/teacher/AdoptedDraft.vue'
 import AnswerFeedback from '../views/student/AnswerFeedback.vue'
 import { ref, watch } from 'vue'
@@ -93,6 +95,9 @@ async function reload() {
   <p v-if="route.name === 'teacher-analytics' && !demo">
     <RouterLink :to="{ name: 'teacher-exports', query: { kind: 'analytics', class: group || undefined, from: from || undefined, to: to || undefined } }">生成 Excel 工作簿</RouterLink>
   </p>
+  <TeacherReports v-if="route.name === 'teacher-analytics' && !student" lite kind="analytics"
+    :label="assignment ? '当前作业' : group || from || to ? '当前班级和发布日期筛选' : '全部班级和作业'"
+    :filters="{ classId: group || undefined, assignmentId: assignment || undefined, fromDate: from || undefined, toDate: to || undefined }" />
   <template v-if="'rows' in model">
     <form @submit.prevent="filter">
       <p><label>作业<br>
@@ -113,6 +118,7 @@ async function reload() {
       <p><label>姓名或账号 <input type="search" name="q" :value="term" maxlength="100"></label></p>
       <button>筛选答卷</button>
     </form>
+    <TeacherReports lite kind="comments" :rows="model.rows.items" />
     <ul v-if="model.rows.items.length">
       <li v-for="item in model.rows.items" :key="item.assignmentId + ':' + item.studentId">
         {{ item.assignmentTitle }} · {{ item.studentName }}（{{ item.username }} · {{ item.classLabel }}） · {{ assignmentStates[item.status].label }}
@@ -131,6 +137,7 @@ async function reload() {
     <p>{{ model.username }} · {{ model.classLabel }} · {{ formatDate(model.submittedAt) }} 提交</p>
     <RouterLink v-if="model.previousId" :to="gradeLink(model.previousId)">上一份</RouterLink>
     <RouterLink v-if="model.nextId" :to="gradeLink(model.nextId)">下一份</RouterLink>
+    <SubmissionComment lite :model="model" />
     <p>客观题 {{ formatScore(model.score.objectiveScoreUnits) }} / {{ formatScore(model.score.objectiveMaxUnits) }} 分</p>
     <p>总分 {{ formatScore(model.score.totalScoreUnits) }} / {{ formatScore(model.score.maxScoreUnits) }} 分</p>
     <form :key="model.id + ':' + editor + ':' + model.revision" @submit.prevent="grade($event, model)">

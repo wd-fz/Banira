@@ -2,6 +2,8 @@ import { inject } from 'vue'
 import type { Theme } from '../../../sdk/src/protocol'
 import type { InjectionKey, Ref } from 'vue'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded } from 'vue-router'
+import type { AIUpdate, ProfileInput, Usage } from './aiAdmin'
+import type { CommentEntry, ReportKind, ReportList, ReportPlan, ReportPreview, TeacherReport } from './ai'
 import type { AccountOperation, AdminPage, AdminSettings, Authorization, UpdateInput } from './admin'
 import type {
   ConversationDetail, ConversationInput, ConversationList, Generation, GenerationInput, GenerationList, LearningInput,
@@ -116,6 +118,15 @@ export type UiAction =
   | ({ type: 'admin:create'; username: string; displayName: string } & Authorization)
   | ({ type: 'admin:account'; id: string; operation: AccountOperation } & Authorization)
   | ({ type: 'admin:settings'; settings: AdminSettings } & Authorization)
+  | ({ type: 'admin:ai-save'; input: AIUpdate } & Authorization)
+  | ({ type: 'admin:ai-test'; profile: ProfileInput; revision: number } & Authorization)
+  | { type: 'admin:ai-usage'; previous: boolean }
+  | { type: 'ai:report-list'; kind: ReportKind; page: number }
+  | { type: 'ai:report-preview'; input: ReportPlan }
+  | { type: 'ai:report-start'; input: ReportPlan & { consent: boolean; previewRevision: string } }
+  | { type: 'ai:report-get' | 'ai:report-cancel'; id: string }
+  | { type: 'ai:report-publish'; id: string; comments: CommentEntry[] }
+  | { type: 'grade:comment'; submissionId: string; revision: number; comment: string }
   | ({ type: 'admin:backup'; retryId?: string } & Authorization)
   | { type: 'admin:update-poll'; path: string }
   | { type: 'admin:update-check'; requestId: string }
@@ -177,6 +188,7 @@ export type Outcome =
       templateId?: string; versionId?: string; bankItem?: BankQuestion; assembly?: AssemblyPreview; addedCount?: number;
       spreadsheet?: SpreadsheetPreview; draftId?: string; practiceSet?: PracticeSet; practiceResult?: PracticeResult;
       quizReport?: QuizReport; quizId?: string; liveQuestions?: ListPage<{ id: string; text: string; kind: string }>; liveReceipt?: LiveReceipt;
+      aiUsage?: Usage; reports?: ReportList; reportPreview?: ReportPreview; report?: TeacherReport;
       generationId?: string; conversationId?: string; workbook?: Blob }
   | { ok: false; message: string; code?: string; issues?: FieldIssue[]; currentDraft?: TeacherDraft }
 

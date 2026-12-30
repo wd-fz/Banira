@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SubmissionComment from './SubmissionComment.vue'
 import { Save } from '@lucide/vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -87,6 +88,7 @@ async function rejudge() {
       </template>
     </PageHeading>
     <ScoreSummary :score="model.score" />
+    <SubmissionComment :model="model" @saved="revision = model.revision" />
     <form class="section-stack" @submit.prevent="save">
       <article v-for="(entry, index) in model.answers" :key="entry.question.id" class="surface-card stack">
         <div class="question-head">

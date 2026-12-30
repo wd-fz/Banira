@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TeacherReports from '../ai/TeacherReports.vue'
 import { useRoute } from 'vue-router'
 import { formatDate, formatScore } from '../../app/format'
 import type { Submissions } from '../../app/models'
@@ -38,6 +39,7 @@ const options = [
       <AppTextField v-model="search" label="姓名或账号" maxlength="100" />
       <AppButton type="submit" variant="tonal">搜索</AppButton>
     </form>
+    <TeacherReports kind="comments" :rows="model.rows.items" />
     <AppTable label="提交记录" :row-key="row => JSON.stringify([row.studentId, row.assignmentId])" :rows="model.rows" :headers="headers" empty="当前筛选下没有提交记录" @page="page">
       <template #default="{ row }">
         <td><strong>{{ row.studentName }}</strong><div class="meta-line"><p>{{ row.username }}</p>{{ ' ' }}<span>{{ row.classLabel }}</span></div></td><td>{{ row.assignmentTitle }}</td>

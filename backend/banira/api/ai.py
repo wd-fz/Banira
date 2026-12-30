@@ -4,12 +4,13 @@ from datetime import timedelta
 from hashlib import sha256
 from typing import Annotated, Literal
 
-from flask import Blueprint, current_app
+from flask import Blueprint
 from flask_login import current_user
 from pydantic import Field, StringConstraints
 from sqlalchemy import delete, func, inspect, select
 
-from ..ai.provider import provider, student_usable, usable
+from ..ai import configuration, metering, reports
+from ..ai.provider import provider
 from ..ai.teaching import checked_learning_text, checked_text, generate, learning_context, materials, study
 from ..common import (
     ApiError,
@@ -72,7 +73,8 @@ class ConversationInput(Input):
 
 class LearningInput(Input):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1600)]
-    mode: Literal["hint", "explain", "code", "variation"] = "hint"
+    mode: Literal["hint", "explain", "code", "variation", "guided"] = "hint"
+    step: Literal["read", "plan", "trace", "test"] | None = None
     consent: bool
     useHistory: bool = False
     include: list[Literal["question", "answer", "explanation"]] = Field(default_factory=list, max_length=3)
@@ -83,12 +85,12 @@ class LearningSettings(Input):
     allowed: bool
 
 
-def enabled():
-    return current_settings()["aiEnabled"] and usable()
+def enabled(feature="generation"):
+    return current_settings()["aiEnabled"] and configuration.resolve(feature) is not None
 
 
 def learning_enabled():
-    return current_settings()["aiEnabled"] and student_usable()
+    return enabled("learning")
 
 
 def learning_allowed(owner_id):
@@ -113,58 +115,62 @@ def require_consent(value):
         raise ApiError(422, "AI_CONSENT_REQUIRED", "请确认发送的内容范围。")
 
 
-def stop_job(item):
+def stop_job(item, *, metered=True):
+    if metered:
+        metering.close_meter(item.id, "CANCELLED")
     if item.job_id and (job := db.session.get(BackgroundJob, item.job_id)):
         if job.state in {"QUEUED", "RUNNING"}:
             job.state, job.lease_token, job.lease_until = "CANCELLED", None, None
             job.updated_at = now()
 
 
-def cancel_pending(owner_id=None):
+def cancel_pending(owner_id=None, *, metered=True):
     waiting = select(AiRequest).where(AiRequest.state == "PENDING")
     if owner_id is not None:
         waiting = waiting.where(AiRequest.owner_id == owner_id, AiRequest.kind == "learning")
     for item in db.session.scalars(waiting):
-        stop_job(item)
+        stop_job(item, metered=metered)
         item.state, item.request = "CANCELLED", {}
 
 
-def expire():
+def expire(*, metered=True):
     threshold = now()
     waiting = db.session.scalars(
         select(AiRequest).where(AiRequest.expires_at <= threshold, AiRequest.state == "PENDING")
     ).all()
     for item in waiting:
-        stop_job(item)
+        stop_job(item, metered=metered)
     db.session.execute(delete(AiRequest).where(AiRequest.expires_at <= threshold))
     db.session.execute(delete(AiConversation).where(AiConversation.expires_at <= threshold))
-    db.session.execute(delete(AiUsage).where(AiUsage.day < (threshold - timedelta(days=62)).date().isoformat()))
+    if metered:
+        metering.cleanup(threshold)
 
 
 def suspend_after_restore():
     if not inspect(db.engine).has_table("ai_requests"):
         return
+    metered = inspect(db.engine).has_table("ai_meters")
     begin_write()
-    cancel_pending()
+    cancel_pending(metered=metered)
     settings = db.session.get(SystemSettings, 1)
     if settings is not None and settings.values.get("aiEnabled"):
         settings.values = {**settings.values, "aiEnabled": False}
         settings.revision += 1
-    expire()
+    expire(metered=metered)
     db.session.commit()
 
 
 def reserve(owner_id):
     today = now().date().isoformat()
     month = today[:7] + "-01"
-    config = current_app.config
+    config = configuration.settings()
     usage = db.session.get(AiUsage, (owner_id, today))
-    if usage and usage.requests >= config["AI_DAILY_PER_USER"]:
+    if usage and usage.requests >= config["dailyPerUser"]:
         raise ApiError(429, "AI_QUOTA", "今日 AI 请求次数已用完。")
     school_total = db.session.scalar(
         select(func.coalesce(func.sum(AiUsage.requests), 0)).where(AiUsage.day >= month)
     )
-    if school_total >= config["AI_MONTHLY_REQUESTS"]:
+    if school_total >= config["monthlyRequests"]:
         raise ApiError(429, "AI_QUOTA", "本月学校 AI 请求次数已用完。")
     count = db.session.scalar(select(func.count()).select_from(AiRequest).where(
         AiRequest.state == "PENDING", AiRequest.expires_at > now(),
@@ -172,7 +178,7 @@ def reserve(owner_id):
     same_user = db.session.scalar(select(AiRequest.id).where(
         AiRequest.state == "PENDING", AiRequest.expires_at > now(), AiRequest.owner_id == owner_id,
     ).limit(1))
-    if same_user or count >= config["AI_PENDING_LIMIT"]:
+    if same_user or count >= config["pendingLimit"]:
         raise ApiError(429, "AI_PENDING_LIMIT", "已有 AI 请求正在处理，请稍后再试。")
     if usage:
         usage.requests += 1
@@ -181,7 +187,7 @@ def reserve(owner_id):
 
 
 def deadline():
-    return now() + timedelta(hours=current_app.config["AI_RETENTION_HOURS"])
+    return now() + timedelta(hours=configuration.settings()["retentionHours"])
 
 
 def schedule_expiry(end):
@@ -193,12 +199,18 @@ def queue(kind, document, conversation=None):
     end = conversation.expires_at if conversation else deadline()
     if end <= now():
         not_found()
+    config = configuration.resolve(kind)
+    if not config or not current_settings()["aiEnabled"]:
+        raise ApiError(503, "AI_DISABLED", "学校未启用该项 AI 服务。")
     reserve(teaching_owner_id())
     item = AiRequest(
         id=identifier(), owner_id=teaching_owner_id(), conversation_id=conversation.id if conversation else None,
-        kind=kind, state="PENDING", model=current_app.config["AI_MODEL"] or "configured",
-        request={**document, "sessionVersion": db.session.get(User, teaching_owner_id()).session_version}, created_at=now(), expires_at=end,
+        kind=kind, state="PENDING", model=config["AI_MODEL"] or "configured",
+        request={**document, "configRevision": config["revision"],
+                 "sessionVersion": db.session.get(User, teaching_owner_id()).session_version},
+        created_at=now(), expires_at=end,
     )
+    metering.open_meter(item.id, config, "guided" if document.get("mode") == "guided" else kind, item.owner_id)
     item.job_id = enqueue("ai_request", item.id, {"requestId": item.id}, max_attempts=1)
     schedule_expiry(end)
     db.session.add(item)
@@ -367,7 +379,7 @@ def new_conversation():
 def message(item):
     return {
         **request_summary(item), "text": item.request.get("text"),
-        "mode": item.request.get("mode"), "reply": item.result,
+        "mode": item.request.get("mode"), "step": item.request.get("step"), "reply": item.result,
     }
 
 
@@ -414,13 +426,15 @@ def check_selection(preview, include, revision):
 
 def add_learning(item, mode, body):
     require_learning()
+    if (mode == "guided") != bool(body.step):
+        raise ApiError(422, "AI_GUIDED_STEP", "分步编程辅导需要选择当前步骤。")
     checked_learning_text(body.text, db.session.get(User, item.owner_id))
     preview = learning_preview(item)
     check_selection(preview, body.include, body.previewRevision)
     # Pin the actual preview, not an attachment supplied by the client. Keep
     # only field names and a revision while waiting for the worker.
     return queue("learning", {
-        "text": body.text, "mode": mode, "useHistory": body.useHistory,
+        "text": body.text, "mode": mode, "step": body.step, "useHistory": body.useHistory,
         "include": body.include, "previewRevision": preview["revision"],
     }, item)
 
@@ -462,15 +476,16 @@ def cancel_message(conversation_id, task_id):
 
 def confirm_owner(item):
     owner = db.session.get(User, item.owner_id)
-    expected = "teacher" if item.kind == "generation" else "student"
+    expected = "student" if item.kind == "learning" else "teacher"
     return (owner is not None and owner.active and owner.role == expected
             and owner.session_version == item.request["sessionVersion"]
             and (expected != "student" or learning_allowed(owner.id)))
 
 
 def can_process(item):
-    available = enabled() if item.kind == "generation" else learning_enabled()
-    return available and confirm_owner(item)
+    selected = configuration.resolve(item.kind)
+    return (current_settings()["aiEnabled"] and selected is not None
+            and selected["revision"] == item.request.get("configRevision") and confirm_owner(item))
 
 
 def recent_turns(item, before):
@@ -501,13 +516,17 @@ def process(content):
         return None
     if not can_process(item):
         raise JobError("AI_DISABLED", retryable=False)
-    generation_request = item.kind == "generation"
+    kind = item.kind
+    config = configuration.resolve(kind)
     params = dict(item.request)
     params.pop("sessionVersion")
+    params.pop("configRevision")
     history = []
     try:
-        if generation_request:
+        if kind == "generation":
             context = materials(item.owner_id, params.pop("materialIds"))
+        elif kind in {"analytics", "comments"}:
+            context = reports.checked_project(item.owner_id, kind, params)
         else:
             convo = db.session.get(AiConversation, item.conversation_id)
             if convo is None:
@@ -522,11 +541,13 @@ def process(content):
     except ApiError:
         raise JobError("AI_CONTEXT_DENIED", retryable=False) from None
     db.session.remove()
-    model = provider()
-    if generation_request:
+    model = metering.Metered(provider(config), task_id, config)
+    if kind == "generation":
         result, usage = generate(model, params, context)
+    elif kind in {"analytics", "comments"}:
+        result, usage = reports.render(model, kind, context)
     else:
-        result, usage = study(model, params["text"], params["mode"], context, history)
+        result, usage = study(model, params["text"], params["mode"], context, history, params.get("step"))
     return lambda: save_result(task_id, result, usage)
 
 
@@ -544,8 +565,15 @@ def save_result(task_id, result, usage):
         except ApiError:
             fail_task({"requestId": task_id}, "AI_CONTEXT_DENIED")
             return
+    if item.kind in {"analytics", "comments"}:
+        try:
+            reports.checked_project(item.owner_id, item.kind, item.request)
+        except ApiError:
+            fail_task({"requestId": task_id}, "AI_CONTEXT_DENIED")
+            return
     item.result = result
     item.state = "SUCCEEDED"
+    metering.close_meter(task_id, item.state)
     item.input_tokens, item.output_tokens = usage.input_tokens, usage.output_tokens
 
 
@@ -553,6 +581,7 @@ def fail_task(content, code):
     item = db.session.get(AiRequest, content["requestId"])
     if item and item.state == "PENDING":
         item.state, item.error_code = "FAILED", code
+        metering.close_meter(item.id, item.state)
 
 
 handler = Handler(process, fail_task)

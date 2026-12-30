@@ -28,7 +28,7 @@ export function createApi(options: Transport = {}) {
     const abort = () => timer.abort()
     signal?.addEventListener('abort', abort, { once: true })
     if (signal?.aborted) abort()
-    const timeout = window.setTimeout(abort, 20_000)
+    const timeout = window.setTimeout(abort, path === '/admin/ai/test' ? 70_000 : 20_000)
     try {
       const response = await fetch(`/api/v1${path}`, {
         ...init, headers, signal: timer.signal, credentials: 'same-origin', cache: 'no-store',

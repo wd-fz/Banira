@@ -55,6 +55,8 @@ def specification():
         LearningInput,
         LearningSettings,
     )
+    from banira.api.ai_admin import AIProbe, AIUpdate
+    from banira.api.ai_reports import EditComment, PublishComments, ReportPreview, ReportRequest
     from banira.api.bank import (
         AddToDraft,
         AssemblyInput,
@@ -83,7 +85,8 @@ def specification():
     from banira.mcp.account import Access, Decision
 
     schemas = {}
-    for model in (Access, Decision, Appearance, Login, PasswordChange, Profile, ClassInput, ClassUpdate, StudentInput, CloudImport,
+    for model in (Access, Decision, AIProbe, AIUpdate, EditComment, PublishComments, ReportPreview, ReportRequest,
+                  Appearance, Login, PasswordChange, Profile, ClassInput, ClassUpdate, StudentInput, CloudImport,
                   CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput, RenameInput, StopInput, KnowledgeInput,
                   CommitDraft, CreateDraft, DraftRevision, EditDraft, AddToDraft, AssemblyInput, BankEdit,
                   BankInput, ImportVersion, TagQuestions, ScheduleEdit, ScheduleInput, ScheduleRevision,
@@ -140,7 +143,7 @@ def specification():
         "Draft": obj(answers=answers, revision=I, updatedAt=nullable(D), confirmed=array(graded),
                      retries=array(obj(("hint",), questionId=S, pending=B, unavailable=B, hint=S))),
         "Receipt": merge(student_score, id=S, submittedAt=D, status={"enum": ["PENDING_JUDGE", "PENDING_REVIEW", "GRADED"]}),
-        "StudentResult": merge(student_score, assignment=ref("StudentAssignment"), submittedAt=D, answers=array(graded)),
+        "StudentResult": merge(student_score, teacherComment=S, assignment=ref("StudentAssignment"), submittedAt=D, answers=array(graded)),
         "History": merge(student_score, id=S, title=S, classLabel=nullable(S), submittedAt=D, status=status),
         "Class": obj(id=S, name=S, grade=nullable(S), memberCount=I, archivedAt=nullable(D)),
         "Student": obj(id=S, username=S, displayName=S, active=B, managed=B, canReactivate=B),
@@ -162,7 +165,7 @@ def specification():
             totalScoreUnits=NULL_INT, maxScoreUnits=I, confirmedCount=I, questionCount=I))),
         "Review": obj(id=S, assignmentId=S, draftVersionId=nullable(S), assignmentTitle=S, studentName=S, studentId=S, username=S, classLabel=S,
                       previousId=nullable(S), nextId=nullable(S), revision=I, submittedAt=D,
-                      score=score, answers=array(obj(
+                      score=score, teacherComment=S, answers=array(obj(
                           ("scoreUnits", "feedback", "detail", "tests", "solution", "accepted"), question=ref("PublicQuestion"),
                           solution=ref("AnswerValue"), accepted={"type": "object", "additionalProperties": array(S)},
                           answer=ref("AnswerValue"), scoreUnits=NULL_INT, firstScoreUnits=NULL_INT, feedback=S, editable=B, manuallyGraded=B,
@@ -220,8 +223,8 @@ def specification():
         operation["responses"]["default"] = {"description": "统一错误响应", "content": content(ref("Error"))}
         if parameters:
             operation["parameters"] = [
-                {"name": name, "in": where, "required": where == "path", "schema": schema}
-                for name, schema, where in parameters
+                {"name": name, "in": where, "required": where == "path" or any(required), "schema": schema}
+                for name, schema, where, *required in parameters
             ]
         if body or upload:
             schema = ref(body) if body else obj(
@@ -579,7 +582,7 @@ def specification():
         attachments=obj(("question", "answer", "explanation"), question=S, answer=S, explanation=S),
         history=array(obj(question=S, reply=S)),
     )
-    ai_message = merge(ai_job, text=nullable(S), mode=nullable(S), reply=nullable(obj(text=S, unverifiedExample=B)))
+    ai_message = merge(ai_job, text=nullable(S), mode=nullable(S), step=nullable(S), reply=nullable(obj(text=S, unverifiedExample=B)))
     add("GET", generation, "教师私有生成任务", obj(enabled=B, items=page(ai_generation)), parameters=pg, **teacher)
     add("POST", generation, "排队生成作业候选", ai_generation, body="GenerationInput", status=202, **teacher)
     add("GET", generation + "/{task_id}", "预览生成结果", merge(ai_generation, document=nullable({"type": "object"})), **teacher)
@@ -597,6 +600,41 @@ def specification():
     add("POST", conversation + "/{conversation_id}/practice-drafts", "请求未判分的变式练习", ai_message,
         body="LearningInput", status=202, **student)
     add("POST", conversation + "/{conversation_id}/messages/{task_id}/cancel", "取消学习请求", ai_message, **student)
+
+    # Model administration and teacher reports share the existing AI job and classroom contracts.
+    for key in ("apiKey", "proxyPassword"):
+        schemas["ModelProfile"]["properties"][key]["writeOnly"] = True
+    counters = obj(requests=I, succeeded=I, failed=I, pending=I, cancelled=I, calls=I, moderation=I,
+                   inputTokens=I, outputTokens=I, unmetered=I)
+    usage = obj(month=S, schoolRequests=I, days=array(merge(counters, day=S)),
+                rows=array(merge(counters, profileId=S, model=S, feature=S, currency=S, cost={"type": "number"})))
+    profile = obj(**{k: v for k, v in schemas["ModelProfile"]["properties"].items()
+                     if k not in {"apiKey", "proxyPassword"}}, hasApiKey=B, hasProxyPassword=B, locked=B)
+    school = obj(**{**schemas["School"]["properties"], "profiles": array(profile)}, managed=B)
+    add("GET", "/admin/ai", "模型设置和用量统计，不返回密钥或代理密码",
+        obj(revision=I, enabled=B, school=school, usage=usage), parameters=(("month", S, "query"),), **admin)
+    add("PUT", "/admin/ai", "保存学校 AI 模型、路由、额度和价格", ref("Message"), body="AIUpdate", **admin)
+    add("POST", "/admin/ai/test", "用合成内容测试模型与审核服务", ref("Message"), body="AIProbe", **admin)
+
+    reports = "/teacher/ai/reports"
+    report = merge(ai_job, kind=S, count=I)
+    comments = array(obj(submissionId=S, name=S, username=S, title=S, previous=S, suggestion=S))
+    report_detail = obj(("text", "comments", "scope", "scopeLabel"), **report["properties"],
+                        text=S, comments=comments, scope=ref("ReportScope"), scopeLabel=S)
+    add("GET", reports, "列出学情分析或批量评语任务", obj(enabled=B, items=page(report)),
+        parameters=(*pg, ("kind", {"enum": ["analytics", "comments"]}, "query", True)), **teacher)
+    skill = obj(skill=S, answers=I, percent=nullable({"type": "number"}))
+    stats = obj(expected=I, submitted=I, graded=I, averagePercent={"type": "number"}, skills=array(skill))
+    papers = obj(papers=array(obj(index=I, percent=nullable({"type": "number"}), skills=array(skill))))
+    add("POST", reports + "/preview", "预览匿名学情统计或评语依据", obj(
+        content={"oneOf": [stats, papers]}, revision=S, labels={"type": "object", "additionalProperties": S}),
+        body="ReportPreview", **teacher)
+    add("POST", reports, "生成学情分析或批量评语草稿", report, status=202, body="ReportRequest", **teacher)
+    add("GET", reports + "/{task_id}", "查看教师本人生成的学情报告或评语建议", report_detail, **teacher)
+    add("POST", reports + "/{task_id}/cancel", "取消学情或评语任务", report, **teacher)
+    add("POST", reports + "/{task_id}/publish", "发布教师选定的答卷评语", ref("Message"), body="PublishComments", **teacher)
+    add("PUT", "/teacher/submissions/{submission_id}/comment", "修改或清除答卷评语，不改分",
+        ref("Message"), body="EditComment", **teacher)
 
     return {
         "openapi": "3.1.0",

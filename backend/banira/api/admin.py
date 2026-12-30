@@ -12,8 +12,7 @@ from flask import Blueprint, current_app, request
 from pydantic import Field, StringConstraints
 from sqlalchemy import delete, func, select, text
 
-from ..ai.provider import student_usable
-from ..ai.provider import usable as ai_configured
+from ..ai import configuration
 from ..auth import (
     hash_password,
     make_password,
@@ -133,12 +132,12 @@ def overview():
         "workerOnline": worker_online(worker, stamp),
         "lastBackupAt": iso(last_backup),
         "ai": {
-            "configured": ai_configured(), "enabled": current_settings()["aiEnabled"] and ai_configured(),
-            "learningEnabled": current_settings()["aiEnabled"] and student_usable(),
+            "configured": configuration.usable(), "enabled": current_settings()["aiEnabled"] and configuration.usable(),
+            "learningEnabled": current_settings()["aiEnabled"] and configuration.resolve("learning") is not None,
             "monthRequests": db.session.scalar(select(func.coalesce(func.sum(AiUsage.requests), 0)).where(
                 AiUsage.day >= now().date().isoformat()[:7] + "-01",
             )),
-            "monthLimit": current_app.config["AI_MONTHLY_REQUESTS"],
+            "monthLimit": configuration.settings()["monthlyRequests"],
         },
     }
 
@@ -220,8 +219,8 @@ def set_settings(body):
         raise ApiError(409, "SETTINGS_CONFLICT", "配置已经更新，请刷新。")
     values = {key: getattr(body, key) for key in DEFAULTS}
     before = current_settings()
-    if values["aiEnabled"] and not ai_configured():
-        raise ApiError(422, "AI_UNAVAILABLE", "请先在部署环境配置模型和允许的服务地址。")
+    if values["aiEnabled"] and not configuration.usable():
+        raise ApiError(422, "AI_UNAVAILABLE", "请先在管理后台的 AI 服务中设置模型和用途。")
     if before["aiEnabled"] and not values["aiEnabled"]:
         from .ai import cancel_pending
 

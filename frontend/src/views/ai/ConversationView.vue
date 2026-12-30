@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { aiStates, attachmentLabels, type LearningAttachment, learningContexts, learningModes, type ConversationDetail, type LearningMode } from '../../app/ai'
+import { guideSteps, type GuideStep, aiStates, attachmentLabels, type LearningAttachment, learningContexts, learningModes, type ConversationDetail, type LearningMode } from '../../app/ai'
 import { formatDate, questionTypes } from '../../app/format'
 import { useOperation } from '../../app/useOperation'
 import { usePageRefresh } from '../../app/usePageRefresh'
@@ -15,7 +15,16 @@ const RichContent = defineAsyncComponent(() => import('../../ui/components/RichC
 const Pagination = defineAsyncComponent(() => import('../../ui/components/AppPagination.vue'))
 const router = useRouter()
 const { page } = useQuery()
-const mode = ref('hint')
+const latest = props.model.messages.page === 1 ? props.model.messages.items[0] : undefined
+const mode = ref(router.currentRoute.value.query.mode === 'guided' || latest?.mode === 'guided' ? 'guided' : 'hint')
+const step = ref<GuideStep>(latest?.step ?? 'read')
+const stages = Object.keys(guideSteps) as GuideStep[]
+const nextStep = computed(() => {
+  const last = props.model.messages.items[0]
+  if (props.model.messages.page === 1 && last?.step && last.reply && last.mode === 'guided' && last.step === step.value)
+    return stages[stages.indexOf(last.step) + 1]
+  return undefined
+})
 const modeName = computed(() => learningModes[mode.value as LearningMode])
 const include = ref<LearningAttachment[]>([])
 const preview = computed(() => props.model.preview)
@@ -29,7 +38,7 @@ const { run, pending, error } = useOperation()
 const hasRequest = computed(() => props.model.messages.items.some(item => item.state === 'PENDING'))
 const { disconnected, refresh } = usePageRefresh(() => hasRequest.value)
 
-watch([mode, text, useHistory, include], () => { consent.value = false })
+watch([mode, step, text, useHistory, include], () => { consent.value = false })
 watch(() => [props.model.id, preview.value?.revision] as const, (next, old) => {
   if (next[0] === old[0] && next[1] === old[1]) return
   if (next[0] !== old[0]) text.value = ''
@@ -41,7 +50,7 @@ async function ask() {
   if (!consent.value || !preview.value || !text.value.trim()) return
   if (await run({ type: 'ai:ask', id: props.model.id, input: {
     include: include.value, previewRevision: preview.value.revision,
-    mode: mode.value as LearningMode, text: text.value.trim(), consent: consent.value, useHistory: useHistory.value,
+    mode: mode.value as LearningMode, step: mode.value === 'guided' ? step.value : undefined, text: text.value.trim(), consent: consent.value, useHistory: useHistory.value,
   } })) {
     text.value = ''
     include.value = []
@@ -69,7 +78,17 @@ async function remove() {
     <section v-if="model.enabled && preview" class="surface-card stack">
       <EditorField v-model="mode" :lite="lite" label="学习方式" :disabled="pending || hasRequest"
         :options="Object.entries(learningModes).map(([id, name]) => ({ id, text: name }))" />
-      <EditorField v-model="text" :lite="lite" :label="mode === 'code' ? '代码选段和出错现象' : '本次学习问题'"
+      <section v-if="mode === 'guided'" class="stack" aria-label="分步编程辅导">
+        <h2>分步编程辅导</h2>
+        <p>每次只给一条提示和一个自查问题。先自己尝试，再写下你的思路或遇到的困难。</p>
+        <EditorField v-model="step" :lite="lite" label="当前步骤" :disabled="pending || hasRequest"
+          :options="stages.map(id => ({ id, text: guideSteps[id].label }))" />
+        <p>{{ guideSteps[step].prompt }}</p>
+        <div v-if="nextStep && !hasRequest">
+          <EditorButton :lite="lite" :disabled="pending" @click="step = nextStep">继续到 {{ guideSteps[nextStep].label }}</EditorButton>
+        </div>
+      </section>
+      <EditorField v-model="text" :lite="lite" :label="mode === 'guided' ? '我的尝试' : mode === 'code' ? '代码选段和出错现象' : '本次学习问题'"
         :rows="5" :maxlength="1600" :disabled="pending || hasRequest" />
       <p>学校配置的模型和审核服务会处理下列内容。请勿填写个人信息或凭据。</p>
       <fieldset v-if="model.context === 'review'" :disabled="pending || hasRequest">
@@ -83,7 +102,7 @@ async function remove() {
       <label v-if="preview.history.length"><input v-model="useHistory" type="checkbox" :disabled="pending || hasRequest"> 附上本会话最近两轮已完成的问答，每段最多 600 字</label>
       <section aria-label="发送预览" class="stack">
         <h2>本次将发送</h2>
-        <p>{{ modeName }}<template v-if="kind"> · {{ kind }}</template></p>
+        <p>{{ modeName }}<template v-if="mode === 'guided'"> · {{ guideSteps[step].label }}</template><template v-if="kind"> · {{ kind }}</template></p>
         <p v-if="preview.context.topic?.length">知识点 · {{ preview.context.topic.join('、') }}</p>
         <pre>{{ text.trim() || '（尚未输入问题）' }}</pre>
         <div v-for="field in include" :key="field">
@@ -102,7 +121,7 @@ async function remove() {
     </section>
     <p v-else>AI 学习功能已停用。<RouterLink :to="{ name: 'student-review' }">返回普通解析与练习</RouterLink></p>
     <article v-for="item in model.messages.items" :key="item.id" class="surface-card stack">
-      <h2>{{ item.mode ? learningModes[item.mode] : '学习请求' }}</h2>
+      <h2>{{ item.mode ? learningModes[item.mode] : '学习请求' }}<template v-if="item.step"> · {{ guideSteps[item.step].label }}</template></h2>
       <RichContent v-if="!lite && item.text" :value="item.text" />
       <pre v-else-if="item.text">{{ item.text }}</pre>
       <p role="status">{{ aiStates[item.state] }} · {{ formatDate(item.createdAt) }}</p>

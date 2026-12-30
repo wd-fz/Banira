@@ -15,7 +15,8 @@ import AdminUpdates from './AdminUpdates.vue'
 const props = defineProps<{ model: AdminPage; lite?: boolean }>()
 const { demo, operations } = useUiController()
 const Pagination = defineAsyncComponent(() => import('../../ui/components/AppPagination.vue'))
-const labels = { overview: '概况', users: '账号', settings: '系统设置', jobs: '后台任务', audit: '操作日志', backups: '备份', updates: '系统更新' }
+const AdminAI = defineAsyncComponent(() => import('./AdminAI.vue'))
+const labels = { ai: 'AI 服务', overview: '概况', users: '账号', settings: '系统设置', jobs: '后台任务', audit: '操作日志', backups: '备份', updates: '系统更新' }
 const actions = { deactivate: '停用账号', 'reset-password': '重置密码', 'revoke-sessions': '撤销所有会话' }
 const { page, update, draft } = useQuery()
 const { error, pending, notice, run, clear } = useOperation()
@@ -146,6 +147,7 @@ async function confirm() {
         @update:model-value="settings.classroomLimit = Number($event)" />
       <label><input v-model="settings.personalDrafts" type="checkbox"> 允许个人设备启用持久草稿</label>
       <label><input v-model="settings.aiEnabled" type="checkbox"> 启用已配置的 AI 服务</label>
+      <RouterLink :to="{ query: { tab: 'ai' } }">配置模型、代理与用量</RouterLink>
       <div><EditorButton :lite="lite" primary @click="choose('保存系统设置', { type: 'admin:settings' })">保存设置</EditorButton></div>
     </section>
     <section v-else-if="model.tab === 'jobs' || model.tab === 'backups'" class="surface-card stack">
@@ -184,6 +186,7 @@ async function confirm() {
         </li>
       </ul>
     </section>
+    <AdminAI v-else-if="model.tab === 'ai'" :model="model.data" :lite="lite" />
     <AdminUpdates v-else-if="model.tab === 'updates'" :model="model.data" :lite="lite" />
     <template v-if="rows">
       <LitePagination v-if="lite" :rows="rows" />

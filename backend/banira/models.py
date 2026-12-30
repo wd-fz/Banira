@@ -288,6 +288,8 @@ class Submission(db.Model):
     objective_units: Mapped[int]
     total_units: Mapped[int | None]
     revision: Mapped[int] = mapped_column(default=0)
+    # Roster, analytics and exports do not need free-text feedback.
+    teacher_comment: Mapped[str] = mapped_column(default="", server_default="", deferred=True)
     judge_pending: Mapped[bool] = mapped_column(default=False, server_default=db.false())
     __table_args__ = (
         db.ForeignKeyConstraint(
@@ -589,6 +591,34 @@ class LiveResponse(db.Model):
     revision: Mapped[int]
     received_at: Mapped[datetime]
     score_units: Mapped[int]
+
+
+class AiConfiguration(db.Model):
+    __tablename__ = "ai_configuration"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    revision: Mapped[int]
+    settings: Mapped[dict[str, Any]] = mapped_column(db.JSON)
+    credentials: Mapped[dict[str, str]] = mapped_column(db.JSON)
+
+
+class AiMeter(db.Model):
+    """Short-lived counters independent of prompts, conversation deletion and later price changes."""
+    __tablename__ = "ai_meters"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    day: Mapped[str] = mapped_column(db.String(10), index=True)
+    owner_id: Mapped[str | None]
+    profile_id: Mapped[str]
+    model: Mapped[str]
+    feature: Mapped[str]
+    state: Mapped[str]
+    calls: Mapped[int] = mapped_column(default=0)
+    moderation: Mapped[int] = mapped_column(default=0)
+    unmetered: Mapped[int] = mapped_column(default=0)
+    input_tokens: Mapped[int] = mapped_column(default=0)
+    output_tokens: Mapped[int] = mapped_column(default=0)
+    currency: Mapped[str]
+    cost: Mapped[float] = mapped_column(default=0.0)
+    __table_args__ = (Index("ix_ai_meter_quota", "profile_id", "day", "owner_id"),)
 
 
 class AiConversation(db.Model):

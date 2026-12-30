@@ -29,7 +29,7 @@ from .models import (
     db,
 )
 from .ops_permit import owner_id as teaching_owner_id
-from .queries import class_label, submission_status, version_stats
+from .queries import attempted_answer, class_label, submission_status, version_stats
 
 bp = Blueprint("analytics", __name__)
 
@@ -285,8 +285,7 @@ def facts(teacher_id=None, *, class_id=None, start=None, end=None, max_rows=None
     submissions = [row for row in submissions if row.student_id in student_index]
     submission_index = {row.id: index for index, row in enumerate(submissions)}
     # Use SQLite's JSON projection rather than including answer text in the dashboard.
-    parts = func.json_each(Answer.value).table_valued("value")
-    attempted = select(parts.c.value).where(func.trim(parts.c.value, " \t\r\n　") != "").exists()
+    attempted = attempted_answer()
     answers = rows(
         select(Answer.submission_id, Answer.question_id, Grade.units, attempted.label("attempted"))
         .join(Grade, Grade.answer_id == Answer.id)
