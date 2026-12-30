@@ -16,7 +16,5 @@ const fraction = computed(() => completed.value / maximum.value)
       color="var(--app-primary)" track-color="var(--app-primary-container)" aria-hidden="true" />
     <component :is="engine.miuix.MiuixProgressIndicator" v-else-if="engine.applied === 'miuix' && engine.miuix"
       :progress="fraction" :size="8" aria-hidden="true" />
-    <component :is="engine.konsta.KonstaProgressbar" v-else-if="engine.konsta" component="div"
-      :progress="fraction" aria-hidden="true" />
   </div>
 </template>

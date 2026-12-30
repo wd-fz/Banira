@@ -19,7 +19,7 @@ export interface PublicQuestion {
   samples?: { input: string; output: string }[]
 }
 
-export type UiEngine = 'md3e' | 'miuix' | 'konsta' | 'html'
+export type UiEngine = 'md3e' | 'miuix' | 'html'
 
 export interface Theme {
   uiEngine: UiEngine

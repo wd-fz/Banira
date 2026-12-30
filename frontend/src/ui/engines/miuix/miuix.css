@@ -44,13 +44,22 @@
   --miuix-gutter: clamp(18px, 3vw, 38px);
 
   /* Bind the library's local tokens to the same palette as native controls. */
+  --m-color-background: var(--app-surface);
   --m-color-surface: var(--app-surface);
+  --m-color-surface-container: var(--app-paper);
+  --m-color-surface-container-high: var(--app-surface-high);
+  --m-color-on-surface-container: var(--app-on-surface);
+  --m-color-on-surface-container-high: var(--app-on-surface);
+  --m-color-on-background-variant: var(--app-muted);
+  --m-color-divider-line: var(--app-border);
   --m-color-on-background: var(--app-on-surface);
   --m-color-on-surface: var(--app-on-surface);
   --m-color-on-surface-variant-summary: var(--app-muted);
   --m-color-primary: var(--app-primary);
   --m-color-on-primary: var(--app-on-primary);
   --m-color-secondary-variant: var(--app-surface-container);
+  --m-color-on-secondary-variant: var(--app-on-surface);
+  --m-color-on-secondary-container: var(--app-on-surface);
   --m-color-on-secondary-variant: var(--app-on-surface);
   --m-color-secondary-container: var(--app-surface-container);
   --m-radius-md: var(--app-radius-button);
@@ -96,7 +105,7 @@
   .brand-name { font-weight: 700; letter-spacing: -.035em; }
   .side-nav { --nav-gap: 2px; --nav-item: 49px; }
   .side-nav a { min-height: var(--nav-item); border-radius: 12px; font-weight: 500; }
-  .side-nav a.nav-current { color: var(--app-primary); font-weight: 650; }
+  .side-nav a.nav-current { color: var(--app-on-primary-container); font-weight: 650; }
   .nav-indicator { background: var(--app-primary-container); }
   .sidebar-account { margin-top: auto; }
 
@@ -161,7 +170,6 @@
   .assignment-chevron { display: block; color: var(--app-muted); }
 
   /* Preferences */
-  .appearance-panel { order: -1; }
   :is(.appearance-panel, .python-panel) {
     padding: 0;
     background: transparent;
@@ -170,7 +178,6 @@
   :is(.appearance-panel, .python-panel) > :is(.section-heading, h2, p, form) { padding-inline: 12px; }
   .appearance-panel fieldset { gap: .35rem; }
   .appearance-panel legend { padding-inline: 12px; font-size: .86rem; font-weight: 650; color: var(--app-muted); }
-  .appearance-panel .theme-label { color: var(--app-muted); font-weight: 550; }
   :is(.appearance-panel, .python-panel) .engine-options {
     gap: 0;
     padding: 0;
@@ -184,6 +191,7 @@
     border: 0;
     border-radius: 0;
     background: transparent;
+    color: var(--app-on-surface);
     box-shadow: none;
   }
   .engine-options .engine-option.m-basic-component:first-child { border-start-start-radius: var(--app-radius-card); border-start-end-radius: var(--app-radius-card); }

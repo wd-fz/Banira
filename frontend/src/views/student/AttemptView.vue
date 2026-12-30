@@ -150,6 +150,7 @@ const stateLabel = computed(() => {
 
 let finishLeave: ((value: boolean) => void) | undefined
 function guard() {
+  if (!controller.viewer.value) return true
   if (pending.value) return false
   if (!dirty.value) return true
   if (finishLeave) return false

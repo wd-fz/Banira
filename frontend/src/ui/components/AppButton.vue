@@ -58,32 +58,6 @@ const { href, navigate, isActive, isExactActive } = useLink({ to: computed(() =>
   >
     <LoaderCircle v-if="loading" class="ui-button-spinner" :size="17" aria-hidden="true" /><slot />
   </component>
-  <!-- Konsta takes href as a prop and never writes it to the link, which then can't be opened with Enter or in a new tab. -->
-  <component
-    :is="engine.konsta.KonstaButton"
-    v-else-if="engine.applied === 'konsta' && engine.konsta"
-    class="app-button konsta-button"
-    :class="color === 'error' && 'k-color-brand-red'"
-    :component="linked ? 'a' : 'button'"
-    :role="linked ? 'link' : 'button'"
-    :href.attr="linked ? href : undefined"
-    :type="linked ? undefined : type"
-    :tonal="variant === 'tonal'"
-    :outline="variant === 'outlined'"
-    :clear="variant === 'text'"
-    :small="size === 'xs'"
-    :large="size === 'md'"
-    rounded
-    inline
-    :disabled="linked ? undefined : disabled || loading"
-    :data-variant="variant"
-    :data-size="size"
-    :aria-busy="loading || undefined"
-    @click="linked && navigate($event)"
-    v-bind="$attrs"
-  >
-    <LoaderCircle v-if="loading" class="ui-button-spinner" :size="17" aria-hidden="true" /><slot />
-  </component>
   <RouterLink
     v-else-if="to && linked"
     :to="to"

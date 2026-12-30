@@ -19,7 +19,6 @@
 .banira {
   --app-ease: var(--effects-default);
   --app-ease-out: var(--effects-fast);
-  --app-ease-ios: var(--spatial-default);
   --app-spring: var(--spatial-fast);
   --app-spring-soft: var(--spatial-default);
   --app-duration-spring: var(--spatial-fast-component);
@@ -268,7 +267,7 @@
   .controls > :is(.app-field, [data-editor-field]):has(input[type="datetime-local"]) { flex-basis: 245px; }
   .app-field-label { display: inline-flex; align-items: center; gap: .4rem; font-size: .9rem; font-weight: 640; }
   .app-input-wrap { position: relative; min-width: 0; }
-  .app-field:not(.konsta-field, .library-field) :is(input, textarea, select) {
+  .app-field:not(.library-field) :is(input, textarea, select) {
     display: block;
     width: 100%;
     min-height: 48px;
@@ -279,7 +278,7 @@
   }
   .app-field:not(.library-field) :is(input, textarea)::placeholder { color: var(--app-muted); }
   .app-field:not(.library-field) textarea { resize: vertical; }
-  .app-field:not(.konsta-field, .library-field) :is(input, textarea, select):focus { border-color: var(--app-primary); outline: 2px solid var(--app-primary); outline-offset: -2px; }
+  .app-field:not(.library-field) :is(input, textarea, select):focus { border-color: var(--app-primary); outline: 2px solid var(--app-primary); outline-offset: -2px; }
   .field-trailing { position: absolute; right: 3px; top: 3px; }
   .app-field input[type="file"] { border-style: dashed; background: var(--app-surface-low); }
   .app-field input::file-selector-button {

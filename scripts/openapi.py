@@ -41,7 +41,7 @@ def content(schema, mime="application/json"):
 
 
 def specification():
-    from banira.api.account import Appearance, Login, PasswordChange, Profile
+    from banira.api.account import Appearance, Login, PasswordChange, Profile, StudentActivity
     from banira.api.admin import Authorize, NewTeacher, SettingsInput
     from banira.api.admin_updates import (
         UpdateCancelInput,
@@ -86,7 +86,7 @@ def specification():
 
     schemas = {}
     for model in (Access, Decision, AIProbe, AIUpdate, EditComment, PublishComments, ReportPreview, ReportRequest,
-                  Appearance, Login, PasswordChange, Profile, ClassInput, ClassUpdate, StudentInput, StudentTransfer, CloudImport,
+                  Appearance, Login, PasswordChange, Profile, StudentActivity, ClassInput, ClassUpdate, StudentInput, StudentTransfer, CloudImport,
                   CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput, RenameInput, StopInput, KnowledgeInput,
                   CommitDraft, CreateDraft, DraftRevision, EditDraft, AddToDraft, AssemblyInput, BankEdit,
                   BankInput, ImportVersion, TagQuestions, ScheduleEdit, ScheduleInput, ScheduleRevision,
@@ -123,9 +123,11 @@ def specification():
     schemas.update({
         "Error": obj(error=obj(code=S, message=S, details={"type": "object"}, requestId=S)),
         "Message": obj(message=S),
+        "StudentSession": obj(key={"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                              remainingMs={"type": "integer", "minimum": 0}),
         "Viewer": obj(id=S, username=S, role={"enum": ["teacher", "student", "admin"]}, displayName=S,
                       avatarUrl=nullable(S), mustChangePassword=B, appearance=ref("Appearance"), schoolTimeZone=S,
-                      personalDraftsAllowed=B),
+                      personalDraftsAllowed=B, studentSession=nullable(ref("StudentSession"))),
         "Renderer": {"enum": ["native", "html"]},
         "ContentFormat": {"enum": ["plain", "markdown"]},
         "Option": obj(("textFormat",), id=S, text=S, textFormat=ref("ContentFormat")),
@@ -243,14 +245,16 @@ def specification():
     add("GET", "/python-runner", "独立资源端 Python 运行入口", obj(url=token), role="account")
     add("GET", "/auth/csrf", "获取 CSRF 令牌", obj(csrfToken=S))
     add("POST", "/auth/login", "登录并轮换会话", ref("Viewer"), body="Login")
+    add("POST", "/auth/activity", "根据学生实际操作延长当前会话，后台轮询不会续期",
+        ref("StudentSession"), body="StudentActivity", **student)
     add("POST", "/auth/logout", "撤销当前会话", ref("Message"), **account)
     add("GET", "/auth/me", "查看当前账号", {"oneOf": [ref("Viewer"), obj(viewer={"type": "null"})]})
     add("PATCH", "/me", "修改昵称", ref("Viewer"), body="Profile", **account)
     add("POST", "/me/avatar", "上传头像", ref("Viewer"), upload=("file",), **account)
     add("GET", "/me/avatar/{asset}", "读取自己的头像", {"type": "string", "format": "binary"}, mime="image/webp", **account)
     add("POST", "/me/password", "修改密码并撤销旧会话", ref("Viewer"), body="PasswordChange", **account)
-    add("GET", "/me/preferences", "查看界面引擎、配色和动画设置", ref("Appearance"), **account)
-    add("PUT", "/me/preferences", "保存界面引擎、配色和动画设置", ref("Appearance"), body="Appearance", **account)
+    add("GET", "/me/preferences", "查看界面引擎、动态配色、字号和动画设置", ref("Appearance"), **account)
+    add("PUT", "/me/preferences", "保存界面引擎、动态配色、字号和动画设置，省略的扩展选项保留原值", ref("Appearance"), body="Appearance", **account)
 
     mcp = "/me/mcp"
     consent = obj(id=S, name=S, callback=S, scope=S)
@@ -631,8 +635,8 @@ def specification():
     school = obj(**{**schemas["School"]["properties"], "profiles": array(profile)}, managed=B)
     add("GET", "/admin/ai", "模型设置和用量统计，不返回密钥或代理密码",
         obj(revision=I, enabled=B, school=school, usage=usage), parameters=(("month", S, "query"),), **admin)
-    add("PUT", "/admin/ai", "保存学校 AI 模型、路由、额度和价格", ref("Message"), body="AIUpdate", **admin)
-    add("POST", "/admin/ai/test", "用合成内容测试模型与审核服务", ref("Message"), body="AIProbe", **admin)
+    add("PUT", "/admin/ai", "保存学校 AI 模型、推理强度、路由、额度和价格", ref("Message"), body="AIUpdate", **admin)
+    add("POST", "/admin/ai/test", "用合成内容测试推理强度、模型与审核服务", ref("Message"), body="AIProbe", **admin)
 
     reports = "/teacher/ai/reports"
     report = merge(ai_job, kind=S, count=I)

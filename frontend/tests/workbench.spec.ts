@@ -69,13 +69,13 @@ test('the appearance dialog closes while the choice is still being saved', async
   expect((await saved).ok()).toBe(true)
 })
 
-test('link buttons keep their address in all three styled interfaces', async ({ page, baseURL }) => {
+test('link buttons keep their address in both styled interfaces', async ({ page, baseURL }) => {
   const { id, password } = await assign(baseURL, 'link-buttons', [
     { id: 'a', type: 'true_false', content: '对吗？', maxScoreUnits: 100, grading: { answer: true } },
   ])
   await signIn(page, 'link-buttons', password)
   const appearance = await (await page.request.get('/api/v1/me/preferences')).json()
-  for (const uiEngine of ['md3e', 'miuix', 'konsta']) {
+  for (const uiEngine of ['md3e', 'miuix']) {
     await call(page.request, '/me/preferences', { ...appearance, uiEngine }, 'PUT')
     await page.goto('/student/assignments')
     await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', uiEngine, { timeout: 15_000 })
@@ -118,7 +118,7 @@ test('login stays centered without an answer sheet or an extra column', async ({
   }
 })
 
-for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
+for (const engine of ['md3e', 'miuix', 'html']) {
   test('select classes, delete and restore a publication (' + engine + ')', async ({ page }) => {
     const prefix = engine === 'html' ? '/lite.html#' : ''
     const title = '全班练习-' + engine

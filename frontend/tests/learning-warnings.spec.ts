@@ -44,7 +44,7 @@ async function setup(api: APIRequestContext, baseURL: string | undefined, engine
   return { source, target }
 }
 
-for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
+for (const engine of ['md3e', 'miuix', 'html']) {
   test(`Grade warnings, class filters, roster transfers and undo deletion (${engine})`, async ({ page, baseURL }) => {
     const lite = engine === 'html'
     const prefix = lite ? '/lite.html#' : ''
@@ -53,7 +53,7 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
     const group = page.getByRole('combobox', { name: '班级', exact: true })
     const classes = page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '班级管理', exact: true })
     const { source, target } = await setup(page.request, baseURL, engine)
-    if (engine === 'konsta' || engine === 'miuix') await page.setViewportSize({ width: 390, height: 844 })
+    if (engine === 'miuix') await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(prefix + '/teacher/analytics')
     await expect(page.locator('[data-ui-engine]').first()).toHaveAttribute('data-ui-engine', engine)
     await link('学情预警').click()
@@ -92,7 +92,7 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
     if (lite) page.once('dialog', dialog => dialog.accept())
     await button(lite ? '调班（3）' : '确认调班').click()
     await expect(page.getByText('班级暂无学生', { exact: false })).toBeVisible()
-    if (engine === 'konsta' || engine === 'miuix') await page.setViewportSize({ width: 1280, height: 840 })
+    if (engine === 'miuix') await page.setViewportSize({ width: 1280, height: 840 })
     await classes.click()
     const row = page.getByRole(lite ? 'listitem' : 'row').filter({ has: link('一班') })
     if (lite) page.once('dialog', dialog => dialog.accept())

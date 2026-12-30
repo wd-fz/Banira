@@ -42,7 +42,7 @@ banira install --app-host app.school.test --resource-host files.school.test \
 
 `banira ingress configure --https-port 8443 --disable-http --dry-run` 展示现有实例切换后的监听和 URL。实际执行须交互确认或加 `--yes`。请安排维护窗口，先同步浏览器草稿。新的 Origin 有独立的离线存储和 PWA 安装，用户需要重新登录并更新书签。CLI 会验证数据库版本、业务进程和两站 TLS，保留服务端数据及原 CA。切换失败后恢复旧监听。进程中断时，使用 `banira resume` 完成接入恢复。持有手工 Compose/Caddy override 的实例继续由管理员维护。
 
-`scripts/verify_ingress_managed.sh` 检查真实 Compose 的监听、重定向、TLS、CSRF、CSP、SDK、判分和切换后的数据一致性。CI 还以可信根证书在 Chromium 验证四套界面的教师、学生会话及双站资源隔离。
+`scripts/verify_ingress_managed.sh` 检查真实 Compose 的监听、重定向、TLS、CSRF、CSP、SDK、判分和切换后的数据一致性。CI 还以可信根证书在 Chromium 验证三套界面的教师、学生会话及双站资源隔离。
 
 ## 同机外部 Nginx 或 Caddy
 

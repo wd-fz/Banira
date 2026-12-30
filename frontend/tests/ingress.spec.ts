@@ -20,7 +20,7 @@ async function login(page: Page, engine: string, role: string) {
 
 test.skip(!app || !resource, 'Requires the deployed ingress stack.')
 
-for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
+for (const engine of ['md3e', 'miuix', 'html']) {
   test(engine + ' serves real teacher and student sessions over HTTPS', async ({ context, page, request }) => {
     await test.step('Teacher signs in and previews the isolated HTML attachment', async () => {
       const teacher = page

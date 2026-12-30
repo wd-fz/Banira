@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, onUnmounted, provide, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
+import { themeTokens } from '../ui/materialColors'
+import { defaultAppearance } from '../app/interfaceMode'
 import { ApiFailure, createApi } from '../app/api'
 import { uiControllerKey, type Pages } from '../app/controller'
 import { createServiceController } from '../app/serviceController'
 import AuthForm from './AuthForm.vue'
 import type { Identity } from './transport'
 
+const palette = themeTokens(defaultAppearance, false)
 const props = defineProps<{ identity: Identity; role: 'teacher' | 'admin'; teacher?: string; schoolZone?: string }>()
 const router = useRouter()
 const route = useRoute()
@@ -37,7 +40,7 @@ const { controller, initialize } = createServiceController(router, {
   api: delegated,
   operationsIdentity: {
     id: props.identity.id, username: props.identity.username, displayName: props.identity.username, role: props.role,
-    schoolTimeZone: props.schoolZone, appearance: { uiEngine: 'md3e', colorMode: 'light', accent: 'violet', animations: false },
+    schoolTimeZone: props.schoolZone, appearance: { ...defaultAppearance, colorMode: 'light', animations: false },
   },
 })
 provide(uiControllerKey, controller)
@@ -61,7 +64,7 @@ onUnmounted(() => complete(false))
     <AuthForm reauth @authenticated="complete(true)" @cancel="complete(false)" />
   </dialog>
   <label class="ops-form ops-reason">代管理由<input v-model="reason" minlength="4" maxlength="160" placeholder="填写 4 至 160 个字符的学校授权用途"></label>
-  <div class="banira ops-business" data-ui-engine="md3e" data-theme="light" data-color-mode="light" data-accent="violet">
+  <div class="banira ops-business" :style="palette" data-ui-engine="md3e" data-theme="light" data-color-mode="light" data-accent="violet">
     <RouterView v-slot="{ Component }">
       <component :is="Component" v-if="page?.status === 'ready'" :model="page.data" />
       <p v-else-if="page?.status === 'error'" class="ops-error" role="alert">{{ page.message }}</p>

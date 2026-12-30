@@ -50,6 +50,7 @@ const answered = computed(() => props.model.questions.filter(item => hasAnswer(i
 const dirty = computed(() => editable.value && ['dirty', 'saving', 'error', 'conflict'].includes(draft.value.status))
 
 function permitLeave() {
+  if (!controller.viewer.value) return true
   return !pending.value && (!dirty.value || window.confirm('有作答尚未同步，确定离开？'))
 }
 onBeforeRouteLeave(permitLeave)

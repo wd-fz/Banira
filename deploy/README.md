@@ -130,7 +130,7 @@ Rust CLI 从 `config/ingress.json` 派生公开 HTTPS Origin、监听和 Compose
 
 更换学校证书时运行 `banira tls renew --cert-file 新证书链.pem --key-file 新私钥.pem --yes`。需要更换受信根时同时指定 `--ca-file`。CLI 重新载入 Caddy 并检查两个入口，保留 Compose 数据卷。`banira doctor` 会报告证书链、信任、有效期和域名问题。报表中的 `site` 表示实例保留管理员维护的 `config/compose.Caddyfile`，证书由原流程管理。
 
-正式部署需要双 Origin HTTPS。合成数据演示仍由静态 Pages 提供，可体验四套界面。 [Banira 演示](https://wd-fz.github.io/Banira/)
+正式部署需要双 Origin HTTPS。合成数据演示仍由静态 Pages 提供，可体验三套界面。 [Banira 演示](https://wd-fz.github.io/Banira/)
 
 遇到中断先查看 `banira status`，再运行 `banira resume`。若返回 `RECOVERY_REQUIRED`，记录事务和备份编号。`banira rollback --backup 编号` 在独立卷试恢复。核对快照时间和受影响的数据后，用 `--apply --yes` 切换。原生产卷和数据库文件保留。若故障实例无法备份，在确认原文件、卷和日志保全后可明确使用 `--retain-unhealthy`。
 

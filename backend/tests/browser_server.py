@@ -54,7 +54,7 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
     with app.app_context():
         for username, display_name in [
             ("sample-teacher", "林老师"), ("lite-teacher", "陈老师"), ("authoring-teacher", "周老师"),
-            ("offline-teacher", "许老师"), ("trial-teacher", "试运行教师"),
+            ("theme-teacher", "配色测试教师"), ("offline-teacher", "许老师"), ("trial-teacher", "试运行教师"),
             ("live-teacher", "课堂教师"), ("mcp-new-teacher", "首次接入教师"),
         ]:
             db.session.add(
@@ -64,7 +64,7 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
                     role="teacher",
                     display_name=display_name,
                     password_hash=hash_password("classroom-initial-2026"),
-                    must_change_password=username not in {"offline-teacher", "live-teacher", "trial-teacher"},
+                    must_change_password=username not in {"theme-teacher", "offline-teacher", "live-teacher", "trial-teacher"},
                 )
             )
         for role in ("teacher", "student"):
@@ -73,13 +73,19 @@ with TemporaryDirectory(prefix="banira-browser-") as directory:
                 display_name=f"AI 测试 {role}", password_hash=hash_password("classroom-initial-2026"),
                 must_change_password=False,
             ))
-        for engine in ("md3e", "miuix", "konsta", "html"):
+        for engine in ("md3e", "miuix", "html"):
             username = "roster-teacher-" + engine
             owner = User(username=username, username_key=username, role="teacher", display_name="名单测试教师",
                          password_hash=hash_password("classroom-initial-2026"), must_change_password=False)
             db.session.add(owner)
             db.session.flush()
             db.session.add(Preference(user_id=owner.id, ui_engine=engine, animations=False))
+            username = "idle-student-" + engine
+            pupil = User(username=username, username_key=username, role="student", display_name="会话测试学生",
+                         password_hash=owner.password_hash, must_change_password=False)
+            db.session.add(pupil)
+            db.session.flush()
+            db.session.add(Preference(user_id=pupil.id, ui_engine=engine, animations=False))
             username = "warnings-teacher-" + engine
             instructor = User(username=username, username_key=username, role="teacher", display_name="预警测试教师",
                               password_hash=owner.password_hash, must_change_password=False)

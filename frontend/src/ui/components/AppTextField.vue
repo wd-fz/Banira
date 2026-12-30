@@ -29,7 +29,6 @@ const description = computed(() => props.error || props.hint ? `${id}-descriptio
 const password = computed(() => !props.multiline && props.type === 'password')
 const inputType = computed(() => password.value && reveal.value ? 'text' : props.type)
 const miuix = computed(() => engine.applied === 'miuix' && (props.multiline || props.type === 'text') ? engine.miuix?.MiuixInput : undefined)
-const konsta = computed(() => engine.applied === 'konsta' ? engine.konsta?.KonstaListInput : undefined)
 const nativeProps = computed(() => ({
   name: props.name,
   required: props.required,
@@ -41,14 +40,12 @@ const nativeProps = computed(() => ({
 
 // Forward the constraints and accessibility attributes that the library leaves off its inner field.
 function applyInputAttributes(root: HTMLElement) {
-  if (!miuix.value && !konsta.value) return
+  if (!miuix.value) return
   const input = root.querySelector('input, textarea')
   if (!input) return
   const extra = {
-    ...(miuix.value ? {
-      id, name: props.name, autocomplete: props.autocomplete, required: props.required,
-      maxlength: attrs.maxlength, minlength: attrs.minlength, pattern: attrs.pattern, inputmode: attrs.inputmode,
-    } : {}),
+    id, name: props.name, autocomplete: props.autocomplete, required: props.required,
+    maxlength: attrs.maxlength, minlength: attrs.minlength, pattern: attrs.pattern, inputmode: attrs.inputmode,
     rows: props.multiline ? props.rows : undefined,
     'aria-invalid': props.error ? 'true' : undefined,
     'aria-describedby': description.value,
@@ -66,15 +63,12 @@ function update(event: Event) {
 </script>
 
 <template>
-  <div v-field-input class="app-field" :class="{ 'library-field': miuix || konsta }"
+  <div v-field-input class="app-field" :class="{ 'library-field': miuix }"
     :data-invalid="Boolean(error)" @input="emit('input', $event)" @change="emit('change', $event)">
     <label :for="id" class="app-field-label">{{ label }}</label>
     <div class="app-input-wrap" :class="{ 'with-password-button': password }">
       <component :is="miuix" v-if="miuix" v-model="model" :single-line="!multiline"
         :placeholder="placeholder" :disabled="disabled" :readonly="readonly" />
-      <component :is="konsta" v-else-if="konsta" class="konsta-text-field" component="div" :input-id="id"
-        v-bind="{ ...$attrs, ...nativeProps }" :type="multiline ? 'textarea' : inputType"
-        :value="model" @input="update" />
       <component :is="multiline ? 'textarea' : 'input'" v-else :id="id" v-bind="{ ...$attrs, ...nativeProps }"
         :type="multiline ? undefined : inputType" :rows="multiline ? rows : undefined" :value="model"
         :aria-describedby="description" :aria-invalid="Boolean(error) || undefined" @input="update" />
@@ -88,6 +82,5 @@ function update(event: Event) {
 </template>
 
 <style scoped>
-.konsta-text-field :deep(textarea) { height: auto; resize: vertical; }
 .with-password-button :deep(input) { padding-inline-end: 3.35rem; }
 </style>

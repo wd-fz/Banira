@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { expect, test } from '@playwright/test'
 
-for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
+for (const engine of ['md3e', 'miuix', 'html']) {
   test('AI first-run settings, reviewed feedback and guided study in ' + engine, async ({ page, context }) => {
     const child = spawn('uv', ['run', '--directory', '../backend', 'python', '-m', 'tests.browser_ai', engine])
     let logs = ''
@@ -42,6 +42,8 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
       await page.getByRole('navigation', { name: '管理后台' }).getByRole('link', { name: 'AI 服务' }).click()
       await button('添加模型').click()
       await field('模型名称').fill('school-model')
+      await expect(page.getByRole('combobox', { name: '推理强度' })).toHaveValue('default')
+      await page.getByRole('combobox', { name: '推理强度' }).selectOption('high')
       await field('API 基础地址').fill(api)
       await field('API 密钥').fill('synthetic-model-key')
       await check('使用受信任的内网或本机模型')
@@ -85,6 +87,7 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
         await expect(field('代理用户名（可选）')).toHaveValue('school')
       }
       await expect(field('模型名称')).toHaveValue('school-model')
+      await expect(page.getByRole('combobox', { name: '推理强度' })).toHaveValue('high')
       await button('查看用量与费用').click()
       await expect(page.getByText(/预估费用.*0.0006/)).toBeVisible()
       await expect(page.getByText('本月模型配额')).toBeVisible()

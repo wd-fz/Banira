@@ -16,6 +16,7 @@ from ..auth import (
     preferences,
     rate_limit,
     revoke_sessions,
+    student_session,
     user_info,
     verify_login,
 )
@@ -32,6 +33,10 @@ class Login(Input):
     password: Password
 
 
+class StudentActivity(Input):
+    key: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
 class Profile(Input):
     displayName: Name
 
@@ -42,11 +47,21 @@ class PasswordChange(Input):
 
 
 class Appearance(Input):
-    uiEngine: Literal["md3e", "miuix", "konsta", "html"] | None = Field(
+    uiEngine: Literal["md3e", "miuix", "html"] | None = Field(
         default=None, description="界面引擎。旧客户端省略此字段时保留已保存的引擎，响应总会返回当前引擎。"
     )
     colorMode: Literal["system", "light", "dark"]
-    accent: Literal["violet", "teal", "blue"]
+    accent: str = Field(pattern=r"^(violet|teal|blue|#[0-9a-fA-F]{6})$", description="预设主题色或六位十六进制种子色。")
+    colorStyle: Literal[
+        "tonalSpot", "neutral", "vibrant", "expressive", "rainbow", "fruitSalad", "monochrome", "fidelity", "content"
+    ] = "tonalSpot"
+    colorSpec: Literal["2021", "2025"] = Field(
+        default="2025", description="首选规范。柔和、中性、鲜艳、表现力支持 2025，其他风格使用 2021。"
+    )
+    contrast: int = Field(default=0, ge=0, le=100, description="Material 对比度增强百分比，0 为标准。")
+    pureBlack: bool = False
+    miuixMonet: bool = False
+    fontScale: int = Field(default=100, ge=90, le=125, multiple_of=5, description="界面字号百分比。")
     animations: bool
 
     @model_validator(mode="before")
@@ -78,6 +93,13 @@ def logout():
     begin_write()
     close_session()
     return {"message": "已退出登录。"}
+
+
+@bp.post("/auth/activity")
+@write
+@role_required("student", initial=True)
+def activity():
+    return student_session(activity_key=payload(StudentActivity).key)
 
 
 @bp.get("/auth/me")
@@ -134,7 +156,14 @@ def set_appearance():
     if body.uiEngine is not None:
         setting.ui_engine = body.uiEngine
     setting.color_mode = body.colorMode
-    setting.accent = body.accent
+    setting.accent = body.accent.lower()
+    # Old tabs and the minimal interface can send just the original fields.
+    for field, column in (
+        ("colorStyle", "color_style"), ("colorSpec", "color_spec"), ("contrast", "contrast"),
+        ("pureBlack", "pure_black"), ("miuixMonet", "miuix_monet"), ("fontScale", "font_scale"),
+    ):
+        if field in body.model_fields_set:
+            setattr(setting, column, getattr(body, field))
     setting.animations = body.animations
     db.session.flush()
     return preferences(current_user.id)

@@ -11,10 +11,6 @@ const schemes = {
     spatial: { fast: [800, .6], default: [380, .8], slow: [200, .8] },
     effects: { fast: [3800, 1], default: [1600, 1], slow: [800, 1] },
   },
-  konsta: {
-    spatial: { fast: response(.30, .78), default: response(.45, .98), slow: response(.50, 1) },
-    effects: { fast: [3000, 1], default: [1350, 1], slow: [700, 1] },
-  },
   miuix: {
     spatial: { fast: response(.26, .88), default: response(.36, .94), slow: response(.42, .98) },
     effects: { fast: [3600, 1], default: [1550, 1], slow: [760, 1] },

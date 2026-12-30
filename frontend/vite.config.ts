@@ -64,7 +64,7 @@ const scopeEngineUtilities: Plugin = {
   postcssPlugin: 'banira-engine-utilities',
   Once(root, { result }) {
     const engine = result.opts.from?.replaceAll('\\', '/')
-      .match(/\/ui\/engines\/(md3e|konsta)\/(?:styles|library)\.css(?:\?.*)?$/)?.[1]
+      .match(/\/ui\/engines\/(md3e)\/styles\.css(?:\?.*)?$/)?.[1]
     if (!engine) return
     root.walkAtRules('layer', layer => {
       if (layer.params !== 'utilities') return

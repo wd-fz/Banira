@@ -46,7 +46,7 @@ function add() {
   const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')
   const profiles = form.value.profiles
   profiles.push(draftProfile({
-    id, name: '教学模型 ' + (profiles.length + 1), baseUrl: '', model: '', local: false, moderationModel: '',
+    id, name: '教学模型 ' + (profiles.length + 1), baseUrl: '', model: '', reasoningEffort: 'default', local: false, moderationModel: '',
     proxyUrl: '', proxyLocal: false, proxyUser: '', hasApiKey: false, hasProxyPassword: false, locked: false,
     timeoutSeconds: 20, maxOutputTokens: 2500, dailyPerUser: form.value.dailyPerUser, monthlyRequests: form.value.monthlyRequests,
     inputPrice: null, outputPrice: null, currency: 'CNY',

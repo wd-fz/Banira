@@ -8,7 +8,5 @@ const engine = useUiEngine()
 
 <template>
   <MChip v-if="engine.applied === 'md3e'" class="app-chip" :tone="tone"><slot /></MChip>
-  <component :is="engine.konsta.KonstaChip" v-else-if="engine.applied === 'konsta' && engine.konsta" component="span"
-    class="app-chip konsta-chip" :data-tone="tone ?? 'neutral'"><slot /></component>
   <span v-else class="app-chip ui-chip" :data-tone="tone ?? 'neutral'"><slot /></span>
 </template>

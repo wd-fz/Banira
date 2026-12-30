@@ -9,7 +9,7 @@ async function login(page: Page, username: string) {
   await page.getByRole('button', { name: '登录', exact: true }).click()
 }
 
-for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
+for (const engine of ['md3e', 'miuix', 'html']) {
   test('Teacher manages an MCP client in ' + engine, async ({ page, request, baseURL }) => {
     test.setTimeout(60_000)
     await page.setViewportSize({ width: engine === 'html' ? 320 : 390, height: 850 })

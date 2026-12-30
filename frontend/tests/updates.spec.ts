@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { AddressInfo } from 'node:net'
 import { createServer } from 'vite'
 
-for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
+for (const engine of ['md3e', 'miuix', 'html']) {
   test('system updates render at 390 px with the ' + engine + ' interface', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
