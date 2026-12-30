@@ -293,6 +293,8 @@ jobs:
       - run: bash scripts/setup_test_compose.sh
       - run: cargo +stable build --release --locked --manifest-path deploy/rust/Cargo.toml
       - run: bash scripts/verify_experience_offline.sh "$PWD/deploy/rust/target/release/banira" sqlite "${{ matrix.platform.arch }}"
+        env:
+          BANIRA_CI_RELEASE_TOKEN: ${{ github.token }}
 
   operations:
     needs: plan

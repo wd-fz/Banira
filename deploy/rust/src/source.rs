@@ -19,6 +19,18 @@ pub const REPOSITORY: &str = "wd-fz/Banira";
 pub const API: &str = "https://api.github.com/repos/wd-fz/Banira/releases";
 pub const DOWNLOAD: &str = "https://github.com/wd-fz/Banira/releases/download";
 
+// Only the initial GitHub release-by-tag lookup may use the runner's read token.
+// Never attach it to a redirect, mirror, asset or registry request.
+fn accepts_release_token(url: &Url, hop: usize, mirror: Option<&Url>) -> bool {
+    hop == 0
+        && mirror.is_none()
+        && url
+            .as_str()
+            .strip_prefix(API)
+            .and_then(|path| path.strip_prefix("/tags/"))
+            .is_some_and(|version| tag(version).is_ok())
+}
+
 #[derive(Clone, Copy, Default, ValueEnum)]
 pub enum Channel {
     #[default]
@@ -141,7 +153,7 @@ impl Source {
         self.policy.allow_download()?;
         let client = self.network.client()?;
         let mut url = Url::parse(uri).map_err(|_| Error::new("UNTRUSTED_SOURCE", 3))?;
-        for _ in 0..5 {
+        for hop in 0..5 {
             let cache = mirror.is_some_and(|cache| {
                 url.origin() == cache.origin()
                     && url
@@ -170,6 +182,12 @@ impl Source {
                 return fail("UNTRUSTED_SOURCE", 3);
             }
             let mut request = client.get(url.clone());
+            if accepts_release_token(&url, hop, mirror)
+                && let Ok(token) = std::env::var("BANIRA_CI_RELEASE_TOKEN")
+                && !token.is_empty()
+            {
+                request = request.bearer_auth(token);
+            }
             if let Some(etag) = etag.filter(|_| offset != 0) {
                 request = request
                     .header(reqwest::header::RANGE, format!("bytes={offset}-"))
@@ -436,4 +454,30 @@ pub fn optional_copy(source: &Path, destination: &Path) -> Result<()> {
         copy_private(source, destination)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_token_is_limited_to_direct_repository_tag_metadata() {
+        let tag_url = Url::parse(&format!("{API}/tags/v0.4.0")).unwrap();
+        assert!(accepts_release_token(&tag_url, 0, None));
+        assert!(!accepts_release_token(&tag_url, 1, None));
+        assert!(!accepts_release_token(&tag_url, 0, Some(&tag_url)));
+        for url in [
+            API,
+            "https://api.github.com/repos/wd-fz/Banira/releases/tags/v0.4.0?x=1",
+            "https://api.github.com/repos/wd-fz/Banira/releases/tags/v0.4.0/other",
+            "https://api.github.com/repos/other/Banira/releases/tags/v0.4.0",
+            "https://api.github.com.example.org/repos/wd-fz/Banira/releases/tags/v0.4.0",
+            "http://api.github.com/repos/wd-fz/Banira/releases/tags/v0.4.0",
+            "https://github.com/wd-fz/Banira/releases/download/v0.4.0/release-manifest.json",
+            "https://release-assets.githubusercontent.com/file",
+            "https://ghcr.io/v2/wd-fz/banira/manifests/v0.4.0",
+        ] {
+            assert!(!accepts_release_token(&Url::parse(url).unwrap(), 0, None));
+        }
+    }
 }

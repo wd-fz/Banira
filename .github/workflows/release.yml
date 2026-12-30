@@ -591,6 +591,7 @@ jobs:
           path: managed-proxy
       - name: Install, update and restore in the disconnected target namespace
         env:
+          BANIRA_CI_RELEASE_TOKEN: ${{ github.token }}
           BANIRA_CI_PROXY: ${{ github.workspace }}/managed-proxy
           BANIRA_CI_RECEIPT: ${{ github.workspace }}/receipt/evidence.json
         run: |
@@ -1064,6 +1065,8 @@ jobs:
       - run: bash scripts/setup_test_compose.sh
       - run: sudo apt-get update && sudo apt-get install -y nginx
       - name: Test the final tarball without Internet on native Docker
+        env:
+          BANIRA_CI_RELEASE_TOKEN: ${{ github.token }}
         run: bash scripts/verify_prebuilt.sh "$PWD/release/banira-linux-$ARCH" "$ARCH" "$VARIANT"
       - name: Record disconnected package and import measurements
         run: |

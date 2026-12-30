@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Keep the job's read token private to the online bundle preparation below.
+export -n BANIRA_CI_RELEASE_TOKEN
 umask 077
 native=$(realpath "${1:?native CLI}")
 database=${2:-sqlite}
@@ -68,7 +70,8 @@ if [[ $baseline == v0.3.0 ]]; then
   compatibility=(--compatibility-cli "$native")
 fi
 for attempt in 1 2 3 4; do
-  if "$native" --root "$root" bundle create --version "$baseline" --arch "$arch" \
+  if BANIRA_CI_RELEASE_TOKEN="${BANIRA_CI_RELEASE_TOKEN:-}" \
+    "$native" --root "$root" bundle create --version "$baseline" --arch "$arch" \
     "${compatibility[@]}" --output "$work/offline" > "$work/bundle-preparation.json"; then
     cat "$work/bundle-preparation.json"
     break
@@ -79,6 +82,7 @@ for attempt in 1 2 3 4; do
   fi
   sleep "$((attempt * 8))"
 done
+unset BANIRA_CI_RELEASE_TOKEN
 if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   case "$arch" in
     amd64) prior_sha=01d1c986403018076b6fbf3c7e9bd91f7bf274ebe5938e9eb682483962619bd0 ;;
