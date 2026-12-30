@@ -1,7 +1,7 @@
 @layer theme, base, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/components/M{Alert,Button,Chip,Icon,IconButton,Pagination,ProgressBar,SegmentedButton,Spinner,Switch,TextField}.vue";
+@source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/components/M{Alert,Button,Chip,Icon,IconButton,Pagination,ProgressBar,SegmentedButton,Slider,Spinner,Switch,TextField}.vue";
 @source "../../../../node_modules/@m3ui-vue/m3ui-vue/src/composables/_fieldLayout.ts";
 
 /* Google Material Symbols subset for status and page navigation. */
@@ -25,11 +25,11 @@
   --color-on-primary: var(--app-on-primary);
   --color-primary-container: var(--app-primary-container);
   --color-on-primary-container: var(--app-on-primary-container);
-  --color-secondary: var(--app-primary);
+  --color-secondary: var(--app-secondary);
   --color-secondary-container: var(--app-secondary-container);
   --color-on-secondary-container: var(--app-on-secondary-container);
-  --color-tertiary-container: var(--app-gold);
-  --color-on-tertiary-container: var(--app-on-gold);
+  --color-tertiary-container: var(--app-tertiary-container);
+  --color-on-tertiary-container: var(--app-on-tertiary-container);
   --color-success-container: var(--app-mint);
   --color-on-success-container: var(--app-on-mint);
   --color-success: var(--app-on-mint);
@@ -56,25 +56,7 @@
 }
 
 [data-ui-engine="md3e"] {
-  --app-primary: #5c4496;
-  --app-on-primary: #fff;
-  --app-primary-container: #ebe5fa;
-  --app-on-primary-container: #35225f;
-  --app-secondary-container: #ebe9f3;
-  --app-on-secondary-container: #37304a;
-  --app-surface: #f5f5f8;
-  --app-paper: #fff;
-  --app-surface-low: #fafafc;
-  --app-surface-container: #eeeef3;
-  --app-surface-high: #e2e2e9;
-  --app-on-surface: #1c1b22;
-  --app-muted: #575663;
-  --app-outline: #7c7b89;
-  --app-border: #dedee6;
-  --app-error: #a1242c;
-  --app-on-error: #fff;
-  --app-error-container: #ffebea;
-  --app-on-error-container: #861e26;
+  /* Feedback keeps its meaning even with a monochrome or red seed. */
   --app-mint: #dcf2e6;
   --app-on-mint: #205642;
   --app-gold: #ffecc7;
@@ -88,41 +70,8 @@
   color-scheme: light;
 }
 
-[data-ui-engine="md3e"][data-accent="teal"] {
-  --app-primary: #176652;
-  --app-primary-container: #cdeee1;
-  --app-on-primary-container: #0b4537;
-  --app-secondary-container: #e3efea;
-  --app-on-secondary-container: #274a3f;
-}
-[data-ui-engine="md3e"][data-accent="blue"] {
-  --app-primary: #345d99;
-  --app-primary-container: #dfe9fb;
-  --app-on-primary-container: #1c3b67;
-  --app-secondary-container: #e6ecf6;
-  --app-on-secondary-container: #2c4062;
-}
 [data-ui-engine="md3e"][data-color-mode="dark"] {
   color-scheme: dark;
-  --app-primary: #d0bcff;
-  --app-on-primary: #33205a;
-  --app-primary-container: #403160;
-  --app-on-primary-container: #ece2ff;
-  --app-secondary-container: #34313f;
-  --app-on-secondary-container: #e9e4f6;
-  --app-surface: #131217;
-  --app-paper: #1c1b21;
-  --app-surface-low: #212027;
-  --app-surface-container: #292830;
-  --app-surface-high: #35343e;
-  --app-on-surface: #eeedf3;
-  --app-muted: #bcbac7;
-  --app-outline: #928f9f;
-  --app-border: #37363f;
-  --app-error: #ffb4ab;
-  --app-on-error: #57151a;
-  --app-error-container: #4a2125;
-  --app-on-error-container: #ffc6c0;
   --app-mint: #1f3f32;
   --app-on-mint: #a9e8cb;
   --app-gold: #43351e;
@@ -130,23 +79,6 @@
   --app-blue: #293b54;
   --app-on-blue: #c5dfff;
 }
-[data-ui-engine="md3e"][data-color-mode="dark"][data-accent="teal"] {
-  --app-primary: #a4e4cf;
-  --app-on-primary: #073f32;
-  --app-primary-container: #1f4a3c;
-  --app-on-primary-container: #d1fff1;
-  --app-secondary-container: #2a3834;
-  --app-on-secondary-container: #d8f3e9;
-}
-[data-ui-engine="md3e"][data-color-mode="dark"][data-accent="blue"] {
-  --app-primary: #b5d0ff;
-  --app-on-primary: #17375f;
-  --app-primary-container: #28426c;
-  --app-on-primary-container: #e1ecff;
-  --app-secondary-container: #2b3442;
-  --app-on-secondary-container: #e0ebff;
-}
-
 [data-ui-engine="md3e"] {
   .m3-ripple-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
   .m3-ripple { position: absolute; border-radius: 50%; animation: banira-ripple var(--effects-default-component) var(--effects-default) forwards; }

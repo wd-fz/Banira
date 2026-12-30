@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -84,6 +85,9 @@ def config(overrides=None):
         "PROXY_HOPS": int(os.getenv("BANIRA_PROXY_HOPS", "0")),
         "SCHOOL_ZONE": os.getenv("BANIRA_TIME_ZONE", "Asia/Shanghai"),
         "SESSION_HOURS": 12,
+        "STUDENT_IDLE_SECONDS": 300,
+        "PERMANENT_SESSION_LIFETIME": timedelta(days=30),
+        "SESSION_REFRESH_EACH_REQUEST": False,
         "RESOURCE_TTL": 7200,
         "MAX_JSON_BYTES": 2 * 1024 * 1024,
         "MAX_ZIP_BYTES": 20 * 1024 * 1024,

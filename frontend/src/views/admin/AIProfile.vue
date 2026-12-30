@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { ProfileDraft } from '../../app/aiAdmin'
+import { reasoningOptions, type ProfileDraft } from '../../app/aiAdmin'
 import EditorField from '../teacher/editor/EditorField.vue'
 
 defineProps<{ lite?: boolean }>()
@@ -29,7 +29,11 @@ const limits = {
   <label><input v-model="item.local" type="checkbox" @change="item.clearKey = false"> 使用受信任的内网或本机模型</label>
   <label v-if="item.hasApiKey && item.local"><input v-model="item.clearKey" type="checkbox"> 清除已保存的 API 密钥</label>
   <p v-if="item.local" class="muted">只允许私有网络和回环地址。HTTP 不加密，请优先使用 HTTPS。容器内的 localhost 指向容器自身。</p>
-  <EditorField v-model="item.moderationModel" :lite="lite" label="内容审核模型（学生助手必填）" :maxlength="120" placeholder="同一服务的 /moderations 模型 ID" />
+  <div class="form-grid">
+    <EditorField v-model="item.reasoningEffort" :lite="lite" label="推理强度" :options="[...reasoningOptions]" />
+    <EditorField v-model="item.moderationModel" :lite="lite" label="内容审核模型（学生助手必填）" :maxlength="120" placeholder="同一服务的 /moderations 模型 ID" />
+  </div>
+  <p class="muted">跟随模型时沿用服务商默认设置。提高强度可能增加等待时间和费用，推理也会占用输出额度。不同模型支持的档位不同，请先测试连接。</p>
   <label><input v-model="item.proxy" type="checkbox"> 使用网络代理</label>
   <section v-if="item.proxy" class="stack" aria-label="网络代理">
     <p>通过 HTTP 或 HTTPS 代理建立 CONNECT 隧道，模型地址必须使用 HTTPS。代理故障时不会自动直连。</p>

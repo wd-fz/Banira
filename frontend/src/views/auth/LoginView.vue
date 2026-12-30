@@ -31,6 +31,7 @@ async function login() {
         </div>
       </div>
       <form class="stack" @submit.prevent="login">
+        <p v-if="controller.studentSession?.notice.value" role="status">{{ controller.studentSession.notice.value }}</p>
         <AppTextField v-model="username" label="账号" name="username" autocomplete="username" required maxlength="100"
           :error="fieldError.username" :disabled="pending" />
         <AppTextField v-model="password" label="密码" type="password" name="password" autocomplete="current-password" required

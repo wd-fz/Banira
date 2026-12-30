@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('authoring creates a version with safe rich content across the four interfaces', async ({ page, context }) => {
+test('authoring creates a version with safe rich content across all three interfaces', async ({ page, context }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const external: string[] = []
   await context.route('**/*', route => {
@@ -53,7 +53,7 @@ test('authoring creates a version with safe rich content across the four interfa
   await expect(preview.getByRole('status')).toContainText('6')
   await expect(preview.getByRole('status')).not.toContainText('输入提示')
   await page.getByRole('button', { name: /^1\. 计算/ }).click()
-  for (const [label, engine] of [['Miuix', 'miuix'], ['iOS', 'konsta']]) {
+  for (const [label, engine] of [['Miuix', 'miuix'], ['MD3E', 'md3e']]) {
     await button('外观').click()
     await page.getByRole('dialog', { name: '外观' }).getByText(label!, { exact: true }).click()
     await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', engine!)

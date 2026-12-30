@@ -14,9 +14,11 @@ declare module 'vue-router' {
   }
 }
 
+export const loadLogin = () => import('../views/auth/LoginView.vue')
+
 const routes = [
   { path: '/', redirect: { name: 'login' } },
-  { path: '/login', name: 'login', component: () => import('../views/auth/LoginView.vue'), meta: { title: '登录', bare: true } },
+  { path: '/login', name: 'login', component: loadLogin, meta: { title: '登录', bare: true } },
   { path: '/appearance', name: 'appearance', component: () => import('../views/settings/SettingsView.vue'), meta: { title: '外观设置', bare: true } },
   { path: '/change-password', name: 'change-password', component: () => import('../views/auth/PasswordView.vue'), meta: { title: '修改初始密码', bare: true } },
   ...adminRoutes,

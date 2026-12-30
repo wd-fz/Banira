@@ -370,22 +370,32 @@ def test_ui_engine_preference_defaults_and_survives_old_clients(app):
     assert teacher.get("/api/v1/auth/me").json["appearance"]["uiEngine"] == "md3e"
     assert teacher.get("/api/v1/me/preferences").json["uiEngine"] == "md3e"
 
-    chosen = {"uiEngine": "konsta", "colorMode": "dark", "accent": "blue", "animations": True}
+    options = {
+        "colorStyle": "vibrant", "colorSpec": "2021", "contrast": 65, "pureBlack": True,
+        "miuixMonet": True, "fontScale": 115,
+    }
+    chosen = {"uiEngine": "miuix", "colorMode": "dark", "accent": "#ba2677", "animations": True, **options}
     saved = change(teacher, "PUT", "/me/preferences", json={**chosen, "material": "liquid"})
     assert saved.status_code == 200, saved.json
     assert saved.json == chosen
+    assert teacher.get("/api/v1/auth/me").json["appearance"] == chosen
 
     # A client that predates engines leaves the stored engine as it was.
     legacy = change(teacher, "PUT", "/me/preferences", json={"colorMode": "light", "accent": "teal", "animations": False})
     assert legacy.json == {
-        "uiEngine": "konsta", "colorMode": "light", "accent": "teal", "animations": False
+        "uiEngine": "miuix", "colorMode": "light", "accent": "teal", "animations": False, **options,
     }
-    assert teacher.get("/api/v1/auth/me").json["appearance"]["uiEngine"] == "konsta"
+    assert teacher.get("/api/v1/auth/me").json["appearance"]["uiEngine"] == "miuix"
 
-    unknown = change(teacher, "PUT", "/me/preferences", json={**chosen, "uiEngine": "cupertino"})
-    assert unknown.status_code == 422
+    for invalid in (
+        {"uiEngine": "konsta"}, {"uiEngine": "cupertino"}, {"accent": "red"}, {"accent": "#ab3"},
+        {"accent": "#013af3;display:none"}, {"accent": "#000000\n"}, {"colorStyle": "other"},
+        {"colorSpec": "2026"}, {"contrast": -1}, {"contrast": 101}, {"contrast": True},
+        {"fontScale": 80}, {"fontScale": 107}, {"fontScale": 130}, {"miuixMonet": 1}, {"pureBlack": "false"},
+    ):
+        assert change(teacher, "PUT", "/me/preferences", json={**chosen, **invalid}).status_code == 422, invalid
     assert change(teacher, "PUT", "/me/preferences", json={**chosen, "unexpected": True}).status_code == 422
-    assert teacher.get("/api/v1/me/preferences").json["uiEngine"] == "konsta"
+    assert teacher.get("/api/v1/me/preferences").json == legacy.json
 
     html = change(teacher, "PUT", "/me/preferences", json={**chosen, "uiEngine": "html"})
     assert html.status_code == 200, html.json
@@ -410,5 +420,7 @@ def test_remove_retired_material_from_existing_preferences(app):
         assert "ui_material" not in {column["name"] for column in inspect(db.engine).get_columns("user_preferences")}
     teacher = sign_in(app, "prior-theme-teacher")
     assert teacher.get("/api/v1/me/preferences").json == {
-        "uiEngine": "konsta", "colorMode": "dark", "accent": "teal", "animations": False,
+        "uiEngine": "md3e", "colorMode": "dark", "accent": "teal", "animations": False,
+        "colorStyle": "tonalSpot", "colorSpec": "2025", "contrast": 0, "pureBlack": False,
+        "miuixMonet": False, "fontScale": 100,
     }

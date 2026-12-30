@@ -81,7 +81,9 @@ def probe():
     identity, config = prepare_probe()
     db.session.remove()
     adapter = OpenAICompatible(configured_endpoint(config), config)
-    adapter.max_tokens = min(adapter.max_tokens, 128)
+    # Even a one-word reply can require more than 128 reasoning tokens.
+    budget = 128 if adapter.reasoning_effort in {"default", "none"} else 1024
+    adapter.max_tokens = min(adapter.max_tokens, budget)
     model = metering.Metered(adapter, identity, config)
     start = monotonic()
     review = bool(adapter.moderation_model)
@@ -93,6 +95,8 @@ def probe():
         write(metering.close_meter)(identity, "FAILED")
         raise ApiError(422, error.code, {
             "AI_AUTH_ERROR": "模型服务拒绝认证，请检查 API 密钥和访问权限。",
+            "AI_REASONING_REJECTED": "服务商拒绝了请求。请检查模型、推理强度和输出参数，或选择「跟随模型」重试。",
+            "AI_OUTPUT_LIMIT": "回复超出测试上限。请降低推理强度或检查最大输出设置。",
             "AI_MODEL_NOT_FOUND": "请检查模型名称和 API 基础路径是否正确。",
             "AI_PROXY_BLOCKED": "代理主机的网络范围与设置不符，请检查内网选项。",
             "AI_PROXY_ERROR": "代理连接或 TLS 验证失败，请检查代理地址、认证和 CONNECT 权限。",

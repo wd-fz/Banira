@@ -32,7 +32,12 @@ class Model(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != "Bearer " + KEY:
             self.send_error(401, "never return upstream text")
             return
-        if self.path.endswith("/moderations"):
+        if body.get("model") == "reject-reasoning" and "reasoning_effort" in body:
+            self.send_error(400, "never return upstream text")
+            return
+        if body.get("model") == "truncated":
+            data = {"choices": [{"finish_reason": "length", "message": {"content": "partial"}}]}
+        elif self.path.endswith("/moderations"):
             data = {"results": [{"flagged": False}]}
         else:
             text = json.dumps(DOCUMENT) if "response_format" in body else "OK"
@@ -91,10 +96,14 @@ def test_online_configuration_is_shared_sealed_and_metered(app):
                   "school": {"profiles": [], "routes": {}, "dailyPerUser": 4, "monthlyRequests": 10,
                              "pendingLimit": 1, "retentionHours": 2}}).status_code == 403
     with service(Model) as server:
-        first = profile(server.url, dailyPerUser=1)
-        second = profile(server.url, id="second", name="学习", model="tutor", moderationModel="review")
+        first = profile(server.url, dailyPerUser=1, reasoningEffort="low")
+        second = profile(server.url, id="second", name="学习", model="tutor", moderationModel="review",
+                         reasoningEffort="high")
         assert probe(client, {**first, "apiKey": "invalid"}).json["error"]["code"] == "AI_AUTH_ERROR"
         assert probe(client, second).status_code == 200
+        assert server.seen[-2][2]["reasoning_effort"] == "high"
+        assert server.seen[-2][2]["max_completion_tokens"] == 1024
+        assert "reasoning_effort" not in server.seen[-1][2]
         assert not get(client)["school"]["managed"]
         routes = {"generation": "first", "learning": "second"}
         assert save(client, [first], studentApproved=True).status_code == 422
@@ -102,6 +111,7 @@ def test_online_configuration_is_shared_sealed_and_metered(app):
         data = get(client)
         assert data["revision"] == 1 and data["school"]["managed"] and data["enabled"]
         assert data["school"]["profiles"][0]["hasApiKey"] and KEY not in json.dumps(data)
+        assert [p["reasoningEffort"] for p in data["school"]["profiles"]] == ["low", "high"]
         assert save(client, [first]).status_code == 409
         queued = change(teacher, "POST", GENERATIONS, json=REQUIREMENTS)
         assert queued.status_code == 202
@@ -117,6 +127,9 @@ def test_online_configuration_is_shared_sealed_and_metered(app):
         assert change(student, "POST", f"{CONVERSATIONS}/{convo}/messages", json=question).status_code == 202
         process_one(worker)
         assert [p[2]["model"] for p in server.seen[-4:]] == ["classroom", "review", "tutor", "review"]
+        assert [p[2].get("reasoning_effort") for p in server.seen[-4:]] == ["low", None, "high", None]
+        assert server.seen[-4][2]["response_format"] == {"type": "json_object"}
+        assert server.seen[-2][2]["max_completion_tokens"] == 2500
         assert change(student, "DELETE", f"{CONVERSATIONS}/{convo}").status_code == 200
         usage = get(client)["usage"]
         assert usage["schoolRequests"] == 2
@@ -371,3 +384,46 @@ def test_tunnel_verifies_original_host_and_keeps_dns_pinned(app, tls, monkeypatc
         assert response.json["error"]["code"] == "AI_PROXY_ERROR"
         assert len(proxy.seen) == 2 and len(model.seen) == 1
         assert looked_up == ["localhost", "other.example.test"]
+
+
+def test_effort_modes_legacy_profiles_and_rejected_requests(app):
+    client = admin(app)
+    with service(Model) as server:
+        original = profile(server.url, maxOutputTokens=512)
+        assert probe(client, original).status_code == 200
+        default = server.seen[-1][2]
+        assert default["max_tokens"] == 128
+        assert "reasoning_effort" not in default and "max_completion_tokens" not in default
+        for effort in ("none", "minimal", "low", "medium", "high", "xhigh", "max"):
+            assert probe(client, {**original, "reasoningEffort": effort}).status_code == 200
+            request = server.seen[-1][2]
+            assert request["reasoning_effort"] == effort and "max_tokens" not in request
+            assert request["max_completion_tokens"] == (128 if effort == "none" else 512)
+
+        invalid = {**original, "reasoningEffort": "unlimited"}
+        count = len(server.seen)
+        assert probe(client, invalid).status_code == 422
+        assert save(client, [invalid]).status_code == 422
+        assert len(server.seen) == count
+        for name, code in (("reject-reasoning", "AI_REASONING_REJECTED"), ("truncated", "AI_OUTPUT_LIMIT")):
+            response = probe(client, {**original, "model": name, "reasoningEffort": "medium"})
+            assert response.status_code == 422 and response.json["error"]["code"] == code
+            assert b"upstream text" not in response.data
+        assert len(server.seen) == count + 2
+
+        assert save(client, [original]).status_code == 200
+        with app.app_context():
+            row = db.session.get(AiConfiguration, 1)
+            previous = dict(row.settings["profiles"][0])
+            previous.pop("reasoningEffort")
+            row.settings = {**row.settings, "profiles": [previous]}
+            db.session.commit()
+            assert configuration.resolve("generation")["AI_REASONING_EFFORT"] == "default"
+        assert get(client)["school"]["profiles"][0]["reasoningEffort"] == "default"
+        old_tab = {**original, "apiKey": None}
+        assert save(client, [{**old_tab, "reasoningEffort": "medium"}], revision=1).status_code == 200
+        assert save(client, [old_tab], revision=2).status_code == 200
+        assert probe(client, old_tab, revision=3).status_code == 200
+        assert server.seen[-1][2]["reasoning_effort"] == "medium"
+        assert probe(client, {**old_tab, "reasoningEffort": "default"}, revision=3).status_code == 200
+        assert "reasoning_effort" not in server.seen[-1][2]

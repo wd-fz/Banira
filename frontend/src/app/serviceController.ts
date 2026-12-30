@@ -1,3 +1,4 @@
+import { createStudentSession } from './studentSession'
 import { teacherMcp } from './mcp'
 import { ref, shallowRef, watch } from 'vue'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded, Router } from 'vue-router'
@@ -183,6 +184,15 @@ export function createServiceController(router: Router, options: {
     viewer.value = account
     return clearing.catch(() => undefined)
   }
+
+  const studentSession = options.operationsIdentity ? undefined : createStudentSession(viewer, api,
+    () => { void draft?.save().catch(() => undefined) },
+    () => {
+      api.resetToken()
+      void setIdentity(null)
+      void router.replace({ name: 'login' })
+    },
+  )
 
   function disposeAttempt() {
     bridge.attach(null)
@@ -394,6 +404,7 @@ export function createServiceController(router: Router, options: {
         return {}
       case 'logout':
         await api.change('/auth/logout', 'POST')
+        studentSession?.notifyLogout()
         api.resetToken()
         await setIdentity(null)
         return {}
@@ -770,7 +781,7 @@ export function createServiceController(router: Router, options: {
   }])) as UiController['pages']
 
   const controller: UiController = {
-    viewer, pages, preparePage, requestSubmit,
+    viewer, pages, preparePage, requestSubmit, studentSession,
     operations: Boolean(options.operationsIdentity),
     mcp: options.operationsIdentity ? undefined : teacherMcp(api),
     async download(path) {

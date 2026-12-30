@@ -3,6 +3,7 @@ export {
   MiuixButton,
   MiuixInput,
   MiuixProgressIndicator,
+  MiuixSlider,
   MiuixSwitch,
   MiuixTabRow,
   MiuixTopAppBar,

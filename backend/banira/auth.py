@@ -13,7 +13,7 @@ from .ops_permit import actor as ops_actor
 from .ops_permit import gate as ops_gate
 from .settings import current_settings
 
-UI_ENGINES = ("md3e", "miuix", "konsta", "html")
+UI_ENGINES = ("md3e", "miuix", "html")
 
 # Shared by teacher-created and teacher-reset student accounts.
 STUDENT_INITIAL_PASSWORD = "123456"
@@ -53,17 +53,25 @@ def new_session(user):
         old.revoked_at = now()
     token = secrets.token_urlsafe(32)
     start = now()
+    persistent = user.role == "teacher" and not user.must_change_password
+    lifetime = timedelta(hours=current_app.config["SESSION_HOURS"])
+    if persistent:
+        lifetime = current_app.permanent_session_lifetime
+    elif user.role == "student":
+        lifetime = min(lifetime, timedelta(seconds=current_app.config["STUDENT_IDLE_SECONDS"]))
     db.session.add(
         AuthSession(
             id=digest(token),
             user_id=user.id,
             version=user.session_version,
             created_at=start,
-            expires_at=start + timedelta(hours=current_app.config["SESSION_HOURS"]),
+            expires_at=start + lifetime,
         )
     )
     db.session.commit()
     session.clear()
+    # Persist the same revocable session, never a secondary Flask-Login remember token.
+    session.permanent = persistent
     login_user(user, remember=False, fresh=True)
     session["sid"] = token
 
@@ -89,6 +97,24 @@ def load_user(user_id):
     if not user or not user.active or user.session_version != record.version:
         return None
     return user
+
+
+def student_session(*, activity_key=None):
+    """Read the actual server deadline. Only the explicit, CSRF-protected activity route moves it."""
+    record = db.session.get(AuthSession, digest(session["sid"]))
+    current = now()
+    if not record or record.revoked_at or record.expires_at <= current:
+        raise ApiError(401, "LOGIN_REQUIRED", "登录已过期，请重新登录。")
+    # This non-credential identifier stops a stale tab extending a newer login, even for the same pupil.
+    key = digest("student-activity:" + record.id)
+    if activity_key is not None:
+        if activity_key != key:
+            raise ApiError(401, "SESSION_CHANGED", "账号会话已切换，请重新登录。")
+        record.expires_at = min(
+            current + timedelta(seconds=current_app.config["STUDENT_IDLE_SECONDS"]),
+            record.created_at + timedelta(hours=current_app.config["SESSION_HOURS"]),
+        )
+    return {"key": key, "remainingMs": max(0, int((record.expires_at - current).total_seconds() * 1000))}
 
 
 def require_teaching_writer(owner_id):
@@ -208,6 +234,12 @@ def preferences(user_id):
         "uiEngine": setting.ui_engine if setting and setting.ui_engine in UI_ENGINES else "md3e",
         "colorMode": setting.color_mode if setting else "system",
         "accent": setting.accent if setting else "violet",
+        "colorStyle": setting.color_style if setting else "tonalSpot",
+        "colorSpec": setting.color_spec if setting else "2025",
+        "contrast": setting.contrast if setting else 0,
+        "pureBlack": setting.pure_black if setting else False,
+        "miuixMonet": setting.miuix_monet if setting else False,
+        "fontScale": setting.font_scale if setting else 100,
         "animations": setting.animations if setting else True,
     }
 
@@ -223,4 +255,5 @@ def user_info(user):
         "avatarUrl": f"/api/v1/me/avatar/{user.avatar_id}" if user.avatar_id else None,
         "schoolTimeZone": current_app.config["SCHOOL_ZONE"],
         "personalDraftsAllowed": user.role == "student" and current_settings()["personalDrafts"],
+        "studentSession": student_session() if user.role == "student" else None,
     }

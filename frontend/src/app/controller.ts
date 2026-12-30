@@ -196,6 +196,7 @@ export type Outcome =
   | { ok: false; message: string; code?: string; issues?: FieldIssue[]; currentDraft?: TeacherDraft }
 
 export interface UiController {
+  studentSession?: ReturnType<typeof import('./studentSession').createStudentSession>
   mcp?: ReturnType<typeof import('./mcp').teacherMcp>
   operations?: boolean
   download?: (path: string) => Promise<string | undefined>

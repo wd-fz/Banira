@@ -33,7 +33,7 @@ P7 增加后台 Excel 导出与独立判分子进程，完成旧版合成数据�
 ### 0.1 不可破坏的约束
 
 - 保留 Vue 3 + TypeScript + Vite + Pinia、Flask + SQLAlchemy + Alembic、SQLite 单库；不为新功能迁移框架。
-- 保留 MD3E（m3ui-vue）、Miuix（miuix-vue）、iOS（Konsta UI）和独立极简 HTML 入口。前三种共用页面、业务状态、控制器和适配组件；极简入口必须能完成核心师生流程，复杂编辑允许简化为原生表单/文本编辑，不引入重型 UI。AI 聊天等可用纯文本交互，不能因极简模式绕开限制。
+- 保留 MD3E（m3ui-vue）、Miuix（miuix-vue）和独立极简 HTML 入口。前两种共用页面、业务状态、控制器和适配组件；极简入口必须能完成核心师生流程，复杂编辑允许简化为原生表单/文本编辑，不引入重型 UI。AI 聊天等可用纯文本交互，不能因极简模式绕开限制。
 - 生产环境默认内网可运行；AI、在线依赖下载不是核心业务的必要条件。全部运行时字体、脚本、数学渲染、编辑器资源随发布包分发。保留 GitHub Pages 演示，纯虚构数据，禁止连接真实 AI 密钥或生产接口。
 - 保留已发布版本、题目 ID、评分历史、已冻结名单和唯一正式交卷约束；新增功能不得覆写旧成绩。旧 HWF v1 原样可导入、预览、判分、导出；已移除的简答/论述题不恢复为新导入题型，历史版本仍可用。
 - 所有学生接口按服务器端对象授权，标准答案、隐藏用例及未获准公开的解析不能进入学生响应、HTML 资源端、离线缓存、日志或 AI 上下文。
@@ -68,7 +68,7 @@ P7 增加后台 Excel 导出与独立判分子进程，完成旧版合成数据�
 | `backend/banira/analytics.py`、`queries.py` | 现有教师学情、知识点分析；保持正式统计口径，新增练习及课堂独立统计。 |
 | `frontend/src/app/{models,controller,serviceController,router,api,draftSession}.ts` | 共用页面契约、真实接口、路由与草稿会话；新增功能遵循此结构。当前 draftSession 使用按用户/作业划分的 sessionStorage、8 小时有效期、修订冲突与提交快照。 |
 | `frontend/src/ui/python/`、`views/student/ProgramInput.vue` | 浏览器 MicroPython/Pyodide Worker 已存在，完整代码编辑复用执行器。 |
-| `frontend/src/ui/components/`、`ui/engines/`、`src/lite/` | 统一组件层、三套主题和独立低性能模式；保留 AppDialog 原生模态及现有玻璃/弹簧能力。 |
+| `frontend/src/ui/components/`、`ui/engines/`、`src/lite/` | 统一组件层、两套主题和独立低性能模式；保留 AppDialog 原生模态及现有弹簧能力。 |
 | `sdk/src/protocol.ts`、`htmlBridge.ts` | 维持 HTML iframe 隔离和主题桥接，扩展题型时更新 SDK 类型、能力握手与边界测试。 |
 | `deploy/`、`.github/workflows/` | 已有 Compose、systemd、Release 构建、Pages、CI、备份恢复文档；增量纳入 worker、迁移、PWA、资源端及 AI 可选配置。 |
 
@@ -124,7 +124,7 @@ P1 与 P2 可并行开发界面部分，但新 HWF 契约应先冻结；P3 的�
 - 图片首期仅支持学校服务器管理的附件 ID（可放到后续小 PR），校验实际 MIME、尺寸、权限；不把 SVG 或任意 HTML 当可信图片。报告导出及 lite 保持可读：lite 可显示纯文本公式或局部加载数学渲染，不改变零 CSS 模式目标；报告可用同一安全渲染或转义文本。
 - 数学符号与 Markdown 不影响答案匹配。现有 plain 题目不因 `*`、`<` 或 `$` 改变显示。
 
-验收：四种界面可阅读题干；公式/中文/代码/长表格正确换行；坏公式不崩溃；恶意 HTML、链接、图片及宏不能执行或外连；v1 字符串原样呈现；截止前解析不出现在 API、缓存和导出报告中。
+验收：三种界面可阅读题干；公式/中文/代码/长表格正确换行；坏公式不崩溃；恶意 HTML、链接、图片及宏不能执行或外连；v1 字符串原样呈现；截止前解析不出现在 API、缓存和导出报告中。
 
 ## 5. 功能 02：可视化作业编辑器（P1）
 
@@ -386,7 +386,7 @@ frontend/src/
 │   │   ├── RichContent.vue
 │   │   ├── AppCodeEditor.vue
 │   │   └── ...
-│   ├── engines/           # 三套已存在组件库，保留
+│   ├── engines/           # 两套已存在组件库，保留
 │   └── python/            # 复用现有 Worker
 ├── views/
 │   ├── teacher/

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StudentSessionNotice from '../ui/components/StudentSessionNotice.vue'
 import { computed, defineAsyncComponent, h, onUnmounted, provide, ref, watchEffect } from 'vue'
 import type { Component } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
@@ -143,6 +144,7 @@ async function logout() {
 
 <template>
   <div data-ui-engine="html" data-motion="reduced">
+    <StudentSessionNotice v-if="controller.studentSession" />
     <header v-if="route.name !== 'teacher-live-projection' && route.name !== 'teacher-discussion'">
       <p><strong>Banira</strong> · 极简 HTML</p>
       <p v-if="choose">

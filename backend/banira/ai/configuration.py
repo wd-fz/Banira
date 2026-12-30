@@ -29,6 +29,9 @@ class ModelProfile(Input):
     baseUrl: Address
     local: bool = False
     model: Name
+    reasoningEffort: Literal["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"] = Field(
+        default="default", description="对话推理强度。default 省略 reasoning_effort，none 明确要求关闭推理。"
+    )
     moderationModel: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
     # Null/omitted keeps the previous value. An explicit empty string clears it.
     apiKey: Annotated[str, StringConstraints(max_length=2048, pattern=r"^[!-~]*$")] | None = None
@@ -114,7 +117,8 @@ def public_settings():
     public = settings()
     return {
         **public, "managed": row is not None,
-        "profiles": [{**p, "locked": credentials(row, p) is None} for p in public["profiles"]],
+        "profiles": [{"reasoningEffort": "default", **p, "locked": credentials(row, p) is None}
+                     for p in public["profiles"]],
     }
 
 
@@ -138,6 +142,10 @@ def validate(item, secrets):
 def prepare(profile, row):
     item = profile.model_dump(exclude=CREDENTIALS)
     previous = next((p for p in settings()["profiles"] if p["id"] == profile.id), None)
+    # Older admin tabs omit this field when editing unrelated limits.
+    if (previous and "reasoningEffort" not in profile.model_fields_set
+            and previous["model"] == item["model"] and previous["baseUrl"] == item["baseUrl"]):
+        item["reasoningEffort"] = previous.get("reasoningEffort", "default")
     saved = credentials(row, previous) if previous else {}
     secrets = {}
     for field, flag, binding in (
@@ -189,6 +197,7 @@ def runtime(item, secrets):
         "AI_BASE_URL": item["baseUrl"], "AI_ALLOWED_HOSTS": host, "AI_LOCAL": item["local"],
         "AI_API_KEY": secrets["apiKey"], "AI_MODEL": item["model"], "AI_PROXY": proxy,
         "AI_TIMEOUT_SECONDS": item["timeoutSeconds"], "AI_MAX_OUTPUT_TOKENS": item["maxOutputTokens"],
+        "AI_REASONING_EFFORT": item.get("reasoningEffort", "default"),
         "AI_MODERATION_MODEL": item["moderationModel"], "profile": item,
     }
 

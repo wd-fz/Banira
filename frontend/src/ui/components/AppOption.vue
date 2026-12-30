@@ -24,18 +24,7 @@ const engine = useUiEngine()
       <Check v-else class="option-mark" :size="18" aria-hidden="true" />
     </template>
   </component>
-  <component :is="engine.konsta.KonstaListItem" v-else-if="engine.applied === 'konsta' && engine.konsta"
-    component="div" class="konsta-option" link link-component="button" :chevron="false" dividers
-    :title="$slots.label ? '' : label" :subtitle="description"
-    :link-props="{ type: 'button', disabled, 'aria-pressed': selected, 'aria-busy': busy || undefined, onClick: (event: MouseEvent) => emit('click', event) }">
-    <template v-if="$slots.icon" #media><slot name="icon" /></template>
-    <template v-if="$slots.label" #title><slot name="label" /></template>
-    <template v-if="busy || selected" #after>
-      <LoaderCircle v-if="busy" class="option-mark spin" :size="18" aria-hidden="true" />
-      <Check v-else class="option-mark" :size="18" aria-hidden="true" />
-    </template>
-  </component>
-  <MButton v-else type="button" shape="squared" :variant="selected ? 'tonal' : 'outlined'"
+  <MButton v-else class="md3-option" type="button" shape="squared" :variant="selected ? 'tonal' : 'outlined'"
     :disabled="disabled" :aria-pressed="selected" :aria-busy="busy || undefined" @click="emit('click', $event)">
     <slot name="icon" />
     <span class="option-copy">
@@ -48,9 +37,11 @@ const engine = useUiEngine()
 </template>
 
 <style scoped>
-.option-copy { display: grid; min-width: 0; flex: 1; white-space: normal; }
+.md3-option { height: auto; white-space: normal; }
+.option-copy { display: grid; min-width: 0; flex: 1; white-space: normal; overflow-wrap: anywhere; }
 .option-copy strong { font-size: .95rem; }
 .option-copy small { font-size: .8rem; opacity: .78; }
 .option-mark { flex: none; color: var(--app-primary); }
+.md3-option[aria-pressed="true"] .option-mark { color: inherit; }
 .spin { animation: banira-spin .8s linear infinite; }
 </style>

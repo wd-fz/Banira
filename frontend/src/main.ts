@@ -1,5 +1,5 @@
 import { readDeviceAppearance, switchInterface } from './app/interfaceMode'
-import { createBaniraRouter } from './app/router'
+import { createBaniraRouter, loadLogin } from './app/router'
 import { createServiceController } from './app/serviceController'
 
 const router = createBaniraRouter()
@@ -12,7 +12,11 @@ async function start() {
     switchInterface(controller, location.pathname + location.search + location.hash, 'html')
     return
   }
-  const { mountBanira } = await import('./app/mount')
+  // A student opening an assignment link may go offline without ever visiting the login route.
+  const [{ mountBanira }] = await Promise.all([
+    import('./app/mount'),
+    controller.viewer.value?.studentSession && loadLogin(),
+  ])
   mountBanira(controller, '#app', router)
 }
 

@@ -2,12 +2,24 @@ export const destinations = {
   generation: '教师出题', analytics: '学情分析', comments: '批量评语', learning: '学生学习与编程辅导',
 } as const
 
+export const reasoningOptions = [
+  { id: 'default', text: '跟随模型（推荐）' },
+  { id: 'none', text: '关闭（none）' },
+  { id: 'minimal', text: '最低（minimal）' },
+  { id: 'low', text: '低（low）' },
+  { id: 'medium', text: '中（medium）' },
+  { id: 'high', text: '高（high）' },
+  { id: 'xhigh', text: '极高（xhigh）' },
+  { id: 'max', text: '最高（max）' },
+] as const
+
 export interface ModelProfile {
   id: string
   name: string
   baseUrl: string
   local: boolean
   model: string
+  reasoningEffort: typeof reasoningOptions[number]['id']
   moderationModel: string
   proxyUrl: string
   proxyLocal: boolean
@@ -91,7 +103,7 @@ export function draftProfile(item: PublicProfile): ProfileDraft {
 export function profileInput(item: ProfileDraft): ProfileInput {
   return {
     id: item.id, name: item.name.trim(), baseUrl: item.baseUrl.trim(), local: item.local, model: item.model.trim(),
-    moderationModel: item.moderationModel.trim(), apiKey: item.clearKey ? '' : item.apiKey.trim() || null,
+    reasoningEffort: item.reasoningEffort, moderationModel: item.moderationModel.trim(), apiKey: item.clearKey ? '' : item.apiKey.trim() || null,
     proxyUrl: item.proxy ? item.proxyUrl.trim() : '', proxyLocal: item.proxy && item.proxyLocal,
     proxyUser: item.proxy ? item.proxyUser.trim() : '',
     proxyPassword: !item.proxy || item.clearPassword ? '' : item.proxyPassword || null,

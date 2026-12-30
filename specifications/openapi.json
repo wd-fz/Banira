@@ -176,6 +176,57 @@
         }
       }
     },
+    "/api/v1/auth/activity": {
+      "post": {
+        "summary": "根据学生实际操作延长当前会话，后台轮询不会续期",
+        "tags": [
+          "student"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentSession"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "student",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudentActivity"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/logout": {
       "post": {
         "summary": "撤销当前会话",
@@ -472,7 +523,7 @@
     },
     "/api/v1/me/preferences": {
       "get": {
-        "summary": "查看界面引擎、配色和动画设置",
+        "summary": "查看界面引擎、动态配色、字号和动画设置",
         "tags": [
           "account"
         ],
@@ -508,7 +559,7 @@
         }
       },
       "put": {
-        "summary": "保存界面引擎、配色和动画设置",
+        "summary": "保存界面引擎、动态配色、字号和动画设置，省略的扩展选项保留原值",
         "tags": [
           "account"
         ],
@@ -17101,6 +17152,22 @@
                                 "title": "Model",
                                 "type": "string"
                               },
+                              "reasoningEffort": {
+                                "default": "default",
+                                "description": "对话推理强度。default 省略 reasoning_effort，none 明确要求关闭推理。",
+                                "enum": [
+                                  "default",
+                                  "none",
+                                  "minimal",
+                                  "low",
+                                  "medium",
+                                  "high",
+                                  "xhigh",
+                                  "max"
+                                ],
+                                "title": "Reasoningeffort",
+                                "type": "string"
+                              },
                               "moderationModel": {
                                 "default": "",
                                 "maxLength": 120,
@@ -17206,6 +17273,7 @@
                               "baseUrl",
                               "local",
                               "model",
+                              "reasoningEffort",
                               "moderationModel",
                               "proxyUrl",
                               "proxyLocal",
@@ -17446,7 +17514,7 @@
         ]
       },
       "put": {
-        "summary": "保存学校 AI 模型、路由、额度和价格",
+        "summary": "保存学校 AI 模型、推理强度、路由、额度和价格",
         "tags": [
           "admin"
         ],
@@ -17497,7 +17565,7 @@
     },
     "/api/v1/admin/ai/test": {
       "post": {
-        "summary": "用合成内容测试模型与审核服务",
+        "summary": "用合成内容测试推理强度、模型与审核服务",
         "tags": [
           "admin"
         ],
@@ -18451,6 +18519,22 @@
             "title": "Model",
             "type": "string"
           },
+          "reasoningEffort": {
+            "default": "default",
+            "description": "对话推理强度。default 省略 reasoning_effort，none 明确要求关闭推理。",
+            "enum": [
+              "default",
+              "none",
+              "minimal",
+              "low",
+              "medium",
+              "high",
+              "xhigh",
+              "max"
+            ],
+            "title": "Reasoningeffort",
+            "type": "string"
+          },
           "moderationModel": {
             "default": "",
             "maxLength": 120,
@@ -18983,7 +19067,6 @@
                 "enum": [
                   "md3e",
                   "miuix",
-                  "konsta",
                   "html"
                 ],
                 "type": "string"
@@ -19006,13 +19089,64 @@
             "type": "string"
           },
           "accent": {
-            "enum": [
-              "violet",
-              "teal",
-              "blue"
-            ],
+            "description": "预设主题色或六位十六进制种子色。",
+            "maxLength": 100000,
+            "pattern": "^(violet|teal|blue|#[0-9a-fA-F]{6})$",
             "title": "Accent",
             "type": "string"
+          },
+          "colorStyle": {
+            "default": "tonalSpot",
+            "enum": [
+              "tonalSpot",
+              "neutral",
+              "vibrant",
+              "expressive",
+              "rainbow",
+              "fruitSalad",
+              "monochrome",
+              "fidelity",
+              "content"
+            ],
+            "title": "Colorstyle",
+            "type": "string"
+          },
+          "colorSpec": {
+            "default": "2025",
+            "description": "首选规范。柔和、中性、鲜艳、表现力支持 2025，其他风格使用 2021。",
+            "enum": [
+              "2021",
+              "2025"
+            ],
+            "title": "Colorspec",
+            "type": "string"
+          },
+          "contrast": {
+            "default": 0,
+            "description": "Material 对比度增强百分比，0 为标准。",
+            "maximum": 100,
+            "minimum": 0,
+            "title": "Contrast",
+            "type": "integer"
+          },
+          "pureBlack": {
+            "default": false,
+            "title": "Pureblack",
+            "type": "boolean"
+          },
+          "miuixMonet": {
+            "default": false,
+            "title": "Miuixmonet",
+            "type": "boolean"
+          },
+          "fontScale": {
+            "default": 100,
+            "description": "界面字号百分比。",
+            "maximum": 125,
+            "minimum": 90,
+            "multipleOf": 5,
+            "title": "Fontscale",
+            "type": "integer"
           },
           "animations": {
             "title": "Animations",
@@ -19088,6 +19222,22 @@
           "displayName"
         ],
         "title": "Profile",
+        "type": "object"
+      },
+      "StudentActivity": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "maxLength": 100000,
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "StudentActivity",
         "type": "object"
       },
       "ClassInput": {
@@ -21064,6 +21214,23 @@
           "message"
         ]
       },
+      "StudentSession": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "remainingMs": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "key",
+          "remainingMs"
+        ]
+      },
       "Viewer": {
         "type": "object",
         "properties": {
@@ -21104,6 +21271,16 @@
           },
           "personalDraftsAllowed": {
             "type": "boolean"
+          },
+          "studentSession": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StudentSession"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -21115,7 +21292,8 @@
           "mustChangePassword",
           "appearance",
           "schoolTimeZone",
-          "personalDraftsAllowed"
+          "personalDraftsAllowed",
+          "studentSession"
         ]
       },
       "Renderer": {

@@ -4,15 +4,14 @@
 
 ## 弹簧令牌
 
-下表每格依次给出刚度 k 和阻尼比 ζ，质量为 1。Konsta 与 Miuix 的空间令牌用响应时间 R（秒）定义，转换式为 k = (2π/R)²。实际阻尼 c = 2ζ√k。空间令牌控制位移、旋转和缩放，效果令牌控制透明度，包括用透明图层实现的变色。
+下表每格依次给出刚度 k 和阻尼比 ζ，质量为 1。Miuix 的空间令牌用响应时间 R（秒）定义，转换式为 k = (2π/R)²。实际阻尼 c = 2ζ√k。空间令牌控制位移、旋转和缩放，效果令牌控制透明度，包括用透明图层实现的变色。
 
 | 引擎 | spatial fast | spatial default | spatial slow | effects fast | effects default | effects slow |
 | --- | --- | --- | --- | --- | --- | --- |
 | MD3E | 800 / .60 | 380 / .80 | 200 / .80 | 3800 / 1 | 1600 / 1 | 800 / 1 |
-| Konsta | R .30 / .78 | R .45 / .98 | R .50 / 1 | 3000 / 1 | 1350 / 1 | 700 / 1 |
 | Miuix | R .26 / .88 | R .36 / .94 | R .42 / .98 | 3600 / 1 | 1550 / 1 | 760 / 1 |
 
-Material 3 的 Expressive motion scheme 允许空间弹簧越过终点，效果弹簧采用临界阻尼。官网也给出了 Web 三次贝塞尔近似值。Banira 根据官方弹簧参数采样，保留不同引擎的回弹形状。Konsta 的默认响应接近 SwiftUI smooth，按压释放和选中使用较活泼的 fast。Miuix 的响应更短、回弹更小。后两套参数是本项目的设计取值。[Material 3 动效规格](https://m3.material.io/styles/motion/overview/specs) · [AndroidX 官方 Expressive 令牌](https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ExpressiveMotionTokens.kt)
+Material 3 的 Expressive motion scheme 允许空间弹簧越过终点，效果弹簧采用临界阻尼。官网也给出了 Web 三次贝塞尔近似值。Banira 根据官方弹簧参数采样，保留不同引擎的回弹形状。Miuix 的响应时间和阻尼为本项目的设计取值。[Material 3 动效规格](https://m3.material.io/styles/motion/overview/specs) · [AndroidX 官方 Expressive 令牌](https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ExpressiveMotionTokens.kt)
 
 从静止位置 0 向目标 1 求解阻尼振子，按位置误差和剩余速度确定自然停稳时间。工具将曲线等距采样成 CSS `linear()`，并生成时长。微交互采用 120–200 ms，组件 250–400 ms，页面和 sheet 350–550 ms。CSS 中的过渡把自然时长限制到场景区间时，整条曲线一起重定时；按钮按下单独限为 100 ms。由执行器驱动的运动不截断时长，弹簧自然停稳即结束（见下节）。
 
@@ -21,7 +20,6 @@ Material 3 的 Expressive motion scheme 允许空间弹簧越过终点，效果�
 | 引擎 | 按压释放 | 快速透明度 | 选中指示器 | 换题 | 页面位移、sheet | 普通透明度 | 页面交叉淡化 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | MD3E | 200 | 142 | 350 | 400 | 550 | 250 | 350 |
-| Konsta | 200 | 158 | 383 | 400 | 550 | 250 | 350 |
 | Miuix | 200 | 150 | 325 | 400 | 533 | 250 | 350 |
 
 ## 执行器
@@ -66,7 +64,7 @@ CSS 只负责主题与引擎的交叉淡化、弹窗遮罩、列表重排、加�
 
 ## 复测
 
-从仓库根目录运行 `npm --prefix frontend run build:pages`，再用 `npm --prefix frontend run preview:pages` 启动演示。下面的命令在 4 倍 CPU 降速下运行 12 个场景。Konsta 的浅色和深色主题分别在 390 px 和 1440 px 测试页面导航、换题和底部面板。每个场景的 Chrome trace 和汇总的 `results.json` 写到指定目录。传入 `--check` 时，出现长帧、非零 CLS 或超时会让命令失败。
+从仓库根目录运行 `npm --prefix frontend run build:pages`，再用 `npm --prefix frontend run preview:pages` 启动演示。下面的命令在 4 倍 CPU 降速下运行 12 个场景。MD3E 的浅色和深色主题分别在 390 px 和 1440 px 测试页面导航、换题和底部面板。每个场景的 Chrome trace 和汇总的 `results.json` 写到指定目录。传入 `--check` 时，出现长帧、非零 CLS 或超时会让命令失败。
 
 ```sh
 node frontend/scripts/profile-motion.mjs http://localhost:4173/Banira/ /tmp/banira-motion --check

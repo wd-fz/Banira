@@ -49,12 +49,12 @@ async function openAssignment(page: Page, baseURL: string | undefined, username:
   return { id, path, button, teacherState, classroom, versionId }
 }
 
-test('full Python work survives the four interfaces and receives a server grade', async ({ page, context, baseURL }) => {
+test('full Python work survives all three interfaces and receives a server grade', async ({ page, context, baseURL }) => {
   const { id, path, button } = await openAssignment(page, baseURL, 'full-program-browser')
   await page.goto(path)
   const code = 'print(int(input()) ** 2)'
   await page.locator('.cm-content').fill(code)
-  for (const [label, engine] of [['Miuix', 'miuix'], ['iOS', 'konsta']]) {
+  for (const [label, engine] of [['Miuix', 'miuix'], ['MD3E', 'md3e']]) {
     await button('外观').click()
     await page.getByRole('dialog', { name: '外观' }).getByText(label!, { exact: true }).click()
     await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', engine!)
@@ -776,7 +776,7 @@ test('teachers project an anonymous, class-filtered discussion ordered by questi
   await teacher.close()
 })
 
-for (const engine of ['md3e', 'miuix', 'konsta', 'lite']) {
+for (const engine of ['md3e', 'miuix', 'lite']) {
   test(engine + ' automatically grades passing programs and allows optional adjustments', async ({ page, baseURL, browser }) => {
     const lite = engine === 'lite'
     const { teacherState, id, classroom } = await openAssignment(page, baseURL, 'auto-' + engine, [{
@@ -803,9 +803,9 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'lite']) {
     try {
       const filter = new URLSearchParams({ assignment: id, class: classroom, status: 'GRADED', q: 'auto-' + engine })
       await teacher.goto((lite ? '/lite.html#' : '') + '/teacher/submissions?' + filter)
-      if (engine === 'miuix' || engine === 'konsta') {
+      if (engine === 'miuix') {
         await teacher.getByRole('button', { name: '外观', exact: true }).click()
-        await teacher.getByRole('dialog', { name: '外观' }).getByText(engine === 'miuix' ? 'Miuix' : 'iOS', { exact: true }).click()
+        await teacher.getByRole('dialog', { name: '外观' }).getByText('Miuix', { exact: true }).click()
         await expect(teacher.locator('.banira')).toHaveAttribute('data-ui-engine', engine)
         await teacher.keyboard.press('Escape')
       }
@@ -856,3 +856,26 @@ test('the optional prompt policy matches both Python engines and still compares 
   await expect(output).toContainText('额外文字')
   await expect(output).not.toContainText('去掉提示文字')
 })
+
+for (const lite of [false, true]) {
+  test('idle exit clears unsynced code without submitting or blocking navigation in ' + (lite ? 'HTML' : 'MD3E'),
+    async ({ page, context, baseURL }) => {
+      const { path } = await openAssignment(page, baseURL, lite ? 'idle-code-lite' : 'idle-code-main')
+      await page.clock.install()
+      await page.goto((lite ? '/lite.html#' : '') + path)
+      const editor = lite ? page.getByLabel('Python 代码') : page.locator('.cm-content')
+      await expect(editor).toBeVisible()
+      const posts: string[] = []
+      page.on('request', req => { if (req.url().includes('/submit')) posts.push(req.url()) })
+      await context.setOffline(true)
+      await editor.fill(submittedCode)
+      await expect.poll(() => readCopy(page)).toMatchObject({ answers: { program: submittedCode } })
+      await page.clock.fastForward(242_000)
+      await expect(page.getByRole('dialog', { name: '登录即将超时' })).toBeVisible()
+      await page.clock.fastForward(61_000)
+      await expect(editor).toHaveCount(0)
+      expect(await readCopy(page)).toBeNull()
+      expect(posts).toEqual([])
+      await expect(page).toHaveURL(/\/login$/)
+    })
+}

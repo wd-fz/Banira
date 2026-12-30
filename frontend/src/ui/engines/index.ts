@@ -2,8 +2,6 @@ import { defineStore } from 'pinia'
 import { ref, shallowRef } from 'vue'
 import { engines } from '../../app/interfaceMode'
 import type { UiEngine } from '../../app/models'
-import konstaStyles from './konsta/konsta.css?url'
-import konstaLibraryStyles from './konsta/library.css?url'
 import miuixStyles from './miuix/miuix.css?url'
 import miuixLibraryStyles from 'miuix-vue/style.css?url'
 
@@ -33,8 +31,6 @@ function stylesheet(engine: StyledEngine, href: string) {
 
 const loadMiuixStyle = stylesheet('miuix', miuixStyles)
 const loadMiuixLibraryStyle = stylesheet('miuix', miuixLibraryStyles)
-const loadKonstaStyle = stylesheet('konsta', konstaStyles)
-const loadKonstaLibraryStyle = stylesheet('konsta', konstaLibraryStyles)
 
 type Transition = (apply: () => void) => void
 
@@ -49,15 +45,10 @@ export const useUiEngine = defineStore('ui-engine', () => {
   const failed = ref<StyledEngine | null>(null)
   const loaded = new Set<StyledEngine>(['md3e'])
   const miuix = shallowRef<typeof import('./miuix/components')>()
-  const konsta = shallowRef<typeof import('./konsta/components')>()
   const transition = shallowRef<Transition>(apply => apply())
   let request = 0
 
   async function load(engine: StyledEngine) {
-    if (engine === 'konsta') {
-      const [components] = await Promise.all([import('./konsta/components'), loadKonstaLibraryStyle(), loadKonstaStyle()])
-      konsta.value = components
-    }
     if (engine === 'miuix') {
       const [components] = await Promise.all([import('./miuix/components'), loadMiuixStyle(), loadMiuixLibraryStyle()])
       miuix.value = components
@@ -96,5 +87,5 @@ export const useUiEngine = defineStore('ui-engine', () => {
     error.value = ''
   }
 
-  return { applied, loading, error, failed, miuix, konsta, use, dismiss, transition }
+  return { applied, loading, error, failed, miuix, use, dismiss, transition }
 })

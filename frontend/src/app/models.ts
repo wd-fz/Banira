@@ -10,17 +10,30 @@ export type Renderer = 'native' | 'html'
 export type SubmissionStatus = 'PENDING_JUDGE' | 'PENDING_REVIEW' | 'GRADED'
 export type AssignmentStatus = 'NOT_STARTED' | 'IN_PROGRESS' | SubmissionStatus | 'EXPIRED'
 export type ColorMode = 'system' | 'light' | 'dark'
-export type Accent = 'violet' | 'teal' | 'blue'
+export type Accent = 'violet' | 'teal' | 'blue' | `#${string}`
+export type ColorStyle = 'tonalSpot' | 'neutral' | 'vibrant' | 'expressive' | 'rainbow' | 'fruitSalad' | 'monochrome' | 'fidelity' | 'content'
 export type ContentFormat = 'plain' | 'markdown'
 
 export interface Appearance {
   uiEngine: UiEngine
   colorMode: ColorMode
   accent: Accent
+  colorStyle: ColorStyle
+  colorSpec: '2021' | '2025'
+  contrast: number
+  pureBlack: boolean
+  miuixMonet: boolean
+  fontScale: number
   animations: boolean
 }
 
+export interface StudentSession {
+  key: string
+  remainingMs: number
+}
+
 export interface Viewer {
+  studentSession?: StudentSession | null
   id: string
   role: Role
   displayName: string

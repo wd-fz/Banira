@@ -30,7 +30,9 @@ upstream = Flask("fixture")
 def completion():
     body = request.get_json()
     assert request.headers["Authorization"] == "Bearer synthetic-model-key"
+    assert body["reasoning_effort"] == "high" and "max_tokens" not in body
     document = json.loads(body["messages"][1]["content"])
+    assert body["max_completion_tokens"] == (1024 if "message" in document else 2500)
     if "papers" in document:
         content = json.dumps({"comments": [
             {"index": item["index"], "comment": "请用具体例子练习 K1。"} for item in document["papers"]
@@ -47,6 +49,7 @@ def completion():
 @upstream.post("/v1/moderations")
 def moderation():
     assert request.get_json()["model"] == "school-review"
+    assert "reasoning_effort" not in request.get_json()
     return {"results": [{"flagged": False}]}
 
 

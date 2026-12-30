@@ -20,7 +20,7 @@ export default [
     files: ['src/views/**/*.{vue,ts}', 'src/layouts/**/*.{vue,ts}'],
     rules: {
       'no-restricted-imports': ['error', {
-        patterns: [{ group: ['@m3ui-vue/*', 'miuix-vue', 'konsta', 'konsta/*'], message: 'Use the Banira UI component interfaces.' }],
+        patterns: [{ group: ['@m3ui-vue/*', 'miuix-vue'], message: 'Use the Banira UI component interfaces.' }],
       }],
     },
   },

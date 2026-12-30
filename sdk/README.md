@@ -29,7 +29,7 @@ const unsubscribe = sdk.on('THEME_CHANGED', updateTheme)
 | `SAVE_DRAFT_REQUEST` | 作业 → 平台 | 请求同步已有变更 |
 | `SUBMIT_REQUEST` | 作业 → 平台 | 请求正式提交确认 |
 | `DRAFT_STATUS` | 平台 → 作业 | 保存状态；选择服务端版本时可回送本人的草稿 |
-| `THEME_CHANGED` | 平台 → 作业 | 引擎 `md3e`、`miuix`、`konsta` 或 `html`，以及颜色模式、动画偏好与公开主题色 |
+| `THEME_CHANGED` | 平台 → 作业 | 引擎 `md3e`、`miuix` 或 `html`，以及颜色模式、动画偏好、主题色（预设名或十六进制色值）和实际配色 `tokens`。不传递取色图片 |
 | `SUBMIT_RESULT` | 平台 → 作业 | 成功或失败状态 |
 | `ERROR` | 平台 → 作业 | 有限错误码 |
 

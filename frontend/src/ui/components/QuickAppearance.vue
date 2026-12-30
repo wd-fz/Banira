@@ -55,7 +55,10 @@ function close() {
         @update:model-value="select({ colorMode: $event })" />
     </fieldset>
     <AppNotice :error="error" />
-    <div><AppButton variant="text" :disabled="pending" @click="select({ uiEngine: 'html' })">切换到极简 HTML</AppButton></div>
+    <div class="button-row">
+      <AppButton v-if="route.name !== 'settings'" variant="tonal" :disabled="pending" :to="{ name: 'settings' }" @click="close">完整外观设置</AppButton>
+      <AppButton variant="text" :disabled="pending" @click="select({ uiEngine: 'html' })">切换到极简 HTML</AppButton>
+    </div>
   </AppDialog>
 </template>
 

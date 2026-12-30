@@ -175,19 +175,29 @@ class OpenAICompatible:
         self.proxy = config.get("AI_PROXY")
         self.timeout = config["AI_TIMEOUT_SECONDS"]
         self.max_tokens = config["AI_MAX_OUTPUT_TOKENS"]
+        self.reasoning_effort = config.get("AI_REASONING_EFFORT", "default")
 
     def complete(self, system, content, *, structured):
         request = {
             "model": self.model,
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": json.dumps(content, ensure_ascii=False)}],
-            "max_tokens": self.max_tokens,
         }
+        # Reasoning models share the completion budget between reasoning and the answer.
+        # Keep the original wire format for endpoints without reasoning support.
+        if self.reasoning_effort == "default":
+            request["max_tokens"] = self.max_tokens
+        else:
+            request["max_completion_tokens"] = self.max_tokens
+            request["reasoning_effort"] = self.reasoning_effort
         if structured:
             request["response_format"] = {"type": "json_object"}
         result = self._post("/chat/completions", request)
         try:
-            message = result["choices"][0]["message"]
+            choice = result["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise JobError("AI_OUTPUT_LIMIT", retryable=False)
+            message = choice["message"]
             if message.get("refusal"):
                 raise JobError("AI_REFUSED", retryable=False)
             text = message["content"]
@@ -240,6 +250,8 @@ class OpenAICompatible:
             if monotonic() > end:
                 raise JobError("AI_TIMEOUT", retryable=False)
             if answer.status != 200:
+                if answer.status in (400, 422) and "reasoning_effort" in request:
+                    raise JobError("AI_REASONING_REJECTED", retryable=False)
                 code = {401: "AI_AUTH_ERROR", 403: "AI_AUTH_ERROR", 404: "AI_MODEL_NOT_FOUND",
                         429: "AI_RATE_LIMIT"}.get(answer.status, "AI_PROVIDER_ERROR")
                 raise JobError(code, retryable=False)

@@ -56,6 +56,7 @@ async function avatar(event: Event) {
 
 <template>
   <form v-if="route.name === 'login'" method="post" @submit.prevent="login">
+    <p v-if="controller.studentSession?.notice.value" role="status">{{ controller.studentSession.notice.value }}</p>
     <p><label>账号<br><input name="username" autocomplete="username" maxlength="100" required></label></p>
     <p><label>密码<br><input name="password" type="password" autocomplete="current-password" maxlength="256" required></label></p>
     <button :disabled="pending">登录</button>

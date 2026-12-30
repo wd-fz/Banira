@@ -72,6 +72,12 @@ class Preference(db.Model):
     ui_engine: Mapped[str] = mapped_column(default="md3e")
     color_mode: Mapped[str] = mapped_column(default="system")
     accent: Mapped[str] = mapped_column(default="violet")
+    color_style: Mapped[str] = mapped_column(default="tonalSpot", server_default="tonalSpot")
+    color_spec: Mapped[str] = mapped_column(default="2025", server_default="2025")
+    contrast: Mapped[int] = mapped_column(default=0, server_default="0")
+    pure_black: Mapped[bool] = mapped_column(default=False, server_default=db.false())
+    miuix_monet: Mapped[bool] = mapped_column(default=False, server_default=db.false())
+    font_scale: Mapped[int] = mapped_column(default=100, server_default="100")
     animations: Mapped[bool] = mapped_column(default=True)
     ai_learning_enabled: Mapped[bool] = mapped_column(default=True, server_default=db.true())
 

@@ -10,7 +10,7 @@ async function login(page: Page, lite: boolean, username: string, password: stri
   await button(page, '登录').click()
 }
 
-for (const [index, engine] of ['md3e', 'miuix', 'konsta', 'html'].entries()) {
+for (const [index, engine] of ['md3e', 'miuix', 'html'].entries()) {
   test(`School-wide import, student password and teacher reset (${engine})`, async ({ page, browser }) => {
     const lite = engine === 'html'
     const prefix = `00${index}`

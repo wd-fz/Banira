@@ -37,23 +37,25 @@ test('Pages runs submitted code and gives proportional credit for the boundary c
   await expect(feedback).toContainText('26.67 / 40 分')
 })
 
-test('Konsta uses solid mobile surfaces and keeps the saved theme and motion preference', async ({ page }) => {
+test('a retired device theme falls back to MD3E while keeping dark mode, accent and reduced motion', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.addInitScript(() => {
     localStorage.setItem('banira.device-appearance', JSON.stringify({
-      uiEngine: 'konsta', material: 'liquid', colorMode: 'dark', animations: false,
+      uiEngine: 'konsta', material: 'liquid', colorMode: 'dark', accent: 'teal', animations: false,
     }))
   })
   await page.goto(demo + '/student/assignments')
   const root = page.locator('.banira')
-  // On a cold dev server Vite compiles the lazy Vue components on first use.
-  // Allow the engine's own load window, and still require the selected engine.
-  await expect(root).toHaveAttribute('data-ui-engine', 'konsta', { timeout: 15_000 })
+  await expect(root).toHaveAttribute('data-ui-engine', 'md3e', { timeout: 15_000 })
+  await expect(root).toHaveAttribute('data-accent', 'teal')
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('banira.device-appearance')!))
+  expect(saved).toMatchObject({ uiEngine: 'md3e', colorMode: 'dark', accent: 'teal', animations: false })
+  expect(saved).not.toHaveProperty('material')
   await expect(root).toHaveAttribute('data-theme', 'dark')
   await expect(root).toHaveAttribute('data-motion', 'reduced')
   const tabBar = page.locator('.bottom-nav')
   await expect(tabBar).toBeVisible()
-  await expect(tabBar).toHaveCSS('background-color', 'rgb(28, 28, 30)')
+  await expect(tabBar).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(tabBar).toHaveCSS('backdrop-filter', 'none')
   await expect(page.locator('.bottom-nav a[aria-current="page"]')).toBeVisible()
 
@@ -62,9 +64,9 @@ test('Konsta uses solid mobile surfaces and keeps the saved theme and motion pre
   await trigger.click()
   const sheet = page.getByRole('dialog', { name: '新建班级' })
   await expect(sheet).toHaveAttribute('data-presentation', 'sheet')
-  await expect(sheet).toHaveCSS('background-color', 'rgb(28, 28, 30)')
+  await expect(sheet).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(sheet).toHaveCSS('backdrop-filter', 'none')
-  await expect(page.locator('[data-material], .k-glass, style#glisse-styles')).toHaveCount(0)
+  await expect(page.locator('link[data-banira-engine]')).toHaveCount(0)
   await expect(sheet.getByLabel('班级名称', { exact: true })).toBeEditable()
   expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
   await page.keyboard.press('Escape')
@@ -74,12 +76,12 @@ test('Konsta uses solid mobile surfaces and keeps the saved theme and motion pre
   const appearance = page.getByRole('button', { name: '外观' })
   await appearance.click()
   const settings = page.getByRole('dialog', { name: '外观' })
-  const engineOptions = settings.locator('.konsta-segments[aria-label="界面引擎"]')
-  await expect(engineOptions.getByRole('button')).toHaveCount(3)
-  await expect(engineOptions.getByRole('button', { name: 'iOS', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const engineOptions = settings.locator('.md3-segments[aria-label="界面引擎"]')
+  await expect(engineOptions.getByRole('button')).toHaveCount(2)
+  await expect(engineOptions.getByRole('button', { name: 'MD3E', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(settings.getByRole('button', { name: '切换到极简 HTML' })).toBeVisible()
-  await settings.getByRole('button', { name: 'MD3E' }).click()
-  await expect(root).toHaveAttribute('data-ui-engine', 'md3e')
+  await settings.getByRole('button', { name: 'Miuix' }).click()
+  await expect(root).toHaveAttribute('data-ui-engine', 'miuix')
   await page.keyboard.press('Escape')
   await expect(settings).toHaveCount(0)
   await expect(appearance).toBeFocused()
@@ -115,7 +117,7 @@ async function observe(page: Page) {
   })
 }
 
-for (const engine of ['md3e', 'miuix', 'konsta']) {
+for (const engine of ['md3e', 'miuix']) {
   test(engine + ' push, back and sheet preserve interactive ownership', async ({ page }) => {
     await setup(page, engine)
     const log = await observe(page)
@@ -206,7 +208,7 @@ test('MD3E color mode labels fit and all modes are selectable on mobile', async 
   await setup(page, 'md3e')
   await page.locator('.bottom-nav').getByRole('link', { name: '个人与外观' }).click()
 
-  const settings = page.locator('#appearance')
+  const settings = page.locator('#appearance .mode-options')
   const system = settings.getByRole('button', { name: '跟随系统', exact: true })
   const light = settings.getByRole('button', { name: '浅色', exact: true })
   const dark = settings.getByRole('button', { name: '深色', exact: true })
@@ -275,9 +277,9 @@ test('Miuix draws native-style groups and retains other engines’ accent settin
   await expect(page.locator('.m-basic-component')).toHaveCount(0)
 })
 
-test('Konsta selects keep their labels, form constraints and filter state', async ({ page }) => {
+test('Native selects keep their labels, form constraints and filter state', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await setup(page, 'konsta')
+  await setup(page, 'miuix')
   await page.goto(demo + '/teacher/publish')
   const version = page.getByLabel('作业版本', { exact: true })
   await expect(version).toHaveValue('')
@@ -296,8 +298,8 @@ test('Konsta selects keep their labels, form constraints and filter state', asyn
 })
 
 test('switching section from far down the page fades through without two pages showing', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 700 })
-  await setup(page, 'konsta')
+  await page.setViewportSize({ width: 390, height: 500 })
+  await setup(page, 'md3e')
   await page.mouse.wheel(0, 900)
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(200)
   const log = await observe(page)
@@ -332,7 +334,7 @@ test('rapid navigation retains the final screen and focus', async ({ page }) => 
 })
 
 test('assignment icon and title fly to the detail heading and leave no copies behind', async ({ page }) => {
-  await setup(page, 'konsta')
+  await setup(page, 'miuix')
   const log = await observe(page)
   await page.locator('.assignment-icon').first().click()
   await expect(page.locator('#page-title')).toBeFocused()
@@ -346,7 +348,7 @@ test('assignment icon and title fly to the detail heading and leave no copies be
 
 test('reduced motion commits route, dialog and backdrop without animations', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await setup(page, 'konsta')
+  await setup(page, 'miuix')
   const count = () => page.evaluate(() => document.getAnimations().length)
   await page.locator('.assignment-action').first().click()
   await expect(page.locator('#page-title')).toBeFocused()
@@ -412,7 +414,7 @@ test('a push interrupted mid-flight turns around from where it is painted', asyn
 
 test('a sheet follows a drag, springs back from a short one and closes on a long one', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await setup(page, 'konsta')
+  await setup(page, 'miuix')
   await page.goto(demo + '/teacher/classes')
   const trigger = page.getByRole('button', { name: '新建班级' })
   await trigger.click()
@@ -525,7 +527,7 @@ test('student mobile progress, answer bubbles and recovery work before hand-in',
   await expect.poll(filled).toEqual([false, true])
 })
 
-for (const engine of ['md3e', 'miuix', 'konsta']) {
+for (const engine of ['md3e', 'miuix']) {
   test(engine + ' keeps date fields apart, text links visible and grades in the mobile viewport', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize({ width: 390, height: 844 })
