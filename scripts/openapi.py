@@ -65,7 +65,7 @@ def specification():
         ImportVersion,
         TagQuestions,
     )
-    from banira.api.classes import ClassInput, ClassUpdate, StudentInput
+    from banira.api.classes import ClassInput, ClassUpdate, StudentInput, StudentTransfer
     from banira.api.editor import CommitDraft, CreateDraft, DraftRevision, EditDraft
     from banira.api.exports import ExportAuthorization, ExportInput
     from banira.api.homework import CloudImport, CreateHomework, KnowledgeInput
@@ -86,7 +86,7 @@ def specification():
 
     schemas = {}
     for model in (Access, Decision, AIProbe, AIUpdate, EditComment, PublishComments, ReportPreview, ReportRequest,
-                  Appearance, Login, PasswordChange, Profile, ClassInput, ClassUpdate, StudentInput, CloudImport,
+                  Appearance, Login, PasswordChange, Profile, ClassInput, ClassUpdate, StudentInput, StudentTransfer, CloudImport,
                   CreateHomework, DraftInput, SubmitInput, Deadline, GradeSet, PublishInput, RenameInput, StopInput, KnowledgeInput,
                   CommitDraft, CreateDraft, DraftRevision, EditDraft, AddToDraft, AssemblyInput, BankEdit,
                   BankInput, ImportVersion, TagQuestions, ScheduleEdit, ScheduleInput, ScheduleRevision,
@@ -145,7 +145,7 @@ def specification():
         "Receipt": merge(student_score, id=S, submittedAt=D, status={"enum": ["PENDING_JUDGE", "PENDING_REVIEW", "GRADED"]}),
         "StudentResult": merge(student_score, teacherComment=S, assignment=ref("StudentAssignment"), submittedAt=D, answers=array(graded)),
         "History": merge(student_score, id=S, title=S, classLabel=nullable(S), submittedAt=D, status=status),
-        "Class": obj(id=S, name=S, grade=nullable(S), memberCount=I, archivedAt=nullable(D)),
+        "Class": obj(id=S, name=S, grade=nullable(S), memberCount=I, archivedAt=nullable(D), deletedAt=nullable(D)),
         "Student": obj(id=S, username=S, displayName=S, active=B, managed=B, canReactivate=B),
         "Credentials": obj(("message",), message=S, credentials=array(obj(username=S, temporaryPassword=S))),
         "Template": summaries,
@@ -177,7 +177,7 @@ def specification():
         "Metric": obj(("description",), label=S, value=nullable(S), description=S),
         "AnalyticsFacts": obj(
             generatedAt=D,
-            classes=array(obj(id=S, name=S, archived=B)),
+            classes=array(obj(id=S, name=S, archived=B, deleted=B)),
             students=array(obj(id=S, name=S, username=S, active=B)),
             questions=array(obj(key=S, type=S, maxUnits=I, knowledge=array(S), content=S)),
             assignments=array(obj(id=S, title=S, publishedAt=D, deadlineAt=nullable(D), stoppedAt=nullable(D), questions=array(I))),
@@ -312,12 +312,20 @@ def specification():
 
     classes = "/teacher/classes"
     roster = classes + "/{class_id}/students"
-    add("GET", classes, "教师的班级列表", page(ref("Class")), parameters=pg, **teacher)
+    roster_filters = pg + (("q", S, "query"),)
+    add("GET", classes, "教师的班级列表", page(ref("Class")),
+        parameters=pg + (("deleted", {"enum": ["0", "1"]}, "query"),), **teacher)
     add("POST", classes, "新建班级", ref("Class"), body="ClassInput", status=201, **teacher)
-    add("GET", classes + "/{class_id}", "班级与学生", obj(classInfo=ref("Class"), students=page(ref("Student"))), parameters=pg, **teacher)
+    add("GET", classes + "/{class_id}", "班级与学生", obj(
+        classInfo=ref("Class"), students=page(ref("Student")), transferTargets=array(ref("Option")),
+    ), parameters=roster_filters, **teacher)
     add("PATCH", classes + "/{class_id}", "编辑或归档班级", ref("Class"), body="ClassUpdate", **teacher)
     add("POST", classes + "/{class_id}/restore", "取消归档班级", ref("Message"), **teacher)
-    add("GET", roster, "学生名单", page(ref("Student")), parameters=pg, **teacher)
+    add("DELETE", classes + "/{class_id}", "删除班级并保留名单和历史记录", ref("Message"), **teacher)
+    add("POST", classes + "/{class_id}/recover", "恢复已删除班级", ref("Message"), **teacher)
+    add("GET", roster, "学生名单", page(ref("Student")), parameters=roster_filters, **teacher)
+    add("POST", roster + "/transfer", "将一名或多名学生调到本人管理的其他班级",
+        ref("Message"), body="StudentTransfer", **teacher)
     add("POST", roster, "创建学生并使用统一初始密码，首次登录无需改密", ref("Credentials"), body="StudentInput", status=201, **teacher)
     add("POST", roster + "/batch", "批量创建学生并使用统一初始密码，首次登录无需改密", ref("Credentials"), upload=("file",), status=201, **teacher)
     add("DELETE", roster + "/{student_id}", "移出班级", ref("Message"), **teacher)
@@ -474,6 +482,16 @@ def specification():
     add("PUT", "/teacher/submissions/{submission_id}/grades", "保存指定题目的分数与评语，已计分的编程题不允许清空得分", obj(message=S, status=status, revision=I), body="GradeSet", **teacher)
     add("POST", "/teacher/submissions/{submission_id}/rejudge", "完整程序重判", obj(message=S, status=status), status=202, **teacher)
     add("GET", "/teacher/analytics", "学情总览", ref("Analytics"), **teacher)
+    warning = obj(
+        id=S, displayName=S, username=S, grade=S, classIds=array(S), assigned=I, submitted=I, graded=I,
+        average=nullable({"type": "number"}), completion={"type": "number"}, averageRank=NULL_INT,
+        completionRank=I, lowAverage=B, lowCompletion=B,
+    )
+    add("GET", "/teacher/analytics/warnings", "学情预警，按年级排名后筛选班级", obj(
+        classes=array(obj(id=S, text=S, grade=nullable(S))),
+        cohorts=array(obj(grade=S, students=I, averageCount=I, completionCount=I)),
+        counts=obj(total=I, average=I, completion=I, both=I), rows=page(warning),
+    ), parameters=pg + scope + (("kind", {"enum": ["average", "completion", "both"]}, "query"),), **teacher)
     add("GET", "/teacher/analytics/assignments/{assignment_id}", "作业学情", ref("Analytics"), parameters=scope, **teacher)
     discussion_question = obj(
         number=I, type=S, content=S, contentFormat=ref("ContentFormat"), code=nullable(S),

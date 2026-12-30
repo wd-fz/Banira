@@ -203,3 +203,44 @@ def test_owner_school_import_records_real_identity_through_worker(tmp_path, monk
                 "actorId": operator, "teacherId": teacher, "reason": commit["reason"], "requestId": commit["nonce"],
             }
             assert "00056" not in json.dumps(event.detail)
+
+
+def test_owner_uses_teacher_scope_and_fresh_auth_for_roster_changes(tmp_path):
+    app, key, _, audience = configured(tmp_path)
+    owner = account(app, "roster-owner", "teacher")
+    other = account(app, "other-owner", "teacher")
+    operator = token_hex(16)
+    client = app.test_client(use_cookies=False)
+
+    def send(method, path, payload=None, *, teacher=owner, fresh=True):
+        data = json.dumps(payload).encode() if payload else b""
+        permit = incoming(method, "/api/v1/teacher/" + path, audience, operator, teacher, "teacher", data, fresh=fresh)
+        return delegated(client, key, permit, data)
+
+    source, target = [
+        send("POST", "classes", {"name": name, "grade": "七年级"}).json["id"] for name in ("甲", "乙")
+    ]
+    room = f"classes/{source}"
+    added = send("POST", room + "/students", {"username": "original", "displayName": "学生甲"})
+    assert added.status_code == 201
+    pupil = send("GET", room).json["students"]["items"][0]["id"]
+    assert send("GET", "analytics/warnings", fresh=False).json["cohorts"][0]["students"] == 1
+    assert not send("GET", "analytics/warnings", teacher=other).json["cohorts"]
+    changes = [
+        ("POST", room + "/students/transfer", {"studentIds": [pupil], "targetClassId": target}),
+        ("DELETE", room, None),
+        ("POST", room + "/recover", None),
+    ]
+    for method, path, data in changes:
+        assert send(method, path, data, fresh=False).status_code == 403
+        assert send(method, path, data, teacher=other).status_code == 404
+        assert send(method, path, data).status_code == 200
+    assert send("GET", f"classes/{target}").json["students"]["items"][0]["id"] == pupil
+    with app.app_context():
+        events = db.session.query(AuditLog).filter(AuditLog.action.in_(
+            ("delete_class", "recover_class", "transfer_students")
+        )).all()
+        assert len(events) == 3
+        for event in events:
+            assert event.actor_id is None and event.detail["operations"]["actorId"] == operator
+            assert event.detail["operations"]["teacherId"] == owner

@@ -25,7 +25,7 @@ export interface DiscussionQuestion {
 
 export interface AnalyticsFacts {
   generatedAt: string
-  classes: { id: string; name: string; archived: boolean }[]
+  classes: { id: string; name: string; archived: boolean; deleted?: boolean }[]
   students: { id: string; name: string; username: string; active: boolean }[]
   questions: { key: string; type: Question['type']; maxUnits: number; knowledge: string[]; content: string }[]
   assignments: { id: string; title: string; publishedAt: string; deadlineAt: string | null; stoppedAt?: string | null; questions: number[] }[]
@@ -518,7 +518,7 @@ export function dashboard(facts: AnalyticsFacts, scope: Scope = {}, rules = defa
   const classes = facts.classes.map((item, index): ClassStat | null => {
     if (scope.classId && item.id !== scope.classId) return null
     const members = prepared.students.filter(student => prepared.studentClasses.get(student)?.has(index))
-    if (!members.length && item.archived) return null
+    if (!members.length && (item.archived || item.deleted)) return null
     const pairs = facts.recipients.filter(([assignment, , classId]) => classId === index && prepared.audience.has(assignment))
     const keys = new Set(pairs.map(([assignment, student]) => `${assignment}:${student}`))
     const handed = prepared.submissions.filter(row => keys.has(`${row.assignment}:${row.student}`))

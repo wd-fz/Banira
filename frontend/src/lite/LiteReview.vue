@@ -3,7 +3,7 @@ import TeacherReports from '../views/ai/TeacherReports.vue'
 import SubmissionComment from '../views/teacher/SubmissionComment.vue'
 import AdoptedDraft from '../views/teacher/AdoptedDraft.vue'
 import AnswerFeedback from '../views/student/AnswerFeedback.vue'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useUiController } from '../app/controller'
 import { assignmentStates, canAdjustProgram, formatDate, formatScore, programScoreNote, programTestLabel } from '../app/format'
@@ -30,6 +30,9 @@ const mode = ref(queryMode.value)
 watch(queryMode, value => { mode.value = value })
 const student = field('student')
 const group = field('class')
+const warningGroup = computed(() => 'facts' in props.model
+  ? props.model.facts?.classes.find(item => item.id === group.value && !item.archived && !item.deleted)?.id
+  : undefined)
 const from = field('from')
 const to = field('to')
 const { run, pending, notice, error, issues, code } = useOperation()
@@ -92,6 +95,9 @@ async function reload() {
 
 <template>
   <LiteNotice :notice="notice" :error="error" :issues="issues" />
+  <p v-if="route.name === 'teacher-analytics'">
+    <RouterLink :to="{ name: 'teacher-warnings', query: { class: warningGroup, from: from || undefined, to: to || undefined } }">学情预警</RouterLink>
+  </p>
   <p v-if="route.name === 'teacher-analytics' && !demo">
     <RouterLink :to="{ name: 'teacher-exports', query: { kind: 'analytics', class: group || undefined, from: from || undefined, to: to || undefined } }">生成 Excel 工作簿</RouterLink>
   </p>

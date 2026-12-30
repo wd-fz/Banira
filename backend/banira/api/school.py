@@ -51,7 +51,7 @@ def cell(value):
 
 def classes(owner):
     result = {}
-    for room in db.session.scalars(select(ClassRoom).where(ClassRoom.owner_id == owner)):
+    for room in db.session.scalars(select(ClassRoom).where(ClassRoom.owner_id == owner, ClassRoom.deleted_at.is_(None))):
         key = (room.grade, room.name)
         # Never pick an arbitrary match or silently reopen an archived class.
         if key in result or room.archived_at:

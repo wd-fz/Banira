@@ -188,6 +188,7 @@ export interface ClassSummary {
   grade?: string
   memberCount: number
   archivedAt?: string | null
+  deletedAt?: string | null
 }
 
 export interface Student {
@@ -202,6 +203,7 @@ export interface Student {
 export interface ClassDetail {
   classInfo: ClassSummary
   students: ListPage<Student>
+  transferTargets: Option[]
 }
 
 export interface TemplateSummary {

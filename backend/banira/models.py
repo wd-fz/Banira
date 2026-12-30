@@ -83,6 +83,11 @@ class ClassRoom(db.Model):
     name: Mapped[str]
     grade: Mapped[str | None]
     archived_at: Mapped[datetime | None]
+    deleted_at: Mapped[datetime | None]
+
+    @classmethod
+    def available(cls):
+        return cls.archived_at.is_(None) & cls.deleted_at.is_(None)
 
 
 class ClassMember(db.Model):

@@ -2,6 +2,7 @@ import { inject } from 'vue'
 import type { Theme } from '../../../sdk/src/protocol'
 import type { InjectionKey, Ref } from 'vue'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded } from 'vue-router'
+import type { LearningWarnings } from './learningWarnings'
 import type { AIUpdate, ProfileInput, Usage } from './aiAdmin'
 import type { CommentEntry, ReportKind, ReportList, ReportPlan, ReportPreview, TeacherReport } from './ai'
 import type { AccountOperation, AdminPage, AdminSettings, Authorization, UpdateInput } from './admin'
@@ -56,6 +57,7 @@ export interface Pages {
   'teacher-grade': Grade
   'teacher-discussion': { questions: import('./analytics').DiscussionQuestion[] }
   'teacher-analytics': Analytics
+  'teacher-warnings': LearningWarnings
   'teacher-exports': ExportsPage
 }
 
@@ -92,9 +94,10 @@ export type UiAction =
   | { type: 'draft:choose-cache'; assignmentId: string; id: string | null }
   | ({ type: 'class:create' } & ClassInput)
   | ({ type: 'class:edit'; classId: string } & ClassInput)
-  | { type: 'class:archive' | 'class:restore'; classId: string }
+  | { type: 'class:archive' | 'class:restore' | 'class:delete' | 'class:recover'; classId: string }
   | { type: 'student:create'; classId: string; username: string; displayName: string }
   | { type: 'student:batch'; classId: string; file: File }
+  | { type: 'student:transfer'; classId: string; targetClassId: string; studentIds: string[] }
   | { type: 'student:remove'; classId: string; studentId: string }
   | { type: 'student:reset-password' | 'student:deactivate' | 'student:reactivate'; studentId: string }
   | { type: 'template:import'; templateId?: string; file: File; questionsFile?: File }

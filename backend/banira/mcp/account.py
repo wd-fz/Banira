@@ -16,6 +16,7 @@ from ..common import ApiError, Input, begin_write, digest, iso, not_found, now, 
 from ..models import (
     Assignment,
     AuditLog,
+    ClassMember,
     ClassRoom,
     Homework,
     McpFlow,
@@ -101,11 +102,25 @@ def review(item):
         if assignment:
             targets.append(f"已发布作业《{assignment.title}》")
     classes = args.get("classIds") or [args.get("class_id") or args.get("classId")]
+    if item.tool == "transfer_students":
+        classes = [args["class_id"], args["targetClassId"]]
+        pupils = db.session.scalars(
+            select(User).join(ClassMember, ClassMember.student_id == User.id)
+            .join(ClassRoom, ClassRoom.id == ClassMember.class_id)
+            .where(ClassRoom.owner_id == owner, ClassRoom.id == args["class_id"],
+                   User.id.in_(args["studentIds"]), User.role == "student")
+            .order_by(User.username_key)
+        )
+        targets.extend(f"学生 {pupil.display_name}（{pupil.username}）" for pupil in pupils)
     if classes[0]:
         groups = db.session.scalars(
             select(ClassRoom).where(ClassRoom.id.in_(classes), ClassRoom.owner_id == owner)
         )
-        targets.extend(f"班级 {group.grade or ''} {group.name}" for group in groups)
+        for group in groups:
+            label = "班级"
+            if item.tool == "transfer_students":
+                label = "原班" if group.id == args["class_id"] else "目标班级"
+            targets.append(f"{label} {group.grade or ''} {group.name}")
     if key := args.get("submission_id"):
         work = db.session.execute(
             select(Assignment.title, User.display_name, User.username, Submission.revision)

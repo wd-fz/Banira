@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import TeacherReports from '../ai/TeacherReports.vue'
-import { ArrowLeft, ChevronDown, Download, FileText, RotateCcw } from '@lucide/vue'
+import { ArrowLeft, BellRing, ChevronDown, Download, FileText, RotateCcw } from '@lucide/vue'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { assignmentDetail, dashboard, defaultRules, knowledgeDetail, studentDetail } from '../../app/analytics'
@@ -45,6 +45,10 @@ const tabs = [
 
 const facts = computed(() => props.model.facts)
 const classOptions = computed(() => (facts.value?.classes ?? []).map(item => ({ id: item.id, text: item.archived ? `${item.name}（已归档）` : item.name })))
+const warningScope = computed(() => ({
+  class: facts.value?.classes.find(item => item.id === group.value && !item.archived && !item.deleted)?.id,
+  from: from.value || undefined, to: to.value || undefined,
+}))
 const thresholds = [
   { key: 'samples', label: '知识点最少作答次数', options: [3, 4, 5, 8] },
   { key: 'lowRate', label: '低分提醒线（%）', options: [40, 50, 60, 70] },
@@ -106,6 +110,7 @@ function exportCsv(kind: CsvKind) {
     <PageHeading title="学情分析" description="点开一个知识点、一份作业或一名学生，可查看详情。">
       <template #actions>
         <div class="an-actions">
+          <AppButton variant="tonal" :to="{ name: 'teacher-warnings', query: warningScope }"><BellRing :size="18" aria-hidden="true" /> 学情预警</AppButton>
           <AppButton :disabled="!board" @click="exportReport()"><FileText :size="18" aria-hidden="true" /> 导出分析报告</AppButton>
           <details ref="exportMenu" class="an-menu">
             <summary class="outline-link"><Download :size="18" aria-hidden="true" /> 导出数据 <ChevronDown :size="16" aria-hidden="true" /></summary>

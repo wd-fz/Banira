@@ -86,7 +86,7 @@ def lobby_roster():
         .join(ClassMember, ClassMember.class_id == LiveTarget.class_id)
         .join(User, User.id == ClassMember.student_id)
         .join(LiveQuiz, LiveQuiz.id == LiveTarget.quiz_id)
-        .where(LiveQuiz.state == "LOBBY", ClassRoom.archived_at.is_(None), ClassRoom.owner_id == LiveQuiz.owner_id,
+        .where(LiveQuiz.state == "LOBBY", ClassRoom.available(), ClassRoom.owner_id == LiveQuiz.owner_id,
                User.active.is_(True), User.role == "student")
         .distinct()
     )

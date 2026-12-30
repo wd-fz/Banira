@@ -3041,6 +3041,17 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "deleted",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "0",
+                "1"
+              ]
+            }
           }
         ]
       },
@@ -3144,11 +3155,18 @@
                         "pageSize",
                         "total"
                       ]
+                    },
+                    "transferTargets": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Option"
+                      }
                     }
                   },
                   "required": [
                     "classInfo",
-                    "students"
+                    "students",
+                    "transferTargets"
                   ]
                 }
               }
@@ -3181,6 +3199,14 @@
             "required": false,
             "schema": {
               "type": "integer"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -3251,11 +3277,111 @@
             }
           }
         }
+      },
+      "delete": {
+        "summary": "删除班级并保留名单和历史记录",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "class_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/v1/teacher/classes/{class_id}/restore": {
       "post": {
         "summary": "取消归档班级",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "class_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/teacher/classes/{class_id}/recover": {
+      "post": {
+        "summary": "恢复已删除班级",
         "tags": [
           "teacher"
         ],
@@ -3382,6 +3508,14 @@
             }
           },
           {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "class_id",
             "in": "path",
             "required": true,
@@ -3445,6 +3579,67 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/StudentInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teacher/classes/{class_id}/students/transfer": {
+      "post": {
+        "summary": "将一名或多名学生调到本人管理的其他班级",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          },
+          {
+            "localSession": [],
+            "csrf": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "class_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudentTransfer"
               }
             }
           }
@@ -10170,6 +10365,286 @@
           }
         },
         "x-role": "teacher"
+      }
+    },
+    "/api/v1/teacher/analytics/warnings": {
+      "get": {
+        "summary": "学情预警，按年级排名后筛选班级",
+        "tags": [
+          "teacher"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "classes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "grade": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "text",
+                          "grade"
+                        ]
+                      }
+                    },
+                    "cohorts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "grade": {
+                            "type": "string"
+                          },
+                          "students": {
+                            "type": "integer"
+                          },
+                          "averageCount": {
+                            "type": "integer"
+                          },
+                          "completionCount": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "grade",
+                          "students",
+                          "averageCount",
+                          "completionCount"
+                        ]
+                      }
+                    },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "integer"
+                        },
+                        "average": {
+                          "type": "integer"
+                        },
+                        "completion": {
+                          "type": "integer"
+                        },
+                        "both": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "total",
+                        "average",
+                        "completion",
+                        "both"
+                      ]
+                    },
+                    "rows": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "displayName": {
+                                "type": "string"
+                              },
+                              "username": {
+                                "type": "string"
+                              },
+                              "grade": {
+                                "type": "string"
+                              },
+                              "classIds": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "assigned": {
+                                "type": "integer"
+                              },
+                              "submitted": {
+                                "type": "integer"
+                              },
+                              "graded": {
+                                "type": "integer"
+                              },
+                              "average": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "completion": {
+                                "type": "number"
+                              },
+                              "averageRank": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
+                              "completionRank": {
+                                "type": "integer"
+                              },
+                              "lowAverage": {
+                                "type": "boolean"
+                              },
+                              "lowCompletion": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "displayName",
+                              "username",
+                              "grade",
+                              "classIds",
+                              "assigned",
+                              "submitted",
+                              "graded",
+                              "average",
+                              "completion",
+                              "averageRank",
+                              "completionRank",
+                              "lowAverage",
+                              "lowCompletion"
+                            ]
+                          }
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "pageSize": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "page",
+                        "pageSize",
+                        "total"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "classes",
+                    "cohorts",
+                    "counts",
+                    "rows"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "统一错误响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-role": "teacher",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "class",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "average",
+                "completion",
+                "both"
+              ]
+            }
+          }
+        ]
       }
     },
     "/api/v1/teacher/analytics/assignments/{assignment_id}": {
@@ -18699,6 +19174,34 @@
         "title": "StudentInput",
         "type": "object"
       },
+      "StudentTransfer": {
+        "additionalProperties": false,
+        "properties": {
+          "targetClassId": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Targetclassid",
+            "type": "string"
+          },
+          "studentIds": {
+            "items": {
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Studentids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "targetClassId",
+          "studentIds"
+        ],
+        "title": "StudentTransfer",
+        "type": "object"
+      },
       "CloudImport": {
         "additionalProperties": false,
         "properties": {
@@ -21319,6 +21822,17 @@
                 "type": "null"
               }
             ]
+          },
+          "deletedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -21326,7 +21840,8 @@
           "name",
           "grade",
           "memberCount",
-          "archivedAt"
+          "archivedAt",
+          "deletedAt"
         ]
       },
       "Student": {
@@ -22113,12 +22628,16 @@
                 },
                 "archived": {
                   "type": "boolean"
+                },
+                "deleted": {
+                  "type": "boolean"
                 }
               },
               "required": [
                 "id",
                 "name",
-                "archived"
+                "archived",
+                "deleted"
               ]
             }
           },

@@ -292,7 +292,7 @@ def candidates(assignment):
         .join(AssignmentTarget, AssignmentTarget.class_id == ClassRoom.id)
         .where(
             AssignmentTarget.assignment_id == assignment.id, ClassRoom.owner_id == assignment.owner_id,
-            ClassRoom.archived_at.is_(None), User.active.is_(True), User.role == "student", User.id.not_in(included),
+            ClassRoom.available(), User.active.is_(True), User.role == "student", User.id.not_in(included),
         ).distinct()
     )
 
@@ -340,7 +340,7 @@ def selected(assignment, student_ids):
         .join(AssignmentTarget, AssignmentTarget.class_id == ClassRoom.id)
         .where(
             AssignmentTarget.assignment_id == assignment.id, ClassRoom.owner_id == assignment.owner_id,
-            ClassRoom.archived_at.is_(None), User.active.is_(True), User.role == "student", User.id.in_(ids),
+            ClassRoom.available(), User.active.is_(True), User.role == "student", User.id.in_(ids),
         ).order_by(User.id, ClassRoom.id)
     ).all()
     if {student for student, _ in roster} != ids:

@@ -68,7 +68,7 @@ def active_class_roster(owner, class_ids):
             .where(
                 ClassRoom.id.in_(ids),
                 ClassRoom.owner_id == owner,
-                ClassRoom.archived_at.is_(None),
+                ClassRoom.available(),
             )
             .order_by(ClassRoom.id)
         )

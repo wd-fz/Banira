@@ -48,6 +48,7 @@ from ..publications import PublicationSettings, freeze_publication, publication_
 from ..queries import (
     assignment_labels,
     attempt_status,
+    class_in_history,
     class_label,
     filter_status,
     joined,
@@ -127,8 +128,7 @@ def frozen_roster(assignment_id, class_id=None):
 def class_options(active_only=False):
     owner = teaching_owner_id()
     query = select(ClassRoom.id, class_label(owner)).where(ClassRoom.owner_id == owner)
-    if active_only:
-        query = query.where(ClassRoom.archived_at.is_(None))
+    query = query.where(ClassRoom.available() if active_only else class_in_history())
     return [
         {"id": row.id, "text": row.name}
         for row in db.session.execute(query.order_by(ClassRoom.name, ClassRoom.id))
@@ -226,7 +226,7 @@ def dashboard():
         .select_from(ClassRoom)
         .where(
             ClassRoom.owner_id == owner,
-            ClassRoom.archived_at.is_(None),
+            ClassRoom.available(),
         )
     )
     student_count = db.session.scalar(
@@ -238,7 +238,7 @@ def dashboard():
         .join(User, User.id == ClassMember.student_id)
         .where(
             ClassRoom.owner_id == owner,
-            ClassRoom.archived_at.is_(None),
+            ClassRoom.available(),
             User.active.is_(True),
         )
     )

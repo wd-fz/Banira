@@ -2,10 +2,11 @@ import { deadlineTime } from '../app/format'
 // Analytics rows for the Pages demo. The demo student's own submissions are real (whatever
 // was answered in this session); classmates get repeatable made-up results, so the
 // dashboard has a class's worth of data to show.
-import { assignmentDetail, dashboard, percent, studentDetail } from '../app/analytics'
+import { assignmentDetail, dashboard, displayRate, percent, prepare, studentDetail } from '../app/analytics'
 import { questions as demoQuestions, sampleExplanations, sampleGrades } from './fixtures'
 import type { AnalyticsFacts, DiscussionQuestion, Scope } from '../app/analytics'
-import type { Analytics, Grade, Question, Student } from '../app/models'
+import type { LearningWarnings, WarningStudent } from '../app/learningWarnings'
+import type { Analytics, ClassSummary, Grade, Question, Student } from '../app/models'
 
 export interface DemoWork {
   id: string
@@ -39,7 +40,7 @@ function random(seed: string) {
 const difficulty: Record<string, number> = { 输入输出: .02, 内置函数: .1, 数据类型: .16, 字符串: .22, 循环: .3, 条件分支: .14, 比较运算: .2 }
 
 export function demoFacts(options: {
-  classes: { id: string; name: string }[]
+  classes: ClassSummary[]
   rosters: Record<string, Student[]>
   work: DemoWork[]
   questions: Question[]
@@ -49,17 +50,18 @@ export function demoFacts(options: {
   const { classes, rosters, work, questions, knowledge, studentId } = options
   const students: AnalyticsFacts['students'] = []
   const studentIndex = new Map<string, number>()
-  const addStudent = (id: string, name: string) => {
+  const addStudent = (id: string, name: string, username = id, active = true) => {
     if (!studentIndex.has(id)) {
       studentIndex.set(id, students.length)
-      students.push({ id, name, username: id, active: true })
+      students.push({ id, name, username, active })
     }
     return studentIndex.get(id)!
   }
   const members: AnalyticsFacts['members'] = []
   classes.forEach((group, classIndex) => {
-    for (const student of rosters[group.id] ?? []) members.push([classIndex, addStudent(student.id, student.displayName)])
-    ;(cohort[group.id] ?? []).forEach((name, index) => members.push([classIndex, addStudent(`${group.id}-peer-${index + 1}`, name)]))
+    const add = (index: number) => { if (!group.deletedAt) members.push([classIndex, index]) }
+    for (const student of rosters[group.id] ?? []) add(addStudent(student.id, student.displayName, student.username, student.active))
+    ;(cohort[group.id] ?? []).forEach((name, index) => add(addStudent(`${group.id}-peer-${index + 1}`, name)))
   })
 
   const ordered = work.filter(item => !item.withdrawnAt).sort((a, b) => a.publishedAt.localeCompare(b.publishedAt))
@@ -73,12 +75,14 @@ export function demoFacts(options: {
     for (const [classId, list] of Object.entries(item.recipients)) {
       const classIndex = classes.findIndex(group => group.id === classId)
       if (classIndex < 0) continue
+      for (const student of list) addStudent(student.id, student.displayName, student.username, student.active)
       const peers = (cohort[classId] ?? []).map((_, index) => `${classId}-peer-${index + 1}`)
       for (const id of [...list.map(student => student.id), ...peers]) {
         const student = studentIndex.get(id)
-        if (student === undefined || handed.has(student)) continue
-        handed.add(student)
+        if (student === undefined) continue
         recipients.push([assignment, student, classIndex])
+        if (handed.has(student)) continue
+        handed.add(student)
         if (id === studentId) {
           const review = item.review
           if (!review) continue
@@ -116,7 +120,10 @@ export function demoFacts(options: {
 
   return {
     generatedAt: new Date().toISOString(),
-    classes: classes.map(group => ({ id: group.id, name: group.name, archived: false })),
+    classes: classes.map(group => ({
+      id: group.id, name: group.deletedAt ? group.name + '（已删除）' : group.name,
+      archived: !!group.archivedAt && !group.deletedAt, deleted: !!group.deletedAt,
+    })),
     students,
     questions: questions.map(question => ({
       key: question.id, type: question.type, maxUnits: question.maxScoreUnits, knowledge: knowledge[question.id] ?? [],
@@ -206,4 +213,67 @@ export function demoDiscussion(facts: AnalyticsFacts, task: DemoWork, scope: Sco
     }
   })
   return { questions }
+}
+
+/** Pages has no API. Derive the same grade comparisons from the session's actual roster and work. */
+export function demoWarnings(facts: AnalyticsFacts, rooms: ClassSummary[], scope: Scope & { kind: string }): LearningWarnings {
+  const data = prepare(facts, { from: scope.from, to: scope.to })
+  const classes = rooms.filter(room => !room.deletedAt && !room.archivedAt)
+    .map(room => ({ id: room.id, text: [room.grade, room.name].filter(Boolean).join(' · '), grade: room.grade || null }))
+  const selected = classes.find(room => room.id === scope.classId)
+  const grades = new Set((selected ? [selected] : classes).map(room => room.grade))
+  const cohorts: LearningWarnings['cohorts'] = []
+  const items: WarningStudent[] = []
+  const counts = { total: 0, average: 0, completion: 0, both: 0 }
+  const attempted = new Set(data.answers.filter(row => row.attempted).map(row => row.submission.index))
+  for (const grade of grades) {
+    if (!grade) continue
+    const members = new Map<number, string[]>()
+    for (const [group, person] of facts.members) {
+      const room = rooms[group]!
+      if (room.grade === grade && !room.archivedAt && !room.deletedAt && facts.students[person]!.active) {
+        members.set(person, [...(members.get(person) ?? []), room.id])
+      }
+    }
+    const pupils = [...members].flatMap(([index, classIds]) => {
+      const { id, name, username } = facts.students[index]!
+      const tasks = new Set(data.assignments.filter(task =>
+        data.assignedClasses(task, index).some(group => rooms[group]!.grade === grade)))
+      if (!tasks.size) return []
+      const work = (data.byStudent.get(index) ?? []).filter(row => tasks.has(row.assignment))
+      const scores = work.flatMap(row => row.rate != null && row.status === 'GRADED' && attempted.has(row.index) ? [row.rate] : [])
+      const average = scores.length ? Number((scores.reduce((sum, n) => sum + n, 0) / scores.length).toFixed(10)) : null
+      return [{ id, displayName: name, username, grade, classIds, assigned: tasks.size, submitted: work.length,
+        graded: scores.length, average, completion: 100 * work.length / tasks.size }]
+    })
+    const ranking = (rates: number[], fraction: number) => {
+      const values = rates.sort((a, b) => a - b)
+      return (value: number | null) => {
+        const rank = value == null ? null : values.indexOf(value) + 1
+        const low = rank != null && value != null && value < 100 && values[0] !== values.at(-1) && rank <= Math.ceil(values.length / fraction)
+        return { rank, low }
+      }
+    }
+    const averages = pupils.flatMap(row => row.average ?? [])
+    const averageRank = ranking(averages, 10)
+    const completionRank = ranking(pupils.map(row => row.completion), 5)
+    cohorts.push({ grade, students: members.size, averageCount: averages.length, completionCount: pupils.length })
+    for (const row of pupils) {
+      if (selected && !row.classIds.includes(selected.id)) continue
+      const score = averageRank(row.average)
+      const done = completionRank(row.completion)
+      if (!score.low && !done.low) continue
+      counts.total++
+      if (score.low) counts.average++
+      if (done.low) counts.completion++
+      if (score.low && done.low) counts.both++
+      if ((scope.kind === 'average' && !score.low) || (scope.kind === 'completion' && !done.low)
+        || (scope.kind === 'both' && !(score.low && done.low))) continue
+      items.push({ ...row, average: displayRate(row.average), completion: displayRate(row.completion)!,
+        lowAverage: score.low, lowCompletion: done.low, averageRank: score.rank, completionRank: done.rank! })
+    }
+  }
+  items.sort((a, b) => a.grade.localeCompare(b.grade) || Number(b.lowAverage && b.lowCompletion) - Number(a.lowAverage && a.lowCompletion)
+    || a.completion - b.completion || (a.average ?? 101) - (b.average ?? 101) || a.username.localeCompare(b.username))
+  return { classes, cohorts, counts, rows: { items, total: items.length, page: 1, pageSize: Math.max(1, items.length) } }
 }

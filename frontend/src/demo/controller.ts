@@ -10,7 +10,7 @@ import type {
 } from '../app/models'
 import type { Plan, SupplementReceipt } from '../app/publications'
 import type { PracticeResult, PracticeSet, Recommendation, ReviewItem, ReviewState } from '../app/practice'
-import { demoDiscussion, demoFacts, liteAnalytics } from './analytics'
+import { demoDiscussion, demoFacts, demoWarnings, liteAnalytics } from './analytics'
 import { demoLive } from './live'
 import { buildReview, classInfo as sampleClasses, type DemoChecks, exampleAnswers, exampleChecks, runDemoTests, personas, questions, rosters as sampleRosters, sampleDescription, sampleExplanations, sampleGrades, sampleKnowledge, sampleTitle, score, studentId, studentView } from './fixtures'
 
@@ -124,7 +124,10 @@ export function createDemoController(router: Router, evaluatePrograms = runDemoT
   const administrator: Viewer = { id: 'demo-admin', role: 'admin', displayName: '演示管理员', username: 'demo-admin' }
   const classInfo = reactive(previous?.classInfo ?? structuredClone(sampleClasses))
   const rosters = reactive(previous?.rosters ?? structuredClone(sampleRosters))
-  const classOptions = computed(() => classInfo.filter(item => !item.archivedAt).map(item => ({ id: item.id, text: item.name })))
+  const activeClasses = computed(() => classInfo.filter(item => !item.archivedAt && !item.deletedAt))
+  const classOptions = computed(() => activeClasses.value.map(item => ({ id: item.id, text: item.name })))
+  const activeRoster = (ids: string[]) => Object.fromEntries(activeClasses.value
+    .filter(group => ids.includes(group.id)).map(group => [group.id, (rosters[group.id] ?? []).filter(student => student.active)]))
   const live = demoLive(() => classOptions.value, previous?.quizzes)
   const trash = reactive<DemoAssignment[]>(previous?.trash ?? [])
   const work = reactive(previous?.work ?? [
@@ -195,7 +198,7 @@ export function createDemoController(router: Router, evaluatePrograms = runDemoT
   const byId = (id: unknown) => work.find(item => item.id === id)
   const availableStudents = (item: DemoAssignment) => {
     const used = new Set(audience(item.recipients).map(student => student.id))
-    return audience(Object.fromEntries(item.classIds.map(id => [id, rosters[id] ?? []])))
+    return audience(activeRoster(item.classIds))
       .filter(student => student.active && !used.has(student.id))
   }
   const visibleById = (id: unknown) => work.find(item => item.id === id && visibleWork(item))
@@ -358,15 +361,22 @@ export function createDemoController(router: Router, evaluatePrograms = runDemoT
     },
     'teacher-home': () => ready({
       counts: {
-        classes: classInfo.length, students: audience(rosters).length, publications: work.length,
+        classes: activeClasses.value.length, students: audience(activeRoster(Object.keys(rosters))).length, publications: work.length,
         review: work.filter(item => assignmentStatus(item) === 'PENDING_REVIEW').length,
       },
       recent: work.slice(0, 4).map(publication),
     }),
-    'teacher-classes': () => ready(list([...classInfo])),
+    'teacher-classes': route => ready(list(classInfo.filter(group => !!group.deletedAt === (query(route, 'deleted') === '1')))),
     'teacher-class': route => {
-      const group = classInfo.find(item => item.id === route.params.id)
-      return group ? ready({ classInfo: group, students: list([...(rosters[group.id] ?? [])]) }) : missing
+      const group = classInfo.find(item => item.id === route.params.id && !item.deletedAt)
+      if (!group) return missing
+      const term = query(route, 'q').trim().toLowerCase()
+      return ready({
+        classInfo: group,
+        students: list((rosters[group.id] ?? []).filter(student =>
+          [student.displayName, student.username].some(text => text.toLowerCase().includes(term)))),
+        transferTargets: group.archivedAt ? [] : classOptions.value.filter(item => item.id !== group.id),
+      })
     },
     'teacher-templates': () => ready({ templates: list([template]), sources: [] }),
     'teacher-template': route => route.params.id === template.id ? ready({ template, versions: [version], sources: [] }) : missing,
@@ -438,6 +448,12 @@ export function createDemoController(router: Router, evaluatePrograms = runDemoT
       const facts = demoFacts({ classes: classInfo, rosters, work, questions, knowledge, studentId })
       return ready(demoDiscussion(facts, task, {
         classId: query(route, 'class'), from: query(route, 'from'), to: query(route, 'to'),
+      }))
+    },
+    'teacher-warnings': route => {
+      const facts = demoFacts({ classes: classInfo, rosters, work, questions, knowledge, studentId })
+      return ready(demoWarnings(facts, classInfo, {
+        classId: query(route, 'class'), kind: query(route, 'kind'), from: query(route, 'from'), to: query(route, 'to'),
       }))
     },
     'teacher-analytics': route => {
@@ -612,6 +628,27 @@ export function createDemoController(router: Router, evaluatePrograms = runDemoT
           for (const entry of item.review.answers) entry.firstScoreUnits = item.first?.[entry.question.id]?.units
           return { ok: true }
         }
+        case 'class:edit':
+        case 'class:delete':
+        case 'class:recover': {
+          const group = classInfo.find(item => item.id === action.classId)
+          if (!group || !!group.deletedAt !== (action.type === 'class:recover')) return { ok: false, message: '班级不存在。' }
+          if (action.type === 'class:edit') {
+            group.name = action.name
+            group.grade = action.grade
+            return { ok: true, message: '班级资料已保存。' }
+          }
+          if (action.type === 'class:delete') {
+            if (plans.some(item => item.state === 'SCHEDULED' && item.classIds.includes(group.id))) {
+              return { ok: false, message: '请先修改或取消涉及该班的定时发布计划。' }
+            }
+            if (live.quizzes.some(quiz => ['LOBBY', 'ACTIVE'].includes(quiz.state) && quiz.input.classIds.includes(group.id))) {
+              return { ok: false, message: '请先结束或取消该班的课堂测验。' }
+            }
+          }
+          group.deletedAt = action.type === 'class:delete' ? day(0) : null
+          return { ok: true, message: group.deletedAt ? '班级已删除，可在已删除班级中恢复。' : '班级和原有名单已恢复。' }
+        }
         case 'class:archive':
         case 'class:restore': {
           const group = classInfo.find(item => item.id === action.classId)
@@ -635,6 +672,20 @@ export function createDemoController(router: Router, evaluatePrograms = runDemoT
           rosters[id] = []
           return { ok: true, message: '班级已创建。' }
         }
+        case 'student:transfer': {
+          const source = activeClasses.value.find(group => group.id === action.classId)
+          const destination = activeClasses.value.find(group => group.id === action.targetClassId)
+          if (!source || !destination || source.id === destination.id) return { ok: false, message: '请选择其他使用中的班级。' }
+          const pupils = rosters[source.id] ?? []
+          const current = rosters[destination.id] ?? []
+          const move = pupils.filter(student => action.studentIds.includes(student.id))
+          if (!move.length || move.length !== action.studentIds.length) return { ok: false, message: '请刷新后重新选择学生。' }
+          rosters[source.id] = pupils.filter(student => !action.studentIds.includes(student.id))
+          rosters[destination.id] = audience({ current, move })
+          source.memberCount = rosters[source.id]!.length
+          destination.memberCount = rosters[destination.id]!.length
+          return { ok: true, message: `已将 ${move.length} 名学生调至${destination.name}。` }
+        }
         case 'student:create':
         case 'student:remove': {
           const group = classInfo.find(item => item.id === action.classId)
@@ -652,7 +703,7 @@ export function createDemoController(router: Router, evaluatePrograms = runDemoT
         }
         case 'publish:preview':
         case 'publish:confirm': {
-          const recipients = Object.fromEntries(action.classIds.map(id => [id, (rosters[id] ?? []).filter(item => item.active)]))
+          const recipients = activeRoster(action.classIds)
           const count = audience(recipients).length
           const deadline = action.deadlineLocal ? schoolTime(action.deadlineLocal) : Infinity
           if (action.versionId !== version.id || !count || !(deadline > Date.now())) {
@@ -742,7 +793,7 @@ export function createDemoController(router: Router, evaluatePrograms = runDemoT
             record.state = 'CANCELLED'
             return { ok: true, message: '已取消计划。' }
           }
-          const recipients = Object.fromEntries(record.classIds.map(id => [id, [...(rosters[id] ?? [])]]))
+          const recipients = activeRoster(record.classIds)
           if (!audience(recipients).length || deadlineTime(record.deadlineAt) <= Date.now()) {
             record.state = 'FAILED'
             record.errorCode = 'NO_RECIPIENTS'

@@ -3,6 +3,7 @@ import { assignmentDetail, dashboard, knowledgeDetail, percent, type AnalyticsFa
 import { answerText } from '../src/app/format'
 import { statusOption, type Palette } from '../src/views/teacher/analytics/charts'
 import { buildCsv, buildReport } from '../src/views/teacher/analytics/report'
+import { demoWarnings } from '../src/demo/analytics'
 import examples from './fixtures/scoring.json' with { type: 'json' }
 
 const day = '2026-01-01T00:00:00Z'
@@ -146,4 +147,23 @@ test('open ended assignments surface a private, evidence-based reminder after th
   expect(dashboard(data).attention[0]!.priority).toBe('优先跟进')
   for (const item of data.assignments) item.stoppedAt = data.generatedAt
   expect(dashboard(data).attention).toHaveLength(0)
+})
+
+test('Pages warnings keep grade-wide denominators after class selection and count each task once', () => {
+  const data = facts([0, 8000, 9500, null, null])
+  data.classes.push({ id: 'b', name: '乙班', archived: false })
+  data.members = [[0, 0], [0, 1], [1, 2], [1, 3], [1, 4]]
+  data.recipients.push([0, 2, 1])
+  data.submissions.pop()
+  data.answers.pop()
+  const rooms = data.classes.map(item => ({ ...item, grade: '高二', memberCount: 0 }))
+  const board = demoWarnings(data, rooms, { kind: '' })
+  expect(board.counts).toEqual({ average: 1, completion: 1, both: 0, total: 2 })
+  expect(board.cohorts).toEqual([{ grade: '高二', students: 5, averageCount: 3, completionCount: 5 }])
+  const scoped = demoWarnings(data, rooms, { classId: 'b', kind: '' })
+  expect(scoped.cohorts).toEqual(board.cohorts)
+  expect(scoped.rows.items).toMatchObject([{ id: '4', submitted: 0, assigned: 1, average: null, lowCompletion: true }])
+  expect(demoWarnings(data, rooms, { kind: 'average' }).rows.items).toMatchObject([{ id: '0', average: 0, graded: 1 }])
+  expect(demoWarnings(data, rooms, { kind: 'both' }).rows.items).toEqual([])
+  expect(demoWarnings(data, rooms, { kind: '', to: '2020-01-01' }).rows.items).toEqual([])
 })
