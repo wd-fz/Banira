@@ -236,7 +236,11 @@ impl Source {
             return fail("OFFLINE_ATTESTATION_REQUIRED", 3);
         }
         let mut gh = Command::new("gh");
-        gh.env("GH_NO_UPDATE_NOTIFIER", "1");
+        // gh may sample even a local attestation verification for telemetry.
+        // Limit these overrides to the verifier, including agent-initiated checks.
+        gh.env("GH_TELEMETRY", "0")
+            .env("GH_NO_UPDATE_NOTIFIER", "1")
+            .env("GH_NO_EXTENSION_UPDATE_NOTIFIER", "1");
         gh.args(["attestation", "verify"]).arg(manifest).args([
             "--repo",
             REPOSITORY,

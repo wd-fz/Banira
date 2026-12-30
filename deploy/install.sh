@@ -45,6 +45,12 @@ fail() {
   exit 3
 }
 
+verify_attestation() {
+  # A local proof and trusted root do not disable gh's own background requests.
+  GH_TELEMETRY=0 GH_NO_UPDATE_NOTIFIER=1 GH_NO_EXTENSION_UPDATE_NOTIFIER=1 \
+    gh attestation verify "$@"
+}
+
 release=https://github.com/wd-fz/Banira/releases
 version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
 policy='' legacy_offline=false
@@ -181,7 +187,7 @@ fi
 [[ -z $cli_version || ( ${#cli_version} -le 80 && $cli_version =~ $version_pattern ) ]] || fail 'CLI 标签格式无效。'
 if [[ $attestation == true ]]; then
   command -v gh >/dev/null || fail '启用证明校验需要 GitHub CLI。'
-  gh attestation verify --help >/dev/null 2>&1 ||
+  verify_attestation --help >/dev/null 2>&1 ||
     fail '当前 gh 不支持发布证明校验，请更新 GitHub CLI。'
 fi
 if [[ $packaged == true || $ui != on || $preview != true ]]; then
@@ -261,7 +267,7 @@ if [[ $attestation == true ]]; then
   if [[ $packaged == true ]]; then
     proof_args=(--bundle "$package/managed/release-provenance.jsonl" --custom-trusted-root "$trusted_root")
   fi
-  gh attestation verify "$scratch/$asset" "${proof_args[@]}" --repo wd-fz/Banira \
+  verify_attestation "$scratch/$asset" "${proof_args[@]}" --repo wd-fz/Banira \
     --signer-workflow wd-fz/Banira/.github/workflows/release.yml --source-ref "refs/tags/$cli_version" >/dev/null 2>&1 ||
     fail 'CLI 来源证明校验失败，未执行安装程序。请检查版本标签、gh 登录状态和证明下载网络。'
 fi

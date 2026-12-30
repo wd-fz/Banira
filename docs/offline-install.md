@@ -49,6 +49,8 @@ bash "$pkg/install.sh" --require-attestation --trusted-root /可信路径/truste
 
 `--require-attestation` 安装时继续核对包内发行输入。使用受信的本地根及本地证明，不允许降级。单独的 `offline verify 目录` 可检查解压目录及三种入口的内部一致性。
 
+从 v0.16.1 起，安装脚本和原生 CLI 调用 GitHub CLI 核验证明时，会为该子进程关闭使用统计和更新提醒，不会修改用户的全局设置。旧版校验本地证明时也可能触发 GitHub CLI 的随机统计请求。使用旧版或直接运行 `gh attestation verify` 时，可在该命令前加上 `GH_TELEMETRY=0 GH_NO_UPDATE_NOTIFIER=1 GH_NO_EXTENSION_UPDATE_NOTIFIER=1`。仍需提供本地证明和独立取得的可信根。
+
 - 自有证书使用 `--tls-mode custom --cert-file 证书链 --key-file 私钥 --ca-file 根证书`，证书需覆盖两个域名。外部 Nginx 或 Caddy 使用 `--tls-mode external`，提前准备证书并配置两组本机上游。用 `bin/banira ingress export --help` 导出配置，启用后再检查两个 HTTPS 入口。
 - 断网环境可以用 `bash install.sh --import-only --ingress-mode dns --directory "$HOME/banira"` 预置镜像，重复导入不会启动实例。公网 ACME、DNS-01 签发与续期需联网，离线向导不会申请证书。远程 AI 和其他外部服务仍有自己的网络要求。
 

@@ -128,6 +128,14 @@ Ubuntu 原生 runner 验收两种架构和数据库，断网目标使用私有�
 
 [ARM64 历史升级打包](https://github.com/wd-fz/Banira/actions/runs/51804621859/job/160155664735)还遇到上游许可证下载返回 HTTP 503。现在仓库随附 CPython 和 WebAssembly 运行时的三份原始许可文件，与上游对应版本和 v0.12.0 发行包逐字节一致。打包时检查 Git 跟踪状态和 SHA-256。升级运行时时需同步核对上游许可及 `scripts/package_release.py` 中的摘要。WASM 二进制继续沿用原有下载、缓存和摘要校验。
 
+#### 离线验签的随机 DNS 请求
+
+[v0.16.0 发行验收](https://github.com/wd-fz/Banira/actions/runs/52709462306)在 amd64 断网安装时发现 DNS 请求，未发布正式版。[独立复现](https://github.com/wd-fz/Banira/actions/runs/52720123447/job/163163521199)使用同一份已签名的预制包连续安装 6 次。第 2 次预览和第 4 次安装各出现 2 个 UDP 包。第 4 次的系统调用记录显示，连接 53 端口的进程是 `gh`。
+
+[GitHub CLI 2.107.0](https://github.com/cli/cli/blob/v2.107.0/internal/ghcmd/cmd.go#L115-L121) 默认按 1% 的概率收集使用统计。本地提供证明和可信根时同样可能被抽中。用无默认路由的独立网络、同版 `gh` 和真实签名清单，将 `GH_TELEMETRY_SAMPLE_RATE` 设为 `100`。连续验签 12 次，共记录到 48 次涉及 53 端口的网络系统调用。再为验签进程设置 `GH_TELEMETRY=0`，12 次验签均成功，记录到的此类调用为零。系统调用次数包含重试，不能用于推算发出的包数。
+
+从 v0.16.1 起，安装脚本和原生 CLI 为验签子进程关闭使用统计和更新提醒。断网验收主动将抽样率设为 100%，保留原有的 DNS 计数、真实签名核对和篡改拒绝检查，并在本地证明验证后立即检查计数。任何一次 DNS 请求仍会阻止发行。
+
 ### v0.6.0-ci.104 实测
 
 [原生运行 49549390670](https://github.com/wd-fz/Banira/actions/runs/49549390670) 的四个 offline-metrics 附件已分别核对 SHA-256。下表容量单位为字节，时间单位为秒，均取实际压缩包及还原结果。增量使用公开 v0.5.1 同架构同数据库完整包作为基础。
