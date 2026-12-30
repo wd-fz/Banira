@@ -382,22 +382,26 @@ test('a push interrupted mid-flight turns around from where it is painted', asyn
   await setup(page, 'md3e')
   const trace = await page.evaluateHandle(() => {
     const result = { before: NaN, after: NaN }
-    let surface: HTMLElement | undefined
-    let clicked = false
     function step() {
-      if (!surface) {
-        surface = document.querySelector<HTMLElement>('.route-surface[data-route-motion="push"]') ?? undefined
-      }
+      const surface = document.querySelector<HTMLElement>('.route-surface[data-route-motion="push"]')
       const moving = surface?.getAnimations().find(a => a.id === 'banira-route-push')
-      if (surface && !clicked && moving && Number(moving.currentTime) > 60) {
-        result.before = new DOMMatrix(getComputedStyle(surface).transform).m41
-        clicked = true
-        document.querySelector<HTMLAnchorElement>('.sidebar a[href*="/student/grades"]')!.click()
-      } else if (surface && clicked && surface.classList.contains('route-outgoing') && Number.isNaN(result.after)) {
-        result.after = new DOMMatrix(getComputedStyle(surface).transform).m41
+      if (!surface || !moving?.effect) {
+        requestAnimationFrame(step)
         return
       }
-      requestAnimationFrame(step)
+
+      // Loading a lazy destination can take longer than the entire push. Hold a real
+      // intermediate pose so we measure the handoff, not travel while the route loads.
+      moving.pause()
+      moving.currentTime = (moving.effect.getTiming().delay ?? 0) + 72
+      result.before = new DOMMatrix(getComputedStyle(surface).transform).m41
+      const observer = new MutationObserver(() => {
+        if (!surface.classList.contains('route-outgoing')) return
+        observer.disconnect()
+        result.after = new DOMMatrix(getComputedStyle(surface).transform).m41
+      })
+      observer.observe(surface, { attributes: true, attributeFilter: ['class'] })
+      document.querySelector<HTMLAnchorElement>('.sidebar a[href*="/student/grades"]')!.click()
     }
     requestAnimationFrame(step)
     return result
@@ -407,7 +411,8 @@ test('a push interrupted mid-flight turns around from where it is painted', asyn
   const { before, after } = await trace.jsonValue()
   // It continues from its painted offset; restarting would jump by the full 40px travel.
   expect(before).toBeGreaterThan(1)
-  expect(Math.abs(after - before)).toBeLessThan(10)
+  expect(before).toBeLessThan(39)
+  expect(Math.abs(after - before)).toBeLessThan(1)
   await expect(page.locator('#page-title')).toHaveText('成绩记录')
   await expect(page.locator('#page-title')).toBeFocused()
 })
