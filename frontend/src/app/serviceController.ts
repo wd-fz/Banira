@@ -57,8 +57,8 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   'teacher-live-room': route => `/teacher/live-quizzes/${param(route)}`,
   'teacher-live-projection': route => `/teacher/live-quizzes/${param(route)}/projection`,
   'teacher-home': () => '/teacher/dashboard',
-  'teacher-classes': route => `/teacher/classes${query(route, ['page'])}`,
-  'teacher-class': route => `/teacher/classes/${param(route)}${query(route, ['page'])}`,
+  'teacher-classes': route => `/teacher/classes${query(route, ['page', 'deleted'])}`,
+  'teacher-class': route => `/teacher/classes/${param(route)}${query(route, ['page', 'q'])}`,
   'teacher-templates': route => `/teacher/homeworks${query(route, ['page'])}`,
   'teacher-template': route => `/teacher/homeworks/${param(route)}/versions`,
   'teacher-drafts': route => `/teacher/homework-drafts${query(route, ['page'])}`,
@@ -76,6 +76,7 @@ const endpoints: Record<PageName, (route: RouteLocationNormalized) => string> = 
   // One dataset serves every analytics view and filter, which the page computes itself.
   'teacher-discussion': route => `/teacher/analytics/assignments/${param(route)}/discussion${query(route, ['class', 'from', 'to', 'basis'])}`,
   'teacher-analytics': () => '/teacher/analytics',
+  'teacher-warnings': route => `/teacher/analytics/warnings${query(route, ['class', 'kind', 'from', 'to', 'page'])}`,
   'teacher-exports': route => `/teacher/exports${query(route, ['page'])}`,
 }
 
@@ -470,6 +471,10 @@ export function createServiceController(router: Router, options: {
         return mutate('/teacher/classes', 'POST', { name: action.name, grade: action.grade })
       case 'class:edit':
         return mutate(`/teacher/classes/${action.classId}`, 'PATCH', { name: action.name, grade: action.grade })
+      case 'class:delete':
+        return mutate(`/teacher/classes/${action.classId}`, 'DELETE')
+      case 'class:recover':
+        return mutate(`/teacher/classes/${action.classId}/recover`, 'POST')
       case 'class:restore':
         return mutate(`/teacher/classes/${action.classId}/restore`, 'POST')
       case 'class:archive':
@@ -478,6 +483,10 @@ export function createServiceController(router: Router, options: {
         return mutate(`/teacher/classes/${action.classId}/students`, 'POST', { username: action.username, displayName: action.displayName })
       case 'student:batch':
         return mutate(`/teacher/classes/${action.classId}/students/batch`, 'POST', upload(action.file))
+      case 'student:transfer':
+        return mutate(`/teacher/classes/${action.classId}/students/transfer`, 'POST', {
+          targetClassId: action.targetClassId, studentIds: action.studentIds,
+        })
       case 'student:remove':
         return mutate(`/teacher/classes/${action.classId}/students/${action.studentId}`, 'DELETE')
       case 'student:reset-password':

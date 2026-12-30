@@ -50,7 +50,7 @@ def tool(teacher, token, tool_name, **args):
 
 def test_surface(app):
     ops = catalog()
-    assert len(ops) == 105
+    assert len(ops) == 109
     assert ops["preview_ai_report"].read and ops["publish_ai_comments"].confirm and ops["edit_comment"].confirm
     assert ops["delete_assignment"].confirm and ops["restore_assignment"].confirm
     assert ops["quiz_report"].read
@@ -509,3 +509,28 @@ def test_ai_reports_and_grade_neutral_comments_via_mcp(app):
     tool(client, token, "edit_comment", submission_id=ids[0], revision=review["revision"], comment="请补充例子。")
     visible = students[0].get("/api/v1" + path + "/result").json
     assert visible["teacherComment"] == "请补充例子。" and visible["totalScoreUnits"] == 0
+
+
+def test_class_transfer_confirmation_recycle_and_warnings(app, teacher):
+    from test_flows import create_class, enroll
+
+    rooms = [create_class(teacher, name) for name in ("一班", "二班")]
+    pupil = account(app, "transfer-me", "student")
+    enroll(app, rooms[0], pupil)
+    client = app.test_client()
+    tools = ["learning_warnings", "delete_class", "recover_class", "transfer_students", "list_classes"]
+    token = issue(teacher, tools)["token"]
+    assert tool(client, token, "learning_warnings", **{"class": rooms[1]})["cohorts"][0]["students"] == 1
+    move = tool(client, token, "transfer_students", class_id=rooms[0], targetClassId=rooms[1], studentIds=[pupil])
+    targets = teacher.get("/api/v1/me/mcp").json["pending"][0]["targets"]
+    assert all(text in str(targets) for text in ["原班 高一 一班", "目标班级 高一 二班", "transfer-me"])
+    assert teacher.get(f"/api/v1/teacher/classes/{rooms[0]}").json["students"]["total"] == 1
+    approve = change(teacher, "POST", PATH + "/pending/" + move["pending"], json={"approve": True})
+    assert approve.status_code == 200
+    assert teacher.get(f"/api/v1/teacher/classes/{rooms[1]}").json["students"]["total"] == 1
+    assert all(catalog()[name].confirm for name in ("transfer_students", "delete_class", "recover_class"))
+    full = full_grant(teacher)["token"]
+    tool(client, full, "delete_class", class_id=rooms[0])
+    assert tool(client, full, "list_classes", deleted="1")["items"][0]["id"] == rooms[0]
+    tool(client, full, "recover_class", class_id=rooms[0])
+    assert tool(client, full, "list_classes")["total"] == 2

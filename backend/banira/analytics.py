@@ -15,6 +15,7 @@ from .api.teacher import (
 from .common import ApiError, iso, not_found, now, role_required, time_range
 from .discussion import discussion_rows
 from .hwf import SUBJECTIVE
+from .learning_warnings import learning_warnings
 from .models import (
     Answer,
     Assignment,
@@ -29,7 +30,7 @@ from .models import (
     db,
 )
 from .ops_permit import owner_id as teaching_owner_id
-from .queries import attempted_answer, class_label, submission_status, version_stats
+from .queries import attempted_answer, class_in_history, class_label, submission_status, version_stats
 
 bp = Blueprint("analytics", __name__)
 
@@ -55,6 +56,7 @@ def options():
         ClassMember.student_id == User.id,
         ClassRoom.id == ClassMember.class_id,
         ClassRoom.owner_id == teaching_owner_id(),
+        ClassRoom.deleted_at.is_(None),
     )
     historic = exists().where(
         AssignmentStudent.student_id == User.id,
@@ -125,7 +127,7 @@ def overview():
         .outerjoin(User, (User.id == ClassMember.student_id) & (User.role == "student"))
         .outerjoin(given, (given.c.class_id == ClassRoom.id) & (given.c.student_id == User.id))
         .outerjoin(done, (done.c.class_id == ClassRoom.id) & (done.c.student_id == User.id))
-        .where(ClassRoom.owner_id == teacher, ClassRoom.archived_at.is_(None))
+        .where(ClassRoom.owner_id == teacher, ClassRoom.available())
         .order_by(ClassRoom.name, ClassRoom.id, User.username_key)
     )
     classes = {}
@@ -248,8 +250,8 @@ def facts(teacher_id=None, *, class_id=None, start=None, end=None, max_rows=None
         })
 
     classes_query = (
-        select(ClassRoom.id, class_label(teacher), ClassRoom.archived_at)
-        .where(ClassRoom.owner_id == teacher).order_by(ClassRoom.name, ClassRoom.id)
+        select(ClassRoom.id, class_label(teacher), ClassRoom.archived_at, ClassRoom.deleted_at)
+        .where(ClassRoom.owner_id == teacher, class_in_history()).order_by(ClassRoom.name, ClassRoom.id)
     )
     classes = rows(classes_query.where(ClassRoom.id == class_id) if class_id else classes_query)
     class_index = {row.id: index for index, row in enumerate(classes)}
@@ -261,7 +263,7 @@ def facts(teacher_id=None, *, class_id=None, start=None, end=None, max_rows=None
     recipients = rows(recipient_query.where(AssignmentStudentClass.class_id == class_id) if class_id else recipient_query)
     members = rows(
         select(ClassMember.class_id, ClassMember.student_id)
-        .where(ClassMember.class_id.in_(class_index))
+        .where(ClassMember.class_id.in_([room.id for room in classes if not room.deleted_at]))
     )
     if class_id:
         conditions.append(exists().correlate(Submission).where(
@@ -296,7 +298,10 @@ def facts(teacher_id=None, *, class_id=None, start=None, end=None, max_rows=None
     answers = [row for row in answers if row.submission_id in submission_index and row.question_id in question_index]
     return {
         "generatedAt": iso(now()),
-        "classes": [{"id": row.id, "name": row.name, "archived": row.archived_at is not None} for row in classes],
+        "classes": [
+            {"id": row.id, "name": row.name, "archived": bool(row.archived_at and not row.deleted_at),
+             "deleted": bool(row.deleted_at)} for row in classes
+        ],
         "students": [
             {"id": row.id, "name": row.display_name, "username": row.username, "active": row.active}
             for row in students
@@ -338,6 +343,14 @@ def filters():
         # Each assignment's grade CSV; the page fills in the id and its class filter.
         "exportPath": "/api/v1/teacher/assignments/{id}/export",
     }
+
+
+@bp.get("/teacher/analytics/warnings")
+@role_required("teacher")
+def warnings():
+    return learning_warnings(
+        teaching_owner_id(), request.args.get("class"), request.args.get("kind", ""), *time_range()
+    )
 
 
 @bp.get("/teacher/analytics/assignments/<assignment_id>/discussion")

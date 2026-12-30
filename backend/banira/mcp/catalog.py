@@ -22,6 +22,9 @@ get_class GET classes/{class_id}
 create_class POST classes
 edit_class PATCH classes/{class_id}
 restore_class POST classes/{class_id}/restore
+delete_class DELETE classes/{class_id}
+recover_class POST classes/{class_id}/recover
+transfer_students POST classes/{class_id}/students/transfer
 list_students GET classes/{class_id}/students
 create_student POST classes/{class_id}/students
 import_students_csv POST classes/{class_id}/students/batch
@@ -98,6 +101,7 @@ get_submission GET submissions/{submission_id}
 save_grades PUT submissions/{submission_id}/grades
 rejudge_submission POST submissions/{submission_id}/rejudge
 analytics GET analytics
+learning_warnings GET analytics/warnings
 assignment_analytics GET analytics/assignments/{assignment_id}
 assignment_discussion GET analytics/assignments/{assignment_id}/discussion
 student_analytics GET analytics/students/{student_id}
@@ -142,6 +146,10 @@ DOWNLOAD = {
     "download_export",
 }
 TIPS = {
+    "list_classes": "查询已删除班级传 deleted=\"1\"。",
+    "delete_class": "保留名单、账号和既往作业。可用 recover_class 恢复。",
+    "transfer_students": "先用 get_class 核对原班学生及 transferTargets。调班不改变已发布作业、历史成绩和其他班级的成员关系。",
+    "learning_warnings": "同年级均分后 10%、完成度后 20%。class 仅筛选结果。kind 可选 average、completion、both。",
     "create_ai_report": "先 preview_ai_report 核对匿名范围并获教师同意。将调用学校模型，消耗学校额度。",
     "publish_ai_comments": "先 get_ai_report，逐份核对评语后只提交选中项。不会改分。",
     "edit_comment": "使用 get_submission 的最新 revision，空字符串清除该答卷总评。",

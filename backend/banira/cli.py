@@ -114,7 +114,7 @@ def register_cli(app):
         begin_write()
         classroom = db.session.get(ClassRoom, class_id)
         student = require_user(username)
-        if not classroom or classroom.archived_at or student.role != "student" or not student.active:
+        if not classroom or classroom.archived_at or classroom.deleted_at or student.role != "student" or not student.active:
             raise click.ClickException("班级或学生当前无法加入。")
         if not db.session.get(ClassMember, (class_id, student.id)):
             db.session.add(ClassMember(class_id=class_id, student_id=student.id))

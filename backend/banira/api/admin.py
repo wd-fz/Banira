@@ -124,7 +124,7 @@ def overview():
     metadata = ROOT / "release-version"
     return {
         "database": current_app.config["DATABASE_KIND"], "migration": revision,
-        "users": counts, "classCount": db.session.scalar(select(func.count()).select_from(ClassRoom)),
+        "users": counts, "classCount": db.session.scalar(select(func.count()).select_from(ClassRoom).where(ClassRoom.deleted_at.is_(None))),
         "jobs": by_state, "sandboxInstalled": current_app.config["PYTHON_WASM"].is_file(),
         "freeBytes": usage.free,
         "releaseVersion": metadata.read_text(encoding="ascii").strip() if metadata.is_file() else None,

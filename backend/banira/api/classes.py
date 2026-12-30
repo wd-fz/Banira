@@ -3,8 +3,8 @@ import io
 from typing import Annotated
 
 from flask import Blueprint, current_app, request
-from pydantic import StringConstraints, ValidationError
-from sqlalchemy import func, select
+from pydantic import Field, StringConstraints, ValidationError
+from sqlalchemy import delete, func, select
 
 from ..auth import (
     STUDENT_INITIAL_PASSWORD,
@@ -26,7 +26,17 @@ from ..common import (
     role_required,
     write,
 )
-from ..models import ClassMember, ClassRoom, StudentSuspension, User, db, identifier
+from ..models import (
+    ClassMember,
+    ClassRoom,
+    LiveQuiz,
+    LiveTarget,
+    ScheduledPublication,
+    StudentSuspension,
+    User,
+    db,
+    identifier,
+)
 from ..ops_permit import owner_id as teaching_owner_id
 
 bp = Blueprint("classes", __name__)
@@ -50,9 +60,15 @@ class StudentInput(Input):
     displayName: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
-def class_owned(class_id, *, available=False):
+class StudentTransfer(Input):
+    targetClassId: Name
+    studentIds: list[Name] = Field(min_length=1, max_length=100)
+
+
+def class_owned(class_id, *, available=False, deleted=False):
     classroom = db.session.get(ClassRoom, class_id)
-    if not classroom or classroom.owner_id != teaching_owner_id() or (available and classroom.archived_at):
+    if (not classroom or classroom.owner_id != teaching_owner_id()
+            or bool(classroom.deleted_at) != deleted or (available and classroom.archived_at)):
         not_found()
     return classroom
 
@@ -75,6 +91,7 @@ def serialize_class(classroom, member_count=None):
         "grade": classroom.grade,
         "memberCount": member_count,
         "archivedAt": iso(classroom.archived_at),
+        "deletedAt": iso(classroom.deleted_at),
     }
 
 
@@ -99,8 +116,10 @@ def classes():
     query = select(ClassRoom, func.coalesce(counts.c.size, 0)).outerjoin(
         counts, counts.c.class_id == ClassRoom.id
     )
+    deleted = request.args.get("deleted") == "1"
+    scope = ClassRoom.deleted_at.is_not(None) if deleted else ClassRoom.deleted_at.is_(None)
     return page_of(
-        query.where(ClassRoom.owner_id == teaching_owner_id()).order_by(
+        query.where(ClassRoom.owner_id == teaching_owner_id(), scope).order_by(
             ClassRoom.archived_at.is_not(None), ClassRoom.name, ClassRoom.id
         ),
         lambda row: serialize_class(*row),
@@ -125,7 +144,19 @@ def add_class():
 @role_required("teacher")
 def get_class(class_id):
     classroom = class_owned(class_id)
-    return {"classInfo": serialize_class(classroom), "students": roster(class_id)}
+    targets = [] if classroom.archived_at else db.session.scalars(
+        select(ClassRoom).where(
+            ClassRoom.owner_id == classroom.owner_id, ClassRoom.available(), ClassRoom.id != class_id
+        ).order_by(ClassRoom.grade, ClassRoom.name, ClassRoom.id)
+    )
+    return {
+        "classInfo": serialize_class(classroom), "students": roster(class_id),
+        "transferTargets": [{"id": room.id, "text": class_title(room)} for room in targets],
+    }
+
+
+def class_title(room):
+    return f"{room.grade} · {room.name}" if room.grade else room.name
 
 
 def roster(class_id):
@@ -135,6 +166,11 @@ def roster(class_id):
         .outerjoin(StudentSuspension, StudentSuspension.student_id == User.id)
         .where(ClassMember.class_id == class_id)
     )
+    if search := request.args.get("q", "").strip():
+        query = query.where(
+            User.display_name.contains(search, autoescape=True)
+            | User.username_key.contains(normalize_username(search), autoescape=True)
+        )
     return page_of(query.order_by(User.username_key), serialize_student, scalars=False)
 
 
@@ -171,6 +207,68 @@ def restore_class(class_id):
     classroom.archived_at = None
     audit("restore_class", "class", classroom.id)
     return {"message": "班级已取消归档，原有名单和作业记录已保留。"}
+
+
+@bp.delete("/teacher/classes/<class_id>")
+@write
+@role_required("teacher")
+def delete_class(class_id):
+    classroom = class_owned(class_id)
+    plans = db.session.scalars(select(ScheduledPublication.class_ids).where(
+        ScheduledPublication.owner_id == classroom.owner_id, ScheduledPublication.state == "SCHEDULED",
+    ))
+    if any(class_id in targets for targets in plans):
+        raise ApiError(409, "CLASS_SCHEDULED", "请先修改或取消涉及该班的定时发布计划。")
+    live = select(LiveTarget.quiz_id).join(LiveQuiz, LiveQuiz.id == LiveTarget.quiz_id).where(
+        LiveQuiz.owner_id == classroom.owner_id, LiveQuiz.state.in_(("LOBBY", "ACTIVE")),
+        LiveTarget.class_id == class_id,
+    )
+    if db.session.scalar(live):
+        raise ApiError(409, "CLASS_LIVE", "请先结束或取消该班的课堂测验。")
+    classroom.deleted_at = now()
+    audit("delete_class", "class", class_id)
+    return {"message": "班级已删除，可在已删除班级中恢复。学生账号和历史记录已保留。"}
+
+
+@bp.post("/teacher/classes/<class_id>/recover")
+@write
+@role_required("teacher")
+def recover_class(class_id):
+    classroom = class_owned(class_id, deleted=True)
+    classroom.deleted_at = None
+    audit("recover_class", "class", class_id)
+    return {"message": "班级和原有名单已恢复。"}
+
+
+@bp.post("/teacher/classes/<class_id>/students/transfer")
+@write
+@role_required("teacher")
+def transfer_students(class_id):
+    body = payload(StudentTransfer)
+    class_owned(class_id, available=True)
+    target = class_owned(body.targetClassId, available=True)
+    if target.id == class_id:
+        raise ApiError(422, "SAME_CLASS", "请选择其他班级。")
+    ids = set(body.studentIds)
+    if len(ids) != len(body.studentIds):
+        raise ApiError(422, "DUPLICATE_STUDENT", "调班名单中有重复的学生。")
+
+    source = (ClassMember.class_id == class_id, ClassMember.student_id.in_(ids))
+    members = db.session.scalars(
+        select(ClassMember.student_id).join(User, User.id == ClassMember.student_id)
+        .where(*source, User.role == "student")
+    )
+    if set(members) != ids:
+        raise ApiError(409, "ROSTER_CHANGED", "原班名单已变化，请刷新后重新选择学生。")
+
+    # Students can attend multiple classes. Keep other memberships and frozen recipients intact.
+    present = set(db.session.scalars(select(ClassMember.student_id).where(
+        ClassMember.class_id == target.id, ClassMember.student_id.in_(ids)
+    )))
+    db.session.execute(delete(ClassMember).where(*source))
+    db.session.add_all(ClassMember(class_id=target.id, student_id=key) for key in ids - present)
+    audit("transfer_students", "class", class_id, detail={"targetClassId": target.id, "studentIds": body.studentIds})
+    return {"message": f"已将 {len(ids)} 名学生调至{class_title(target)}。已发布作业和成绩保持不变。"}
 
 
 def check_names(records):

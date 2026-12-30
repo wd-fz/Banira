@@ -32,6 +32,7 @@ async function submit() {
     <form class="stack" @submit.prevent="submit">
       <AppTextField v-model="name" label="班级名称" required maxlength="100" :disabled="pending" />
       <AppTextField v-model="grade" label="年级（选填）" maxlength="60" :disabled="pending" />
+      <p class="muted">学情预警按年级统计。同年级各班请填写相同的年级名称。</p>
       <AppNotice :error="error" :issues="issues" />
       <div class="dialog-actions">
         <AppButton variant="text" :disabled="pending" @click="emit('close')">取消</AppButton>

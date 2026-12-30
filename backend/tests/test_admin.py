@@ -3,7 +3,7 @@ from zipfile import ZipFile
 
 import pytest
 from conftest import TEST_PASSWORD, account, change, sign_in
-from sqlalchemy import select
+from sqlalchemy import select, text
 from werkzeug.security import generate_password_hash
 
 from banira import auth
@@ -123,8 +123,11 @@ def test_admin_migration_over_linked_legacy_users(app):
     student_id = account(app, "legacy-admin-migration-student", "student", teacher_id)
     class_id = identifier()
     with app.app_context():
-        db.session.add(ClassRoom(id=class_id, owner_id=teacher_id, name="迁移班"))
-        db.session.flush()
+        # Populate the historical schema without fields introduced by newer ORM models.
+        db.session.execute(
+            text("INSERT INTO classes (id, owner_id, name) VALUES (:id, :owner, :name)"),
+            {"id": class_id, "owner": teacher_id, "name": "迁移班"},
+        )
         db.session.add(ClassMember(class_id=class_id, student_id=student_id))
         db.session.commit()
     result = runner.invoke(args=["db", "upgrade"])
@@ -132,3 +135,4 @@ def test_admin_migration_over_linked_legacy_users(app):
     account(app, "new-admin", "admin")
     with app.app_context():
         assert db.session.get(ClassMember, (class_id, student_id)) is not None
+        assert db.session.get(ClassRoom, class_id).deleted_at is None

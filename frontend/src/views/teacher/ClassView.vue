@@ -1,27 +1,29 @@
 <script setup lang="ts">
-import { Upload, UserPlus } from '@lucide/vue'
+import { ArrowRightLeft, Upload, UserPlus } from '@lucide/vue'
 import { computed, ref } from 'vue'
+import { transferNote, useClassManagement } from '../../app/classManagement'
 import type { TemporaryCredential, UiAction } from '../../app/controller'
 import type { ClassDetail, Student } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
-import { useQuery } from '../../app/useQuery'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppChip from '../../ui/components/AppChip.vue'
 import AppDialog from '../../ui/components/AppDialog.vue'
 import AppFile from '../../ui/components/AppFile.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
 import SpreadsheetImport from './SpreadsheetImport.vue'
+import AppSelect from '../../ui/components/AppSelect.vue'
 import AppTable from '../../ui/components/AppTable.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import ClassDialog from './ClassDialog.vue'
 
 const props = defineProps<{ model: ClassDetail }>()
-const { page } = useQuery()
+const { page, checked, target, all, selectPage, search, applied, find } = useClassManagement(() => props.model)
+const moving = ref<Student[]>([])
 const { pending, error, issues, notice, run, clear } = useOperation()
 const editor = ref(false)
 const editNotice = ref('')
-const dialog = ref<'create' | 'batch' | 'archive' | 'manage' | 'confirm' | 'credentials' | null>(null)
+const dialog = ref<'create' | 'batch' | 'archive' | 'manage' | 'transfer' | 'confirm' | 'credentials' | null>(null)
 const selected = ref<Student>()
 const confirmation = ref<{ title: string; description: string; action: UiAction }>()
 const username = ref('')
@@ -31,7 +33,7 @@ const credentials = ref<TemporaryCredential[]>([])
 const resetting = computed(() => confirmation.value?.action.type === 'student:reset-password')
 const classInfo = computed(() => props.model.classInfo)
 const presentation = computed(() => {
-  if (dialog.value === 'create' || dialog.value === 'batch') return 'sheet'
+  if (dialog.value === 'create' || dialog.value === 'batch' || dialog.value === 'transfer') return 'sheet'
   if (dialog.value === 'archive' || dialog.value === 'confirm') return 'confirm'
   return undefined
 })
@@ -43,6 +45,7 @@ const dialogTitle = computed(() => {
     case 'create': return '添加学生'
     case 'batch': return '批量添加学生'
     case 'archive': return '归档班级？'
+    case 'transfer': return `调班 · ${moving.value.length} 名学生`
     case 'manage': return selected.value?.displayName ?? '管理学生'
     case 'confirm': return confirmation.value?.title ?? '确认操作'
     case 'credentials': return resetting.value ? '已恢复初始密码' : '初始密码'
@@ -54,15 +57,31 @@ function close() {
   dialog.value = null
   credentials.value = []
   csv.value = null
+  moving.value = []
+  target.value = ''
   username.value = ''
   displayName.value = ''
   selected.value = undefined
   confirmation.value = undefined
 }
-function open(kind: 'create' | 'batch' | 'archive' | 'manage') {
+function open(kind: 'create' | 'batch' | 'archive' | 'manage' | 'transfer') {
   clear()
   editNotice.value = ''
   dialog.value = kind
+}
+
+function transfer(student?: Student) {
+  moving.value = student ? [student] : props.model.students.items.filter(row => checked.value.includes(row.id))
+  target.value = ''
+  open('transfer')
+}
+
+function confirmTransfer() {
+  if (!moving.value.length || !target.value) return
+  void mutate({
+    type: 'student:transfer', classId: classInfo.value.id,
+    targetClassId: target.value, studentIds: moving.value.map(row => row.id),
+  }, '学生已调班。')
 }
 
 function manage(student: Student) {
@@ -152,11 +171,40 @@ function batch() {
           <AppButton @click="open('create')"><UserPlus :size="18" aria-hidden="true" /> 添加学生</AppButton>
         </div>
       </div>
-      <AppTable label="学生名单" :headers="headers" :rows="model.students" empty="班级暂无学生" @page="page">
+      <form class="roster-search" @submit.prevent="find()">
+        <AppTextField v-model="search" label="搜索学生" placeholder="姓名或账号" />
+        <AppButton variant="outlined" type="submit">搜索</AppButton>
+        <AppButton v-if="applied" variant="text" @click="find('')">清除筛选</AppButton>
+      </form>
+      <div v-if="!classInfo.archivedAt && model.students.items.length" class="button-row">
+        <template v-if="model.transferTargets.length">
+          <label class="roster-choice">
+            <input type="checkbox" :checked="all" :indeterminate="!!checked.length && !all" @change="selectPage" />
+            全选本页
+          </label>
+          <AppButton variant="tonal" :disabled="!checked.length" @click="transfer()">
+            <ArrowRightLeft :size="16" aria-hidden="true" /> 批量调班{{ checked.length ? `（${checked.length}）` : '' }}
+          </AppButton>
+        </template>
+        <p v-else class="muted">需要调班时，请先在班级管理中新建或启用另一个班级。</p>
+      </div>
+      <AppTable label="学生名单" :headers="headers" :rows="model.students" :empty="applied ? '未找到匹配的学生' : '班级暂无学生'" @page="page">
         <template #default="{ row }">
-          <td><strong>{{ row.displayName }}</strong></td><td data-label="账号">{{ row.username }}</td>
+          <td>
+            <label v-if="model.transferTargets.length" class="roster-choice">
+              <input v-model="checked" type="checkbox" :aria-label="`选择 ${row.displayName}（${row.username}）`" :value="row.id" />
+              <strong>{{ row.displayName }}</strong>
+            </label>
+            <strong v-else>{{ row.displayName }}</strong>
+          </td><td data-label="账号">{{ row.username }}</td>
           <td data-label="状态"><AppChip :tone="row.active ? 'success' : 'neutral'">{{ row.active ? '已启用' : '已停用' }}</AppChip></td>
-          <td><AppButton v-if="!classInfo.archivedAt" variant="text" :aria-label="`管理 ${row.displayName}`" @click="manage(row)">管理</AppButton><span v-else>—</span></td>
+          <td>
+            <div v-if="!classInfo.archivedAt" class="button-row">
+              <AppButton v-if="model.transferTargets.length" variant="text" :aria-label="`调班 ${row.displayName}`" @click="transfer(row)">调班</AppButton>
+              <AppButton variant="text" :aria-label="`管理 ${row.displayName}`" @click="manage(row)">管理</AppButton>
+            </div>
+            <span v-else>—</span>
+          </td>
         </template>
       </AppTable>
     </section>
@@ -181,6 +229,19 @@ function batch() {
           <AppButton color="error" :loading="pending" @click="mutate({ type: 'class:archive', classId: classInfo.id }, '班级已归档。')">确认归档</AppButton>
         </div>
       </template>
+      <form v-else-if="dialog === 'transfer'" class="stack" @submit.prevent="confirmTransfer">
+        <p>从「{{ classInfo.name }}」调出以下学生</p>
+        <ul class="moving-names">
+          <li v-for="student in moving" :key="student.id">{{ student.displayName }}（{{ student.username }}）</li>
+        </ul>
+        <AppSelect v-model="target" label="目标班级" required :disabled="pending" placeholder="请选择目标班级" :options="model.transferTargets" />
+        <p class="muted">{{ transferNote }}</p>
+        <AppNotice :error="error" />
+        <div class="dialog-actions">
+          <AppButton variant="text" :disabled="pending" @click="close">取消</AppButton>
+          <AppButton type="submit" :loading="pending" :disabled="!target">确认调班</AppButton>
+        </div>
+      </form>
       <template v-else-if="dialog === 'manage' && selected">
         <p class="muted">账号 {{ selected.username }}</p>
         <div class="button-row">
@@ -214,5 +275,10 @@ function batch() {
 </template>
 
 <style scoped>
+.roster-search { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .6rem; }
+.roster-search .app-field { flex: 1 1 14rem; max-width: 28rem; }
+.roster-choice { display: inline-flex; align-items: center; gap: .6rem; cursor: pointer; min-height: 40px; }
+.roster-choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--app-primary); }
+.moving-names { max-height: 25vh; overflow: auto; margin: 0; padding-left: 1.35rem; overflow-wrap: anywhere; }
 .credentials { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem .65rem; background: var(--app-surface-low); border-radius: 15px; padding: .65rem .9rem; max-height: 45vh; overflow: auto; overflow-wrap: anywhere; }
 </style>

@@ -38,6 +38,18 @@ def joined(column, separator):
     return func.group_concat(column, separator)
 
 
+def class_in_history():
+    """Only retain deleted classrooms as filters when they have visible frozen recipients."""
+    historical = (
+        select(AssignmentStudentClass.class_id)
+        .join(Assignment, Assignment.id == AssignmentStudentClass.assignment_id)
+        .where(AssignmentStudentClass.class_id == ClassRoom.id,
+               Assignment.owner_id == ClassRoom.owner_id, Assignment.visible())
+        .correlate(ClassRoom)
+    )
+    return ClassRoom.deleted_at.is_(None) | historical.exists()
+
+
 def class_label(owner):
     """Disambiguate same-name classes across grades without renaming classes or past targets."""
     repeated = (
@@ -47,10 +59,11 @@ def class_label(owner):
         .having(func.count(func.distinct(func.coalesce(ClassRoom.grade, ""))) > 1)
         .correlate(None)
     )
-    return case(
+    name = case(
         ((ClassRoom.grade != "") & ClassRoom.name.in_(repeated), ClassRoom.grade + " · " + ClassRoom.name),
         else_=ClassRoom.name,
-    ).label("name")
+    )
+    return case((ClassRoom.deleted_at.is_not(None), name + "（已删除）"), else_=name).label("name")
 
 
 def assignment_labels(student_id=None):

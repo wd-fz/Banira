@@ -104,6 +104,7 @@ const views: Record<string, Component> = {
   'teacher-grade': LiteReview,
   'teacher-discussion': lazy(() => import('../views/teacher/DiscussionView.vue')),
   'teacher-analytics': LiteReview,
+  'teacher-warnings': lazy(() => import('./LiteWarnings.vue')),
   'teacher-exports': Exports,
 }
 

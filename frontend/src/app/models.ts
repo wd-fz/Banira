@@ -185,9 +185,10 @@ export interface StudentHistory extends ListPage<HistoryRow> {
 export interface ClassSummary {
   id: string
   name: string
-  grade?: string
+  grade?: string | null
   memberCount: number
   archivedAt?: string | null
+  deletedAt?: string | null
 }
 
 export interface Student {
@@ -202,6 +203,7 @@ export interface Student {
 export interface ClassDetail {
   classInfo: ClassSummary
   students: ListPage<Student>
+  transferTargets: Option[]
 }
 
 export interface TemplateSummary {
