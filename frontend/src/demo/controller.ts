@@ -233,7 +233,6 @@ export function createDemoController(router: Router, evaluatePrograms = runDemoT
   }
   const reviewById = (id: unknown) => work.find(item => item.review?.id === id)
   const assignmentOptions = () => work.map(item => ({ id: item.id, text: item.title }))
-  const studentOption = () => ({ id: studentId, text: users.student.displayName })
 
   router.beforeEach(to => {
     if (to.name === 'login' || to.name === 'change-password') return { name: home.student, replace: true }
@@ -463,7 +462,8 @@ export function createDemoController(router: Router, evaluatePrograms = runDemoT
         class: query(route, 'class'), from: query(route, 'from'), to: query(route, 'to'),
       })
       // The full interface computes everything from facts; the lite one reads the overview and figures.
-      return ready({ assignments: assignmentOptions(), classes: classOptions.value, students: [studentOption()], ...lite, facts })
+      const students = facts.students.map(item => ({ id: item.id, text: item.id === studentId ? users.student.displayName : item.name }))
+      return ready({ assignments: assignmentOptions(), classes: classOptions.value, students, ...lite, facts })
     },
   }
 

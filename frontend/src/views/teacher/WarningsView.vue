@@ -20,12 +20,8 @@ const headers = [
 
 <template>
   <div class="page-stack">
-    <PageHeading title="学情预警" description="先按年级排名，再筛选班级。点击学生姓名查看个人学情。"
-      :back="{ to: overview, label: '学情分析' }">
-      <template v-if="filtered" #actions>
-        <AppButton variant="text" @click="reset"><RotateCcw :size="16" aria-hidden="true" /> 清除筛选</AppButton>
-      </template>
-    </PageHeading>
+    <PageHeading title="学情预警" description="按年级排名，切换班级只筛选名单。"
+      :back="{ to: overview, label: '学情分析' }" />
     <section class="surface-card warning-filters" aria-label="预警筛选">
       <AppSelect label="班级" :model-value="group" :options="model.classes" placeholder="全部班级" @update:model-value="update({ class: $event || undefined })" />
       <AppSelect label="预警类型" :model-value="kind" :options="warningKinds" placeholder="全部预警" @update:model-value="update({ kind: $event || undefined })" />
@@ -44,17 +40,20 @@ const headers = [
         <RouterLink v-for="room in missing" :key="room.id" :to="{ name: 'teacher-class', params: { id: room.id } }">{{ room.text }} · 去填写</RouterLink>
       </div>
     </div>
-    <details class="surface-card warning-rules">
-      <summary>查看计算规则和年级人数</summary>
-      <ul>
-        <li v-for="rule in warningRules" :key="rule">{{ rule }}</li>
-      </ul>
-      <p v-for="item in model.cohorts" :key="item.grade"><strong>{{ item.grade }}</strong> · 在班 {{ item.students }} 人，均分排名 {{ item.averageCount }} 人，完成度排名 {{ item.completionCount }} 人</p>
-    </details>
+    <div class="warning-tools">
+      <details class="warning-rules">
+        <summary>计算规则和年级人数</summary>
+        <ul>
+          <li v-for="rule in warningRules" :key="rule">{{ rule }}</li>
+        </ul>
+        <p v-for="item in model.cohorts" :key="item.grade"><strong>{{ item.grade }}</strong> · 在班 {{ item.students }} 人，均分排名 {{ item.averageCount }} 人，完成度排名 {{ item.completionCount }} 人</p>
+      </details>
+      <AppButton v-if="filtered" variant="text" @click="reset"><RotateCcw :size="16" aria-hidden="true" /> 清除筛选</AppButton>
+    </div>
     <section class="section-stack">
       <div class="section-heading">
         <h2>预警名单 <span class="muted">{{ rows.total }} 人</span></h2>
-        <p class="muted">排名从低到高，分母为同年级参与该项排名的人数。</p>
+        <p class="muted">点击姓名查看个人学情</p>
       </div>
       <AppTable label="预警名单" :headers="headers" :rows="rows" :empty="empty" @page="page">
         <template #default="{ row }">
@@ -66,19 +65,20 @@ const headers = [
           <td data-label="预警原因">
             <div class="button-row">
               <AppChip v-if="row.lowAverage" tone="error">均分低</AppChip>
-              <AppChip v-if="row.lowCompletion" tone="warning">完成度低</AppChip>
+              <AppChip v-if="row.lowCompletion" tone="tertiary">完成度低</AppChip>
             </div>
           </td>
           <td data-label="已出分作业均分">
             <div>
-              <strong>{{ row.average == null ? '—' : row.average + ' 分' }}</strong> · {{ row.graded }} 份
-              <small class="muted">{{ row.averageLabel }}</small>
+              <span v-if="row.average == null" class="muted">暂无有效成绩</span>
+              <template v-else><strong>{{ row.average }} 分</strong> · {{ row.graded }} 份</template>
+              <small v-if="row.averageLabel" class="muted">{{ row.averageLabel }}</small>
             </div>
           </td>
           <td data-label="作业完成度">
             <div>
               <strong>{{ row.completion }}%</strong> · {{ row.submitted }}/{{ row.assigned }} 份
-              <small class="muted">{{ row.completionLabel }}</small>
+              <small v-if="row.completionLabel" class="muted">{{ row.completionLabel }}</small>
             </div>
           </td>
         </template>
@@ -89,7 +89,10 @@ const headers = [
 
 <style scoped>
 .warning-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
-.warning-rules summary { cursor: pointer; font-weight: 600; }
+.warning-tools { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.warning-rules { flex: 1 1 10rem; min-width: 0; }
+.warning-rules[open] { flex-basis: 100%; }
+.warning-rules summary { cursor: pointer; color: var(--app-primary); font-weight: 600; line-height: 2.5rem; }
 .warning-rules ul { padding-left: 1.25rem; }
 .warning-rules li + li { margin-top: .4rem; }
 td small { display: block; margin-top: .25rem; }
@@ -101,6 +104,11 @@ td small { display: block; margin-top: .25rem; }
   td[data-label] > div { text-align: right; }
 }
 @media (max-width: 480px) {
+  .warning-filters { gap: .7rem .6rem; padding: .8rem; }
+  .warning-filters :deep(input[type="date"]) { padding-inline: .4rem; }
+  .section-heading p { font-size: .85rem; }
+}
+@media (max-width: 359px) {
   .warning-filters { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

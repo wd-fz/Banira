@@ -60,7 +60,7 @@ for (const engine of ['md3e', 'miuix', 'konsta', 'html']) {
     await expect(link('示例甲')).toBeVisible()
     await expect(link('示例乙')).toHaveCount(0)
     await expect(link('示例丙')).toBeVisible()
-    await expect(page.getByText(/倒数第 1 \/ 2 人/).first()).toBeVisible()
+    await expect(page.getByText(/年级倒数第 1 名（共 2 人）/).first()).toBeVisible()
     if (lite) await expect(page.locator('style,link[rel="stylesheet"]')).toHaveCount(0)
     else expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await group.selectOption(source)

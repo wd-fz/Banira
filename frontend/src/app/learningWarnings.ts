@@ -36,7 +36,7 @@ export const warningRules = [
   '均分取年级后 10%。每份作业先换算成百分制再求平均，只计实际作答且已出分的作业。答错得零分也计入，未交、空白卷和待批作业不计入。',
   '完成度取年级后 20%。用已交份数除以实际收到的作业份数，已交待批也算完成。草稿不算提交，已撤回和已删除的作业不参与统计。',
   '按你任教的同年级在班学生分别排名，再筛选班级。只统计启用的学生账号。同年级调班保留原班任务，同一份作业只计一次。',
-  '两项分别排除没有有效成绩或没有任务的学生。名额向上取整，临界并列全部列出。某项全员相同或个人该项满分时，不触发该项预警。',
+  '两项分别排除没有有效成绩或没有任务的学生。名次从低到高，名额向上取整，临界并列全部列出。某项全员相同或个人该项满分时，不触发该项预警。',
 ]
 
 export function useLearningWarnings(model: () => LearningWarnings) {
@@ -71,8 +71,8 @@ export function useLearningWarnings(model: () => LearningWarnings) {
           ...row,
           id: JSON.stringify([row.grade, row.id]),
           classes: row.classIds.map(id => titles.get(id)).join('、'),
-          averageLabel: row.averageRank ? `倒数第 ${row.averageRank} / ${cohort.averageCount} 人` : '暂无有效成绩',
-          completionLabel: `倒数第 ${row.completionRank} / ${cohort.completionCount} 人`,
+          averageLabel: row.lowAverage ? `年级倒数第 ${row.averageRank} 名（共 ${cohort.averageCount} 人）` : '',
+          completionLabel: row.lowCompletion ? `年级倒数第 ${row.completionRank} 名（共 ${cohort.completionCount} 人）` : '',
           detail: {
             name: 'teacher-analytics',
             query: { tab: 'students', mode: 'student', student: row.id, from: from.value || undefined, to: to.value || undefined },

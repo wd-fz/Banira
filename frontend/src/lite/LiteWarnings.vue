@@ -47,7 +47,7 @@ function filter(event: Event) {
     </ul>
   </template>
   <details>
-    <summary>查看计算规则和年级人数</summary>
+    <summary>计算规则和年级人数</summary>
     <ul>
       <li v-for="rule in warningRules" :key="rule">{{ rule }}</li>
     </ul>
@@ -59,8 +59,9 @@ function filter(event: Event) {
     <li v-for="row in rows.items" :key="row.id">
       <RouterLink :to="row.detail">{{ row.displayName }}</RouterLink>（{{ row.username }}） · {{ row.classes }}
       <strong v-if="row.lowAverage">均分低 </strong><strong v-if="row.lowCompletion">完成度低</strong><br>
-      已出分作业均分 {{ row.average == null ? '—' : row.average + ' 分' }} · {{ row.graded }} 份（{{ row.averageLabel }}）<br>
-      作业完成度 {{ row.completion }}% · {{ row.submitted }}/{{ row.assigned }} 份（{{ row.completionLabel }}）
+      <template v-if="row.average == null">暂无有效成绩</template>
+      <template v-else>已出分作业均分 {{ row.average }} 分 · {{ row.graded }} 份 {{ row.averageLabel }}</template><br>
+      作业完成度 {{ row.completion }}% · {{ row.submitted }}/{{ row.assigned }} 份 {{ row.completionLabel }}
     </li>
   </ol>
   <LitePagination :rows="rows" />

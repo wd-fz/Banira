@@ -185,7 +185,7 @@ export interface StudentHistory extends ListPage<HistoryRow> {
 export interface ClassSummary {
   id: string
   name: string
-  grade?: string
+  grade?: string | null
   memberCount: number
   archivedAt?: string | null
   deletedAt?: string | null
