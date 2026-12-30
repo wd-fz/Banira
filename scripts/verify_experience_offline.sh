@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Keep the job's read token private to the online bundle preparation below.
+export -n BANIRA_CI_RELEASE_TOKEN
 umask 077
 native=$(realpath "${1:?native CLI}")
 database=${2:-sqlite}
@@ -68,7 +70,8 @@ if [[ $baseline == v0.3.0 ]]; then
   compatibility=(--compatibility-cli "$native")
 fi
 for attempt in 1 2 3 4; do
-  if "$native" --root "$root" bundle create --version "$baseline" --arch "$arch" \
+  if BANIRA_CI_RELEASE_TOKEN="${BANIRA_CI_RELEASE_TOKEN:-}" \
+    "$native" --root "$root" bundle create --version "$baseline" --arch "$arch" \
     "${compatibility[@]}" --output "$work/offline" > "$work/bundle-preparation.json"; then
     cat "$work/bundle-preparation.json"
     break
@@ -79,6 +82,7 @@ for attempt in 1 2 3 4; do
   fi
   sleep "$((attempt * 8))"
 done
+unset BANIRA_CI_RELEASE_TOKEN
 if [[ -n ${BANIRA_PREBUILT:-} ]]; then
   case "$arch" in
     amd64) prior_sha=01d1c986403018076b6fbf3c7e9bd91f7bf274ebe5938e9eb682483962619bd0 ;;
@@ -158,12 +162,14 @@ if [[ $ops_checks == 1 ]]; then
   printf '10.243.165.1 %s\n' "$ops_host" | sudo tee -a /etc/hosts >/dev/null
 fi
 # Keep the pinned Compose plugin, but no login session, runner credentials,
-# proxy variables, CLI update checks or user configuration inside the target.
+# proxy variables or user configuration inside the target.
 mkdir -p "$work/home/.docker/cli-plugins"
 ln -s "${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins/docker-compose" "$work/home/.docker/cli-plugins/docker-compose"
+# Exercise every eligible gh 2.107+ invocation instead of its default 1% sample.
+# The installer and CLI must each suppress background traffic themselves.
 offline=("${netns[@]}" setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups
   env -i "HOME=$work/home" "USER=$(id -un)" "PATH=$work/tests:$PATH" "OFFLINE_TEST_DOCKER=$OFFLINE_TEST_DOCKER"
-  LANG=C.UTF-8 GH_NO_UPDATE_NOTIFIER=1 GH_NO_EXTENSION_UPDATE_NOTIFIER=1 DOCKER_HOST=unix:///var/run/docker.sock)
+  LANG=C.UTF-8 GH_TELEMETRY_SAMPLE_RATE=100 DOCKER_HOST=unix:///var/run/docker.sock)
 # Confirm the unprivileged process actually sees these files; ip netns
 # exec can warn and continue if an individual bind mount is unavailable.
 for config in hosts nsswitch.conf resolv.conf; do
@@ -303,6 +309,7 @@ if [[ -n $next_version ]]; then
   printf '\n' >> "$work/changed-manifest.json"
   if "${proof_cli[@]}" prefetch --manifest "$work/changed-manifest.json" "${proof[@]}" > "$work/rejected-proof.json"; then exit 1; fi
   jq -e '.errorCode=="ATTESTATION_INVALID"' "$work/rejected-proof.json"
+  offline_dns_check local-attestations
 fi
 install=(install --version "$baseline" --offline --app-host "$app" --resource-host "$resource"
   --project "$project" --tls-mode internal --https-port 18474 --disable-http)

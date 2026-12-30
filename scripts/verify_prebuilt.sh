@@ -2,6 +2,7 @@
 # Run only on the disposable native runner. Both installs share a disconnected
 # namespace and the host Docker daemon, but have distinct projects and DBs.
 set -euo pipefail
+export -n BANIRA_CI_RELEASE_TOKEN
 cli=$(realpath "${1:?native CLI}")
 arch=${2:?architecture}
 variant=${3:?database variant}
@@ -17,5 +18,6 @@ while read -r digest; do
     exit 1
   fi
 done < <(jq -r '.images[] | .platformDigest, .imageId' "$receipt")
-BANIRA_PREBUILT="$archive" BANIRA_OFFLINE_BASELINE=v0.5.0 \
+BANIRA_CI_RELEASE_TOKEN="${BANIRA_CI_RELEASE_TOKEN:-}" \
+  BANIRA_PREBUILT="$archive" BANIRA_OFFLINE_BASELINE=v0.5.0 \
   bash scripts/verify_experience_offline.sh "$cli" "$database" "$arch"
