@@ -7,6 +7,7 @@ import { formatDate, formatScore, openCell, questionTypes } from '../../../app/f
 import type { Answer, Answers } from '../../../app/models'
 import type { PracticeSet } from '../../../app/practice'
 import { useOperation } from '../../../app/useOperation'
+import { focusQuestion } from '../../../ui/answering'
 import LiteQuestionInput from '../../../lite/LiteQuestionInput.vue'
 import EditorButton from '../../teacher/editor/EditorButton.vue'
 
@@ -111,9 +112,7 @@ async function move(position: number) {
   if (dirty.value) void persist()
   await nextTick()
   if (props.lite) return heading.value?.focus()
-  heading.value?.focus({ preventScroll: true })
-  const top = heading.value?.getBoundingClientRect().top ?? 0
-  if (top < 120 || top > window.innerHeight - 200) heading.value?.scrollIntoView({ block: 'start' })
+  focusQuestion(heading.value)
 }
 
 function leave() {

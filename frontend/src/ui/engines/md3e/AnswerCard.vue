@@ -1,19 +1,43 @@
 <script setup lang="ts">
 import { Check, Clock3, Contrast, Lock, Minus, RotateCcw, X } from '@lucide/vue'
-import type { Component } from 'vue'
+import { onMounted, onUnmounted, ref, watch, type Component } from 'vue'
 import type { AnswerCell } from '../../../app/format'
 import type { AnswerList } from '../../answering'
 
 /** The answer card: one cell per question with what is filled in, or how it was marked. */
-defineProps<AnswerList>()
+const props = defineProps<AnswerList>()
 const emit = defineEmits<{ select: [index: number] }>()
+const grid = ref<HTMLElement>()
+let resize: ResizeObserver | undefined
+
+// Keep the current row in view when the card opens, reflows or advances.
+// Scrolling the grid alone leaves the question, editor and keyboard focus in place.
+function revealCurrent() {
+  const panel = grid.value
+  if (!panel?.clientHeight || panel.scrollHeight <= panel.clientHeight) return
+  const cell = panel.querySelector<HTMLElement>('[aria-current]')
+  if (!cell) return
+  const start = cell.offsetTop - panel.scrollTop
+  if (start < 2 || start + cell.offsetHeight > panel.clientHeight - 2) {
+    panel.scrollTop = cell.offsetTop - (panel.clientHeight - cell.offsetHeight) / 2
+  }
+}
+
+watch(() => props.current, revealCurrent, { flush: 'post' })
+onMounted(() => {
+  if (props.current === undefined || !grid.value) return
+  resize = new ResizeObserver(revealCurrent)
+  resize.observe(grid.value)
+})
+onUnmounted(() => resize?.disconnect())
+
 const icons: Partial<Record<AnswerCell['state'], Component>> = {
   correct: Check, partial: Contrast, wrong: X, blank: Minus, pending: Clock3, submitted: Lock, retry: RotateCcw,
 }
 </script>
 
 <template>
-  <nav class="answer-card" :aria-label="label">
+  <nav ref="grid" class="answer-card" :aria-label="label">
     <button v-for="cell in cells" :key="cell.index" type="button" class="answer-cell" :data-state="cell.state"
       :aria-current="cell.index === current ? 'step' : undefined" :disabled="disabled"
       @click="emit('select', cell.index)">
@@ -30,7 +54,7 @@ const icons: Partial<Record<AnswerCell['state'], Component>> = {
 </template>
 
 <style scoped>
-.answer-card { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; }
+.answer-card { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; }
 .answer-cell {
   display: grid; grid-template-rows: auto 1.15rem; justify-items: center; align-content: center; min-width: 0; min-height: 50px; padding: 3px;
   border: 1.5px solid var(--app-border); border-radius: calc(var(--app-radius-row) - 2px); background: var(--app-paper); color: var(--app-on-surface);

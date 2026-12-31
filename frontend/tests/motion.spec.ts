@@ -449,7 +449,11 @@ test('a quick attempt opens without holding a loading card, and focused titles d
   await attempt.click()
   await expect(page.locator('#question-title')).toBeVisible()
   await page.goBack()
+  // goBack can resolve before Vue mounts the list. Exclude the previous
+  // back transition from the timed click without changing the latency budget.
+  await expect(page.locator('#page-title')).toHaveText(/林小满/)
   await expect(page.locator('.attempt-loader, .route-outgoing')).toHaveCount(0)
+  await attempt.click({ trial: true })
   const seen = await page.evaluateHandle(() => {
     const log = { loader: false }
     new MutationObserver(() => { if (document.querySelector('.attempt-loader')) log.loader = true })

@@ -66,7 +66,7 @@ npm --prefix frontend test -- tests/motion.spec.ts -g 'grayscale|large type|in s
 npm --prefix frontend test -- tests/workbench.spec.ts
 ```
 
-[界面测试](../frontend/tests/motion.spec.ts) 使用演示数据，在 `frontend/test-results/` 下输出按引擎区分的灰度截图。它比较导航宽度、作业排列、题号位置、表单分栏和选班操作，并检查大字号、键盘与焦点。演示站会额外显示角色切换工具栏。第二条命令使用真实 API 和临时数据库，覆盖登录、提交与发布。Playwright 开始下一次运行时会清理旧的输出目录，需要留图时请先复制。
+[界面测试](../frontend/tests/motion.spec.ts) 使用演示数据，在 `frontend/test-results/` 下输出按引擎区分的灰度截图。它比较导航宽度、作业排列、题号位置、表单分栏和选班操作，并检查大字号、键盘与焦点。演示站会额外显示角色切换工具栏。第二条命令使用真实 API 和临时数据库，覆盖登录、提交与发布，并用 60 道题和 125% 字号检查跳题、窗口缩放和键盘焦点。Playwright 开始下一次运行时会清理旧的输出目录，需要留图时请先复制。
 
 ## 接下来的开发任务
 

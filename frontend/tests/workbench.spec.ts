@@ -86,6 +86,51 @@ test('link buttons keep their address in both styled interfaces', async ({ page,
   }
 })
 
+test('long papers keep the current question visible after a jump, a resize and a keyboard step', async ({ page, baseURL }) => {
+  const questions = Array.from({ length: 60 }, (_, index) => ({
+    id: 'q' + index, type: 'true_false', maxScoreUnits: 100, grading: { answer: true },
+    content: `判断第 ${index + 1} 个说法` + (index >= 45 ? '。下面是一段需要滚动阅读的题干'.repeat(14) : ''),
+  }))
+  const { id, password } = await assign(baseURL, 'long-paper', questions)
+  await signIn(page, 'long-paper', password)
+  const appearance = await (await page.request.get('/api/v1/me/preferences')).json()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+
+  for (const uiEngine of ['md3e', 'miuix']) {
+    await call(page.request, '/me/preferences', { ...appearance, uiEngine, fontScale: 125 }, 'PUT')
+    await page.setViewportSize({ width: 390, height: 740 })
+    await page.goto(`/student/assignments/${id}/work`)
+    await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', uiEngine, { timeout: 15_000 })
+    const trigger = page.getByRole('button', { name: /答题卡/ })
+    const grid = page.getByRole('navigation', { name: '题号导航' })
+    const current = grid.locator('[aria-current="step"]')
+    const title = page.locator('#question-title')
+    await trigger.click()
+    await grid.getByRole('button', { name: /^第 46 题，/ }).press('Enter')
+    await expect(title).toBeFocused()
+    await page.setViewportSize({ width: 320, height: 612 })
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await button(page, '下一题').press('Enter')
+    await expect(title).toHaveText(/^判断第 47 个说法/)
+    await expect(title).toBeFocused()
+    const panel = (await page.getByRole('complementary', { name: /答题卡|答题进度/ }).boundingBox())!
+    expect((await title.boundingBox())!.y).toBeGreaterThan(panel.y + panel.height)
+    await trigger.click()
+    await expect(current).toHaveAccessibleName(/^第 47 题，/)
+    await expect(current).toBeInViewport({ ratio: .95 })
+
+    if (uiEngine === 'md3e') {
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await expect(current).toBeInViewport({ ratio: .95 })
+      await grid.getByRole('button', { name: /^第 1 题，/ }).scrollIntoViewIfNeeded()
+      await button(page, '下一题').press('Enter')
+      await expect(title).toBeFocused()
+      await expect(current).toHaveAccessibleName(/^第 48 题，/)
+      await expect(current).toBeInViewport({ ratio: .95 })
+    }
+  }
+})
+
 test('handing in moves the keyboard to the result page', async ({ page, baseURL }) => {
   const { id, password } = await assign(baseURL, 'hand-in-focus', [
     { id: 'a', type: 'true_false', content: '对吗？', maxScoreUnits: 100, grading: { answer: true } },

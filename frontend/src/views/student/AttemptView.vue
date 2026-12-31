@@ -10,6 +10,7 @@ import {
 import type { AnswerCell } from '../../app/format'
 import type { Answer, Attempt } from '../../app/models'
 import { useAppearance } from '../../stores/appearance'
+import { focusQuestion } from '../../ui/answering'
 import { token } from '../../ui/motion/tokens'
 import { retireLayer } from '../../ui/motion/activity'
 import { place, reset, sample, springTo } from '../../ui/motion/spring'
@@ -185,10 +186,7 @@ async function select(index: number) {
   }
   await nextTick()
   if (index !== questionIndex.value) return
-  const focus = questionHeading.value ?? htmlSelector.value
-  focus?.focus({ preventScroll: true })
-  if (focus && (focus.getBoundingClientRect().top < 120 || focus.getBoundingClientRect().bottom > window.innerHeight - 150))
-    focus.scrollIntoView({ block: 'start' })
+  focusQuestion(questionHeading.value ?? htmlSelector.value)
 }
 
 let jumpTo: number | undefined

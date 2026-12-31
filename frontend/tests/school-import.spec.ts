@@ -39,7 +39,10 @@ for (const [index, engine] of ['md3e', 'miuix', 'html'].entries()) {
       await expect(panel).toContainText(`已导入 ${rows} 名学生`, { timeout: 45_000 })
     }
     await expect(panel).toContainText(`已导入 ${rows} 名学生`)
-    await page.getByRole('link', { name: '甲班', exact: true }).click()
+    // In Miuix the entire record is the link, including grade, size and status.
+    const classroom = page.getByRole('link', { name: engine === 'miuix' ? /^甲班\s+测试年级 · 1 名学生 · 使用中$/ : /^甲班$/ })
+    await expect(classroom).toBeVisible()
+    await classroom.click()
     await expect(page.getByText('合成学生0', { exact: !lite })).toBeVisible()
     const context = await browser.newContext()
     try {
