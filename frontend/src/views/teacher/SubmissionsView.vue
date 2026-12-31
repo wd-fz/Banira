@@ -54,7 +54,7 @@ const options = [
     <AppTable label="提交记录" :row-key="row => JSON.stringify([row.studentId, row.assignmentId])" :rows="model.rows" :headers="headers" empty="当前筛选下没有提交记录" @page="page">
       <template #record="{ row }">
         <MiuixRecord :title="row.studentName" :summary="[row.username, row.classLabel].filter(Boolean).join(' · ')"
-          :to="destination(row)" :link-label="`${action(row)} · ${row.studentName}（${row.username}）· ${row.assignmentTitle}`">
+          :to="destination(row)">
           <div class="mx-submission">
             <span>{{ row.assignmentTitle }}</span>
             <AssignmentChip :status="row.status" />

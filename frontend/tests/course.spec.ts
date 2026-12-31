@@ -322,7 +322,7 @@ test('Real teacher and student workflows across MD3E and Miuix, native and sandb
   await expect(student.getByText('已批改', { exact: true }).first()).toBeVisible()
 
   await student.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '我的作业' }).click()
-  await student.getByRole('link', { name: '互动练习：条件分支', exact: true }).click()
+  await student.getByRole('link', { name: /^互动练习：条件分支.*HTML 交互作业/ }).click()
   const iframe = student.locator('iframe')
   await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts')
   await expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer')

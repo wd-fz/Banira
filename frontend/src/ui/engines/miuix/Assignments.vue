@@ -81,7 +81,7 @@ const counts = computed(() => [
         <TransitionGroup tag="div" name="motion-list" :css="appearance.motionEnabled" class="assignments-list"
           @before-leave="element => retireLayer(element as HTMLElement)">
           <RouterLink v-for="item in board.entries" :key="item.id" :to="item.to" class="mx-item assignment-action"
-            :aria-label="item.title" :data-assignment="item.id" data-page-motion="expand">
+            :data-assignment="item.id" data-page-motion="expand">
             <MiuixBasicComponent>
               <template #start>
                 <span class="mx-glyph assignment-icon" :data-assignment="item.id" data-share="icon">

@@ -108,11 +108,18 @@ watchEffect(() => {
 })
 
 const access = computed(() => {
+  // The account can resolve before Router's first lazy import. Exposing
+  // navigation on the temporary / route lets that first commit close a
+  // just-opened sheet (or show the workbench on a bare login page).
+  if (!route.name) return false
   if (route.meta.bare) return true
   return Boolean(viewer.value && !viewer.value.mustChangePassword
     && (!route.meta.role || viewer.value.role === route.meta.role))
 })
-const page = computed(() => access.value ? pages?.[route.name as keyof Pages]?.(route) : undefined)
+const page = computed(() => {
+  if (!route.name) return { status: 'loading' } as const
+  return access.value ? pages?.[route.name as keyof Pages]?.(route) : undefined
+})
 const { pending, error, run } = useOperation(props.controller)
 
 function retry() {

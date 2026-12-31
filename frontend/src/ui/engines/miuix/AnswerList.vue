@@ -16,7 +16,7 @@ onMounted(() => {
 <template>
   <nav ref="list" class="mx-question-list" :aria-label="label">
     <MiuixBasicComponent v-for="cell in cells" :key="cell.index" clickable :disabled="disabled"
-      :data-state="cell.state" :aria-label="cell.label" :aria-current="cell.index === current ? 'step' : undefined"
+      :data-state="cell.state" :aria-current="cell.index === current ? 'step' : undefined"
       :title="cell.label" @click="emit('select', cell.index)">
       <template #end>
         <strong v-if="cell.index === current">当前题</strong>

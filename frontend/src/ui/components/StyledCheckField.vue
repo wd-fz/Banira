@@ -2,7 +2,7 @@
 import { MCheckbox, MRadio } from '@m3ui-vue/m3ui-vue'
 import { useUiEngine } from '../engines'
 
-defineProps<{ radioGroup?: string; label?: string; value?: string; ariaLabel?: string; indeterminate?: boolean; disabled?: boolean }>()
+defineProps<{ radioGroup?: string; label?: string; description?: string; value?: string; ariaLabel?: string; indeterminate?: boolean; disabled?: boolean }>()
 const checked = defineModel<boolean>({ required: true })
 const engine = useUiEngine()
 </script>
@@ -11,7 +11,7 @@ const engine = useUiEngine()
   <MRadio v-if="engine.applied === 'md3e' && radioGroup" class="md-check"
     :name="radioGroup" :label="label" :value="value" :model-value="checked ? value : undefined"
     :disabled="disabled" :aria-label="ariaLabel" @update:model-value="checked = true" />
-  <MCheckbox v-else-if="engine.applied === 'md3e'" v-model="checked" class="md-check" :label="label"
+  <MCheckbox v-else-if="engine.applied === 'md3e'" v-model="checked" class="md-check" :label="label" :description="description"
     :aria-label="ariaLabel" :value="value" :indeterminate="indeterminate" :disabled="disabled">
     <template v-if="$slots.default" #default><slot /></template>
   </MCheckbox>

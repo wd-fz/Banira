@@ -163,12 +163,18 @@ for (const uiEngine of ['md3e', 'miuix']) {
     await expect(page.getByRole('link', { name: '外观设置' })).toBeVisible()
     for (const width of [1920, 375]) {
       await page.setViewportSize({ width, height: width > 600 ? 955 : 780 })
-      await expect.poll(async () => {
-        const box = await centered.boundingBox()
-        return box ? Math.abs(box.x + box.width / 2 - width / 2) : width
-      }).toBeLessThan(2)
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth
-        && document.documentElement.scrollHeight <= innerHeight)).toBe(true)
+      // Dynamic viewport units and font metrics can settle on different frames.
+      // Check centering and both scroll axes together after each resize.
+      await page.evaluate(() => document.fonts.ready.then(() => true))
+      await expect.poll(() => centered.evaluate(node => {
+        const box = node.getBoundingClientRect()
+        const root = document.documentElement
+        return {
+          centered: Math.abs(box.x + box.width / 2 - innerWidth / 2) < 2,
+          overflowX: Math.max(0, root.scrollWidth - innerWidth),
+          overflowY: Math.max(0, root.scrollHeight - innerHeight),
+        }
+      })).toEqual({ centered: true, overflowX: 0, overflowY: 0 })
     }
     const secret = page.getByLabel('密码', { exact: true })
     await expect(secret).toHaveAttribute('type', 'password')
@@ -210,11 +216,13 @@ for (const engine of ['md3e', 'miuix', 'html']) {
     }
     await page.goto(prefix + '/teacher/publish?version=' + versionId)
     await expect(page.locator('[data-ui-engine]').first()).toHaveAttribute('data-ui-engine', engine)
-    const chooseClasses = () => button(page, '选择目标班级').click()
+    const targets = page.getByRole('button', { name: /^选择目标班级/ })
+    const chooseClasses = () => targets.click()
     if (engine === 'miuix') {
       await chooseClasses()
       await one.check()
       await button(page, '取消').click()
+      await expect(targets).toHaveAccessibleName(/请选择至少一个班级/)
       await chooseClasses()
       await expect(one).not.toBeChecked()
     }
@@ -234,26 +242,30 @@ for (const engine of ['md3e', 'miuix', 'html']) {
       await expect(chooser.getByRole('checkbox', { checked: true })).toHaveCount(total + 1)
       await button(page, `完成（${total}）`).click()
       await expect(chooser).toHaveCount(0)
+      await expect(targets).toHaveAccessibleName(new RegExp(`已选全部 ${total} 个班级`))
     }
     await button(page, '预览发布').click()
     const summary = page.locator('.fact-list').filter({ hasText: title })
     await expect(summary).toContainText('发布一班')
     await expect(summary).toContainText('发布二班')
     await button(page, '确认发布').click()
-    await link(title).click()
+    const publication = engine === 'miuix'
+      ? page.getByRole('link').filter({ has: page.getByText(title, { exact: true }) })
+      : link(title)
+    await publication.click()
     await button(page, '删除作业').click()
     await button(page, '取消').click()
     await button(page, '删除作业').click()
     await button(page, '确认删除').click()
     await expect(link('回收站')).toBeVisible()
-    await expect(link(title)).toHaveCount(0)
+    await expect(publication).toHaveCount(0)
     await link('回收站').click()
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
     page.once('dialog', dialog => dialog.accept())
     await button(page, '恢复作业').click()
     await expect(page.getByText('回收站暂无作业。')).toBeVisible()
     await link('返回发布作业').click()
-    await expect(link(title)).toBeVisible()
+    await expect(publication).toBeVisible()
     await link('定时发布').click()
     await button(page, '新建发布计划').click()
     if (engine === 'miuix') await chooseClasses()

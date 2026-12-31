@@ -15,7 +15,7 @@ const { IconArrowRight, MiuixBasicComponent, MiuixCard, MiuixArrowPreference } =
   <MiuixCard class="mx-dashboard">
     <div v-if="!expanded" class="mx-totals">
       <RouterLink :to="{ name: 'teacher-classes' }"><strong>{{ counts.classes }}</strong>班级</RouterLink>
-      <RouterLink :to="{ name: 'teacher-analytics' }" :aria-label="`${counts.students} 名学生`"><strong>{{ counts.students }}</strong>学生</RouterLink>
+      <RouterLink :to="{ name: 'teacher-analytics' }"><strong>{{ counts.students }}</strong>学生</RouterLink>
       <RouterLink :to="{ name: 'teacher-publish' }"><strong>{{ counts.publications }}</strong>已发布</RouterLink>
     </div>
     <p v-if="!counts.classes && !expanded" class="mx-start">先在“班级管理”新建班级并添加学生，再发布作业。</p>
@@ -31,7 +31,7 @@ const { IconArrowRight, MiuixBasicComponent, MiuixCard, MiuixArrowPreference } =
         <template #end><span v-if="counts.review">{{ counts.review }} 份</span><IconArrowRight aria-hidden="true" /></template>
       </MiuixBasicComponent>
     </RouterLink>
-    <MiuixArrowPreference v-if="mcp" class="mx-mcp" title="MCP 服务" aria-label="MCP 服务" :aria-expanded="expanded" :aria-controls="expanded ? 'teacher-mcp' : undefined"
+    <MiuixArrowPreference v-if="mcp" class="mx-mcp" title="MCP 服务" :aria-expanded="expanded" :aria-controls="expanded ? 'teacher-mcp' : undefined"
       :summary="expanded ? `${counts.classes} 个班级 · ${counts.students} 名学生` : undefined"
       :hold-down="expanded" @click="emit('toggle')">
       <template #start><span class="mx-icon mx-plug"><Plug :size="19" aria-hidden="true" /></span></template>

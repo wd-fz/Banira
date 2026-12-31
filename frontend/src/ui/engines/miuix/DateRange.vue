@@ -25,7 +25,7 @@ function apply() {
 </script>
 
 <template>
-  <MiuixArrowPreference title="发布日期" aria-label="选择发布日期" :summary="range"
+  <MiuixArrowPreference title="选择发布日期" :summary="range"
     aria-haspopup="dialog" :hold-down="open" @click="edit">
     <template #start><CalendarRange :size="22" aria-hidden="true" /></template>
   </MiuixArrowPreference>

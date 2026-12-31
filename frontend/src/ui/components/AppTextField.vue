@@ -68,7 +68,7 @@ function update(event: Event) {
 <template>
   <div v-if="material" class="app-field library-field material-field" :data-invalid="Boolean(error)"
     @input="emit('input', $event)" @change="emit('change', $event)">
-    <MTextField v-model="model" v-bind="$attrs" variant="outlined" :type="inputType" :name="name"
+    <MTextField v-model="model" v-bind="$attrs" variant="outlined" field-bg="var(--md-field-surface)" :type="inputType" :name="name"
       :label="label" :aria-label="label" :label-position="multiline || label.length > 12 ? 'above' : 'cutout'"
       :placeholder="placeholder" :multiline="multiline" :rows="rows" :autocomplete="autocomplete"
       :required="required" :disabled="disabled" :readonly="readonly" :error="error" :hint="hint">

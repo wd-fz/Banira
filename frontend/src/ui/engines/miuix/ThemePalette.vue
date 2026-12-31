@@ -21,7 +21,7 @@ const imageInput = ref<HTMLInputElement>()
 
 <template>
   <div class="palette-editor mx-palette">
-    <MiuixArrowPreference title="主题色" aria-label="主题色" aria-haspopup="dialog"
+    <MiuixArrowPreference title="主题色" aria-haspopup="dialog"
       :hold-down="picker === 'seed'" @click="picker = 'seed'">
       <template #end>
         <span class="mx-seed" :style="{ background: palette.seed }" />{{ palette.selected?.[1] ?? '自定义' }}
@@ -50,7 +50,7 @@ const imageInput = ref<HTMLInputElement>()
         <template #icon><span class="mx-seed" :style="{ background: color }" /></template>
       </AppOption>
     </div>
-    <MiuixArrowPreference title="配色风格" aria-label="配色风格" aria-haspopup="dialog" :hold-down="picker === 'style'" @click="picker = 'style'">
+    <MiuixArrowPreference title="配色风格" aria-haspopup="dialog" :hold-down="picker === 'style'" @click="picker = 'style'">
       <template #end>{{ colorStyles[value.colorStyle] }}</template>
     </MiuixArrowPreference>
     <div class="mx-spec">

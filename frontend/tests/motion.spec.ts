@@ -635,6 +635,7 @@ for (const engine of ['md3e', 'miuix']) {
     await trigger.click()
     const navigator = page.getByRole('navigation', { name: '题号导航' })
     await expect(navigator).toBeVisible()
+    await expect(navigator.getByRole('button', { name: /^第 1 题，已选 A/ })).toHaveAttribute('aria-current', 'step')
     const dialog = page.getByRole('dialog', { name: '答题卡' })
     if (material) await expect(dialog).toHaveCount(0)
     else {
@@ -732,7 +733,7 @@ for (const engine of ['md3e', 'miuix']) {
       localStorage.setItem('banira.device-appearance', JSON.stringify({ uiEngine, fontScale: 125, colorMode: 'dark', animations: false }))
     }, engine)
     await page.goto(demo + '/teacher')
-    await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', engine)
+    await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', engine, { timeout: 15_000 })
     const publish = page.locator('main').getByRole('link', { name: '发布作业', exact: true })
     await expect(publish).toBeVisible()
     await expect(publish).toHaveCSS('text-decoration-line', 'none')

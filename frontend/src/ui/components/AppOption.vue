@@ -40,7 +40,7 @@ const engine = useUiEngine()
 .md3-option { height: auto; white-space: normal; }
 .option-copy { display: grid; min-width: 0; flex: 1; white-space: normal; overflow-wrap: anywhere; }
 .option-copy strong { font-size: .95rem; }
-.option-copy small { font-size: .8rem; opacity: .78; }
+.option-copy small { font-size: .8rem; font-weight: 400; }
 .option-mark { flex: none; color: var(--app-primary); }
 .md3-option[aria-pressed="true"] .option-mark { color: inherit; }
 .spin { animation: banira-spin .8s linear infinite; }

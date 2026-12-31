@@ -37,11 +37,12 @@ onUnmounted(() => window.removeEventListener('scroll', updateTitle))
 <template>
   <aside class="sidebar mx-sidebar">
     <RouterLink :to="{ name: home }" class="mx-brand" aria-label="Banira 工作台"><BrandMark /></RouterLink>
-    <RouterLink :to="{ name: 'settings' }" class="mx-account" aria-label="个人设置">
+    <RouterLink :to="{ name: 'settings' }" class="mx-account">
       <MiuixBasicComponent :title="viewer.displayName" :summary="roleLabel[viewer.role]">
         <template #start><UserAvatar :name="viewer.displayName" :url="viewer.avatarUrl" /></template>
         <template #end><IconArrowRight aria-hidden="true" /></template>
       </MiuixBasicComponent>
+      <span class="sr-only">个人设置</span>
     </RouterLink>
     <nav class="mx-links" aria-label="主导航">
       <RouterLink v-for="item in items" :key="item.name" :to="{ name: item.name }"

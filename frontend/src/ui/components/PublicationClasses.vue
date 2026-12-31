@@ -12,12 +12,18 @@ const props = withDefaults(defineProps<{ classes: Option[]; disabled: boolean; l
 const selected = defineModel<string[]>({ required: true })
 const engine = useUiEngine()
 const state = computed(() => classSelection(props.classes, selected.value))
+const summary = computed(() => {
+  const { names, count, all } = state.value
+  if (!count) return '请选择至少一个班级'
+  if (all) return `已选全部 ${count} 个班级`
+  return count > 3 ? `${names.slice(0, 2).join('、')}等 ${count} 个班级` : names.join('、')
+})
 const open = ref(false)
 const draft = ref<string[]>([])
 const staged = computed(() => classSelection(props.classes, draft.value))
 const choices = computed(() => [
   { id: '', text: '全选班级', checked: staged.value.all, partial: staged.value.partial },
-  ...props.classes.map(item => ({ ...item, checked: draft.value.includes(item.id), partial: false })),
+  ...props.classes.map(item => ({ ...item, checked: staged.value.has(item.id), partial: false })),
 ])
 
 function toggle(id: string, current: string[], checked: boolean) {
@@ -42,13 +48,13 @@ function apply() {
       全选班级 <span aria-hidden="true">（{{ state.count }}/{{ classes.length }}）</span>
     </StyledCheckField>
     <div class="md-class-grid">
-      <StyledCheckField v-for="item in classes" :key="item.id" :value="item.id" :model-value="selected.includes(item.id)"
+      <StyledCheckField v-for="item in classes" :key="item.id" :value="item.id" :model-value="state.has(item.id)"
         :disabled="disabled" @update:model-value="selected = toggle(item.id, selected, $event)">{{ item.text }}</StyledCheckField>
     </div>
   </fieldset>
   <template v-else-if="engine.miuix">
-    <component :is="engine.miuix.MiuixArrowPreference" class="mx-targets" :title="label"
-      :aria-label="'选择' + label" aria-haspopup="dialog" :summary="state.names.join('、') || '请选择至少一个班级'"
+    <component :is="engine.miuix.MiuixArrowPreference" class="mx-targets" :title="'选择' + label"
+      aria-haspopup="dialog" :summary="summary"
       :disabled="disabled" :hold-down="open" @click="choose">
       <template #start><Users :size="21" aria-hidden="true" /></template>
       <template #end>{{ state.count }} / {{ classes.length }}</template>

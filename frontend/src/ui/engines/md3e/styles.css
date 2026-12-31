@@ -25,7 +25,7 @@
 [data-ui-engine="md3e"] {
   --font-brand: var(--app-font);
   --font-sans: var(--app-font);
-  --field-bg: var(--app-paper);
+  --md-field-surface: var(--app-surface);
   --color-primary: var(--app-primary);
   --color-on-primary: var(--app-on-primary);
   --color-primary-container: var(--app-primary-container);
@@ -124,6 +124,10 @@
   .page-heading h1 { font-size: clamp(1.6rem, 2.45vw, 2.12rem); font-weight: 740; line-height: 1.32; letter-spacing: -.01em; }
   .page-heading p { margin-top: .3rem; color: var(--app-muted); }
   .page-heading .meta-line { margin-top: .5rem; }
+  /* MTextField otherwise samples the first opaque ancestor once. Banira can
+     change the palette on this root without replacing a live text input. */
+  :is(.surface-card, .md-auth-panel, .md-source) { --md-field-surface: var(--app-surface-low); }
+  :is(.app-dialog, .table-card) { --md-field-surface: var(--app-paper); }
   .surface-card {
     min-width: 0;
     padding: clamp(16px, 1.8vw, 22px);

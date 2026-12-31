@@ -15,10 +15,13 @@ const icons: Partial<Record<AnswerCell['state'], Component>> = {
 <template>
   <nav class="answer-card" :aria-label="label">
     <button v-for="cell in cells" :key="cell.index" type="button" class="answer-cell" :data-state="cell.state"
-      :aria-current="cell.index === current ? 'step' : undefined" :aria-label="cell.label" :disabled="disabled"
+      :aria-current="cell.index === current ? 'step' : undefined" :disabled="disabled"
       @click="emit('select', cell.index)">
-      <span class="cell-number">{{ cell.number ?? cell.index + 1 }}</span>
-      <span class="cell-mark">
+      <!-- Read the number and state as one phrase. The two visual lines
+           are shorthand and can include an icon or a fractional count. -->
+      <span class="sr-only">{{ cell.label }}</span>
+      <span class="cell-number" aria-hidden="true">{{ cell.number ?? cell.index + 1 }}</span>
+      <span class="cell-mark" aria-hidden="true">
         <component :is="icons[cell.state]" v-if="icons[cell.state]" :size="15" :stroke-width="2.8" aria-hidden="true" />
         <template v-else>{{ cell.mark }}</template>
       </span>

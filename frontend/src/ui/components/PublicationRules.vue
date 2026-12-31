@@ -8,7 +8,7 @@ import AppDialog from './AppDialog.vue'
 import AppOption from './AppOption.vue'
 import AppSelect from './AppSelect.vue'
 import AppSwitch from './AppSwitch.vue'
-import { MCheckbox } from '@m3ui-vue/m3ui-vue'
+import StyledCheckField from './StyledCheckField.vue'
 
 const props = defineProps<{ options: Option[]; policy: SolutionPolicy; disabled?: boolean }>()
 const emit = defineEmits<{ choose: [value: string] }>()
@@ -25,11 +25,11 @@ const hint = computed(() => '规则发布后锁定。' + (props.options.some(opt
       <AppSelect :model-value="policy" label="答案公开时机" :options="options" :disabled="disabled" @update:model-value="emit('choose', $event)" />
       <p class="app-field-hint">{{ hint }}</p>
     </div>
-    <MCheckbox v-model="retry" label="练习模式 · 答错允许再试一次" :description="retryLabel(retry)" :disabled="disabled" />
+    <StyledCheckField v-model="retry" label="练习模式 · 答错允许再试一次" :description="retryLabel(retry)" :disabled="disabled" />
   </fieldset>
   <template v-else-if="engine.miuix">
     <component :is="engine.miuix.MiuixCard" class="mx-rules">
-      <component :is="engine.miuix.MiuixArrowPreference" title="答案公开时机" aria-label="答案公开时机"
+      <component :is="engine.miuix.MiuixArrowPreference" title="答案公开时机"
         :summary="disclosureLabel(policy)" :disabled="disabled" :hold-down="open" aria-haspopup="dialog" @click="open = true">
         <template #start><BookOpenCheck :size="21" aria-hidden="true" /></template>
       </component>

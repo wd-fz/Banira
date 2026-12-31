@@ -43,9 +43,11 @@ const choosing = ref(false)
           <template #end>{{ size }} 题</template>
         </component>
         <component :is="engine.miuix.MiuixArrowPreference" v-for="item in topics" :key="item.title" :title="item.title"
-          :aria-label="'开始专项练习 · ' + item.title"
           :summary="item.summary" :disabled="disabled" @click="emit('start', item.title)">
-          <template #end><span class="start"><span>开始专项</span>练习</span></template>
+          <template #end>
+            <span class="sr-only">开始专项练习</span>
+            <span class="start" aria-hidden="true"><span>开始专项</span>练习</span>
+          </template>
         </component>
       </component>
       <AppDialog :open="choosing" title="每次练习的题量" presentation="sheet" @close="choosing = false">
