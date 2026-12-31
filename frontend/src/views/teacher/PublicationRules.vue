@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, defineAsyncComponent, watch } from 'vue'
 import { disclosureLabel, retryLabel } from '../../app/format'
 import type { SolutionPolicy } from '../../app/models'
 import EditorField from './editor/EditorField.vue'
 
+const StyledRules = defineAsyncComponent(() => import('../../ui/components/PublicationRules.vue'))
 const props = defineProps<{ deadline?: string; lite?: boolean; disabled?: boolean }>()
 const policy = defineModel<SolutionPolicy>('policy', { required: true })
 const retry = defineModel<boolean>('retry', { required: true })
@@ -23,7 +24,8 @@ function choose(value: string) {
 </script>
 
 <template>
-  <fieldset :disabled="disabled">
+  <StyledRules v-if="!lite" :options="options" :policy="policy" :disabled="disabled" v-model:retry="retry" @choose="choose" />
+  <fieldset v-else :disabled="disabled">
     <legend>作答规则</legend>
     <div class="form-grid">
       <div class="field-note">

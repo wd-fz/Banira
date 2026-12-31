@@ -12,7 +12,7 @@ import AppButton from '../../ui/components/AppButton.vue'
 import AppEmpty from '../../ui/components/AppEmpty.vue'
 import AppSegmented from '../../ui/components/AppSegmented.vue'
 import AppSelect from '../../ui/components/AppSelect.vue'
-import AppTextField from '../../ui/components/AppTextField.vue'
+import ReportFilters from '../../ui/components/ReportFilters.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import './analytics/analytics.css'
 import { buildCsv, buildReport, csvNames, download } from './analytics/report'
@@ -126,15 +126,14 @@ function exportCsv(kind: CsvKind) {
 
     <div v-if="!board" class="surface-card"><AppEmpty title="暂无分析数据" description="建好班级、发布作业后，这里会显示学情分析。" /></div>
     <template v-else>
-      <section class="surface-card an-filters" aria-label="筛选">
-        <AppSelect :model-value="group" label="班级" placeholder="全部班级" :options="classOptions" @update:model-value="update({ class: $event || undefined })" />
-        <AppTextField :model-value="from" label="发布日期从" type="date" :max="to || undefined" @change="update({ from: ($event.target as HTMLInputElement).value || undefined })" />
-        <AppTextField :model-value="to" label="到" type="date" :min="from || undefined" @change="update({ to: ($event.target as HTMLInputElement).value || undefined })" />
-        <div class="an-filter-meta">
-          <span class="muted">{{ scopeText }}<br>数据更新于 {{ formatDate(board.prepared.facts.generatedAt) }}</span>
-          <button v-if="filtered" type="button" class="back-link" @click="update({ class: undefined, from: undefined, to: undefined })"><RotateCcw :size="15" aria-hidden="true" /> 清除筛选</button>
-        </div>
-      </section>
+      <ReportFilters label="筛选" :classes="classOptions" :group="group" :from="from" :to="to" @update="update">
+        <template #meta>
+          <div class="an-filter-meta">
+            <span class="muted">{{ scopeText }}<br>数据更新于 {{ formatDate(board.prepared.facts.generatedAt) }}</span>
+            <button v-if="filtered" type="button" class="back-link" @click="update({ class: undefined, from: undefined, to: undefined })"><RotateCcw :size="15" aria-hidden="true" /> 清除筛选</button>
+          </div>
+        </template>
+      </ReportFilters>
 
       <TeacherReports v-if="!student && !knowledge" kind="analytics" :label="scopeText + (assignmentView ? ' · ' + assignmentView.stat.title : '')"
         :filters="{ classId: group || undefined, assignmentId: assignment || undefined, fromDate: from || undefined, toDate: to || undefined }" />
@@ -187,9 +186,6 @@ function exportCsv(kind: CsvKind) {
 .an-menu-panel button:hover, .an-menu-panel a:hover { background: var(--app-primary-container); }
 .outline-link { display: inline-flex; align-items: center; gap: .45rem; min-height: 40px; border: 1px solid var(--app-outline); border-radius: 999px; padding: .4rem .9rem; color: var(--app-primary); font-size: .92rem; font-weight: 720; }
 .outline-link:hover { background: var(--app-primary-container); }
-.an-filters { display: grid; grid-template-columns: minmax(180px, 1.2fr) repeat(2, minmax(150px, 1fr)) minmax(180px, 1.3fr); gap: .9rem; align-items: end; }
 .an-filter-meta { display: flex; align-items: center; justify-content: space-between; gap: .6rem; font-size: .8rem; line-height: 1.45; min-height: 44px; }
-@media (max-width: 1100px) { .an-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .an-filters > :first-child, .an-filter-meta { grid-column: 1 / -1; } }
-@media (max-width: 540px) { .an-filters { grid-template-columns: minmax(0, 1fr); } }
 .an-tabs { justify-self: start; }
 </style>

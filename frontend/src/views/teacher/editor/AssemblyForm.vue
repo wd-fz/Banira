@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../../ui/components/CheckField.vue'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { authorQuestionTypes, type AssemblyGroup, type AssemblyPreview, type AuthorQuestionType } from '../../../app/homeworkEditor'
@@ -75,9 +76,9 @@ function resample() {
       </div>
       <ul v-if="result?.groups[index]" class="row-list">
         <li v-for="item in result.groups[index]" :key="item.revisionId">
-          <label><input type="checkbox" :checked="rule.locked.includes(item.revisionId)" @change="lock(index, item.revisionId, ($event.target as HTMLInputElement).checked)">
+          <CheckField :lite="lite" :model-value="rule.locked.includes(item.revisionId)" @update:model-value="lock(index, item.revisionId, $event)">
             锁定 {{ item.question.content }} · {{ formatScore(item.question.maxScoreUnits) }} 分
-          </label>
+          </CheckField>
         </li>
       </ul>
       <EditorButton :lite="lite" quiet :disabled="groups.length === 1" @click="groups.splice(index, 1); result = undefined">删除本组</EditorButton>

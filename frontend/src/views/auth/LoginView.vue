@@ -5,6 +5,7 @@ import { useOperation } from '../../app/useOperation'
 import AppButton from '../../ui/components/AppButton.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
+import CredentialFields from '../../ui/components/CredentialFields.vue'
 import AuthFrame from './AuthFrame.vue'
 
 const controller = useUiController()
@@ -32,10 +33,12 @@ async function login() {
       </div>
       <form class="stack" @submit.prevent="login">
         <p v-if="controller.studentSession?.notice.value" role="status">{{ controller.studentSession.notice.value }}</p>
-        <AppTextField v-model="username" label="账号" name="username" autocomplete="username" required maxlength="100"
-          :error="fieldError.username" :disabled="pending" />
-        <AppTextField v-model="password" label="密码" type="password" name="password" autocomplete="current-password" required
-          :error="fieldError.password" :disabled="pending" />
+        <CredentialFields>
+          <AppTextField v-model="username" label="账号" name="username" autocomplete="username" required maxlength="100"
+            :error="fieldError.username" :disabled="pending" />
+          <AppTextField v-model="password" label="密码" type="password" name="password" autocomplete="current-password" required
+            :error="fieldError.password" :disabled="pending" />
+        </CredentialFields>
         <AppNotice :error="error" />
         <AppButton type="submit" size="md" :disabled="!connected" :loading="pending">登录</AppButton>
         <AppNotice v-if="!connected">账号服务待接入。</AppNotice>

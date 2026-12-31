@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { defineAsyncComponent, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import PublicationClasses from './PublicationClasses.vue'
+import LiteClasses from '../../lite/LitePublicationClasses.vue'
 import PublicationRules from './PublicationRules.vue'
 import PublicationSummary from './PublicationSummary.vue'
 import type { PublicationPreview } from '../../app/models'
@@ -16,6 +16,7 @@ import EditorField from './editor/EditorField.vue'
 import IssueList from '../../ui/components/IssueList.vue'
 
 defineProps<{ model: SchedulePage; lite?: boolean }>()
+const StyledClasses = defineAsyncComponent(() => import('../../ui/components/PublicationClasses.vue'))
 const Pagination = defineAsyncComponent(() => import('../../ui/components/AppPagination.vue'))
 const { page } = useQuery()
 const { run, error, pending, issues } = useOperation()
@@ -107,7 +108,7 @@ function cancel(item: Plan) {
           :options="[{ id: '', text: '选择版本' }, ...model.versions]" />
         <EditorField v-model="input.title" :lite="lite" label="发布标题（可留空）" :maxlength="160" :disabled="pending" />
       </div>
-      <PublicationClasses v-model="input.classIds" :classes="model.classes" :disabled="pending" />
+      <component :is="lite ? LiteClasses : StyledClasses" v-model="input.classIds" :classes="model.classes" :disabled="pending" />
       <div class="form-grid">
         <EditorField v-model="input.releaseAt" :lite="lite" label="发布时间" type="datetime-local" :disabled="pending" />
         <EditorField v-model="input.deadlineAt" :lite="lite" label="截止时间（可留空）" type="datetime-local" :disabled="pending" />

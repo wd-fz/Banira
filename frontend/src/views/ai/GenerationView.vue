@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../ui/components/CheckField.vue'
 import { ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { aiStates, type Generation } from '../../app/ai'
@@ -43,7 +44,7 @@ async function accept() {
           <summary>查看第 {{ index + 1 }} 题</summary>
           <QuestionFields :model-value="question" :lite="lite" disabled />
         </details>
-        <label><input v-model="accepted" type="checkbox" :value="question.id" :disabled="pending"> 确认第 {{ index + 1 }} 题</label>
+        <CheckField :lite="lite" v-model="accepted" :value="question.id" :disabled="pending">确认第 {{ index + 1 }} 题</CheckField>
       </article>
       <div><EditorButton :lite="lite" primary :disabled="pending || !accepted.length" @click="accept">将所选题目保存为草稿</EditorButton></div>
     </section>

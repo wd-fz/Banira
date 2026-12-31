@@ -93,16 +93,49 @@ test('Miuix opt-in, account isolation and a round trip through the CSS-free inte
     headers: { 'X-CSRF-Token': csrfToken }, data: { username: 'theme-teacher', password: 'classroom-initial-2026' },
   })
   expect(login.ok()).toBe(true)
-  await page.goto('/teacher')
+  // The session can finish before the initial route import. The temporary
+  // route must not expose a menu that vanishes under the first click.
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const dashboard = '**/assets/DashboardView-*.js'
+  await page.route(dashboard, async route => { await held; await route.continue() }, { times: 1 })
+  const downloading = page.waitForRequest(dashboard)
+  await page.goto('/teacher', { waitUntil: 'domcontentloaded' })
+  try {
+    await downloading
+    await expect(page.locator('.page-loading')).toBeVisible()
+    await expect(button(page, '外观')).toHaveCount(0)
+  } finally {
+    release()
+  }
   await button(page, '外观').click()
   await page.getByRole('link', { name: '完整外观设置' }).click()
   await expect(page.locator('.banira')).toHaveAttribute('data-accent', 'violet')
+  // A floating label must repaint with its card, even without remounting the field.
+  const nickname = page.getByRole('textbox', { name: '昵称' })
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme })
+    await expect(page.locator('.banira')).toHaveAttribute('data-color-mode', colorScheme)
+    await expect.poll(() => nickname.evaluate(field => {
+      const card = field.closest('.surface-card')!
+      const label = (field as HTMLInputElement).labels![0]!
+      const background = getComputedStyle(card).backgroundColor
+      return [label, ...label.querySelectorAll('span')].some(el => getComputedStyle(el).backgroundColor === background)
+    })).toBe(true)
+  }
   await page.getByRole('button', { name: /^Miuix/ }).click()
   await expect(page.locator('.banira')).toHaveAttribute('data-accent', 'blue')
   expect(await token(page, 'primary')).toBe('#1467dc')
   await expect(page.locator('.palette-editor')).toHaveCount(0)
   await page.getByRole('switch', { name: '动态配色' }).click()
-  await button(page, '表现力').click()
+  const style = page.getByRole('button', { name: /^配色风格/ })
+  await expect(style).toHaveAccessibleName(/柔和/)
+  await style.click()
+  const styles = page.getByRole('dialog', { name: '配色风格' })
+  await expect(styles.locator('[aria-pressed]')).toHaveCount(9)
+  await styles.getByRole('button', { name: '表现力', exact: true }).click()
+  await expect(styles).toHaveCount(0)
+  await expect(style).toHaveAccessibleName(/表现力/)
   const hex = page.getByRole('textbox', { name: '十六进制颜色' })
   await hex.fill('#AB45C2')
   await hex.press('Enter')

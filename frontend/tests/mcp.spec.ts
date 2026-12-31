@@ -18,7 +18,7 @@ for (const engine of ['md3e', 'miuix', 'html']) {
     page.on('request', req => { if (new URL(req.url()).pathname === '/api/v1/me/mcp') statusRequests++ })
     await page.goto(prefix + '/login')
     await login(page, 'roster-teacher-' + engine)
-    const toggle = page.getByRole('button', { name: /^(收起 )?MCP 服务$/ })
+    const toggle = page.getByRole('button', { name: /^(收起 )?MCP 服务(?:\s*\d+ 个班级 · \d+ 名学生)?$/ })
     const panel = page.getByRole('region', { name: 'MCP 服务' })
     const button = (name: string) => panel.getByRole('button', { name, exact: true })
     await expect(toggle).toHaveAttribute('aria-expanded', 'false', { timeout: 15_000 })

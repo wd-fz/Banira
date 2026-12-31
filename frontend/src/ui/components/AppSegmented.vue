@@ -10,11 +10,34 @@ const engine = useUiEngine()
 const md3Options = computed(() => props.options.map(({ value, label }) => ({ value, label })))
 const tabs = computed(() => props.options.map(option => option.label))
 const selected = computed(() => props.options.findIndex(option => option.value === model.value))
-// Miuix divides the width it is given and never looks at the labels, so ask for enough to give each some air.
+// Miuix contour tabs divide the available width equally. Reserve their 62px
+// minimum, a 5px gap between tabs and another 5px at each end.
 const tabWidth = computed(() => {
   const letters = Math.max(0, ...tabs.value.map(label => [...label].reduce((sum, letter) => sum + (letter > '\u2e7f' ? 1 : .6), 0)))
-  return `${Math.ceil(tabs.value.length * (letters * 14 + 24))}px`
+  const tab = Math.max(62, Math.ceil(letters * 14 + 24))
+  return `${tabs.value.length * (tab + 5) + 5}px`
 })
+
+// Miuix supplies focusable tab buttons and handles activation. Move focus
+// without changing a URL-backed filter until Enter or Space is pressed.
+function moveTab(event: KeyboardEvent) {
+  if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+  const row = event.currentTarget as HTMLElement
+  const tabs = Array.from(row.querySelectorAll<HTMLElement>('[role="tab"]'))
+  const current = tabs.indexOf(event.target as HTMLElement)
+  if (current < 0) return
+  const count = tabs.length
+  let index: number
+  switch (event.key) {
+    case 'ArrowLeft': index = (current + count - 1) % count; break
+    case 'ArrowRight': index = (current + 1) % count; break
+    case 'Home': index = 0; break
+    case 'End': index = count - 1; break
+    default: return
+  }
+  event.preventDefault()
+  tabs[index]?.focus()
+}
 
 function selectTab(index: number) {
   const option = props.options[index]
@@ -27,7 +50,8 @@ function selectTab(index: number) {
     <MSegmentedButton v-if="engine.applied === 'md3e'" v-model="model" class="md3-segments"
       :options="md3Options" density="compact" :aria-label="label" />
     <component :is="engine.miuix.MiuixTabRow" v-else-if="engine.applied === 'miuix' && engine.miuix"
-      :tabs="tabs" :model-value="selected" contour role="tablist" :aria-label="label" :style="{ width: tabWidth, maxWidth: '100%' }" @update:model-value="selectTab" />
+      :tabs="tabs" :model-value="selected" contour role="tablist" :aria-label="label" :style="{ width: tabWidth, maxWidth: '100%' }"
+      @keydown="moveTab" @update:model-value="selectTab" />
   </div>
 </template>
 

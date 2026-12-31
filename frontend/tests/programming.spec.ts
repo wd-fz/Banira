@@ -811,6 +811,11 @@ for (const engine of ['md3e', 'miuix', 'lite']) {
       }
       await teacher.getByRole('link', { name: '查看答卷' }).click()
       await expect(teacher.locator('.answer-feedback')).toContainText('通过 2 / 2 组')
+      if (!lite) {
+        if (engine === 'miuix') await teacher.getByRole('button', { name: /按题号查看/ }).click()
+        await teacher.getByRole('button', { name: '第 1 题，答对', exact: true }).press('Enter')
+        await expect(teacher.getByRole('article', { name: '第 1 题' })).toBeFocused()
+      }
       await expect(teacher.getByLabel('第 1 题得分')).toHaveCount(0)
       await expect(teacher.getByRole('button', { name: '保存评分' })).toHaveCount(0)
       if (lite) await expect(teacher.locator('link[rel="stylesheet"]')).toHaveCount(0)

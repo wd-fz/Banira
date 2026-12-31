@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../ui/components/CheckField.vue'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useUiController } from '../../app/controller'
@@ -106,10 +107,9 @@ async function download() {
               :options="[{ id: 'active', text: '有效题目' }, { id: 'archived', text: '已归档' }, { id: 'all', text: '全部' }]" />
           </template>
         </div>
-        <label v-if="kind !== 'class' && kind !== 'knowledge'">
-          <input v-model="details" type="checkbox">
+        <CheckField v-if="kind !== 'class' && kind !== 'knowledge'" :lite="lite" v-model="details">
           {{ kind === 'bank' ? '包括完整题目文档和判分规则' : '包括逐题明细' }}
-        </label>
+        </CheckField>
         <div><EditorButton :lite="lite" primary :disabled="pending || (kind === 'class' && !classId) || (kind === 'grades' && !assignmentId)"
           @click="create">生成工作簿</EditorButton></div>
       </section>

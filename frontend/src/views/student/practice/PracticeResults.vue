@@ -6,6 +6,7 @@ import type { ListPage } from '../../../app/models'
 import type { PracticeResult } from '../../../app/practice'
 import { useQuery } from '../../../app/useQuery'
 import { useResultPoll } from '../../../app/useResultPoll'
+import ActivityList from '../../../ui/components/ActivityList.vue'
 import LitePagination from '../../../lite/LitePagination.vue'
 import AnswerFeedback from '../AnswerFeedback.vue'
 
@@ -31,11 +32,11 @@ useResultPoll(() => 'state' in props.model ? props.model.state : undefined)
     <template v-if="'items' in model">
       <p v-if="!model.items.length && lite">暂无练习记录。</p>
       <div v-else-if="!model.items.length" class="surface-card"><AppEmpty title="暂无练习记录" description="在“复习”中选一个知识点，或重做一道错题。" /></div>
-      <section v-else class="surface-card"><ul class="row-list"><li v-for="row in model.items" :key="row.id">
-        <div class="row-main"><RouterLink :to="{ name: 'student-practice-result', params: { id: row.id } }">{{ row.title }}</RouterLink>
-          <span class="row-meta">{{ formatDate(row.submittedAt) }} · {{ assignmentStates[row.state].label }}</span></div>
-        <strong class="row-score">{{ formatScore(row.scoreUnits) }} / {{ formatScore(row.maxScoreUnits) }} 分</strong>
-      </li></ul></section>
+      <ActivityList v-else :lite="lite" :items="model.items" :describe="row => ({
+        title: row.title, to: { name: 'student-practice-result', params: { id: row.id } },
+        detail: formatDate(row.submittedAt) + ' · ' + assignmentStates[row.state].label,
+        status: `${formatScore(row.scoreUnits)} / ${formatScore(row.maxScoreUnits)} 分`,
+      })" />
       <LitePagination v-if="lite" :rows="model" />
       <Pagination v-else :total="model.total" :page="model.page" :page-size="model.pageSize" @page="page" />
     </template>

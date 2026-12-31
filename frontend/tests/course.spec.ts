@@ -154,7 +154,7 @@ test('Real teacher and student workflows across MD3E and Miuix, native and sandb
   try {
     await nav.getByRole('link', { name: '成绩记录' }).click()
     await expect(desktop.getByRole('status')).toContainText('正在打开成绩记录')
-    await expect(nav.getByRole('link', { name: '成绩记录' })).toHaveClass(/nav-current/)
+    await expect(nav.getByRole('link', { name: '成绩记录' }).locator('[data-rail-indicator]')).toHaveCSS('opacity', '1')
     await expect(desktop.locator('main h1')).toHaveText('你好，林小满')
     await expect(desktop.locator('main')).toHaveJSProperty('inert', true)
     await expect(desktop.locator('.page-loading')).toHaveCount(0)
@@ -167,9 +167,9 @@ test('Real teacher and student workflows across MD3E and Miuix, native and sandb
   await expect(desktop.locator('.route-progress')).toHaveCount(0)
   await expect(desktop.locator('main')).toHaveJSProperty('inert', false)
   await action(desktop, '调整成绩记录的位置').press('ArrowUp')
-  await expect(nav.getByRole('link').first()).toHaveText('成绩记录')
+  await expect(nav.getByRole('link').first()).toHaveAccessibleName('成绩记录')
   await action(desktop, '下移成绩记录').click()
-  await expect(nav.getByRole('link').first()).toHaveText('我的作业')
+  await expect(nav.getByRole('link').first()).toHaveAccessibleName('我的作业')
   let gradeReads = 0
   await desktop.route(gradesUrl, route => {
     gradeReads++
@@ -322,7 +322,7 @@ test('Real teacher and student workflows across MD3E and Miuix, native and sandb
   await expect(student.getByText('已批改', { exact: true }).first()).toBeVisible()
 
   await student.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '我的作业' }).click()
-  await student.getByRole('link', { name: '互动练习：条件分支', exact: true }).click()
+  await student.getByRole('link', { name: /^互动练习：条件分支.*HTML 交互作业/ }).click()
   const iframe = student.locator('iframe')
   await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts')
   await expect(iframe).toHaveAttribute('referrerpolicy', 'no-referrer')

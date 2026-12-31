@@ -15,6 +15,7 @@ const props = defineProps<{ model: ReviewPage; lite?: boolean }>()
 const AppChip = defineAsyncComponent(() => import('../../../ui/components/AppChip.vue'))
 const AppEmpty = defineAsyncComponent(() => import('../../../ui/components/AppEmpty.vue'))
 const AppSegmented = defineAsyncComponent(() => import('../../../ui/components/AppSegmented.vue'))
+const PracticePicker = defineAsyncComponent(() => import('../../../ui/components/PracticePicker.vue'))
 const QuestionReview = defineAsyncComponent(() => import('../QuestionReview.vue'))
 const RichContent = defineAsyncComponent(() => import('../../../ui/components/RichContent.vue'))
 const Pagination = defineAsyncComponent(() => import('../../../ui/components/AppPagination.vue'))
@@ -26,6 +27,9 @@ const topic = draft('knowledge')
 const kind = draft('kind')
 const state = draft('status')
 const length = ref('5')
+const topics = computed(() => props.model.recommendations.map(({ topic, missed, sampleSize }) => ({
+  title: topic, summary: `${sampleSize} 道已判分题目中有 ${missed} 道失分待掌握${sampleSize < 3 ? '（样本较少）' : ''}`,
+})))
 const kinds = [{ id: '', text: '全部题型' }, ...authorQuestionTypes.map(id => ({ id, text: questionTypes[id] }))]
 const states: Record<ReviewState, string> = { NEW: '待复习', SAVED: '已收藏', REVIEWED: '已复习', MASTERED: '已掌握' }
 const toggles = [
@@ -64,21 +68,18 @@ async function practice(topic?: string, item?: ReviewItem) {
       </p>
     </div></header>
     <p v-if="error" role="alert">{{ error }}</p>
-    <section class="surface-card stack">
-      <div class="section-heading">
-        <h2>专项练习</h2>
-        <EditorField v-if="lite" v-model="length" lite label="题量" :options="sizes.map(size => ({ id: size.value, text: size.label }))" />
-        <AppSegmented v-else v-model="length" label="每次练习的题量" :options="sizes" />
-      </div>
-      <p v-if="!model.recommendations.length">已公开的题目样本不足，可从下方错题开始复习。</p>
-      <ul v-else class="row-list">
-        <li v-for="entry in model.recommendations" :key="entry.topic">
-          <div class="row-main"><strong>{{ entry.topic }}</strong>
-            <span class="row-meta">{{ entry.sampleSize }} 道已判分题目中有 {{ entry.missed }} 道失分待掌握{{ entry.sampleSize < 3 ? '（样本较少）' : '' }}</span></div>
-          <EditorButton :lite="lite" :disabled="pending" @click="practice(entry.topic)">开始专项练习</EditorButton>
+    <section v-if="lite">
+      <h2>专项练习</h2>
+      <EditorField v-model="length" lite label="题量" :options="sizes.map(size => ({ id: size.value, text: size.label }))" />
+      <p v-if="!topics.length">已公开的题目样本不足，可从下方错题开始复习。</p>
+      <ul v-else>
+        <li v-for="item in topics" :key="item.title">
+          <strong>{{ item.title }}</strong> {{ item.summary }}
+          <button type="button" :disabled="pending" @click="practice(item.title)">开始专项练习</button>
         </li>
       </ul>
     </section>
+    <PracticePicker v-else v-model="length" :sizes="sizes" :topics="topics" :disabled="pending" @start="practice" />
     <section class="section-stack">
       <div class="section-heading">
         <h2>{{ heading }}</h2>

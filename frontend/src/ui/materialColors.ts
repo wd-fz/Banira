@@ -40,6 +40,8 @@ export function themeTokens(appearance: Appearance, dark: boolean, engine = appe
     '--app-on-primary': hexFromArgb(s.onPrimary),
     '--app-primary-container': hexFromArgb(s.primaryContainer),
     '--app-on-primary-container': hexFromArgb(s.onPrimaryContainer),
+    '--app-on-secondary': hexFromArgb(s.onSecondary),
+    '--app-on-tertiary': hexFromArgb(s.onTertiary),
     '--app-secondary': hexFromArgb(s.secondary),
     '--app-secondary-container': hexFromArgb(s.secondaryContainer),
     '--app-on-secondary-container': hexFromArgb(s.onSecondaryContainer),

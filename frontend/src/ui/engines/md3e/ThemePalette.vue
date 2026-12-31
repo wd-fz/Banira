@@ -1,85 +1,25 @@
 <script setup lang="ts">
 import { Check, ImagePlus, Pipette } from '@lucide/vue'
-import { hexFromArgb } from '@material/material-color-utilities'
-import { computed, ref, watch } from 'vue'
-import { colorStyles, isHexColor } from '../../app/interfaceMode'
-import type { Accent, Appearance, ColorStyle } from '../../app/models'
-import { colorScheme, seedHex } from '../../ui/materialColors'
-import AppButton from '../../ui/components/AppButton.vue'
-import AppSegmented from '../../ui/components/AppSegmented.vue'
-import AppSlider from '../../ui/components/AppSlider.vue'
-import { imagePalette } from './imagePalette'
+import { ref } from 'vue'
+import { colorStyles } from '../../../app/interfaceMode'
+import type { Appearance } from '../../../app/models'
+import { presets, specs, type PaletteEditor } from '../../../views/settings/palette'
+import { seedHex } from '../../materialColors'
+import AppButton from '../../components/AppButton.vue'
+import AppSegmented from '../../components/AppSegmented.vue'
+import AppSlider from '../../components/AppSlider.vue'
 
-const props = defineProps<{ value: Appearance; dark: boolean }>()
+defineProps<{ value: Appearance; palette: PaletteEditor }>()
 const emit = defineEmits<{ change: [value: Partial<Appearance>] }>()
-const presets: [Accent, string][] = [
-  ['violet', '鸢尾紫'], ['#a546bd', '兰花紫'], ['#db5392', '蔷薇粉'], ['#c64045', '山茶红'],
-  ['#e76b32', '柿子橙'], ['#e29a18', '琥珀黄'], ['#9f9135', '橄榄黄'], ['#829738', '青柠绿'],
-  ['#398747', '竹叶绿'], ['teal', '薄荷绿'], ['#148991', '湖水青'], ['#208bc4', '晴空蓝'],
-  ['blue', '海盐蓝'], ['#4854b4', '靛青蓝'], ['#627581', '雨雾灰'], ['#865e4f', '可可棕'],
-]
-const specs = [{ value: '2021', label: '2021' }, { value: '2025', label: '2025' }] as const
-const seed = computed(() => seedHex(props.value.accent).toLowerCase())
-const selected = computed(() => presets.find(([accent]) => seedHex(accent) === seed.value))
-const hex = ref('')
-const invalid = ref(false)
 const imageInput = ref<HTMLInputElement>()
-const extracting = ref(false)
-const candidates = ref<Accent[]>([])
-const imageError = ref('')
-const styles = computed(() => (Object.keys(colorStyles) as ColorStyle[]).map(style => {
-  const scheme = colorScheme(props.value, props.dark, style)
-  return {
-    style, label: colorStyles[style],
-    colors: [scheme.primary, scheme.secondaryContainer, scheme.tertiary].map(hexFromArgb),
-  }
-}))
-const supportsModern = computed(() => ['tonalSpot', 'neutral', 'vibrant', 'expressive'].includes(props.value.colorStyle))
-
-watch(seed, () => {
-  hex.value = seed.value.toUpperCase()
-  invalid.value = false
-}, { immediate: true })
-
-function choose(accent: Accent) {
-  invalid.value = false
-  hex.value = seedHex(accent).toUpperCase()
-  emit('change', { accent })
-}
-
-function custom(input: string) {
-  const color = (input.startsWith('#') ? input : '#' + input).toLowerCase()
-  if (!isHexColor(color)) {
-    invalid.value = true
-    return
-  }
-  choose(presets.find(([value]) => seedHex(value) === color)?.[0] ?? color)
-}
-
-async function extract() {
-  const file = imageInput.value?.files?.[0]
-  if (!file || extracting.value) return
-  imageInput.value!.value = ''
-  extracting.value = true
-  candidates.value = []
-  imageError.value = ''
-  try {
-    candidates.value = await imagePalette(file)
-  } catch (error) {
-    imageError.value = error instanceof Error && !(error instanceof DOMException) && error.message
-      ? error.message : '无法读取这张图片，请换一张试试。'
-  } finally {
-    extracting.value = false
-  }
-}
 </script>
 
 <template>
   <div class="palette-editor">
-    <div class="palette-preview" role="img" :aria-label="`配色预览，${selected?.[1] ?? '自定义'}，${colorStyles[value.colorStyle]}`">
+    <div class="palette-preview" role="img" :aria-label="`配色预览，${palette.selected?.[1] ?? '自定义'}，${colorStyles[value.colorStyle]}`">
       <div>
-        <strong>{{ selected?.[1] ?? '自定义' }}</strong>
-        <span>{{ colorStyles[value.colorStyle] }} · {{ seed.toUpperCase() }}</span>
+        <strong>{{ palette.selected?.[1] ?? '自定义' }}</strong>
+        <span>{{ colorStyles[value.colorStyle] }} · {{ palette.seed.toUpperCase() }}</span>
       </div>
       <svg viewBox="0 0 172 104" aria-hidden="true" focusable="false">
         <path fill="var(--app-tertiary-container)" d="M75 104a76 76 0 0 1 152 0Z" />
@@ -101,39 +41,39 @@ async function extract() {
       <legend class="app-field-label">主题色</legend>
       <div class="swatches">
         <button v-for="[accent, name] in presets" :key="accent" type="button" :aria-label="name" :title="name"
-          :aria-pressed="selected?.[0] === accent" :style="{ '--seed': seedHex(accent) }" @click="choose(accent)">
-          <Check v-if="selected?.[0] === accent" :size="17" aria-hidden="true" />
+          :aria-pressed="palette.selected?.[0] === accent" :style="{ '--seed': seedHex(accent) }" @click="palette.choose(accent)">
+          <Check v-if="palette.selected?.[0] === accent" :size="17" aria-hidden="true" />
         </button>
       </div>
       <div class="custom-row">
         <div class="custom-seed">
-          <label :style="{ backgroundColor: seed }" title="自定义颜色">
+          <label :style="{ backgroundColor: palette.seed }" title="自定义颜色">
             <Pipette :size="16" aria-hidden="true" />
-            <input type="color" aria-label="自定义颜色" :value="seed" @input="custom(($event.target as HTMLInputElement).value)">
+            <input type="color" aria-label="自定义颜色" :value="palette.seed" @input="palette.custom(($event.target as HTMLInputElement).value)">
           </label>
-          <input v-model="hex" type="text" aria-label="十六进制颜色" autocomplete="off" spellcheck="false"
-            placeholder="#7256B2" :aria-invalid="invalid" @input="invalid = false" @change="custom(hex)"
-            @keydown.enter.prevent="custom(hex)" @keydown.esc="choose(value.accent)">
+          <input :value="palette.hex" type="text" aria-label="十六进制颜色" autocomplete="off" spellcheck="false"
+            placeholder="#7256B2" :aria-invalid="palette.invalid" @input="palette.type" @change="palette.custom(palette.hex)"
+            @keydown.enter.prevent="palette.custom(palette.hex)" @keydown.esc="palette.choose(value.accent)">
         </div>
-        <AppButton size="xs" variant="outlined" :loading="extracting" @click="imageInput?.click()">
+        <AppButton size="xs" variant="outlined" :loading="palette.extracting" @click="imageInput?.click()">
           <ImagePlus :size="17" aria-hidden="true" />图片取色
         </AppButton>
-        <input ref="imageInput" hidden type="file" aria-label="选择取色图片" accept="image/png,image/jpeg,image/webp" @change="extract">
+        <input ref="imageInput" hidden type="file" aria-label="选择取色图片" accept="image/png,image/jpeg,image/webp" @change="palette.extract">
       </div>
-      <p v-if="invalid" class="color-error" role="alert">请输入六位十六进制颜色，例如 #7256B2。当前配色未变。</p>
-      <p v-if="imageError" class="color-error" role="alert">{{ imageError }}</p>
-      <p v-else class="color-hint" role="status">{{ candidates.length ? '选择一种提取色' : '图片仅在本机取色，不会上传。' }}</p>
-      <div v-if="candidates.length" class="swatches extracted">
-        <button v-for="color in candidates" :key="color" type="button" :aria-label="'使用 ' + color" :title="color"
-          :aria-pressed="seed === color" :style="{ '--seed': color }" @click="choose(color)">
-          <Check v-if="seed === color" :size="17" aria-hidden="true" />
+      <p v-if="palette.invalid" class="color-error" role="alert">请输入六位十六进制颜色，例如 #7256B2。当前配色未变。</p>
+      <p v-if="palette.imageError" class="color-error" role="alert">{{ palette.imageError }}</p>
+      <p v-else class="color-hint" role="status">{{ palette.candidates.length ? '选择一种提取色' : '图片仅在本机取色，不会上传。' }}</p>
+      <div v-if="palette.candidates.length" class="swatches extracted">
+        <button v-for="color in palette.candidates" :key="color" type="button" :aria-label="'使用 ' + color" :title="color"
+          :aria-pressed="palette.seed === color" :style="{ '--seed': color }" @click="palette.choose(color)">
+          <Check v-if="palette.seed === color" :size="17" aria-hidden="true" />
         </button>
       </div>
     </fieldset>
     <fieldset>
       <legend class="app-field-label">配色风格</legend>
       <div class="style-options">
-        <button v-for="entry in styles" :key="entry.style" type="button" :aria-pressed="entry.style === value.colorStyle"
+        <button v-for="entry in palette.styles" :key="entry.style" type="button" :aria-pressed="entry.style === value.colorStyle"
           @click="emit('change', { colorStyle: entry.style })">
           <span class="palette-sample" aria-hidden="true">
             <i v-for="(color, i) in entry.colors" :key="i" :style="{ backgroundColor: color }" />
@@ -145,7 +85,7 @@ async function extract() {
     </fieldset>
     <div class="spec-row">
       <span class="app-field-label">配色规范</span>
-      <AppSegmented v-if="supportsModern" label="配色规范" :model-value="value.colorSpec" :options="specs"
+      <AppSegmented v-if="palette.supportsModern" label="配色规范" :model-value="value.colorSpec" :options="specs"
         @update:model-value="emit('change', { colorSpec: $event })" />
       <span v-else class="color-hint">此风格使用 2021 规范</span>
     </div>

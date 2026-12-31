@@ -83,3 +83,15 @@ export interface ExportsPage {
   classes: Option[]
   assignments: Option[]
 }
+
+export function classSelection(classes: Option[], selected: string[]) {
+  const ids = new Set(selected)
+  const names = classes.filter(item => ids.has(item.id)).map(item => item.text)
+  const count = names.length
+  const all = count > 0 && count === classes.length
+  return {
+    names, count, all, partial: count > 0 && !all,
+    has: (id: string) => ids.has(id),
+    toggleAll: () => all ? [] : classes.map(item => item.id),
+  }
+}

@@ -2,16 +2,14 @@
 import { Search, X } from '@lucide/vue'
 import { nextTick, ref, useId, watch } from 'vue'
 
-const props = defineProps<{ value: string }>()
+const text = defineModel<string>({ required: true })
 const emit = defineEmits<{ search: [query: string] }>()
-const open = ref(Boolean(props.value))
-const text = ref(props.value)
+const open = ref(Boolean(text.value))
 const input = ref<HTMLInputElement>()
 const trigger = ref<HTMLButtonElement>()
 const id = useId()
 
-watch(() => props.value, value => {
-  text.value = value
+watch(text, value => {
   if (value) open.value = true
 })
 

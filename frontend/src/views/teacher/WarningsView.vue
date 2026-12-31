@@ -5,8 +5,9 @@ import { useLearningWarnings, warningKinds, warningRules, type LearningWarnings 
 import AppButton from '../../ui/components/AppButton.vue'
 import AppChip from '../../ui/components/AppChip.vue'
 import AppSelect from '../../ui/components/AppSelect.vue'
+import MiuixRecord from '../../ui/engines/miuix/RecordItem.vue'
 import AppTable from '../../ui/components/AppTable.vue'
-import AppTextField from '../../ui/components/AppTextField.vue'
+import ReportFilters from '../../ui/components/ReportFilters.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import StatCard from '../../ui/components/StatCard.vue'
 
@@ -22,12 +23,9 @@ const headers = [
   <div class="page-stack">
     <PageHeading title="学情预警" description="按年级排名，切换班级只筛选名单。"
       :back="{ to: overview, label: '学情分析' }" />
-    <section class="surface-card warning-filters" aria-label="预警筛选">
-      <AppSelect label="班级" :model-value="group" :options="model.classes" placeholder="全部班级" @update:model-value="update({ class: $event || undefined })" />
+    <ReportFilters label="预警筛选" :classes="model.classes" :group="group" :from="from" :to="to" @update="update">
       <AppSelect label="预警类型" :model-value="kind" :options="warningKinds" placeholder="全部预警" @update:model-value="update({ kind: $event || undefined })" />
-      <AppTextField label="发布日期从" type="date" :model-value="from" :max="to || undefined" @change="update({ from: ($event.target as HTMLInputElement).value || undefined })" />
-      <AppTextField label="到" type="date" :model-value="to" :min="from || undefined" @change="update({ to: ($event.target as HTMLInputElement).value || undefined })" />
-    </section>
+    </ReportFilters>
     <section class="stat-grid warning-counts" aria-label="当前班级范围内的预警人数">
       <StatCard label="预警学生" :value="model.counts.total" detail="同年级去重" />
       <StatCard label="均分低" :value="model.counts.average" detail="年级后 10%" />
@@ -56,6 +54,20 @@ const headers = [
         <p class="muted">点击姓名查看个人学情</p>
       </div>
       <AppTable label="预警名单" :headers="headers" :rows="rows" :empty="empty" @page="page">
+        <template #record="{ row }">
+          <MiuixRecord :title="row.displayName" :summary="row.username + ' · ' + row.classes" :to="row.detail">
+            <div class="mx-warning">
+              <div class="button-row">
+                <AppChip v-if="row.lowAverage" tone="error">均分低</AppChip>
+                <AppChip v-if="row.lowCompletion" tone="tertiary">完成度低</AppChip>
+              </div>
+              <p>均分 {{ row.average == null ? '暂无有效成绩' : `${row.average} 分 · ${row.graded} 份` }}</p>
+              <small v-if="row.averageLabel">{{ row.averageLabel }}</small>
+              <p>完成度 {{ row.completion }}% · {{ row.submitted }}/{{ row.assigned }} 份</p>
+              <small v-if="row.completionLabel">{{ row.completionLabel }}</small>
+            </div>
+          </MiuixRecord>
+        </template>
         <template #default="{ row }">
           <td>
             <RouterLink :to="row.detail">{{ row.displayName }}</RouterLink>
@@ -88,7 +100,8 @@ const headers = [
 </template>
 
 <style scoped>
-.warning-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+.mx-warning { display: grid; gap: .24rem; margin-top: .5rem; font-size: .93rem; }
+.mx-warning small { color: var(--app-muted); }
 .warning-tools { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
 .warning-rules { flex: 1 1 10rem; min-width: 0; }
 .warning-rules[open] { flex-basis: 100%; }
@@ -96,19 +109,11 @@ const headers = [
 .warning-rules ul { padding-left: 1.25rem; }
 .warning-rules li + li { margin-top: .4rem; }
 td small { display: block; margin-top: .25rem; }
-@media (max-width: 960px) {
-  .warning-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (max-width: 650px) {
   .warning-counts { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   td[data-label] > div { text-align: right; }
 }
 @media (max-width: 480px) {
-  .warning-filters { gap: .7rem .6rem; padding: .8rem; }
-  .warning-filters :deep(input[type="date"]) { padding-inline: .4rem; }
   .section-heading p { font-size: .85rem; }
-}
-@media (max-width: 359px) {
-  .warning-filters { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

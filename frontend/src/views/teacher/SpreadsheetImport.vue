@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../ui/components/CheckField.vue'
 import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useUiController, type FieldIssue } from '../../app/controller'
@@ -61,7 +62,7 @@ async function commit() {
         <p>有效 {{ preview.validCount }} 行 · 有 {{ preview.errorCount }} 条错误</p>
         <IssueList :issues="preview.issues.map(cell)" />
         <p v-if="preview.errorCount"><BusinessDownload :path="'/teacher/imports/' + preview.id + '/errors'">下载错误报告</BusinessDownload></p>
-        <label v-if="preview.errorCount"><input v-model="partial" type="checkbox"> 仅导入有效行</label>
+        <CheckField v-if="preview.errorCount" :lite="lite" v-model="partial">仅导入有效行</CheckField>
         <div><EditorButton primary :lite="lite" :disabled="pending || !preview.validCount || Boolean(preview.errorCount && !partial)" @click="commit">确认导入 Excel</EditorButton></div>
       </template>
       <RouterLink v-if="created" :to="{ name: 'teacher-editor', params: { id: created } }">打开导入的作业草稿</RouterLink>

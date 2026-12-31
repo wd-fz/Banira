@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MTextField } from '@m3ui-vue/m3ui-vue'
 import { Eye, EyeOff } from '@lucide/vue'
 import { computed, ref, useAttrs, useId } from 'vue'
 import { useUiEngine } from '../engines'
@@ -28,6 +29,8 @@ const reveal = ref(false)
 const description = computed(() => props.error || props.hint ? `${id}-description` : undefined)
 const password = computed(() => !props.multiline && props.type === 'password')
 const inputType = computed(() => password.value && reveal.value ? 'text' : props.type)
+// Keep the browser's date/time picker and numeric stepping, including min, max and step.
+const material = computed(() => engine.applied === 'md3e' && (props.multiline || props.type === 'text' || password.value))
 const miuix = computed(() => engine.applied === 'miuix' && (props.multiline || props.type === 'text') ? engine.miuix?.MiuixInput : undefined)
 const nativeProps = computed(() => ({
   name: props.name,
@@ -63,7 +66,21 @@ function update(event: Event) {
 </script>
 
 <template>
-  <div v-field-input class="app-field" :class="{ 'library-field': miuix }"
+  <div v-if="material" class="app-field library-field material-field" :data-invalid="Boolean(error)"
+    @input="emit('input', $event)" @change="emit('change', $event)">
+    <MTextField v-model="model" v-bind="$attrs" variant="outlined" field-bg="var(--md-field-surface)" :type="inputType" :name="name"
+      :label="label" :aria-label="label" :label-position="multiline || label.length > 12 ? 'above' : 'cutout'"
+      :placeholder="placeholder" :multiline="multiline" :rows="rows" :autocomplete="autocomplete"
+      :required="required" :disabled="disabled" :readonly="readonly" :error="error" :hint="hint">
+      <template v-if="password" #trailing>
+        <button type="button" class="app-icon-button" :aria-label="reveal ? '隐藏密码' : '显示密码'" :disabled="disabled"
+          :aria-pressed="reveal" @click="reveal = !reveal">
+          <component :is="reveal ? EyeOff : Eye" :size="19" aria-hidden="true" />
+        </button>
+      </template>
+    </MTextField>
+  </div>
+  <div v-else v-field-input class="app-field" :class="{ 'library-field': miuix }"
     :data-invalid="Boolean(error)" @input="emit('input', $event)" @change="emit('change', $event)">
     <label :for="id" class="app-field-label">{{ label }}</label>
     <div class="app-input-wrap" :class="{ 'with-password-button': password }">
@@ -82,5 +99,7 @@ function update(event: Event) {
 </template>
 
 <style scoped>
+.material-field :deep(textarea) { resize: vertical; }
+.material-field .app-icon-button { pointer-events: auto; }
 .with-password-button :deep(input) { padding-inline-end: 3.35rem; }
 </style>

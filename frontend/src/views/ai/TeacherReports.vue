@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../ui/components/CheckField.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { aiStates, type ReportKind, type ReportList, type ReportPreview, type ReportScope, type TeacherReport } from '../../app/ai'
 import { useUiController } from '../../app/controller'
@@ -139,8 +140,9 @@ function skill(key: string) {
           </div>
           <ul class="row-list">
             <li v-for="row in eligible" :key="row.id">
-              <label><input v-model="selected" type="checkbox" :value="row.id" :disabled="pending || (selected.length >= 20 && !selected.includes(row.id))">
-                {{ row.studentName }}（{{ row.username }}） · {{ row.assignmentTitle }} · {{ formatScore(row.totalScoreUnits) }} / {{ formatScore(row.maxScoreUnits) }}</label>
+              <CheckField :lite="lite" v-model="selected" :value="row.id" :disabled="pending || (selected.length >= 20 && !selected.includes(row.id))">
+                {{ row.studentName }}（{{ row.username }}） · {{ row.assignmentTitle }} · {{ formatScore(row.totalScoreUnits) }} / {{ formatScore(row.maxScoreUnits) }}
+              </CheckField>
             </li>
           </ul>
         </template>
@@ -159,7 +161,7 @@ function skill(key: string) {
             <p>应交 {{ preview.content.expected }} · 已交 {{ preview.content.submitted }} · 已评分 {{ preview.content.graded }} · 平均得分率 {{ preview.content.averagePercent }}%</p>
             <ul><li v-for="row in preview.content.skills" :key="row.skill">{{ skill(row.skill) }} · {{ row.answers }} 次作答 · {{ row.percent }}%</li></ul>
           </template>
-          <label><input v-model="consent" type="checkbox" :disabled="pending"> 我已核对以上数据，同意发送给学校配置的模型</label>
+          <CheckField :lite="lite" v-model="consent" :disabled="pending">我已核对以上数据，同意发送给学校配置的模型</CheckField>
           <div><EditorButton :lite="lite" primary :disabled="pending || !consent" @click="start">{{ kind === 'analytics' ? '生成学情报告' : '生成评语草稿' }}</EditorButton></div>
         </section>
       </template>
@@ -180,7 +182,7 @@ function skill(key: string) {
         <template v-if="report.state === 'SUCCEEDED' && comments.length">
           <p>请逐份核对，已有评语的答卷默认不勾选。每批只能发布一次。</p>
           <div v-for="row in comments" :key="row.submissionId" class="stack">
-            <label><input v-model="row.checked" type="checkbox" :disabled="pending"> 发布给 {{ row.name }}（{{ row.username }}） · {{ row.title }}</label>
+            <CheckField :lite="lite" v-model="row.checked" :disabled="pending">发布给 {{ row.name }}（{{ row.username }}） · {{ row.title }}</CheckField>
             <p v-if="row.previous">已有总评 · {{ row.previous }}</p>
             <EditorField v-model="row.comment" :lite="lite" :label="row.name + ' 的评语草稿'" :rows="3" :maxlength="600" :disabled="pending" />
           </div>

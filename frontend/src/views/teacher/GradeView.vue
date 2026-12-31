@@ -24,6 +24,16 @@ const router = useRouter()
 function gradeLink(id: string) {
   return { name: 'teacher-grade', params: { id }, query: route.query }
 }
+const paper = ref<HTMLFormElement>()
+const results = computed(() => props.model.answers.map((entry, index) => ({
+  number: index + 1, result: outcome(entry, entry.question.type === 'programming_full' && !entry.editable),
+})))
+function jump(index: number) {
+  const answer = paper.value?.querySelector<HTMLElement>(`[data-grade-question="${index}"]`)
+  answer?.focus({ preventScroll: true })
+  answer?.scrollIntoView({ block: 'start' })
+}
+
 const revision = ref(0)
 const entries = ref<Record<string, { score: string; feedback: string }>>({})
 const { pending, error, issues, notice, code, run } = useOperation()
@@ -87,13 +97,18 @@ async function rejudge() {
         <AppButton v-if="model.answers.some(entry => entry.question.type === 'programming_full' && !entry.manuallyGraded)" variant="outlined" :loading="pending" @click="rejudge">重新判分</AppButton>
       </template>
     </PageHeading>
-    <ScoreSummary :score="model.score" />
+    <ScoreSummary label="最终成绩" :results="results" :maximum="formatScore(model.score.maxScoreUnits)"
+      :score="model.score.totalScoreUnits == null ? undefined : formatScore(model.score.totalScoreUnits)" @select="jump">
+      <p v-if="model.score.totalScoreUnits == null"><strong>待批改</strong> · 作业满分 {{ formatScore(model.score.maxScoreUnits) }} 分</p>
+      <p>客观题得分 {{ formatScore(model.score.objectiveScoreUnits) }} / {{ formatScore(model.score.objectiveMaxUnits) }}</p>
+    </ScoreSummary>
     <SubmissionComment :model="model" @saved="revision = model.revision" />
-    <form class="section-stack" @submit.prevent="save">
-      <article v-for="(entry, index) in model.answers" :key="entry.question.id" class="surface-card stack">
+    <form ref="paper" class="section-stack" @submit.prevent="save">
+      <article v-for="(entry, index) in model.answers" :key="entry.question.id" class="surface-card stack"
+        :data-grade-question="index" :aria-label="`第 ${index + 1} 题`" tabindex="-1">
         <div class="question-head">
           <strong>第 {{ index + 1 }} 题</strong><span>{{ questionTypes[entry.question.type] }}</span>
-          <AppVerdict :result="outcome(entry, entry.question.type === 'programming_full' && !entry.editable)" />
+          <AppVerdict :result="results[index]!.result" />
           <span class="question-points">{{ entry.scoreUnits == null ? '满分' : formatScore(entry.scoreUnits) + ' /' }} {{ formatScore(entry.question.maxScoreUnits) }} 分</span>
         </div>
         <RichContent class="question-text" :value="entry.question.content" :format="entry.question.contentFormat" role="heading" aria-level="2" />
@@ -131,7 +146,7 @@ async function rejudge() {
           </div>
           <p v-if="entry.feedback && !entries[entry.question.id]">评语　{{ entry.feedback }}</p>
         </template>
-        <div v-if="entry.editable && entries[entry.question.id]" class="grading-fields">
+        <div v-if="entry.editable && entries[entry.question.id]" class="form-grid grading-fields">
           <AppTextField v-model="entries[entry.question.id]!.score" :label="`第 ${index + 1} 题得分`" type="number" min="0"
             :max="entry.question.maxScoreUnits / 100" step="0.01" :disabled="pending"
             :required="canAdjustProgram(entry)" :hint="canAdjustProgram(entry) ? '保存后以新分数计入总分' : '留空表示待批改'" />
@@ -156,6 +171,6 @@ async function rejudge() {
 .run-stderr { color: var(--app-error); }
 .student-code { margin: 0; padding: .85rem 1rem; overflow-x: auto; border: 1px solid var(--app-border); border-radius: var(--app-radius-row); background: var(--app-surface-low); font: .92rem/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .grade-warning { padding: .72rem .9rem; border-radius: var(--app-radius-row); background: var(--app-gold); color: var(--app-on-gold); }
-.grading-fields { display: grid; grid-template-columns: minmax(145px, 1fr) minmax(0, 3fr); align-items: start; gap: .9rem; padding-top: 1rem; border-top: 1px solid var(--app-border); }
-@media (max-width: 650px) { .grading-fields { grid-template-columns: minmax(0, 1fr); } }
+[data-grade-question] { scroll-margin-top: 76px; }
+.grading-fields { padding-top: 1rem; border-top: 1px solid var(--app-border); }
 </style>

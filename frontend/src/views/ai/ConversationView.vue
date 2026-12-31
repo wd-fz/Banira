@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../ui/components/CheckField.vue'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { guideSteps, type GuideStep, aiStates, attachmentLabels, type LearningAttachment, learningContexts, learningModes, type ConversationDetail, type LearningMode } from '../../app/ai'
@@ -95,11 +96,13 @@ async function remove() {
         <legend>选择随问题附上的内容</legend>
         <p>每项最多 3000 字。空白、含链接或疑似含个人信息的内容无法勾选。</p>
         <div v-for="field in fields" :key="field">
-          <label><input v-model="include" type="checkbox" :value="field"> 附上{{ attachmentLabels[field] }}</label>
+          <CheckField :lite="lite" v-model="include" :value="field">附上{{ attachmentLabels[field] }}</CheckField>
         </div>
         <p v-if="!fields.length">这道题没有可附上的内容。</p>
       </fieldset>
-      <label v-if="preview.history.length"><input v-model="useHistory" type="checkbox" :disabled="pending || hasRequest"> 附上本会话最近两轮已完成的问答，每段最多 600 字</label>
+      <CheckField v-if="preview.history.length" :lite="lite" v-model="useHistory" :disabled="pending || hasRequest">
+        附上本会话最近两轮已完成的问答，每段最多 600 字
+      </CheckField>
       <section aria-label="发送预览" class="stack">
         <h2>本次将发送</h2>
         <p>{{ modeName }}<template v-if="mode === 'guided'"> · {{ guideSteps[step].label }}</template><template v-if="kind"> · {{ kind }}</template></p>
@@ -116,7 +119,7 @@ async function remove() {
           </div>
         </template>
       </section>
-      <label><input v-model="consent" type="checkbox" :disabled="pending || hasRequest"> 我已检查发送内容，其中没有个人信息或凭据</label>
+      <CheckField :lite="lite" v-model="consent" :disabled="pending || hasRequest">我已检查发送内容，其中没有个人信息或凭据</CheckField>
       <div><EditorButton :lite="lite" primary :disabled="pending || hasRequest || !consent || !text.trim()" @click="ask">发送{{ mode === 'variation' ? '变式练习请求' : '学习问题' }}</EditorButton></div>
     </section>
     <p v-else>AI 学习功能已停用。<RouterLink :to="{ name: 'student-review' }">返回普通解析与练习</RouterLink></p>
