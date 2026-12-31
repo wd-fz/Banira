@@ -66,11 +66,21 @@ const scopeEngineUtilities: Plugin = {
     const engine = result.opts.from?.replaceAll('\\', '/')
       .match(/\/ui\/engines\/(md3e)\/styles\.css(?:\?.*)?$/)?.[1]
     if (!engine) return
+    const scope = `:where([data-ui-engine="${engine}"])`
     root.walkAtRules('layer', layer => {
-      if (layer.params !== 'utilities') return
+      if (layer.params !== 'utilities' && layer.params !== 'base') return
       layer.walkRules(rule => {
         if (rule.parent !== layer) return
-        rule.selectors = rule.selectors.map(selector => `:where([data-ui-engine="${engine}"]) ${selector}`)
+        rule.selectors = rule.selectors.map(selector => {
+          // The library theme also styles the document, text selection and scrollbars.
+          // Keep these defaults out of Miuix and the surrounding operations console.
+          if (layer.params === 'base') {
+            if (selector === 'body' || selector === 'html') return scope
+            if (selector === 'html.dark') return scope + '[data-color-mode="dark"]'
+            if (selector !== '*' && selector !== '::selection') return selector
+          }
+          return `${scope} ${selector}`
+        })
       })
     })
   },

@@ -94,7 +94,7 @@ for (const engine of ['md3e', 'miuix', 'html']) {
     await expect(page.getByText('班级暂无学生', { exact: false })).toBeVisible()
     if (engine === 'miuix') await page.setViewportSize({ width: 1280, height: 840 })
     await classes.click()
-    const row = page.getByRole(lite ? 'listitem' : 'row').filter({ has: link('一班') })
+    const row = page.getByRole(engine === 'md3e' ? 'row' : 'listitem').filter({ has: link('一班') })
     if (lite) page.once('dialog', dialog => dialog.accept())
     await row.getByRole('button', { name: '删除班级' }).click()
     if (!lite) await button('确认删除').click()

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../ui/components/CheckField.vue'
 import { defineAsyncComponent, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { aiStates, type GenerationInput, type GenerationList } from '../../app/ai'
@@ -6,6 +7,7 @@ import { formatDate, questionTypes } from '../../app/format'
 import { authorQuestionTypes } from '../../app/homeworkEditor'
 import { useOperation } from '../../app/useOperation'
 import { useQuery } from '../../app/useQuery'
+import ActivityList from '../../ui/components/ActivityList.vue'
 import LitePagination from '../../lite/LitePagination.vue'
 import EditorButton from '../teacher/editor/EditorButton.vue'
 import EditorField from '../teacher/editor/EditorField.vue'
@@ -58,20 +60,17 @@ async function generate() {
         <EditorField v-model="language" :lite="lite" label="出题语言" :options="[{ id: 'zh-CN', text: '简体中文' }, { id: 'en', text: 'English' }]" :disabled="pending" />
       </div>
       <EditorField v-model="scope" :lite="lite" label="教材范围和要求（可选）" :rows="3" :maxlength="600" :disabled="pending" />
-      <label v-if="revision"><input v-model="includeReference" type="checkbox" :disabled="pending"> 允许把所选题库版本的题干发给模型</label>
+      <CheckField v-if="revision" :lite="lite" v-model="includeReference" :disabled="pending">允许把所选题库版本的题干发给模型</CheckField>
       <p v-else><RouterLink :to="{ name: 'teacher-bank' }">从私人题库选择参考题干</RouterLink></p>
-      <label><input v-model="consent" type="checkbox" :disabled="pending"> 确认发送教学要求，其中没有学生资料或凭据</label>
+      <CheckField :lite="lite" v-model="consent" :disabled="pending">确认发送教学要求，其中没有学生资料或凭据</CheckField>
       <div><EditorButton :lite="lite" primary :disabled="pending || !consent || !topic.trim()" @click="generate">生成候选题</EditorButton></div>
     </section>
-    <section v-if="model.items.items.length" class="surface-card stack">
+    <section v-if="model.items.items.length" class="section-stack">
       <h2>生成记录</h2>
-      <ul class="row-list"><li v-for="item in model.items.items" :key="item.id">
-        <span class="row-main">
-          <RouterLink :to="{ name: 'teacher-ai-generation', params: { id: item.id } }">{{ item.topic || '候选题' }}</RouterLink>
-          <span class="row-meta">{{ formatDate(item.createdAt) }}</span>
-        </span>
-        <span class="row-meta">{{ aiStates[item.state] }}</span>
-      </li></ul>
+      <ActivityList :lite="lite" :items="model.items.items" :describe="item => ({
+        title: item.topic || '候选题', to: { name: 'teacher-ai-generation', params: { id: item.id } },
+        detail: formatDate(item.createdAt), status: aiStates[item.state],
+      })" />
       <LitePagination v-if="lite" :rows="model.items" />
       <Pagination v-else :total="model.items.total" :page="model.items.page" :page-size="model.items.pageSize" @page="page" />
     </section>

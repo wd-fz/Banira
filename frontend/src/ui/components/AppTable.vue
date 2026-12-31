@@ -1,9 +1,12 @@
 <script setup lang="ts" generic="T extends { id: string | null }">
 import { computed } from 'vue'
+import { useUiEngine } from '../engines'
+import MiuixRecords from '../engines/miuix/Records.vue'
 import AppEmpty from './AppEmpty.vue'
 import AppPagination from './AppPagination.vue'
 import type { ListPage } from '../../app/models'
 
+const engine = useUiEngine()
 const props = defineProps<{
   label: string
   headers: { id: string; label: string }[]
@@ -27,7 +30,12 @@ const rowKeys = computed(() => {
 </script>
 
 <template>
-  <div class="surface-card table-card">
+  <!-- Only opt into a list if the page supplies a complete row. Comparisons and data grids stay tables. -->
+  <MiuixRecords v-if="engine.applied === 'miuix' && $slots.record" :rows="rows" :keys="rowKeys"
+    :label="label" :empty="empty ?? '暂无记录'" @page="emit('page', $event)">
+    <template #default="{ row }"><slot name="record" :row="row" /></template>
+  </MiuixRecords>
+  <div v-else class="surface-card table-card">
     <div class="table-scroll" tabindex="0" role="region" :aria-label="label">
       <table class="app-table" :aria-label="label">
         <thead v-if="rows.items.length">

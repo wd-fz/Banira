@@ -19,7 +19,8 @@
 - **教师端**可在班级管理[批量导入全校学生](docs/usage.md#全校学生导入)，按年级和班级分组，支持[单人或批量调班、删除与恢复班级](docs/usage.md#班级管理与学生调班)。支持在可视化编辑器和私人题库中组卷，导入 JSON、HTML 和 Excel，即时和定时发布默认均无截止时间，可指定日期或为新增学生补发作业。[学情预警](docs/usage.md#学情预警)可按班级筛选年级均分后 10% 和完成度后 20% 的学生。学情分析可导出报告与工作簿，实时课堂支持提前候场、匿名大字投影和[课后逐题报告](docs/usage.md#实时课堂与匿名投影)。
 - **学生端**默认逐题提交、锁定并查看解析。教师可改为整份提交或截止后公开，也可允许答错后再试一次。最后一题锁定后自动交卷。编程填空支持点击定位，也可用 CodeMirror 编辑完整 Python 程序，交卷后由后台判分。错题本和专项练习独立记录，已打开的原生作业支持断网编辑。
 - **学校管理**可在 Web 后台管理账号、会话、任务与备份。**管理后台 → AI 服务** 可直接接入多个模型，测试网络代理，分别设置用途、推理强度、额度和价格，查看 Token 用量与估算费用。AI 默认关闭，支持教师出题、匿名学情分析、批量评语和学生分步编程辅导。 [师生使用指南](docs/usage.md) · [部署配置](docs/deployment.md#可选-ai-服务)
-- **界面**提供 Material 3 Expressive（默认）、Miuix 和零 CSS 的极简 HTML。[外观设置](docs/usage.md#外观与配色)接入 [Material Color Utilities](https://github.com/material-foundation/material-color-utilities/tree/main/typescript)，支持本地图片取色、自定义色值、9 种配色风格、对比度、纯黑背景和字号。Miuix 可选择保留默认蓝色或启用动态配色。[组件覆盖](docs/claude-handoff.md#组件覆盖) · [Windows 7 机房](docs/usage.md#windows-7-机房)
+- **界面**默认使用 Material 3 Expressive，作业排成卡片，宽屏右侧常驻题号。Miuix 用分组列表，点整行打开作业，在底部面板选题。低性能设备可用零 CSS 的极简 HTML。[灰度对照](docs/claude-handoff.md#灰度验收) · [操作区别](docs/usage.md#两套工作台的操作区别) · [组件覆盖](docs/claude-handoff.md#组件覆盖) · [Windows 7 机房](docs/usage.md#windows-7-机房)
+- **[外观设置](docs/usage.md#外观与配色)** 接入 [Material Color Utilities](https://github.com/material-foundation/material-color-utilities/tree/main/typescript)，支持本地图片取色、自定义色值、9 种配色风格、对比度、纯黑背景和字号。Miuix 可保留默认蓝色或启用动态配色。
 - **登录保护**会在学生闲置 5 分钟后自动退出，最后 60 秒提醒。教师在常用设备登录后可保留 30 天。使用机房电脑时，离开前请主动退出。[登录与共享设备](docs/usage.md#登录与共享设备)
 - 正式服务使用 Flask 和 SQLite，数据库保存在本地持久卷。交互 HTML 作业由独立资源端提供，通过 SDK 接入作答流程。
 

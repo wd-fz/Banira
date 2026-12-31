@@ -1,10 +1,20 @@
 export {
+  IconArrowRight,
+  IconCheck,
   MiuixBasicComponent,
+  MiuixArrowPreference,
+  MiuixCheckbox,
+  MiuixRadioButton,
   MiuixButton,
   MiuixInput,
+  MiuixSearchBar,
   MiuixProgressIndicator,
   MiuixSlider,
   MiuixSwitch,
   MiuixTabRow,
-  MiuixTopAppBar,
+  MiuixCard,
+  MiuixSmallTitle,
+  MiuixText,
+  MiuixIconButton,
 } from 'miuix-vue'
+export { default as Navigation } from './Navigation.vue'

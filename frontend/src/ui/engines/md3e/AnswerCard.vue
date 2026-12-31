@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { Check, Clock3, Contrast, Lock, Minus, RotateCcw, X } from '@lucide/vue'
 import type { Component } from 'vue'
-import type { AnswerCell } from '../../app/format'
-// Loaded with the card, so views shared with the HTML-only entry stay free of styles.
-import './answering.css'
+import type { AnswerCell } from '../../../app/format'
+import type { AnswerList } from '../../answering'
 
 /** The answer card: one cell per question with what is filled in, or how it was marked. */
-defineProps<{ cells: AnswerCell[]; label: string; current?: number; disabled?: boolean }>()
+defineProps<AnswerList>()
 const emit = defineEmits<{ select: [index: number] }>()
 const icons: Partial<Record<AnswerCell['state'], Component>> = {
   correct: Check, partial: Contrast, wrong: X, blank: Minus, pending: Clock3, submitted: Lock, retry: RotateCcw,

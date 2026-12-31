@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../ui/components/CheckField.vue'
 import { computed, ref, watch } from 'vue'
 import { destinations, draftProfile, invalidProfile, profileInput, validCount, type AIAdmin, type ProfileDraft, type SchoolAI } from '../../app/aiAdmin'
 import { useUiController } from '../../app/controller'
@@ -145,12 +146,12 @@ async function submit(test: boolean) {
     </section>
     <section class="surface-card stack">
       <h2>2　分配用途</h2>
-      <label><input v-model="enabled" type="checkbox"> 启用 AI 服务</label>
+      <CheckField :lite="lite" v-model="enabled">启用 AI 服务</CheckField>
       <div class="form-grid">
         <EditorField v-for="key in features" :key="key" :model-value="form.routes[key] ?? ''" :lite="lite"
           :label="destinations[key]" :options="options" @update:model-value="assign(key, $event)" />
       </div>
-      <label><input v-model="form.studentApproved" type="checkbox"> 学校已审核模型和隐私条款，批准开放学生学习助手</label>
+      <CheckField :lite="lite" v-model="form.studentApproved">学校已审核模型和隐私条款，批准开放学生学习助手</CheckField>
       <p class="muted">学生请求和回复均须通过内容审核。{{ hasStudentReview ? '建议先测试学生使用的模型。' : '请先为学生选择模型并填写其内容审核模型。' }}</p>
     </section>
     <section class="surface-card stack">

@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { MIconButton } from '@m3ui-vue/m3ui-vue'
+import { useUiEngine } from '../engines'
 import { X } from '@lucide/vue'
 import { nextTick, onScopeDispose, ref, useId, watch } from 'vue'
 import { useAppearance } from '../../stores/appearance'
 import { place, reset, sample, springTo, type Values } from '../motion/spring'
 import { token } from '../motion/tokens'
 
-const props = defineProps<{ open: boolean; title: string; busy?: boolean; presentation?: 'sheet' | 'confirm' }>()
+const props = defineProps<{ open: boolean; title: string; busy?: boolean; presentation?: 'sheet' | 'confirm' | 'drawer' }>()
 const emit = defineEmits<{ close: []; closed: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const presented = ref(false)
@@ -13,6 +15,7 @@ const closing = ref(false)
 const presentation = ref(props.presentation)
 const id = useId()
 const appearance = useAppearance()
+const engine = useUiEngine()
 let trigger: HTMLElement | null = null
 let closeTicket = 0
 // Speed a drag released with, handed to the closing spring.
@@ -31,11 +34,13 @@ watch(() => [props.open, props.presentation] as const, ([open, kind]) => {
  * Narrow engines draw plain dialogs as bottom sheets too: those move as sheets.
  */
 function sheetLike(element: HTMLDialogElement) {
+  if (presentation.value === 'drawer') return false
   if (presentation.value === 'sheet') return true
   const rect = element.getBoundingClientRect()
   return rect.bottom >= innerHeight - 24 && rect.width >= innerWidth * .9
 }
 function away(element: HTMLDialogElement): Values {
+  if (presentation.value === 'drawer') return { x: -element.offsetWidth }
   return sheetLike(element) ? { y: element.offsetHeight + 24 } : { scale: .96, opacity: 0 }
 }
 function springs(element: HTMLDialogElement) {
@@ -84,6 +89,18 @@ watch([() => props.open, dialog], async ([open, element]) => {
     emit('closed')
   }
 }, { flush: 'post' })
+
+// A deferred engine download can finish after the user opens a different
+// dialog. Replacing its focused library button must not leave focus on body
+// or implicitly choose a destructive action.
+watch(() => engine.applied, async () => {
+  const panel = dialog.value
+  if (!panel?.open || !panel.contains(document.activeElement)) return
+  await nextTick()
+  if (panel.open && document.activeElement === document.body) {
+    panel.querySelector<HTMLElement>('[autofocus]:not(:disabled)')?.focus({ preventScroll: true })
+  }
+})
 
 function cancel() {
   if (!props.busy) emit('close')
@@ -136,14 +153,11 @@ onScopeDispose(() => { if (dialog.value) reset(dialog.value) })
     <div class="dialog-content">
       <div class="dialog-heading" @pointerdown="grab" @pointermove="pull" @pointerup="letGo" @pointercancel="letGo">
         <h2 :id="id">{{ title }}</h2>
-        <button
-          type="button"
-          class="app-icon-button"
-          aria-label="关闭对话框"
-          :disabled="busy"
-          autofocus
-          @click="cancel"
-        ><X :size="21" aria-hidden="true" /></button>
+        <MIconButton v-if="engine.applied === 'md3e'" icon="close" label="关闭对话框" :disabled="busy" autofocus @click="cancel" />
+        <component :is="engine.miuix.MiuixIconButton" v-else-if="engine.miuix" class="app-icon-button"
+          aria-label="关闭对话框" :disabled="busy" autofocus @click="cancel">
+          <X :size="21" aria-hidden="true" />
+        </component>
       </div>
       <slot />
     </div>

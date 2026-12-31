@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../ui/components/CheckField.vue'
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { adminTabs, jobKinds, jobStates, type AccountOperation, type AdminAccount, type AdminPage, type AdminSettings } from '../../app/admin'
@@ -14,6 +15,7 @@ import AdminUpdates from './AdminUpdates.vue'
 
 const props = defineProps<{ model: AdminPage; lite?: boolean }>()
 const { demo, operations } = useUiController()
+const AdminNavigation = defineAsyncComponent(() => import('../../ui/components/AdminNavigation.vue'))
 const Pagination = defineAsyncComponent(() => import('../../ui/components/AppPagination.vue'))
 const AdminAI = defineAsyncComponent(() => import('./AdminAI.vue'))
 const labels = { ai: 'AI 服务', overview: '概况', users: '账号', settings: '系统设置', jobs: '后台任务', audit: '操作日志', backups: '备份', updates: '系统更新' }
@@ -74,10 +76,11 @@ async function confirm() {
 <template>
   <div class="page-stack">
     <header class="page-heading"><div><h1 v-if="!lite" id="page-title" tabindex="-1">管理后台</h1></div></header>
-    <nav v-if="!demo" aria-label="管理后台" class="tab-nav">
+    <nav v-if="!demo && lite" aria-label="管理后台">
       <RouterLink v-for="tab in adminTabs" :key="tab" :to="{ name: 'admin-home', query: tab === 'overview' ? {} : { tab } }"
         :aria-current="model.tab === tab ? 'page' : undefined">{{ labels[tab] }}</RouterLink>
     </nav>
+    <AdminNavigation v-else-if="!demo" :labels="labels" :current="model.tab" />
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
     <section v-if="selection" aria-label="确认管理操作" class="surface-card stack">
@@ -145,8 +148,8 @@ async function confirm() {
       <EditorField v-model="settings.schoolName" :lite="lite" label="学校显示名称" :maxlength="80" />
       <EditorField :model-value="String(settings.classroomLimit)" :lite="lite" type="number" label="课堂人数上限"
         @update:model-value="settings.classroomLimit = Number($event)" />
-      <label><input v-model="settings.personalDrafts" type="checkbox"> 允许个人设备启用持久草稿</label>
-      <label><input v-model="settings.aiEnabled" type="checkbox"> 启用已配置的 AI 服务</label>
+      <CheckField :lite="lite" v-model="settings.personalDrafts">允许个人设备启用持久草稿</CheckField>
+      <CheckField :lite="lite" v-model="settings.aiEnabled">启用已配置的 AI 服务</CheckField>
       <RouterLink :to="{ query: { tab: 'ai' } }">配置模型、代理与用量</RouterLink>
       <div><EditorButton :lite="lite" primary @click="choose('保存系统设置', { type: 'admin:settings' })">保存设置</EditorButton></div>
     </section>

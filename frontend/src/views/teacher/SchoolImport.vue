@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../ui/components/CheckField.vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useUiController } from '../../app/controller'
 import { issueText } from '../../app/format'
@@ -108,7 +109,7 @@ onUnmounted(() => {
           </ul>
         </div>
         <template v-if="school.state === 'PREVIEW' && report.validCount">
-          <label v-if="report.errorCount"><input v-model="partial" type="checkbox"> 仅导入有效行</label>
+          <CheckField v-if="report.errorCount" :lite="lite" v-model="partial">仅导入有效行</CheckField>
           <div><EditorButton primary :lite="lite" :disabled="pending || Boolean(report.errorCount && !partial)" @click="commit">确认导入全校学生</EditorButton></div>
         </template>
       </template>

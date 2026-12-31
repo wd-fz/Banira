@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../ui/components/CheckField.vue'
 import { defineAsyncComponent, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { formatDate } from '../../app/format'
@@ -55,7 +56,7 @@ function selectCurrentPage() {
       </div>
       <fieldset v-if="model.students.items.length" class="check-group" :disabled="pending || Boolean(preview)" aria-label="补发学生">
         <p v-for="item in model.students.items" :key="item.id">
-          <label><input v-model="selection" type="checkbox" :value="item.id"> {{ item.displayName }}（{{ item.username }}）</label>
+          <CheckField :lite="lite" v-model="selection" :value="item.id">{{ item.displayName }}（{{ item.username }}）</CheckField>
         </p>
       </fieldset>
       <div v-if="preview" class="button-row">

@@ -11,11 +11,12 @@ import LiteQuestionInput from '../../../lite/LiteQuestionInput.vue'
 import EditorButton from '../../teacher/editor/EditorButton.vue'
 
 const props = defineProps<{ model: PracticeSet; lite?: boolean }>()
-const AnswerCard = defineAsyncComponent(() => import('../AnswerCard.vue'))
+const AnswerCard = defineAsyncComponent(() => import('../../../ui/components/AnswerCard.vue'))
 const AppButton = defineAsyncComponent(() => import('../../../ui/components/AppButton.vue'))
 const AppDialog = defineAsyncComponent(() => import('../../../ui/components/AppDialog.vue'))
 const AppNotice = defineAsyncComponent(() => import('../../../ui/components/AppNotice.vue'))
-const AppProgress = defineAsyncComponent(() => import('../../../ui/components/AppProgress.vue'))
+const QuestionNavigator = defineAsyncComponent(() => import('../../../ui/components/QuestionNavigator.vue'))
+const QuestionActions = defineAsyncComponent(() => import('../../../ui/components/QuestionActions.vue'))
 const RichContent = defineAsyncComponent(() => import('../../../ui/components/RichContent.vue'))
 const QuestionInput = defineAsyncComponent(() => import('../QuestionInput.vue'))
 const router = useRouter()
@@ -31,7 +32,6 @@ const item = computed(() => props.model.questions[index.value])
 const answers = ref<Answers>({})
 const receipt = ref<string>()
 const asking = ref(false)
-const expanded = ref(false)
 const heading = ref<HTMLElement>()
 const ready = ref(false)
 const restored = ref(false)
@@ -107,7 +107,6 @@ function edit(value: Answer) {
 }
 
 async function move(position: number) {
-  expanded.value = false
   index.value = position
   if (dirty.value) void persist()
   await nextTick()
@@ -220,21 +219,14 @@ async function submit() {
               <QuestionInput :question="item" label-id="question-title" :disabled="locked" :value="answers[item.id]" @change="edit" />
             </div>
             <div class="question-controls">
-              <AppButton variant="outlined" :disabled="index === 0 || pending" @click="move(index - 1)">上一题</AppButton>
-              <AppButton v-if="index + 1 < model.questionCount" :disabled="pending" @click="move(index + 1)">下一题</AppButton>
-              <AppButton v-else :disabled="pending || !dirty" @click="ask">检查并提交</AppButton>
+              <QuestionActions :current="index" :last="index + 1 === model.questionCount" :pending="pending"
+                :hand-in="index + 1 === model.questionCount" :submit-disabled="!dirty" @select="move" @submit="ask" />
             </div>
           </article>
         </div>
-        <aside class="surface-card answer-panel" :data-expanded="expanded || undefined" aria-label="答题卡">
-          <div class="panel-summary"><h2>答题卡</h2><span>已答 {{ answered }} / {{ model.questionCount }}</span></div>
-          <button type="button" class="panel-toggle" :aria-expanded="expanded" @click="expanded = !expanded">
-            <strong>已答 {{ answered }}/{{ model.questionCount }}</strong><span>{{ expanded ? '收起' : '展开' }}答题卡</span>
-          </button>
-          <AppProgress :value="answered" :max="model.questionCount" label="本次练习作答进度" />
-          <AnswerCard :cells="cells" :current="index" label="题号导航" :disabled="pending" @select="move" />
-          <div class="panel-actions"><AppButton :disabled="pending || !dirty" @click="ask">{{ receipt ? '核对提交' : '提交练习' }}</AppButton></div>
-        </aside>
+        <QuestionNavigator :cells="cells" :current="index" :answered="answered" progress-label="本次练习作答进度"
+          navigable :pending="pending" :submit="{ label: receipt ? '核对提交' : '提交练习', disabled: pending || !dirty }"
+          @select="move" @submit="ask" />
         <AppDialog :open="asking" title="提交本次练习？" :busy="pending" @close="asking = false" @closed="closed">
           <p>{{ receipt ? '核对时会使用同一份答案。' : (reminder || '全部题目已作答。') + '提交后可以查看每题的答案和解析。' }}</p>
           <AnswerCard v-if="missing.length && !receipt" :cells="missing" label="跳至未完成的题目" :disabled="pending" @select="jump" />

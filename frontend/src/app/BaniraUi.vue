@@ -68,10 +68,12 @@ engine.transition = changeTheme
 watch(mode, value => changeTheme(() => { paintedMode.value = value }))
 watch(() => engine.applied, value => { document.documentElement.dataset.motionEngine = value }, { immediate: true })
 watch(() => appearance.motionEnabled, on => {
+  if (on) delete document.documentElement.dataset.m3Motion
+  else document.documentElement.dataset.m3Motion = 'reduce'
   if (on) delete document.documentElement.dataset.m3Ripple
   else { document.documentElement.dataset.m3Ripple = 'off'; themeTransition?.skipTransition() }
 }, { immediate: true, flush: 'sync' })
-onUnmounted(() => { themeTransition?.skipTransition(); delete document.documentElement.dataset.motionEngine })
+onUnmounted(() => { themeTransition?.skipTransition(); delete document.documentElement.dataset.motionEngine; delete document.documentElement.dataset.m3Motion; delete document.documentElement.dataset.m3Ripple })
 watch(() => appearance.active.uiEngine, value => {
   if (value !== 'html') void engine.use(value)
 }, { immediate: true })

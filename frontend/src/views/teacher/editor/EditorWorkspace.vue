@@ -12,6 +12,7 @@ import EditorField from './EditorField.vue'
 import EditorIssues from './EditorIssues.vue'
 import QuestionFields from './QuestionFields.vue'
 
+const QuestionOutline = defineAsyncComponent(() => import('../../../ui/components/QuestionOutline.vue'))
 const RichContent = defineAsyncComponent(() => import('../../../ui/components/RichContent.vue'))
 const QuestionInput = defineAsyncComponent(() => import('../../student/QuestionInput.vue'))
 const props = defineProps<{ model: TeacherDraft; lite?: boolean }>()
@@ -27,6 +28,7 @@ const snapshot = ref(serialize(props.model.document))
 const document = ref<HomeworkDocument>(JSON.parse(snapshot.value) as HomeworkDocument)
 const revision = ref(props.model.revision)
 const savedAt = ref(props.model.updatedAt)
+const bank = computed(() => ({ name: 'teacher-bank', query: { draft: props.model.id, revision: revision.value } }))
 const activeId = ref(document.value.questions[0]?.id)
 const active = computed(() => document.value.questions.find(question => question.id === activeId.value))
 const activeIndex = computed(() => document.value.questions.findIndex(question => question.id === activeId.value))
@@ -47,7 +49,6 @@ const total = computed(() => document.value.questions.reduce((sum, question) => 
 const closed = computed(() => Boolean(props.model.versionId || currentDraft.value?.versionId))
 const preview = ref(false)
 const trial = ref<Answer>(null)
-const moving = ref<string>()
 let commitId: string | undefined
 
 const publicQuestion = computed(() => {
@@ -239,23 +240,27 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('作业草稿有未保�
     </fieldset>
 
     <div class="homework-editor-grid">
-      <section class="surface-card stack" aria-label="题目导航">
+      <section v-if="lite" aria-label="题目导航">
         <h2>题目</h2>
-        <ol class="stack question-index">
-          <li v-for="(question, index) in document.questions" :key="question.id"
-            :draggable="!lite && !closed && !pending" @dragstart="moving = question.id"
-            @dragover.prevent @drop.prevent="moving && move(moving, index); moving = undefined" @dragend="moving = undefined">
+        <ol>
+          <li v-for="question in document.questions" :key="question.id">
             <button type="button" :aria-current="question.id === activeId ? 'step' : undefined" @click="select(question.id)">
-              <template v-if="!lite">{{ index + 1 }}. </template>{{ question.content?.trim().slice(0, 26) || questionTypes[question.type] }}
+              {{ question.content?.trim().slice(0, 26) || questionTypes[question.type] }}
             </button>
           </li>
         </ol>
-        <div class="button-row" data-editor-field="添加题目">
-          <EditorButton :lite="lite" :disabled="closed || pending || document.questions.length >= 200" @click="add">添加题目</EditorButton>
-          <EditorButton v-if="!closed && lite && dirty" lite disabled>从题库选题</EditorButton>
-          <EditorButton v-else-if="!closed" :lite="lite" quiet :disabled="dirty" :to="{ name: 'teacher-bank', query: { draft: model.id, revision } }">从题库选题</EditorButton>
+        <div data-editor-field="添加题目">
+          <EditorButton lite :disabled="closed || pending || document.questions.length >= 200" @click="add">添加题目</EditorButton>
+          <EditorButton v-if="!closed && dirty" lite disabled>从题库选题</EditorButton>
+          <EditorButton v-else-if="!closed" lite :to="bank">从题库选题</EditorButton>
         </div>
       </section>
+      <QuestionOutline v-else :questions="document.questions" :active="activeId" :disabled="closed || pending" @select="select" @move="move">
+        <div class="button-row" data-editor-field="添加题目">
+          <EditorButton primary :disabled="closed || pending || document.questions.length >= 200" @click="add">添加题目</EditorButton>
+          <EditorButton v-if="!closed" quiet :disabled="dirty" :to="bank">从题库选题</EditorButton>
+        </div>
+      </QuestionOutline>
       <section v-if="active" class="surface-card stack" aria-label="当前题目">
         <div class="section-heading">
           <h2>第 {{ activeIndex + 1 }} 题</h2>

@@ -89,3 +89,10 @@ export const useUiEngine = defineStore('ui-engine', () => {
 
   return { applied, loading, error, failed, miuix, use, dismiss, transition }
 })
+
+/** Only called in Miuix renderers after use() has loaded the JS and both stylesheets. */
+export function useMiuix() {
+  const library = useUiEngine().miuix
+  if (!library) throw new Error('Miuix has not finished loading.')
+  return library
+}

@@ -6,17 +6,22 @@ import type { TemporaryCredential, UiAction } from '../../app/controller'
 import type { ClassDetail, Student } from '../../app/models'
 import { useOperation } from '../../app/useOperation'
 import AppButton from '../../ui/components/AppButton.vue'
+import CheckField from '../../ui/components/CheckField.vue'
 import AppChip from '../../ui/components/AppChip.vue'
 import AppDialog from '../../ui/components/AppDialog.vue'
 import AppFile from '../../ui/components/AppFile.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
 import SpreadsheetImport from './SpreadsheetImport.vue'
 import AppSelect from '../../ui/components/AppSelect.vue'
+import { useUiEngine } from '../../ui/engines'
+import MiuixSearch from '../../ui/engines/miuix/SearchBar.vue'
+import MiuixRecord from '../../ui/engines/miuix/RecordItem.vue'
 import AppTable from '../../ui/components/AppTable.vue'
 import AppTextField from '../../ui/components/AppTextField.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import ClassDialog from './ClassDialog.vue'
 
+const engine = useUiEngine()
 const props = defineProps<{ model: ClassDetail }>()
 const { page, checked, target, all, selectPage, search, applied, find } = useClassManagement(() => props.model)
 const moving = ref<Student[]>([])
@@ -172,16 +177,14 @@ function batch() {
         </div>
       </div>
       <form class="roster-search" @submit.prevent="find()">
-        <AppTextField v-model="search" label="搜索学生" placeholder="姓名或账号" />
+        <MiuixSearch v-if="engine.applied === 'miuix'" v-model="search" label="搜索学生" placeholder="姓名或账号" @search="find($event)" />
+        <AppTextField v-else v-model="search" label="搜索学生" placeholder="姓名或账号" />
         <AppButton variant="outlined" type="submit">搜索</AppButton>
         <AppButton v-if="applied" variant="text" @click="find('')">清除筛选</AppButton>
       </form>
       <div v-if="!classInfo.archivedAt && model.students.items.length" class="button-row">
         <template v-if="model.transferTargets.length">
-          <label class="roster-choice">
-            <input type="checkbox" :checked="all" :indeterminate="!!checked.length && !all" @change="selectPage" />
-            全选本页
-          </label>
+          <CheckField :model-value="all" :indeterminate="!!checked.length && !all" @update:model-value="selectPage">全选本页</CheckField>
           <AppButton variant="tonal" :disabled="!checked.length" @click="transfer()">
             <ArrowRightLeft :size="16" aria-hidden="true" /> 批量调班{{ checked.length ? `（${checked.length}）` : '' }}
           </AppButton>
@@ -189,12 +192,22 @@ function batch() {
         <p v-else class="muted">需要调班时，请先在班级管理中新建或启用另一个班级。</p>
       </div>
       <AppTable label="学生名单" :headers="headers" :rows="model.students" :empty="applied ? '未找到匹配的学生' : '班级暂无学生'" @page="page">
+        <template #record="{ row }">
+          <MiuixRecord :title="row.displayName" :summary="row.username + (row.active ? ' · 已启用' : ' · 已停用')">
+            <template v-if="model.transferTargets.length" #before>
+              <CheckField v-model="checked" class="mx-student-select" :aria-label="`选择 ${row.displayName}（${row.username}）`" :value="row.id" />
+            </template>
+            <template v-if="!classInfo.archivedAt" #actions>
+              <AppButton v-if="model.transferTargets.length" variant="text" :aria-label="`调班 ${row.displayName}`" @click="transfer(row)">调班</AppButton>
+              <AppButton variant="tonal" :aria-label="`管理 ${row.displayName}`" @click="manage(row)">管理</AppButton>
+            </template>
+          </MiuixRecord>
+        </template>
         <template #default="{ row }">
           <td>
-            <label v-if="model.transferTargets.length" class="roster-choice">
-              <input v-model="checked" type="checkbox" :aria-label="`选择 ${row.displayName}（${row.username}）`" :value="row.id" />
+            <CheckField v-if="model.transferTargets.length" v-model="checked" :aria-label="`选择 ${row.displayName}（${row.username}）`" :value="row.id">
               <strong>{{ row.displayName }}</strong>
-            </label>
+            </CheckField>
             <strong v-else>{{ row.displayName }}</strong>
           </td><td data-label="账号">{{ row.username }}</td>
           <td data-label="状态"><AppChip :tone="row.active ? 'success' : 'neutral'">{{ row.active ? '已启用' : '已停用' }}</AppChip></td>
@@ -275,10 +288,10 @@ function batch() {
 </template>
 
 <style scoped>
+.mx-student-select { display: grid; place-items: center; flex: none; width: 48px; min-height: 48px; margin-right: -12px; cursor: pointer; }
 .roster-search { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .6rem; }
+.roster-search .mx-search { flex: 1 1 12rem; }
 .roster-search .app-field { flex: 1 1 14rem; max-width: 28rem; }
-.roster-choice { display: inline-flex; align-items: center; gap: .6rem; cursor: pointer; min-height: 40px; }
-.roster-choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--app-primary); }
 .moving-names { max-height: 25vh; overflow: auto; margin: 0; padding-left: 1.35rem; overflow-wrap: anywhere; }
 .credentials { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem .65rem; background: var(--app-surface-low); border-radius: 15px; padding: .65rem .9rem; max-height: 45vh; overflow: auto; overflow-wrap: anywhere; }
 </style>

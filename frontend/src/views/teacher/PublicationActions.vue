@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../ui/components/CheckField.vue'
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { disclosureLabel, formatDate, retryLabel } from '../../app/format'
@@ -59,7 +60,7 @@ async function confirm() {
       <template v-else>
         <p>立即停止接收作答并保留已有成绩。仅收取学生明确提交过的答案，草稿不计分。停止后不能重新开放。</p>
         <p v-if="model.solutionPolicy === 'deadline'">答案仍在原截止时间公开。</p>
-        <label><input v-model="hide" type="checkbox"> 对未开始的学生隐藏作业</label>
+        <CheckField :lite="lite" v-model="hide">对未开始的学生隐藏作业</CheckField>
       </template>
       <div class="button-row">
         <EditorButton :lite="lite" primary :disabled="pending || (action === 'rename' && !title.trim())" @click="confirm">

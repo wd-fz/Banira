@@ -7,6 +7,7 @@ import { useUiController } from '../../app/controller'
 import { formatDate } from '../../app/format'
 import { useOperation } from '../../app/useOperation'
 import { useQuery } from '../../app/useQuery'
+import ActivityList from '../../ui/components/ActivityList.vue'
 import LitePagination from '../../lite/LitePagination.vue'
 import EditorButton from '../teacher/editor/EditorButton.vue'
 
@@ -54,15 +55,16 @@ async function remove(id: string) {
         <EditorButton :lite="lite" :disabled="pending" @click="start(true)">分步编程辅导</EditorButton>
       </div>
     </section>
-    <section v-if="model.items.items.length" class="surface-card stack">
+    <section v-if="model.items.items.length" class="section-stack">
       <h2>我的学习记录</h2>
-      <ul class="row-list"><li v-for="item in model.items.items" :key="item.id">
-        <span class="row-main">
-          <RouterLink :to="{ name: 'student-learn-session', params: { id: item.id } }">{{ learningContexts[item.context] }}</RouterLink>
-          <span class="row-meta">{{ formatDate(item.createdAt) }}</span>
-        </span>
-        <EditorButton :lite="lite" quiet :disabled="pending" @click="remove(item.id)">清除会话</EditorButton>
-      </li></ul>
+      <ActivityList :lite="lite" :items="model.items.items" :describe="item => ({
+        title: learningContexts[item.context], to: { name: 'student-learn-session', params: { id: item.id } },
+        detail: formatDate(item.createdAt),
+      })">
+        <template #actions="{ item }">
+          <EditorButton :lite="lite" quiet :disabled="pending" @click="remove(item.id)">清除会话</EditorButton>
+        </template>
+      </ActivityList>
       <LitePagination v-if="lite" :rows="model.items" />
       <Pagination v-else :total="model.items.total" :page="model.items.page" :page-size="model.items.pageSize" @page="page" />
     </section>

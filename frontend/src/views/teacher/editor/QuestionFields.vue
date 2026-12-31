@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../../ui/components/CheckField.vue'
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { formatScore, optionLabel, questionTypes } from '../../../app/format'
 import { authorQuestionTypes, newQuestion, textFormats, type AuthorQuestion, type AuthorQuestionType, type BlankRule } from '../../../app/homeworkEditor'
@@ -61,13 +62,13 @@ function removeOption(index: number) {
   if (rule.answers) rule.answers = rule.answers.filter(value => value !== removed.id)
 }
 
-function selectOption(id: string, event: Event) {
+function selectOption(id: string, checked: boolean) {
   if (question.value.type === 'single_choice') {
     question.value.grading.answer = id
     return
   }
   const selected = question.value.grading.answers ?? []
-  question.value.grading.answers = (event.target as HTMLInputElement).checked
+  question.value.grading.answers = checked
     ? [...selected, id] : selected.filter(value => value !== id)
 }
 
@@ -161,11 +162,11 @@ function trimKnowledge() {
         <EditorField v-model="option.text" :lite="lite" :disabled="disabled" :label="'选项 ' + optionLabel(index)" :maxlength="12000" />
         <EditorField :lite="lite" :disabled="disabled" :label="'选项 ' + optionLabel(index) + ' 格式'" :options="optionFormats"
           :model-value="option.textFormat ?? ''" @update:model-value="option.textFormat = ($event || undefined) as ContentFormat | undefined" />
-        <label data-editor-field="正确选项">
-          <input :type="question.type === 'multiple_choice' ? 'checkbox' : 'radio'" :name="'answer-' + question.id" :disabled="disabled"
-            :checked="question.grading.answers?.includes(option.id) ?? question.grading.answer === option.id" @change="selectOption(option.id, $event)">
-          {{ optionLabel(index) }} 是正确选项
-        </label>
+        <CheckField data-editor-field="正确选项" :lite="lite" :disabled="disabled"
+          :radio-group="question.type === 'single_choice' ? 'answer-' + question.id : undefined"
+          :label="optionLabel(index) + ' 是正确选项'" :value="option.id"
+          :model-value="question.grading.answers?.includes(option.id) ?? question.grading.answer === option.id"
+          @update:model-value="selectOption(option.id, $event)" />
         <EditorButton :lite="lite" quiet :disabled="disabled || question.options.length <= 2" @click="removeOption(index)">删除选项 {{ optionLabel(index) }}</EditorButton>
       </div>
       <div><EditorButton :lite="lite" :disabled="disabled || question.options.length >= 100" @click="addOption">添加选项</EditorButton></div>
@@ -192,12 +193,18 @@ function trimKnowledge() {
           <EditorButton :lite="lite" quiet :disabled="question.blanks.length <= 1" @click="removeBlank(index)">删除此填空</EditorButton>
         </div>
         <div class="check-group">
-          <label><input type="checkbox" :checked="blankRule(blank.id).trim ?? true"
-            @change="setBlankRule(blank.id, { trim: ($event.target as HTMLInputElement).checked })"> 去除首尾空白</label>
-          <label><input type="checkbox" :checked="blankRule(blank.id).caseSensitive ?? true"
-            @change="setBlankRule(blank.id, { caseSensitive: ($event.target as HTMLInputElement).checked })"> 区分大小写</label>
-          <label v-if="question.type === 'programming'"><input type="checkbox" :checked="blankRule(blank.id).ignoreSpaces ?? false"
-            @change="setBlankRule(blank.id, { ignoreSpaces: ($event.target as HTMLInputElement).checked })"> 忽略代码空格</label>
+          <CheckField :lite="lite" :model-value="blankRule(blank.id).trim ?? true"
+            @update:model-value="setBlankRule(blank.id, { trim: $event })" :disabled="disabled">
+            去除首尾空白
+          </CheckField>
+          <CheckField :lite="lite" :model-value="blankRule(blank.id).caseSensitive ?? true"
+            @update:model-value="setBlankRule(blank.id, { caseSensitive: $event })" :disabled="disabled">
+            区分大小写
+          </CheckField>
+          <CheckField v-if="question.type === 'programming'" :lite="lite" :model-value="blankRule(blank.id).ignoreSpaces ?? false"
+            @update:model-value="setBlankRule(blank.id, { ignoreSpaces: $event })" :disabled="disabled">
+            忽略代码空格
+          </CheckField>
         </div>
       </fieldset>
       <div><EditorButton :lite="lite" :disabled="disabled || question.blanks.length >= 100" @click="addBlank">添加填空</EditorButton></div>
@@ -216,13 +223,10 @@ function trimKnowledge() {
         </template>
         <EditorField :lite="lite" :disabled="disabled" label="参考程序（可选）" code :rows="8"
           :model-value="question.grading.referenceCode ?? ''" @update:model-value="question.grading.referenceCode = $event || undefined" />
-        <label><input v-model="question.grading.releaseReference" type="checkbox" :disabled="disabled"> 随答案一起公开参考程序</label>
+        <CheckField :lite="lite" v-model="question.grading.releaseReference" :disabled="disabled">随答案一起公开参考程序</CheckField>
       </template>
       <div class="field-note">
-        <label data-editor-field="忽略输入提示">
-          <input v-model="question.ignoreInputPrompts" type="checkbox" :disabled="disabled">
-          试运行和判分时忽略 input() 的提示文字
-        </label>
+        <CheckField data-editor-field="忽略输入提示" :lite="lite" v-model="question.ignoreInputPrompts" :disabled="disabled">试运行和判分时忽略 input() 的提示文字</CheckField>
         <p class="app-field-hint">默认计入输出。开启后，print() 打印的所有内容仍参与比较。</p>
       </div>
       <h3>公开示例</h3>

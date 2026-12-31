@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from './CheckField.vue'
 import { computed, onMounted, ref, type Component } from 'vue'
 import { useRoute } from 'vue-router'
 import { useUiController } from '../../app/controller'
@@ -183,9 +184,7 @@ onMounted(() => run(async () => { await load(); if (consent.value) edit() }))
             <select v-model="days"><option v-for="n in [1, 7, 30, 90]" :key="n" :value="n">{{ n }} 天</option></select>
           </label>
         </template>
-        <label v-if="canGrantAll">
-          <input v-model="fullAccess" type="checkbox"> 完整教师权限
-        </label>
+        <CheckField v-if="canGrantAll" v-model="fullAccess" :lite="!button">完整教师权限</CheckField>
         <p v-else>此客户端仅申请了部分权限。如需完整权限，请重新发起读写授权。</p>
         <div v-if="fullAccess" class="stack">
           <strong>全部 {{ available.length }} 个教学工具将直接执行</strong>
@@ -207,9 +206,10 @@ onMounted(() => run(async () => { await load(); if (consent.value) edit() }))
           <details v-for="(title, mode) in modes" :key="mode" :open="!!search">
             <summary>{{ title }} · {{ available.filter(t => t.mode === mode && selected.includes(t.name)).length }} 项已选</summary>
             <div class="mcp-tools">
-              <label v-for="tool in available.filter(t => t.mode === mode && (t.label + t.name).includes(search))" :key="tool.name">
-                <input v-model="selected" type="checkbox" :value="tool.name"> {{ tool.label }} <small>{{ tool.name }}</small><br v-if="!button">
-              </label>
+              <CheckField v-for="tool in available.filter(t => t.mode === mode && (t.label + t.name).includes(search))"
+                :key="tool.name" v-model="selected" :lite="!button" :value="tool.name">
+                {{ tool.label }} <small>{{ tool.name }}</small><br v-if="!button">
+              </CheckField>
             </div>
           </details>
         </template>

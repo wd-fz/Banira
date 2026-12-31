@@ -9,6 +9,7 @@ import AppButton from '../../ui/components/AppButton.vue'
 import AppChip from '../../ui/components/AppChip.vue'
 import AppDialog from '../../ui/components/AppDialog.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
+import MiuixRecord from '../../ui/engines/miuix/RecordItem.vue'
 import AppTable from '../../ui/components/AppTable.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import ClassDialog from './ClassDialog.vue'
@@ -45,6 +46,14 @@ async function changeClass() {
     <AppNotice :notice="notice" />
     <SchoolImport v-if="!recycled" />
     <AppTable label="班级列表" :headers="headers" :rows="model" :empty="recycled ? '暂无已删除班级' : '尚未创建班级'" @page="page">
+      <template #record="{ row }">
+        <MiuixRecord :title="row.name" :to="row.deletedAt ? undefined : { name: 'teacher-class', params: { id: row.id } }"
+          :summary="[row.grade, `${row.memberCount} 名学生`, row.deletedAt ? '已删除' : row.archivedAt ? '已归档' : '使用中'].filter(Boolean).join(' · ')">
+          <template #actions>
+            <AppButton variant="text" :color="recycled ? 'primary' : 'error'" @click="clear(); selected = row">{{ recycled ? '恢复班级' : '删除班级' }}</AppButton>
+          </template>
+        </MiuixRecord>
+      </template>
       <template #default="{ row }">
         <td>
           <strong v-if="row.deletedAt">{{ row.name }}</strong>

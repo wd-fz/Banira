@@ -100,23 +100,86 @@ test('handing in moves the keyboard to the result page', async ({ page, baseURL 
   await expect(page.locator('dialog[open]')).toHaveCount(0)
 })
 
-test('login stays centered without an answer sheet or an extra column', async ({ page }) => {
-  await page.setViewportSize({ width: 1920, height: 955 })
-  await page.goto('/login')
-  const account = page.getByLabel('账号', { exact: true })
-  await expect(account).toBeVisible()
-  await expect(page.locator('.auth-side, .auth-card, .answer-bubble')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: '外观设置' })).toBeVisible()
-  for (const width of [1920, 375]) {
-    await page.setViewportSize({ width, height: width > 600 ? 955 : 780 })
-    await expect.poll(async () => {
-      const box = await account.boundingBox()
-      return box ? Math.abs(box.x + box.width / 2 - width / 2) : width
-    }).toBeLessThan(2)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth
-      && document.documentElement.scrollHeight <= innerHeight)).toBe(true)
+test('a late theme switch keeps keyboard focus and the original hand-in after a lost response', async ({ page, baseURL }) => {
+  const { id, password } = await assign(baseURL, 'confirm-theme', [
+    { id: 'a', type: 'true_false', content: '对吗？', maxScoreUnits: 100, grading: { answer: true } },
+  ])
+  await signIn(page, 'confirm-theme', password)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(`/student/assignments/${id}/work`)
+  await page.getByRole('radio').first().press('Space')
+  const bodies: { requestId: string; answers: unknown }[] = []
+  await page.route(`**/student/assignments/${id}/submit`, async route => {
+    bodies.push(route.request().postDataJSON())
+    if (bodies.length > 1) return route.continue()
+    // The real server commits the first hand-in. Only the reply is lost.
+    expect((await route.fetch()).status()).toBe(201)
+    await route.abort()
+  })
+  let release!: () => void
+  const downloading = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/assets/miuix-*.css', async route => { await downloading; await route.continue() })
+  const root = page.locator('.banira')
+  const confirm = page.getByRole('dialog', { name: '确认正式提交' })
+  try {
+    await button(page, '外观').click()
+    await button(page, 'Miuix').click()
+    await expect(root).toHaveAttribute('data-engine-loading', 'miuix')
+    await page.keyboard.press('Escape')
+    await expect(button(page, '外观')).toBeFocused()
+    await button(page, '正式提交').press('Enter')
+    await expect(confirm).toContainText('全部题目已作答')
+    await button(page, '确认提交').press('Enter')
+    await expect(confirm.getByRole('alert')).toContainText('网络连接中断')
+    await button(page, '关闭对话框').focus()
+  } finally {
+    release()
   }
+  await expect(root).toHaveAttribute('data-ui-engine', 'miuix')
+  await expect(confirm).toContainText('全部题目已作答')
+  await expect(button(page, '关闭对话框')).toBeFocused()
+  await button(page, '确认提交').press('Enter')
+  await expect(page).toHaveURL(new RegExp(`/${id}/result$`))
+  await expect(page.locator('#page-title')).toBeFocused()
+  expect(bodies).toHaveLength(2)
+  expect(bodies[0]?.requestId).toBeTruthy()
+  expect(bodies[0]?.answers).toHaveProperty('a')
+  expect(bodies[1]).toEqual(bodies[0])
 })
+
+for (const uiEngine of ['md3e', 'miuix']) {
+  test('login stays centered without an answer sheet or an extra column (' + uiEngine + ')', async ({ page }) => {
+    await page.addInitScript(uiEngine => {
+      localStorage.setItem('banira.device-appearance', JSON.stringify({ uiEngine, animations: false }))
+    }, uiEngine)
+    await page.setViewportSize({ width: 1920, height: 955 })
+    await page.goto('/login')
+    await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', uiEngine)
+    const account = page.getByLabel('账号', { exact: true })
+    // HyperOS places labels and inputs next to one another in one centered group.
+    const centered = uiEngine === 'miuix' ? page.locator('.mx-credentials') : account
+    await expect(account).toBeVisible()
+    await expect(page.locator('.auth-side, .auth-card, .answer-bubble')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: '外观设置' })).toBeVisible()
+    for (const width of [1920, 375]) {
+      await page.setViewportSize({ width, height: width > 600 ? 955 : 780 })
+      await expect.poll(async () => {
+        const box = await centered.boundingBox()
+        return box ? Math.abs(box.x + box.width / 2 - width / 2) : width
+      }).toBeLessThan(2)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth
+        && document.documentElement.scrollHeight <= innerHeight)).toBe(true)
+    }
+    const secret = page.getByLabel('密码', { exact: true })
+    await expect(secret).toHaveAttribute('type', 'password')
+    await secret.fill('example')
+    await button(page, '显示密码').press('Enter')
+    await expect(secret).toHaveAttribute('type', 'text')
+    await button(page, '隐藏密码').press('Enter')
+    await expect(secret).toHaveAttribute('type', 'password')
+    await expect(secret).toHaveValue('example')
+  })
+}
 
 for (const engine of ['md3e', 'miuix', 'html']) {
   test('select classes, delete and restore a publication (' + engine + ')', async ({ page }) => {
@@ -141,8 +204,20 @@ for (const engine of ['md3e', 'miuix', 'html']) {
     const all = page.getByRole('checkbox', { name: '全选班级' })
     const one = page.getByRole('checkbox', { name: '发布一班' })
     const two = page.getByRole('checkbox', { name: '发布二班' })
+    if (engine !== 'html') {
+      await page.goto('/teacher')
+      await expect(link('查看提交')).toHaveAttribute('href', '/teacher/submissions')
+    }
     await page.goto(prefix + '/teacher/publish?version=' + versionId)
     await expect(page.locator('[data-ui-engine]').first()).toHaveAttribute('data-ui-engine', engine)
+    const chooseClasses = () => button(page, '选择目标班级').click()
+    if (engine === 'miuix') {
+      await chooseClasses()
+      await one.check()
+      await button(page, '取消').click()
+      await chooseClasses()
+      await expect(one).not.toBeChecked()
+    }
     await one.check()
     await expect(all).toHaveJSProperty('indeterminate', true)
     await all.check()
@@ -151,6 +226,15 @@ for (const engine of ['md3e', 'miuix', 'html']) {
     await expect(one).not.toBeChecked()
     await expect(two).not.toBeChecked()
     await all.check()
+    if (engine === 'miuix') {
+      // This teacher can already have classes from an earlier workflow (e.g. MCP).
+      const chooser = page.getByRole('dialog', { name: '选择目标班级' })
+      const total = await chooser.getByRole('checkbox').count() - 1
+      expect(total).toBeGreaterThanOrEqual(2)
+      await expect(chooser.getByRole('checkbox', { checked: true })).toHaveCount(total + 1)
+      await button(page, `完成（${total}）`).click()
+      await expect(chooser).toHaveCount(0)
+    }
     await button(page, '预览发布').click()
     const summary = page.locator('.fact-list').filter({ hasText: title })
     await expect(summary).toContainText('发布一班')
@@ -172,6 +256,7 @@ for (const engine of ['md3e', 'miuix', 'html']) {
     await expect(link(title)).toBeVisible()
     await link('定时发布').click()
     await button(page, '新建发布计划').click()
+    if (engine === 'miuix') await chooseClasses()
     await all.check()
     await expect(one).toBeChecked()
     await two.uncheck()

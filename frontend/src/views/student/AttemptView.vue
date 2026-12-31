@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { online } from '../../app/offline'
-import { ChevronDown, CircleAlert, CircleCheck, Clock3 } from '@lucide/vue'
+import { Clock3 } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useUiController } from '../../app/controller'
@@ -20,12 +20,13 @@ import AppButton from '../../ui/components/AppButton.vue'
 import AppDialog from '../../ui/components/AppDialog.vue'
 import AppEmpty from '../../ui/components/AppEmpty.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
-import AppProgress from '../../ui/components/AppProgress.vue'
+import QuestionNavigator from '../../ui/components/QuestionNavigator.vue'
+import QuestionActions from '../../ui/components/QuestionActions.vue'
 import AssignmentChip from '../../ui/components/AssignmentChip.vue'
 import HtmlFrame from '../../ui/components/HtmlFrame.vue'
 import PageHeading from '../../ui/components/PageHeading.vue'
 import RichContent from '../../ui/components/RichContent.vue'
-import AnswerCard from './AnswerCard.vue'
+import AnswerCard from '../../ui/components/AnswerCard.vue'
 import DraftRecovery from './DraftRecovery.vue'
 import QuestionInput from './QuestionInput.vue'
 import QuestionReview from './QuestionReview.vue'
@@ -35,7 +36,6 @@ const props = defineProps<{ model: Attempt }>()
 const router = useRouter()
 const controller = useUiController()
 const questionIndex = ref(0)
-const showNavigation = ref(false)
 const cleared = ref<Record<string, Answer>>({})
 const htmlSelector = ref<HTMLSelectElement>()
 const questionEntry = ref<'move-forward' | 'move-back'>()
@@ -101,7 +101,7 @@ const checking = computed(() => Boolean(props.model.retries?.some(entry => entry
 const retry = computed(() => retries.value.get(question.value?.id ?? ''))
 useResultPoll(() => checking.value && props.model.editable && !props.model.submissionRetry
   && draft.value.status === 'saved' ? 'PENDING_JUDGE' : undefined)
-const editable = computed(() => props.model.editable && !submitted.value && (!checking.value || props.model.submissionRetry))
+const editable = computed(() => props.model.editable && !submitted.value && (!checking.value || !!props.model.submissionRetry))
 const choosing = computed(() => draft.value.status === 'local-conflict')
 const question = computed(() => props.model.questions[questionIndex.value])
 const missing = computed(() => props.model.questions.flatMap((item, index) =>
@@ -178,7 +178,6 @@ function close(leave = false) {
 }
 
 async function select(index: number) {
-  showNavigation.value = false
   if (index !== questionIndex.value) {
     stepFrom = appearance.motionEnabled ? measure() : undefined
     questionEntry.value = index > questionIndex.value ? 'move-forward' : 'move-back'
@@ -218,6 +217,11 @@ function change(answer: Answer) {
   if (!question.value || !editable.value || review.value || pending.value || props.model.submissionRetry) return
   if (answer != null) delete cleared.value[question.value.id]
   controller.setAnswer?.(assignment.value.id, question.value.id, answer)
+}
+
+function save() {
+  if (draft.value.status === 'conflict') dialog.value = 'conflict'
+  else void run({ type: 'draft:save', assignmentId: assignment.value.id })
 }
 
 function askSubmit(id?: string) {
@@ -327,11 +331,11 @@ function setFrame(frame: HTMLIFrameElement | null) {
             </AppButton>
           </div>
           <div ref="controls" class="question-controls">
-            <AppButton variant="outlined" :disabled="questionIndex === 0 || pending" @click="select(questionIndex - 1)">上一题</AppButton>
-            <AppButton v-if="editable && !review" variant="tonal" :disabled="pending || !online || model.submissionRetry || !hasAnswer(question, model.answers[question.id])"
-              @click="askSubmit(question.id)">{{ retry ? '再次提交本题' : '提交本题' }}</AppButton>
-            <AppButton v-if="last && editable" :disabled="pending || !online" @click="askSubmit()">检查并提交</AppButton>
-            <AppButton v-else :disabled="last || pending" @click="select(questionIndex + 1)">下一题</AppButton>
+            <QuestionActions :current="questionIndex" :last="last" :pending="pending"
+              :hand-in="last && editable" :submit-disabled="!online"
+              :confirm="editable && !review ? (retry ? '再次提交本题' : '提交本题') : undefined"
+              :can-confirm="!model.submissionRetry && hasAnswer(question, model.answers[question.id])"
+              @select="select" @confirm="askSubmit(question?.id)" @submit="askSubmit()" />
           </div>
         </article>
         <div v-else class="surface-card"><AppEmpty title="暂无题目" /></div>
@@ -353,28 +357,15 @@ function setFrame(frame: HTMLIFrameElement | null) {
           </div>
         </section>
       </div>
-      <aside class="surface-card answer-panel" :data-expanded="showNavigation || undefined" aria-label="答题卡">
-        <div class="panel-summary"><h2>答题卡</h2><span>已答 {{ answered }} / {{ model.questions.length }}</span></div>
-        <button v-if="navigable" type="button" class="panel-toggle" :aria-expanded="showNavigation" @click="showNavigation = !showNavigation">
-          <strong>已答 {{ answered }}/{{ model.questions.length }}</strong>
-          <span>{{ showNavigation ? '收起' : '展开' }}答题卡<ChevronDown class="toggle-mark" :size="15" aria-hidden="true" /></span>
-        </button>
-        <AppProgress :value="answered" :max="model.questions.length" label="本作业作答进度" />
-        <AnswerCard v-if="navigable" :cells="cells" :current="questionIndex" label="题号导航" :disabled="pending" @select="select" />
-        <p v-if="editable" class="draft-state" role="status" :data-saved="draft.status === 'saved' || undefined"
-          :data-failed="draft.status === 'error' || draft.status === 'conflict' || undefined">
-          <CircleCheck v-if="draft.status === 'saved'" :size="16" aria-hidden="true" />
-          <CircleAlert v-else-if="draft.status === 'error' || draft.status === 'conflict'" :size="16" aria-hidden="true" />
-          {{ stateLabel }}
-        </p>
-        <div v-if="editable && !choosing" class="panel-actions">
-          <AppButton variant="outlined" :loading="pending && !dialog" :disabled="draft.status === 'saving' || model.submissionRetry || !online"
-            @click="draft.status === 'conflict' ? (dialog = 'conflict') : run({ type: 'draft:save', assignmentId: assignment.id })">
-            {{ draft.status === 'conflict' ? '处理冲突' : '保存草稿' }}
-          </AppButton>
-          <AppButton :disabled="pending || !online" @click="askSubmit()">{{ model.submissionRetry ? '重试提交' : '正式提交' }}</AppButton>
-        </div>
-      </aside>
+      <QuestionNavigator :cells="cells" :current="questionIndex" :answered="answered" progress-label="本作业作答进度"
+        :navigable="navigable" :pending="pending"
+        :draft="editable ? { label: stateLabel, saved: draft.status === 'saved', failed: draft.status === 'error' || draft.status === 'conflict' } : undefined"
+        :save="editable && !choosing ? {
+          label: draft.status === 'conflict' ? '处理冲突' : '保存草稿', loading: pending && !dialog,
+          disabled: draft.status === 'saving' || !!model.submissionRetry || !online,
+        } : undefined"
+        :submit="editable && !choosing ? { label: model.submissionRetry ? '重试提交' : '正式提交', disabled: pending || !online } : undefined"
+        @select="select" @save="save" @submit="askSubmit()" />
     </div>
 
     <AppDialog :open="dialog === 'submit'" @closed="afterSubmitDialog" :title="target ? '确认提交本题' : '确认正式提交'" :busy="pending" @close="close()">
@@ -425,8 +416,6 @@ function setFrame(frame: HTMLIFrameElement | null) {
 .question-viewport { position: relative; overflow: clip; overflow-clip-margin: 3px; }
 .question-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .2rem .75rem; min-height: 32px; }
 .attempt-rules { font-size: .9rem; }
-.toggle-mark { display: inline-block; vertical-align: -.2em; }
-.answer-panel[data-expanded] .toggle-mark { transform: rotate(180deg); }
 .missing-card { max-height: 32vh; overflow-y: auto; padding: 3px; }
 .conflict-answers { display: grid; gap: .75rem; max-height: 32vh; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; padding: .5rem; }
 .assignment-instructions { margin-top: .35rem; }

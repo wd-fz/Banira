@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CheckField from '../../../ui/components/CheckField.vue'
 import { computed, defineAsyncComponent, reactive, ref, type Ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useUiController } from '../../../app/controller'
@@ -98,9 +99,7 @@ async function choose(revisionId: string) {
     <section v-else class="surface-card">
       <ul class="row-list">
         <li v-for="item in model.items" :key="item.id">
-          <label v-if="!item.archivedAt && !draftId && !controller.demo">
-            <input v-model="selected" type="checkbox" :value="item.id" :aria-label="'选择题目：' + item.question.content.slice(0, 40)">
-          </label>
+          <CheckField v-if="!item.archivedAt && !draftId && !controller.demo" :lite="lite" v-model="selected" :value="item.id" :aria-label="'选择题目：' + item.question.content.slice(0, 40)" />
           <div class="row-main">
             <RouterLink :to="{ name: 'teacher-bank-item', params: { id: item.id } }">{{ item.question.content }}</RouterLink>
             <span class="row-meta">{{ [questionTypes[item.question.type], formatScore(item.question.maxScoreUnits) + ' 分', '难度 ' + item.difficulty,

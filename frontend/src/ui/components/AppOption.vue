@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { MButton } from '@m3ui-vue/m3ui-vue'
-import { Check, LoaderCircle } from '@lucide/vue'
+import { MButton, MIcon } from '@m3ui-vue/m3ui-vue'
+import { LoaderCircle } from '@lucide/vue'
 import { useUiEngine } from '../engines'
 
 defineProps<{ label: string; description?: string; selected: boolean; busy?: boolean; disabled?: boolean }>()
@@ -21,7 +21,7 @@ const engine = useUiEngine()
     </template>
     <template v-if="busy || selected" #end>
       <LoaderCircle v-if="busy" class="option-mark spin" :size="18" aria-hidden="true" />
-      <Check v-else class="option-mark" :size="18" aria-hidden="true" />
+      <component :is="engine.miuix.IconCheck" v-else class="option-mark" aria-hidden="true" />
     </template>
   </component>
   <MButton v-else class="md3-option" type="button" shape="squared" :variant="selected ? 'tonal' : 'outlined'"
@@ -32,7 +32,7 @@ const engine = useUiEngine()
       <small v-if="description">{{ description }}</small>
     </span>
     <LoaderCircle v-if="busy" class="option-mark spin" :size="18" aria-hidden="true" />
-    <Check v-else-if="selected" class="option-mark" :size="18" aria-hidden="true" />
+    <MIcon v-else-if="selected" name="check" class="option-mark" :size="18" aria-hidden="true" />
   </MButton>
 </template>
 

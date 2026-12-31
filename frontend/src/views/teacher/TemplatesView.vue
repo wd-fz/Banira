@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { Upload } from '@lucide/vue'
 import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { formatDate } from '../../app/format'
 import type { Templates } from '../../app/models'
 import { useQuery } from '../../app/useQuery'
-import AppButton from '../../ui/components/AppButton.vue'
 import AppChip from '../../ui/components/AppChip.vue'
 import AppNotice from '../../ui/components/AppNotice.vue'
+import MiuixRecord from '../../ui/engines/miuix/RecordItem.vue'
 import AppTable from '../../ui/components/AppTable.vue'
-import PageHeading from '../../ui/components/PageHeading.vue'
+import TemplateHeader from '../../ui/components/TemplateHeader.vue'
 import TemplateImport from './TemplateImport.vue'
 import SpreadsheetImport from './SpreadsheetImport.vue'
 
@@ -24,17 +23,14 @@ const headers = [
 
 <template>
   <div class="page-stack">
-    <PageHeading title="作业模板" description="导入题目，预览内容并管理版本。">
-      <template #actions>
-        <AppButton :to="{ name: 'teacher-bank' }" variant="tonal">私人题库</AppButton>
-        <AppButton :to="{ name: 'teacher-drafts' }" variant="tonal">作业草稿</AppButton>
-        <AppButton :to="{ name: 'teacher-ai' }" variant="tonal">AI 出题助手</AppButton>
-        <AppButton @click="open = true"><Upload :size="18" aria-hidden="true" /> 导入作业</AppButton>
-      </template>
-    </PageHeading>
+    <TemplateHeader @upload="open = true" />
     <AppNotice :notice="notice" />
     <SpreadsheetImport kind="homework" />
     <AppTable :rows="model.templates" :headers="headers" label="作业模板列表" empty="尚未导入作业" @page="page">
+      <template #record="{ row }">
+        <MiuixRecord :title="row.title" :to="{ name: 'teacher-template', params: { id: row.id } }"
+          :summary="`${row.renderer === 'html' ? 'HTML' : 'JSON'} · ${row.versionCount} 个历史版本 · ${formatDate(row.updatedAt)} 更新`" />
+      </template>
       <template #default="{ row }">
         <td><RouterLink :to="{ name: 'teacher-template', params: { id: row.id } }">{{ row.title }}</RouterLink></td>
         <td data-label="类型"><AppChip :tone="row.renderer === 'html' ? 'secondary' : 'primary'">{{ row.renderer === 'html' ? 'HTML' : 'JSON' }}</AppChip></td>

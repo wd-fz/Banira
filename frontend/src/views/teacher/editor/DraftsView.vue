@@ -7,6 +7,7 @@ import type { ListPage } from '../../../app/models'
 import type { TeacherDraftSummary } from '../../../app/homeworkEditor'
 import { useOperation } from '../../../app/useOperation'
 import { useQuery } from '../../../app/useQuery'
+import ActivityList from '../../../ui/components/ActivityList.vue'
 import LitePagination from '../../../lite/LitePagination.vue'
 import EditorButton from './EditorButton.vue'
 
@@ -53,18 +54,14 @@ async function archive(draft: TeacherDraftSummary) {
     </div></header>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="!model.items.length" class="surface-card empty-note">暂无作业草稿。</p>
-    <section v-else class="surface-card">
-      <ul class="row-list">
-        <li v-for="draft in model.items" :key="draft.id">
-          <div class="row-main">
-            <RouterLink :to="{ name: 'teacher-editor', params: { id: draft.id } }">{{ draft.title || '未命名作业' }}</RouterLink>
-            <span class="row-meta">{{ formatDate(draft.updatedAt) }} 更新</span>
-          </div>
-          <span class="app-chip ui-chip" :data-tone="draft.versionId ? 'success' : undefined">{{ draft.versionId ? '已生成版本' : '草稿' }}</span>
-          <EditorButton :lite="lite" quiet :disabled="pending" @click="archive(draft)">归档</EditorButton>
-        </li>
-      </ul>
-    </section>
+    <ActivityList v-else :lite="lite" :items="model.items" :describe="draft => ({
+      title: draft.title || '未命名作业', to: { name: 'teacher-editor', params: { id: draft.id } },
+      detail: formatDate(draft.updatedAt) + ' 更新', status: draft.versionId ? '已生成版本' : '草稿',
+    })">
+      <template #actions="{ item }">
+        <EditorButton :lite="lite" quiet :disabled="pending" @click="archive(item)">归档</EditorButton>
+      </template>
+    </ActivityList>
     <LitePagination v-if="lite" :rows="model" />
     <Pagination v-else :total="model.total" :page-size="model.pageSize" :page="model.page" @page="page" />
   </div>

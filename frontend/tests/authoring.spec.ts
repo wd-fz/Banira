@@ -27,6 +27,10 @@ test('authoring creates a version with safe rich content across all three interf
   await page.getByLabel('题干', { exact: true }).fill('计算 **平方** $2^2$\n\n![追踪图](https://example.test/tracker.png)\n\n<b>原始 HTML</b>')
   await page.getByLabel('选项 A', { exact: true }).fill('**四**')
   await page.getByLabel('选项 B', { exact: true }).fill('五')
+  const answerKey = (letter: string) => page.getByRole('radio', { name: letter + ' 是正确选项' })
+  await expect(answerKey('A')).toBeChecked()
+  await answerKey('A').press('ArrowDown')
+  await expect(answerKey('B')).toBeChecked()
   await page.getByLabel('答案公开时显示的解析').fill('私有解析')
   await button('预览题目').click()
   const preview = page.locator('aside').filter({ hasText: '学生视角' })
@@ -59,6 +63,12 @@ test('authoring creates a version with safe rich content across all three interf
     await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', engine!)
     await page.keyboard.press('Escape')
     await expect(page.getByLabel('作业名称')).toHaveValue('合成公式与选择题')
+    if (engine === 'miuix') {
+      await expect(answerKey('B')).toBeChecked()
+      await answerKey('A').check()
+    }
+    await expect(answerKey('A')).toBeChecked()
+    await expect(answerKey('B')).not.toBeChecked()
     await expect(preview.getByRole('radio', { name: 'A. 四', exact: true })).toBeVisible()
   }
   await button('保存草稿').click()

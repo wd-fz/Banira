@@ -121,7 +121,7 @@ for (const engine of ['md3e', 'miuix']) {
   test(engine + ' push, back and sheet preserve interactive ownership', async ({ page }) => {
     await setup(page, engine)
     const log = await observe(page)
-    const link = page.locator('.assignment-action').first()
+    const link = engine === 'miuix' ? page.locator('.mx-next') : page.locator('.assignment-action').first()
     await expect(link).toHaveRole('link')
     await link.click()
     await expect(page.locator('#page-title')).toBeFocused()
@@ -318,7 +318,7 @@ test('rapid navigation retains the final screen and focus', async ({ page }) => 
   const targets = ['成绩记录', '我的作业', '成绩记录', '我的作业', '成绩记录']
   const points = await nav.locator('a').evaluateAll(links => Object.fromEntries(links.map(link => {
     const rect = link.getBoundingClientRect()
-    return [link.textContent!.trim(), { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }]
+    return [link.querySelector('[data-rail-label]')!.textContent!.trim(), { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }]
   })))
   for (const label of targets) {
     const point = points[label]!
@@ -527,9 +527,15 @@ test('student mobile progress, answer bubbles and recovery work before hand-in',
   await changes.getByRole('button', { name: '跳至第 3 题' }).click()
   await expect(page.locator('#question-title')).toBeFocused()
   await expect(page.getByRole('radio', { name: '错误' })).toBeVisible()
-  await expect.poll(filled).toEqual([false, false])
+  const chosen = () => page.locator('.choice').evaluateAll(nodes => nodes.map(node => ({
+    checked: node.matches(':has(input:checked)'), color: getComputedStyle(node).backgroundColor,
+  })))
+  const before = await chosen()
+  expect(before.map(item => item.checked)).toEqual([false, false])
+  expect(before[0]!.color).toBe(before[1]!.color)
   await page.getByRole('radio', { name: '错误' }).check()
-  await expect.poll(filled).toEqual([false, true])
+  await expect.poll(async () => (await chosen()).map(item => item.checked)).toEqual([false, true])
+  expect((await chosen())[1]!.color).not.toBe(before[0]!.color)
 })
 
 for (const engine of ['md3e', 'miuix']) {
@@ -542,6 +548,10 @@ for (const engine of ['md3e', 'miuix']) {
       ['/teacher/analytics', '.an-filters input[type=date]'],
     ] as const) {
       await page.goto(demo + route)
+      if (engine === 'miuix' && route === '/teacher/analytics') {
+        await page.getByRole('button', { name: '选择发布日期' }).click()
+        await expect(page.getByRole('dialog', { name: '发布日期' })).toHaveAttribute('data-presentation', 'sheet')
+      }
       const controls = page.locator(selector)
       await expect(controls).toHaveCount(2)
       await expect(controls.first()).toBeVisible()
@@ -549,7 +559,7 @@ for (const engine of ['md3e', 'miuix']) {
         await page.setViewportSize({ width, height: 844 })
         const rects = await controls.evaluateAll(elements => elements.map(el => {
           const { left, right, top, bottom } = el.getBoundingClientRect()
-          const card = el.closest('.surface-card')!.getBoundingClientRect()
+          const card = el.closest('.surface-card, dialog')!.getBoundingClientRect()
           return { left, right, top, bottom, inside: left >= card.left && right <= card.right && right <= innerWidth }
         }))
         const a = rects[0]!, b = rects[1]!
@@ -558,14 +568,232 @@ for (const engine of ['md3e', 'miuix']) {
     }
     await page.goto(demo + '/student/grades')
     const grades = page.locator('.grades')
-    await expect(grades.locator('td[data-label="最终成绩"]').first()).toBeVisible()
-    expect(await grades.locator('.table-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
-    await expect(grades.locator('a').first()).toHaveCSS('text-decoration-line', 'underline')
+    if (engine === 'md3e') {
+      await expect(grades.locator('td[data-label="最终成绩"]').first()).toBeVisible()
+      expect(await grades.locator('.table-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await expect(grades.locator('a').first()).toHaveCSS('text-decoration-line', 'underline')
+    } else {
+      const list = grades.getByRole('list', { name: '成绩记录' })
+      const result = list.getByRole('link').first()
+      await expect(result.getByText(/最终成绩/)).toBeVisible()
+      await expect(result.getByText(/客观题/)).toBeVisible()
+      await expect(result).toHaveAttribute('href', /\/student\/assignments\/.+\/result/)
+      expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
     await expect(page.locator('.bottom-nav a').first()).toHaveCSS('text-decoration-line', 'none')
     await page.goto(demo + '/student/review')
     const history = page.getByRole('link', { name: '练习记录', exact: true })
     await expect(history).toHaveCSS('text-decoration-line', 'underline')
     await history.hover()
     await expect(history).not.toHaveCSS('text-decoration-thickness', 'auto')
+  })
+}
+
+// Color is deliberately unavailable in these captures. Geometry, keyboard focus and the way a
+// student or teacher reaches an action must distinguish the workbenches on their own.
+for (const engine of ['md3e', 'miuix']) {
+  test(engine + ' has its own navigation, paper and publishing layout in grayscale', async ({ page }, testInfo) => {
+    const material = engine === 'md3e'
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await page.addInitScript(uiEngine => {
+      if (window !== window.top) return
+      localStorage.setItem('banira.device-appearance', JSON.stringify({
+        uiEngine, colorMode: 'light', accent: '#398747', miuixMonet: true, animations: false,
+      }))
+    }, engine)
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setEmulatedVisionDeficiency', { type: 'achromatopsia' })
+    const capture = async (name: string) => {
+      await page.evaluate(() => document.fonts.ready.then(() => true))
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await page.screenshot({ path: testInfo.outputPath(engine + '-' + name + '.png'), animations: 'disabled' })
+    }
+    await page.goto(demo + '/student/assignments')
+    const root = page.locator('.banira')
+    await expect(root).toHaveAttribute('data-ui-engine', engine, { timeout: 15_000 })
+    await expect(root).toHaveAttribute('data-accent', '#398747')
+    const links = page.locator('.assignment-action')
+    await expect(links.nth(1)).toBeVisible()
+    const sidebar = (await page.getByRole('navigation', { name: '主导航' }).boundingBox())!
+    expect(material ? sidebar.width < 140 : sidebar.width > 180).toBe(true)
+    const [a, b] = await links.evaluateAll(nodes => nodes.slice(0, 2).map(node => node.getBoundingClientRect().x))
+    expect(Math.abs(a! - b!) > 80).toBe(material)
+    await capture('assignments')
+
+    await page.goto(demo + '/student/assignments/python-basics/work')
+    await expect(page.locator('#question-title')).toBeVisible()
+    const panel = page.getByRole('complementary', { name: material ? '答题卡' : '答题进度' })
+    const paper = (await page.locator('.question-card').boundingBox())!
+    const progress = (await panel.boundingBox())!
+    if (material) expect(progress.x).toBeGreaterThan(paper.x + paper.width)
+    else expect(progress.y + progress.height).toBeLessThanOrEqual(paper.y)
+    await capture('paper')
+    await page.getByRole('radio', { name: 'A. print()', exact: true }).check()
+    await page.setViewportSize({ width: 390, height: 844 })
+    const trigger = panel.getByRole('button', { name: /答题卡/ })
+    await trigger.click()
+    const navigator = page.getByRole('navigation', { name: '题号导航' })
+    await expect(navigator).toBeVisible()
+    const dialog = page.getByRole('dialog', { name: '答题卡' })
+    if (material) await expect(dialog).toHaveCount(0)
+    else {
+      await expect(dialog).toHaveAttribute('data-presentation', 'sheet')
+      await page.keyboard.press('Escape')
+      await expect(trigger).toBeFocused()
+      await trigger.press('Enter')
+    }
+    await capture('questions')
+    await navigator.getByRole('button', { name: /^第 3 题，/ }).press('Enter')
+    await expect(page.locator('#question-title')).toBeFocused()
+    await expect(page.getByRole('radio', { name: '错误' })).toBeVisible()
+    await expect(page.getByRole('progressbar', { name: '本作业作答进度' })).toHaveAttribute('aria-valuenow', '1')
+    await expect(navigator).toBeHidden()
+    await panel.getByRole('button', { name: '保存草稿' }).click()
+    await expect(panel.getByRole('status')).toContainText('已保存')
+
+    await page.setViewportSize({ width: 1280, height: 860 })
+    await page.goto(demo + '/teacher/publish')
+    const form = page.getByRole('form', { name: '新发布' })
+    await expect(form).toBeVisible()
+    const version = (await form.getByLabel('作业版本', { exact: true }).boundingBox())!
+    const deadline = (await form.getByLabel('截止时间', { exact: true }).boundingBox())!
+    if (material) {
+      expect(deadline.x).toBeGreaterThan(version.x + version.width)
+      await expect(form.getByRole('checkbox', { name: '全选班级' })).toBeVisible()
+    } else {
+      expect(deadline.y).toBeGreaterThan(version.y + version.height)
+      await expect(form.getByRole('button', { name: '选择目标班级' })).toBeVisible()
+      await expect(form.getByRole('checkbox', { name: '全选班级' })).toHaveCount(0)
+    }
+    await capture('publish')
+  })
+}
+
+test('Miuix keeps sheet filters and keyboard search in sync with the URL', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 320, height: 740 })
+  await setup(page, 'miuix')
+  const quick = page.getByRole('tablist', { name: '按作业状态筛选' })
+  await expect.poll(() => quick.locator('.m-tab-row__scroll').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  const first = quick.getByRole('tab', { name: '全部', exact: true })
+  await first.press('ArrowLeft')
+  await expect(quick.getByRole('tab', { name: '已批改' })).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(first).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(quick.getByRole('tab', { name: '待完成' })).toBeFocused()
+  await expect(first).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/status=todo/)
+  const search = page.getByRole('searchbox', { name: '作业名称' })
+  await search.fill('Python')
+  await search.press('Enter')
+  await expect(page).toHaveURL(/q=Python/)
+  await page.getByRole('button', { name: '全部筛选条件' }).click()
+  const sheet = page.getByRole('dialog', { name: '按作业状态筛选' })
+  await sheet.getByRole('button', { name: '已截止' }).click()
+  await expect(page).toHaveURL(/status=EXPIRED/)
+  await expect(page.getByRole('tab', { name: '已截止' })).toHaveAttribute('aria-selected', 'true')
+  await expect(search).toHaveValue('Python')
+  await page.getByRole('button', { name: '清除搜索内容' }).click()
+  await expect(page).not.toHaveURL(/q=/)
+  await expect(search).toBeFocused()
+  await search.fill('练习')
+  await search.press('Enter')
+  await expect(page).toHaveURL(/q=/)
+  await search.press('Escape')
+  await expect(page).not.toHaveURL(/q=/)
+  await expect(page).toHaveURL(/status=EXPIRED/)
+  await page.goto(demo + '/teacher/analytics')
+  const edit = page.getByRole('button', { name: '选择发布日期' })
+  await edit.click()
+  const date = page.getByLabel('发布日期从', { exact: true })
+  await date.fill('2026-01-01')
+  await page.keyboard.press('Escape')
+  await expect(edit).toBeFocused()
+  await edit.click()
+  await expect(date).toHaveValue('')
+  await date.fill('2026-01-01')
+  await page.getByLabel('到', { exact: true }).fill('2026-12-31')
+  await page.getByRole('button', { name: '应用日期' }).click()
+  await expect(page).toHaveURL(/from=2026-01-01/)
+  await expect(page).toHaveURL(/to=2026-12-31/)
+  await expect(edit).toContainText('2026-01-01 至 2026-12-31')
+})
+
+for (const engine of ['md3e', 'miuix']) {
+  test(engine + ' large type keeps mobile actions reachable, results navigable and practice size selectable', async ({ page }) => {
+    const material = engine === 'md3e'
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.addInitScript(uiEngine => {
+      if (window !== window.top) return
+      localStorage.setItem('banira.device-appearance', JSON.stringify({ uiEngine, fontScale: 125, colorMode: 'dark', animations: false }))
+    }, engine)
+    await page.goto(demo + '/teacher')
+    await expect(page.locator('.banira')).toHaveAttribute('data-ui-engine', engine)
+    const publish = page.locator('main').getByRole('link', { name: '发布作业', exact: true })
+    await expect(publish).toBeVisible()
+    await expect(publish).toHaveCSS('text-decoration-line', 'none')
+    if (material) {
+      await expect(publish.locator('..')).toHaveCSS('position', 'fixed')
+      const box = (await publish.boundingBox())!
+      expect(box.y + box.height).toBeLessThanOrEqual(844)
+      expect(box.y).toBeGreaterThan(680)
+    } else {
+      expect((await publish.boundingBox())!.width).toBeGreaterThan(300)
+    }
+    await publish.click()
+    await expect(page.getByRole('form', { name: '新发布' })).toBeVisible()
+    await page.setViewportSize({ width: 320, height: 720 })
+    await page.goto(demo + '/student/assignments/python-basics/work')
+    const panel = page.getByRole('complementary', { name: material ? '答题卡' : '答题进度' })
+    await expect(panel.getByRole('button', { name: '保存草稿' })).toBeVisible()
+    await page.evaluate(() => document.fonts.ready.then(() => true))
+    const actions = await panel.getByRole('button').evaluateAll(buttons => buttons.filter(el => el.clientWidth > 0).map(el => {
+      const rect = el.getBoundingClientRect()
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, clipped: el.scrollWidth > el.clientWidth + 1 }
+    }))
+    expect(actions.length).toBe(3)
+    for (const [i, action] of actions.entries()) {
+      expect(action.left >= 0 && action.right <= 320 && !action.clipped && action.bottom - action.top < 90, JSON.stringify(actions)).toBe(true)
+      for (const other of actions.slice(i + 1)) {
+        expect(action.right <= other.left || action.bottom <= other.top, JSON.stringify(actions)).toBe(true)
+      }
+    }
+    await panel.getByRole('button', { name: /答题卡/ }).click()
+    await page.getByRole('navigation', { name: '题号导航' }).getByRole('button', { name: /^第 6 题/ }).click()
+    const handIn = page.getByRole('button', { name: '检查并提交', exact: true })
+    await expect(handIn).toBeVisible()
+    const footer = page.locator('.question-controls button:visible')
+    await expect(footer).toHaveCount(3)
+    expect(await footer.evaluateAll(buttons => buttons.every(el => {
+      const box = el.getBoundingClientRect()
+      return box.left >= 0 && box.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1
+    }))).toBe(true)
+    await page.goto(demo + '/student/assignments/weekly-review/result')
+    const selector = page.getByRole('button', { name: /按题号查看/ })
+    if (!material) await selector.click()
+    const results = page.getByRole('navigation', { name: material ? '按题号查看' : '各题结果' })
+    await expect(results.getByRole('button')).toHaveCount(6)
+    await results.getByRole('button', { name: /^第 2 题，/ }).press('Enter')
+    await expect(page.getByRole('article', { name: '第 2 题' })).toBeFocused()
+    await page.goto(demo + '/student/review')
+    const practice = page.getByRole('region', { name: '专项练习' })
+    if (material) {
+      await practice.getByText('10 题', { exact: true }).click()
+    } else {
+      const size = practice.getByRole('button', { name: /每次练习的题量/ })
+      await size.click()
+      const sheet = page.getByRole('dialog', { name: '每次练习的题量' })
+      await sheet.getByRole('button', { name: '10 题', exact: true }).click()
+      await expect(size).toBeFocused()
+      await expect(size).toContainText('10 题')
+    }
+    await practice.getByRole('button', { name: /开始专项练习/ }).first().click()
+    await expect(page).toHaveURL(/student\/practice\/[^?]+\?requested=10/)
+    await expect(page.locator('#question-title')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   })
 }
