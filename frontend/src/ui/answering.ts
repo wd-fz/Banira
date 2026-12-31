@@ -5,9 +5,14 @@ import type { AnswerCell } from '../app/format'
 export function focusQuestion(target?: HTMLElement) {
   if (!target) return
   target.focus({ preventScroll: true })
-  const { top, bottom } = target.getBoundingClientRect()
+  const title = target.getBoundingClientRect()
   const clearance = parseFloat(getComputedStyle(target).scrollMarginTop)
-  if (top < clearance || bottom > window.innerHeight - 150) target.scrollIntoView({ block: 'start' })
+  const limit = window.innerHeight - 150
+  // Include the question number, type and points whenever doing so still
+  // leaves at least half the reading area for the prompt on short screens.
+  const body = target.closest('.question-body')
+  const anchor = body && title.top - body.getBoundingClientRect().top < (limit - clearance) / 2 ? body : target
+  if (anchor.getBoundingClientRect().top < clearance || title.bottom > limit) anchor.scrollIntoView({ block: 'start' })
 }
 
 export interface AnswerList {

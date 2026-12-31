@@ -1,7 +1,7 @@
 /* The current question and editor stay mounted when the user changes interface. */
 .banira {
-  .question-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; }
-  #question-title { font-size: 1.18rem; font-weight: 640; line-height: 1.6; overflow-wrap: anywhere; scroll-margin-top: 84px; }
+  .question-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; scroll-margin-top: 84px; }
+  #question-title { font-size: 1.18rem; font-weight: 640; line-height: 1.6; overflow-wrap: anywhere; scroll-margin-top: inherit; }
   h2#question-title { white-space: pre-wrap; }
   #question-title .rich-content { font-weight: 500; }
   .question-hint { color: var(--app-muted); font-size: .88rem; }
@@ -17,7 +17,8 @@
   .answering { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; }
   .question-head { font-size: .87rem; }
   .question-head strong { font-weight: 570; }
-  #question-title { scroll-margin-top: max(176px, 10rem); font-weight: 540; font-size: 1.28rem; }
+  .question-body { scroll-margin-top: max(176px, 10rem); }
+  #question-title { font-weight: 540; font-size: 1.28rem; }
   .question-controls {
     display: flex; align-items: end; gap: .75rem; min-height: 60px;
     --m-icon-button-bg: var(--app-paper);
@@ -29,13 +30,13 @@
 @media (max-width: 910px) {
   .banira[data-ui-engine="md3e"] {
     .answering { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
-    #question-title { scroll-margin-top: max(176px, 10rem); }
+    .question-body { scroll-margin-top: max(176px, 10rem); }
   }
 }
 @media (max-width: 720px) {
   .banira[data-ui-engine] {
-    .question-body { gap: .8rem; }
-    #question-title { line-height: 1.55; scroll-margin-top: max(120px, 7.5rem); }
+    .question-body { gap: .8rem; scroll-margin-top: max(120px, 7.5rem); }
+    #question-title { line-height: 1.55; }
     .question-controls {
       position: sticky; z-index: 2; bottom: 0; min-height: 72px; gap: .35rem;
       padding: 16px 0 max(10px, env(safe-area-inset-bottom));

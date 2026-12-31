@@ -114,7 +114,10 @@ test('long papers keep the current question visible after a jump, a resize and a
     await expect(title).toHaveText(/^判断第 47 个说法/)
     await expect(title).toBeFocused()
     const panel = (await page.getByRole('complementary', { name: /答题卡|答题进度/ }).boundingBox())!
-    expect((await title.boundingBox())!.y).toBeGreaterThan(panel.y + panel.height)
+    const metadata = page.locator('.question-head')
+    await expect(metadata).toContainText('47 / 60')
+    expect((await metadata.boundingBox())!.y).toBeGreaterThan(panel.y + panel.height)
+    await expect(title).toBeInViewport()
     await trigger.click()
     await expect(current).toHaveAccessibleName(/^第 47 题，/)
     await expect(current).toBeInViewport({ ratio: .95 })
